@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
-import android.content.Context
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,7 +63,11 @@ fun AppUpdateSectionCard(
     var downloadProgress by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val defaultJsonUrl = "https://raw.githubusercontent.com/vairuajaykumar/MyUPSCJourney/main/version.json"
+    val defaultJsonUrl = "https://raw.githubusercontent.com/3055ary/My-UPSC-Journey/main/version.json"
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
 
     fun checkUpdates() {
         isChecking = true
@@ -84,6 +91,9 @@ fun AppUpdateSectionCard(
     }
 
     LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         checkUpdates()
     }
 
@@ -182,4 +192,3 @@ fun AppUpdateSectionCard(
         }
     }
 }
-
