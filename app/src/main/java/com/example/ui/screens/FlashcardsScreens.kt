@@ -1,0 +1,853 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.data.db.FlashcardDeckEntity
+import com.example.data.db.FlashcardEntity
+import com.example.ui.components.CircularProgressRing
+import com.example.ui.components.DarkCard
+import com.example.ui.components.DateTimeUtils
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FilterPill
+import com.example.ui.components.LeitnerBoxCanvas
+import com.example.ui.components.UpscTopBar
+import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.FlashcardsUiState
+import java.util.Locale
+
+private val deckColorPalette = listOf(
+    "#1C6EA4", "#6C5CE7", "#10B981", "#F59E0B", "#EC4899", "#0EA5E9", "#EF4444", "#8B5CF6"
+)
+
+@Composable
+fun FlashcardsScreen(
+    state: FlashcardsUiState,
+    onBack: () -> Unit,
+    onOpenDeckStudy: (Long) -> Unit,
+    onSaveDeck: (FlashcardDeckEntity) -> Unit,
+    onDeleteDeck: (FlashcardDeckEntity) -> Unit,
+    onSaveCard: (FlashcardEntity) -> Unit,
+    onDeleteCard: (FlashcardEntity) -> Unit,
+    onBulkAddCards: (Long, Long?, Long?, String) -> Unit,
+    onExportDeck: (FlashcardDeckEntity) -> String,
+    onImportDeckJson: (String, Long?, Long?) -> Result<Int>
+) {
+    val ext = LocalUpscColors.current
+    val clipboard = LocalClipboardManager.current
+    val epochDay = remember { DateTimeUtils.currentEpochDay() }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf("DECKS") } // DECKS, DUE, DIFFICULT, IMPORTANT, SEARCH
+    var showCreateDeckDialog by remember { mutableStateOf(false) }
+    var editingDeck by remember { mutableStateOf<FlashcardDeckEntity?>(null) }
+    var addingCardsForDeck by remember { mutableStateOf<FlashcardDeckEntity?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    val dueCards = state.cards.filter { it.nextReviewEpochDay <= epochDay }
+    val overdueCards = state.cards.filter { it.nextReviewEpochDay < epochDay && it.reviewCount > 0 }
+
+    val filteredCards = remember(state.cards, searchQuery, filterMode, epochDay) {
+        state.cards.filter { card ->
+            val matchQuery = searchQuery.isBlank() ||
+                card.frontText.contains(searchQuery, true) ||
+                card.backText.contains(searchQuery, true) ||
+                card.notes.contains(searchQuery, true)
+            val matchMode = when (filterMode) {
+                "DUE" -> card.nextReviewEpochDay <= epochDay
+                "DIFFICULT" -> card.status == "DIFFICULT" || card.status == "NEED_PRACTICE"
+                "IMPORTANT" -> card.isImportant
+                else -> true
+            }
+            matchQuery && matchMode
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            UpscTopBar(
+                title = "મારા ડેકો (Flash Cards)",
+                subtitle = "${state.decks.size} ડેક • ${dueCards.size} બાકી (${overdueCards.size} ઓવરડ્યુ)",
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = { showImportDialog = true }) {
+                        Icon(Icons.Default.FileDownload, contentDescription = "ડેક ઇમ્પોર્ટ કરો")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showCreateDeckDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("create_deck_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "નવો ડેક બનાવો")
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            statusBanner?.let { msg ->
+                item {
+                    DarkCard(accentBorder = ext.emerald) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = ext.emerald, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { statusBanner = null }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "બંધ કરો", tint = ext.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                val reviewedToday = state.history.count {
+                    val todayStart = System.currentTimeMillis() - 86_400_000L
+                    it.reviewedAt >= todayStart
+                }
+                DarkCard(elevated = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("સ્પેસ્ડ રિપીટિશન (Leitner 5-Box)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "અંતરાલ: ${state.preferences.revisionIntervalsCsv} દિવસ • આજનો ટાર્ગેટ: $reviewedToday/${state.preferences.dailyFlashcardTarget}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.cyan
+                            )
+                        }
+                        CircularProgressRing(
+                            progress = (reviewedToday.toFloat() / state.preferences.dailyFlashcardTarget.coerceAtLeast(1)).coerceIn(0f, 1f),
+                            centerLabel = "$reviewedToday",
+                            subLabel = "આજે",
+                            size = 62.dp,
+                            ringColor = ext.emerald
+                        )
+                    }
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        if (it.isNotBlank() && filterMode == "DECKS") filterMode = "SEARCH"
+                    },
+                    placeholder = { Text("કાર્ડ્સ શોધો...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill("મારા ડેકો (${state.decks.size})", filterMode == "DECKS", { filterMode = "DECKS" })
+                    FilterPill("આજના બાકી (${dueCards.size})", filterMode == "DUE", { filterMode = "DUE" })
+                    FilterPill("મુશ્કેલ / પ્રેક્ટિસ", filterMode == "DIFFICULT", { filterMode = "DIFFICULT" })
+                    FilterPill("મહત્વપૂર્ણ ★", filterMode == "IMPORTANT", { filterMode = "IMPORTANT" })
+                    FilterPill("બધા કાર્ડ્સ (${state.cards.size})", filterMode == "SEARCH", { filterMode = "SEARCH" })
+                }
+            }
+
+            if (filterMode == "DECKS") {
+                if (state.decks.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Default.Style,
+                            title = "હજુ કોઈ ફ્લેશકાર્ડ ડેક નથી",
+                            subtitle = "વિષય અને માઇક્રોથીમ સાથે 3D લાઇટનર બોક્સ ડેક બનાવો અને સ્પેસ્ડ રિપીટિશનથી યાદ રાખો.",
+                            actionLabel = "+ નવો ડેક બનાવો",
+                            onAction = { showCreateDeckDialog = true }
+                        )
+                    }
+                } else {
+                    items(state.decks, key = { it.id }) { deck ->
+                        val deckCards = state.cards.filter { it.deckId == deck.id }
+                        val deckDue = deckCards.count { it.nextReviewEpochDay <= epochDay }
+                        val knownCount = deckCards.count { it.status == "KNOWN" }
+                        val masteryPct = if (deckCards.isNotEmpty()) (knownCount * 100) / deckCards.size else 0
+                        val boxCounts = (1..5).map { b -> deckCards.count { it.leitnerBox == b } }
+                        val accent = DateTimeUtils.parseColorHex(deck.boxColorHex)
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().testTag("deck_card_${deck.id}"),
+                            shape = RoundedCornerShape(22.dp),
+                            color = accent.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(deck.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (deck.description.isNotBlank()) {
+                                            Text(deck.description, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
+                                        }
+                                    }
+                                    CircularProgressRing(
+                                        progress = masteryPct / 100f,
+                                        centerLabel = "$masteryPct%",
+                                        size = 52.dp,
+                                        strokeWidth = 5.dp,
+                                        ringColor = ext.emerald
+                                    )
+                                }
+
+                                LeitnerBoxCanvas(
+                                    boxCounts = boxCounts,
+                                    accentColor = accent,
+                                    deckTitle = deck.title
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${deckCards.size} કાર્ડ્સ", style = MaterialTheme.typography.labelLarge)
+                                        if (deckDue > 0) {
+                                            Surface(shape = RoundedCornerShape(50), color = ext.gold) {
+                                                Text(
+                                                    "$deckDue બાકી",
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.Black,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row {
+                                        IconButton(onClick = { editingDeck = deck }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "ડેક સંપાદિત કરો")
+                                        }
+                                        IconButton(onClick = {
+                                            val json = onExportDeck(deck)
+                                            clipboard.setText(AnnotatedString(json))
+                                            statusBanner = "'${deck.title}' નો JSON ક્લિપબોર્ડમાં કોપી થયો!"
+                                        }) {
+                                            Icon(Icons.Default.FileUpload, contentDescription = "એક્સપોર્ટ કરો", tint = ext.cyan)
+                                        }
+                                        IconButton(onClick = { onDeleteDeck(deck) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "ડેક કાઢો", tint = ext.coral)
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { onOpenDeckStudy(deck.id) },
+                                        enabled = deckCards.isNotEmpty(),
+                                        modifier = Modifier.weight(1f).testTag("study_deck_${deck.id}")
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("અભ્યાસ કરો")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { addingCardsForDeck = deck },
+                                        modifier = Modifier.weight(1f).testTag("add_cards_deck_${deck.id}")
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("કાર્ડ્સ ઉમેરો")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (filteredCards.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Default.Search,
+                            title = "કોઈ કાર્ડ મળ્યું નથી",
+                            subtitle = "આ ફિલ્ટરમાં હાલ કોઈ ફ્લેશકાર્ડ નથી."
+                        )
+                    }
+                } else {
+                    items(filteredCards, key = { it.id }) { card ->
+                        DarkCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Box ${card.leitnerBox} • ${card.status} • અંતરાલ ${card.intervalDays}d",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.cyan
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(card.frontText, style = MaterialTheme.typography.titleSmall)
+                                    Text(card.backText, style = MaterialTheme.typography.bodySmall, color = ext.textMuted, maxLines = 3)
+                                }
+                                IconButton(onClick = { onDeleteCard(card) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "કાર્ડ કાઢો", tint = ext.coral)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDeckDialog || editingDeck != null) {
+        val initial = editingDeck ?: FlashcardDeckEntity(title = "")
+        var title by remember(initial) { mutableStateOf(initial.title) }
+        var desc by remember(initial) { mutableStateOf(initial.description) }
+        var boxColor by remember(initial) { mutableStateOf(initial.boxColorHex) }
+        var cardColor by remember(initial) { mutableStateOf(initial.cardColorHex) }
+        var fontSize by remember(initial) { mutableFloatStateOf(initial.fontSizeSp.toFloat()) }
+        var selectedSubjectId by remember(initial) { mutableStateOf(initial.subjectId) }
+
+        AlertDialog(
+            onDismissRequest = {
+                showCreateDeckDialog = false
+                editingDeck = null
+            },
+            containerColor = ext.cardElevated,
+            title = { Text(if (editingDeck == null) "ડેક બનાવો" else "ડેક કસ્ટમાઇઝ કરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("ડેકનું નામ") })
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("વિગત / ટોપિક") })
+                    Text("વિષય લિંક:", style = MaterialTheme.typography.labelMedium)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterPill("કોઈ નહીં", selectedSubjectId == null, { selectedSubjectId = null })
+                        state.subjects.forEach { s ->
+                            FilterPill(s.name, selectedSubjectId == s.id, { selectedSubjectId = s.id })
+                        }
+                    }
+                    Text("બોક્સ થીમ રંગ:", style = MaterialTheme.typography.labelMedium)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        deckColorPalette.forEach { hex ->
+                            val c = DateTimeUtils.parseColorHex(hex)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .clickable { boxColor = hex; cardColor = hex },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (boxColor == hex) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    Text("ફોન્ટ કદ: ${fontSize.toInt()} sp", style = MaterialTheme.typography.labelMedium)
+                    Slider(value = fontSize, onValueChange = { fontSize = it }, valueRange = 14f..24f)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSaveDeck(
+                        initial.copy(
+                            title = title.trim(),
+                            description = desc.trim(),
+                            subjectId = selectedSubjectId,
+                            boxColorHex = boxColor,
+                            cardColorHex = cardColor,
+                            fontSizeSp = fontSize.toInt()
+                        )
+                    )
+                    showCreateDeckDialog = false
+                    editingDeck = null
+                }) { Text("સાચવો") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showCreateDeckDialog = false
+                    editingDeck = null
+                }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    addingCardsForDeck?.let { deck ->
+        var mode by remember { mutableStateOf("SINGLE") } // SINGLE, PARSER
+        var front by remember { mutableStateOf("") }
+        var back by remember { mutableStateOf("") }
+        var notes by remember { mutableStateOf("") }
+        var frontImg by remember { mutableStateOf("") }
+        var backImg by remember { mutableStateOf("") }
+        var bulkText by remember { mutableStateOf("") }
+        var pickingFront by remember { mutableStateOf(true) }
+
+        val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+            if (uri != null) {
+                if (pickingFront) frontImg = uri.toString() else backImg = uri.toString()
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { addingCardsForDeck = null },
+            containerColor = ext.cardElevated,
+            title = { Text("કાર્ડ્સ ઉમેરો — ${deck.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill("ઝડપી ઉમેરો", mode == "SINGLE", { mode = "SINGLE" })
+                        FilterPill("ટેક્સ્ટ પાર્સર", mode == "PARSER", { mode = "PARSER" })
+                    }
+                    if (mode == "SINGLE") {
+                        OutlinedTextField(value = front, onValueChange = { front = it }, label = { Text("આગળ / પ્રશ્ન / શબ્દ") })
+                        OutlinedTextField(value = back, onValueChange = { back = it }, label = { Text("પાછળ / જવાબ / વ્યાખ્યા") })
+                        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("નોંધ (વૈકલ્પિક)") })
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    pickingFront = true
+                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (frontImg.isEmpty()) "+ આગળ Image" else "આગળ ✓")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    pickingFront = false
+                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (backImg.isEmpty()) "+ પાછળ Image" else "પાછળ ✓")
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = bulkText,
+                            onValueChange = { bulkText = it },
+                            label = { Text("દરેક લાઇનમાં 'પ્રશ્ન :: જવાબ' લખો") },
+                            minLines = 5
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (mode == "SINGLE") {
+                        onSaveCard(
+                            FlashcardEntity(
+                                deckId = deck.id,
+                                subjectId = deck.subjectId,
+                                microthemeId = deck.microthemeId,
+                                frontText = front.trim(),
+                                backText = back.trim(),
+                                notes = notes.trim(),
+                                frontImageUri = frontImg,
+                                backImageUri = backImg
+                            )
+                        )
+                    } else {
+                        onBulkAddCards(deck.id, deck.subjectId, deck.microthemeId, bulkText)
+                    }
+                    addingCardsForDeck = null
+                }) { Text("સાચવો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { addingCardsForDeck = null }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    if (showImportDialog) {
+        var jsonInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("ડેક JSON ઇમ્પોર્ટ કરો") },
+            text = {
+                OutlinedTextField(
+                    value = jsonInput,
+                    onValueChange = { jsonInput = it },
+                    label = { Text("JSON પેસ્ટ કરો") },
+                    minLines = 5
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val res = onImportDeckJson(jsonInput, null, null)
+                    statusBanner = res.fold(
+                        onSuccess = { "$it કાર્ડ્સ સફળતાપૂર્વક ઇમ્પોર્ટ થયા!" },
+                        onFailure = { "JSON માન્ય નથી: ${it.message}" }
+                    )
+                    showImportDialog = false
+                }) { Text("ઇમ્પોર્ટ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+}
+
+@Composable
+fun FlashcardStudyScreen(
+    deckId: Long,
+    state: FlashcardsUiState,
+    onBack: () -> Unit,
+    onReviewCard: (FlashcardEntity, String) -> Unit,
+    onToggleImportant: (FlashcardEntity) -> Unit,
+    onUndo: () -> Unit
+) {
+    val ext = LocalUpscColors.current
+    val context = LocalContext.current
+    val deck = state.decks.find { it.id == deckId }
+    val allDeckCards = remember(state.cards, deckId) { state.cards.filter { it.deckId == deckId } }
+
+    var shuffled by remember { mutableStateOf(false) }
+    var onlyDue by remember { mutableStateOf(false) }
+    var currentIndex by remember { mutableIntStateOf(0) }
+    var isFlipped by remember { mutableStateOf(false) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+
+    val epochDay = remember { DateTimeUtils.currentEpochDay() }
+    val studyCards = remember(allDeckCards, shuffled, onlyDue, epochDay) {
+        val base = if (onlyDue) allDeckCards.filter { it.nextReviewEpochDay <= epochDay } else allDeckCards
+        if (shuffled) base.shuffled() else base
+    }
+
+    val tts = remember {
+        var instance: TextToSpeech? = null
+        instance = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val gu = Locale.Builder().setLanguage("gu").setRegion("IN").build()
+                val res = instance?.setLanguage(gu)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    instance?.setLanguage(Locale.Builder().setLanguage("hi").setRegion("IN").build())
+                }
+            }
+        }
+        instance
+    }
+    DisposableEffect(Unit) {
+        onDispose { tts.shutdown() }
+    }
+
+    val currentCard = studyCards.getOrNull(currentIndex.coerceIn(0, (studyCards.size - 1).coerceAtLeast(0)))
+
+    val rotation by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = tween(durationMillis = 360),
+        label = "card_flip"
+    )
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            UpscTopBar(
+                title = deck?.title ?: "ફ્લેશકાર્ડ અભ્યાસ",
+                subtitle = if (studyCards.isNotEmpty()) "${currentIndex + 1} / ${studyCards.size}" else "0 કાર્ડ",
+                onBack = onBack,
+                actions = {
+                    if (state.lastUndoCardSnapshot != null) {
+                        IconButton(onClick = onUndo) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "પૂર્વવત્ કરો")
+                        }
+                    }
+                    IconButton(onClick = { shuffled = !shuffled; currentIndex = 0; isFlipped = false }) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = "શફલ કરો",
+                            tint = if (shuffled) MaterialTheme.colorScheme.primary else ext.textMuted
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterPill("બધા (${allDeckCards.size})", !onlyDue, { onlyDue = false; currentIndex = 0; isFlipped = false })
+                FilterPill("માત્ર બાકી (Due)", onlyDue, { onlyDue = true; currentIndex = 0; isFlipped = false })
+            }
+
+            if (currentCard == null) {
+                EmptyStateCard(
+                    icon = Icons.Default.Check,
+                    title = "આજે બધા કાર્ડ્સ પૂર્ણ થયા!",
+                    subtitle = "આ ડેકમાં હાલ કોઈ બાકી કાર્ડ નથી.",
+                    actionLabel = "બધા કાર્ડ્સ જુઓ",
+                    onAction = { onlyDue = false }
+                )
+            } else {
+                val cardAccent = DateTimeUtils.parseColorHex(deck?.cardColorHex ?: "#6C5CE7")
+                val fontSp = (deck?.fontSizeSp ?: 16).sp
+
+                // Flip & Swipe Flashcard Surface
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .graphicsLayer {
+                            rotationY = rotation
+                            cameraDistance = 12 * density
+                        }
+                        .pointerInput(currentCard.id) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (dragAccum > 120f && currentIndex > 0) {
+                                        currentIndex--
+                                        isFlipped = false
+                                    } else if (dragAccum < -120f && currentIndex < studyCards.lastIndex) {
+                                        currentIndex++
+                                        isFlipped = false
+                                    }
+                                    dragAccum = 0f
+                                },
+                                onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount }
+                            )
+                        }
+                        .clickable { isFlipped = !isFlipped }
+                        .testTag("flashcard_flip_surface"),
+                    shape = RoundedCornerShape(26.dp),
+                    color = cardAccent.copy(alpha = 0.25f),
+                    border = BorderStroke(1.5.dp, cardAccent.copy(alpha = 0.7f))
+                ) {
+                    val showingBack = rotation > 90f
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { rotationY = if (showingBack) 180f else 0f }
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (showingBack) "જવાબ / વ્યાખ્યા (Back)" else "પ્રશ્ન / શબ્દ (Front) • Box ${currentCard.leitnerBox}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ext.gold
+                            )
+                            Row {
+                                IconButton(onClick = {
+                                    val spoken = if (showingBack) currentCard.backText else currentCard.frontText
+                                    tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "card_${currentCard.id}")
+                                }) {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "વાંચો (TTS)", tint = ext.cyan)
+                                }
+                                IconButton(onClick = { onToggleImportant(currentCard) }) {
+                                    Icon(
+                                        if (currentCard.isImportant) Icons.Default.Star else Icons.Default.StarBorder,
+                                        contentDescription = "મહત્વપૂર્ણ",
+                                        tint = if (currentCard.isImportant) ext.gold else ext.textMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            val imgUri = if (showingBack) currentCard.backImageUri else currentCard.frontImageUri
+                            if (imgUri.isNotBlank()) {
+                                AsyncImage(
+                                    model = imgUri,
+                                    contentDescription = "કાર્ડ છબી",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .clip(RoundedCornerShape(14.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            Text(
+                                text = if (showingBack) currentCard.backText else currentCard.frontText,
+                                fontSize = fontSp,
+                                lineHeight = (fontSp.value + 7).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            if (showingBack && currentCard.notes.isNotBlank()) {
+                                Text(
+                                    text = "નોંધ: ${currentCard.notes}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.textMuted,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("ફ્લિપ કરવા ટૅપ કરો • સ્વાઇપ કરો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                            Icon(Icons.Default.Flip, contentDescription = null, tint = ext.textMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                // Grading & Navigation Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            onReviewCard(currentCard, "DIFFICULT")
+                            isFlipped = false
+                            if (currentIndex < studyCards.lastIndex) currentIndex++ else currentIndex = 0
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.coral),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("મુશ્કેલ", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            onReviewCard(currentCard, "NEED_PRACTICE")
+                            isFlipped = false
+                            if (currentIndex < studyCards.lastIndex) currentIndex++ else currentIndex = 0
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.gold),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("પ્રેક્ટિસ", color = Color.Black, maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            onReviewCard(currentCard, "KNOWN")
+                            isFlipped = false
+                            if (currentIndex < studyCards.lastIndex) currentIndex++ else currentIndex = 0
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("જાણું છું ✓", color = Color.Black, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}

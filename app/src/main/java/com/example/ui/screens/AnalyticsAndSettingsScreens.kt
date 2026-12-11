@@ -1,0 +1,645 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.ui.components.CircularProgressRing
+import com.example.ui.components.DarkCard
+import com.example.ui.components.DateTimeUtils
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FilterPill
+import com.example.ui.components.UpscTopBar
+import com.example.ui.theme.DarkThemeStyle
+import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.ModulesUiState
+import kotlinx.coroutines.launch
+
+@Composable
+fun AnalyticsScreen(
+    state: ModulesUiState
+) {
+    val ext = LocalUpscColors.current
+    val today = remember { DateTimeUtils.todayIso() }
+    val weekAgo = remember { DateTimeUtils.addDaysToIso(today, -6) }
+    val monthAgo = remember { DateTimeUtils.addDaysToIso(today, -29) }
+
+    var tab by remember { mutableStateOf("OVERALL") } // OVERALL, PRELIMS, MAINS
+
+    val dailyMins = state.studyTimeLogs.filter { it.dateIso == today }.sumOf { it.durationMinutes }
+    val weeklyMins = state.studyTimeLogs.filter { it.dateIso in weekAgo..today }.sumOf { it.durationMinutes }
+    val monthlyMins = state.studyTimeLogs.filter { it.dateIso in monthAgo..today }.sumOf { it.durationMinutes }
+    val totalHours = state.studyTimeLogs.sumOf { it.durationMinutes } / 60.0
+
+    val responsesAttempted = state.responses.filter { it.selectedOption.isNotBlank() }
+    val pyqCorrect = responsesAttempted.count { it.isCorrect }
+    val pyqIncorrect = responsesAttempted.count { !it.isCorrect }
+    val pyqAccuracy = if (responsesAttempted.isNotEmpty()) (pyqCorrect * 100f) / responsesAttempted.size else 0f
+
+    val totalMicros = state.microthemes.size.coerceAtLeast(1)
+    val masteredMicros = state.microthemes.count { it.isMastered }
+    val totalTopics = state.topics.size
+    val completedTopics = state.topics.count { it.isCompleted }
+
+    val knownCards = state.flashcards.count { it.status == "KNOWN" }
+    val totalCards = state.flashcards.size
+
+    val revisions = state.tasks.filter { it.isRevision }
+    val completedRevisions = revisions.count { it.isCompleted }
+
+    val hasAnyActivity = state.studyTimeLogs.isNotEmpty() ||
+        responsesAttempted.isNotEmpty() ||
+        state.mainsAnswers.isNotEmpty() ||
+        totalCards > 0 ||
+        completedTopics > 0 ||
+        masteredMicros > 0
+
+    val prelimsScore = if (responsesAttempted.isNotEmpty() || masteredMicros > 0) {
+        ((pyqAccuracy * 0.6f) + ((masteredMicros * 100f / totalMicros) * 0.4f)).coerceIn(0f, 100f)
+    } else 0f
+
+    val mainsScore = if (state.mainsAnswers.isNotEmpty()) {
+        (state.mainsAnswers.count { !it.isDraft } * 10f).coerceIn(0f, 100f)
+    } else 0f
+
+    val overallScore = ((prelimsScore + mainsScore) / 2f).coerceIn(0f, 100f)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text("પ્રગતિ અને એનાલિટિક્સ ચાર્ટ", style = MaterialTheme.typography.headlineSmall)
+                Text("પ્રિલિમ્સ, મેઇન્સ અને સમગ્ર અભ્યાસનું વાસ્તવિક મૂલ્યાંકન", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterPill("સમગ્ર", tab == "OVERALL", { tab = "OVERALL" }, Modifier.weight(1f))
+                FilterPill("પ્રિલિમ્સ", tab == "PRELIMS", { tab = "PRELIMS" }, Modifier.weight(1f))
+                FilterPill("મેઇન્સ", tab == "MAINS", { tab = "MAINS" }, Modifier.weight(1f))
+            }
+        }
+
+        if (!hasAnyActivity) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Analytics,
+                    title = "હજુ કોઈ વાસ્તવિક અભ્યાસ ડેટા નથી",
+                    subtitle = "જ્યારે તમે PYQ પ્રેક્ટિસ, ફ્લેશકાર્ડ્સ, મેઇન્સ જવાબ કે અભ્યાસ સમય નોંધશો, ત્યારે અહીં વાસ્તવિક Room ડેટા આધારિત વિશ્લેષણ દેખાશે."
+                )
+            }
+        } else {
+            item {
+                val activeScore = when (tab) {
+                    "PRELIMS" -> prelimsScore
+                    "MAINS" -> mainsScore
+                    else -> overallScore
+                }
+                DarkCard(elevated = true) {
+                    Text("કુલ પરીક્ષા સજ્જતા (Readiness)", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressRing(
+                            progress = activeScore / 100f,
+                            centerLabel = "${activeScore.toInt()}%",
+                            subLabel = "તૈયારી",
+                            size = 112.dp,
+                            strokeWidth = 10.dp,
+                            ringColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "દૈનિક: ${dailyMins}m • સાપ્તાહિક: ${weeklyMins}m • માસિક: ${monthlyMins}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.cyan
+                    )
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("પ્રિલિમ્સ vs મેઇન્સ સરખામણી", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text("પ્રિલિમ્સ સજ્જતા: ${prelimsScore.toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    LinearProgressIndicator(
+                        progress = { prelimsScore / 100f },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
+                        color = ext.cyan
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("મેઇન્સ સજ્જતા: ${mainsScore.toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    LinearProgressIndicator(
+                        progress = { mainsScore / 100f },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
+                        color = ext.gold
+                    )
+                }
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DarkCard(modifier = Modifier.weight(1f)) {
+                        Text("કુલ અભ્યાસ", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text("${"%.1f".format(totalHours)} કલાક", style = MaterialTheme.typography.titleMedium, color = ext.cyan)
+                    }
+                    DarkCard(modifier = Modifier.weight(1f)) {
+                        Text("અભ્યાસ સાતત્ય", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text("${state.preferences.studyStreakDays} દિવસ", style = MaterialTheme.typography.titleMedium, color = ext.gold)
+                    }
+                }
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DarkCard(modifier = Modifier.weight(1f)) {
+                        Text("PYQ પ્રયાસ & ચોકસાઈ", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text("${responsesAttempted.size} (${pyqAccuracy.toInt()}%)", style = MaterialTheme.typography.titleMedium, color = ext.emerald)
+                        Text("✓ $pyqCorrect  ✗ $pyqIncorrect", style = MaterialTheme.typography.labelSmall)
+                    }
+                    DarkCard(modifier = Modifier.weight(1f)) {
+                        Text("ફ્લેશકાર્ડ & રિવિઝન", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text("$knownCards/$totalCards કાર્ડ્સ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("રિવિઝન: $completedRevisions/${revisions.size}", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("વિષયવાર સિલેબસ & માઇક્રોથીમ પૂર્ણતા", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    state.subjects.forEach { subj ->
+                        val micros = state.microthemes.filter { it.subjectId == subj.id }
+                        val mastered = micros.count { it.isMastered }
+                        val ratio = if (micros.isNotEmpty()) mastered.toFloat() / micros.size else 0f
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(subj.name, style = MaterialTheme.typography.bodySmall)
+                                Text("$mastered/${micros.size} માઇક્રોથીમ્સ", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                            }
+                            LinearProgressIndicator(
+                                progress = { ratio },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                                color = DateTimeUtils.parseColorHex(subj.colorHex)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Weak subjects from actual responses
+            val weakSubjects = state.subjects.mapNotNull { subj ->
+                val subjQIds = state.pyqQuestions.filter { it.subjectId == subj.id }.map { it.id }.toSet()
+                val att = responsesAttempted.filter { it.questionId in subjQIds }
+                if (att.isNotEmpty()) {
+                    val acc = (att.count { it.isCorrect } * 100) / att.size
+                    subj.name to acc
+                } else null
+            }.sortedBy { it.second }
+
+            if (weakSubjects.isNotEmpty()) {
+                item {
+                    DarkCard {
+                        Text("નબળા અને મજબૂત વિષયો (વાસ્તવિક ચોકસાઈ)", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        weakSubjects.forEach { (name, acc) ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(name, style = MaterialTheme.typography.bodySmall)
+                                Text("$acc%", color = if (acc < 50) ext.coral else ext.emerald, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    state: ModulesUiState,
+    onBack: () -> Unit,
+    onUpdateLanguage: (String) -> Unit,
+    onUpdateTheme: (DarkThemeStyle) -> Unit,
+    onUpdateTargets: (Int, Int, Int) -> Unit,
+    onUpdateIntervals: (String) -> Unit,
+    onUpdateNotifications: (Boolean, Int, Int) -> Unit,
+    onUpdateDashboardVisibility: (Boolean, Boolean, Boolean) -> Unit,
+    onUpdateFatal5: (String) -> Unit,
+    onExportJsonString: suspend () -> String,
+    onSaveBackupToUri: (android.net.Uri) -> Unit,
+    onRestoreFromUri: (android.net.Uri) -> Unit,
+    onRestoreFromJson: (String) -> Unit,
+    onResetDaily: () -> Unit,
+    onResetPlans: () -> Unit,
+    onFactoryReset: () -> Unit
+) {
+    val ext = LocalUpscColors.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
+    var studyTargetText by remember(state.preferences.dailyStudyTargetMinutes) {
+        mutableStateOf(state.preferences.dailyStudyTargetMinutes.toString())
+    }
+    var flashTargetText by remember(state.preferences.dailyFlashcardTarget) {
+        mutableStateOf(state.preferences.dailyFlashcardTarget.toString())
+    }
+    var pyqTargetText by remember(state.preferences.dailyPyqTarget) {
+        mutableStateOf(state.preferences.dailyPyqTarget.toString())
+    }
+    var intervalsText by remember(state.preferences.revisionIntervalsCsv) {
+        mutableStateOf(state.preferences.revisionIntervalsCsv)
+    }
+    var fatal5Text by remember(state.preferences.fatal5CriteriaCsv) {
+        mutableStateOf(state.preferences.fatal5CriteriaCsv)
+    }
+
+    var showPasteRestoreDialog by remember { mutableStateOf(false) }
+    var showFactoryResetConfirm by remember { mutableStateOf(false) }
+
+    val createBackupDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) onSaveBackupToUri(uri)
+    }
+    val openRestoreDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onRestoreFromUri(uri)
+    }
+    val notificationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        onUpdateNotifications(granted, state.preferences.dailyReminderHour, state.preferences.dailyReminderMinute)
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            UpscTopBar(
+                title = "સેટિંગ્સ & ડેટા બેકઅપ",
+                subtitle = "ઓફલાઇન સ્ટોરેજ • JSON બેકઅપ અને રીસ્ટોર",
+                onBack = onBack
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            state.statusMessage?.let { msg ->
+                item {
+                    DarkCard(accentBorder = ext.emerald) {
+                        Text(msg, style = MaterialTheme.typography.bodyMedium, color = ext.emerald)
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("ભાષા અને ડાર્ક થીમ", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill("ગુજરાતી (પ્રાથમિક)", state.preferences.languageMode == "GU", { onUpdateLanguage("GU") })
+                        FilterPill("ગુજરાતી + English", state.preferences.languageMode == "GU_EN", { onUpdateLanguage("GU_EN") })
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill("Indigo Night", state.preferences.darkThemeStyle == DarkThemeStyle.INDIGO_NIGHT, { onUpdateTheme(DarkThemeStyle.INDIGO_NIGHT) })
+                        FilterPill("Obsidian AMOLED", state.preferences.darkThemeStyle == DarkThemeStyle.OBSIDIAN_AMOLED, { onUpdateTheme(DarkThemeStyle.OBSIDIAN_AMOLED) })
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("દૈનિક ટાર્ગેટ અને રિવિઝન અંતરાલ", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = studyTargetText, onValueChange = { studyTargetText = it }, label = { Text("અભ્યાસ (m)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = flashTargetText, onValueChange = { flashTargetText = it }, label = { Text("કાર્ડ્સ") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = pyqTargetText, onValueChange = { pyqTargetText = it }, label = { Text("PYQs") }, modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        onUpdateTargets(
+                            studyTargetText.toIntOrNull() ?: 240,
+                            flashTargetText.toIntOrNull() ?: 25,
+                            pyqTargetText.toIntOrNull() ?: 20
+                        )
+                    }, modifier = Modifier.fillMaxWidth()) { Text("ટાર્ગેટ સાચવો") }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = intervalsText,
+                        onValueChange = { intervalsText = it },
+                        label = { Text("સ્પેસ્ડ રિપીટિશન / રિવિઝન દિવસો (અલ્પવિરામથી)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { onUpdateIntervals(intervalsText) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("રિવિઝન અંતરાલ અપડેટ કરો")
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("લોકલ રિમાઇન્ડર નોટિફિકેશન", style = MaterialTheme.typography.titleSmall)
+                            Text("દૈનિક રિવિઝન અને બાકી ફ્લેશકાર્ડ્સ માટે", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
+                        Switch(
+                            checked = state.preferences.notificationsEnabled,
+                            onCheckedChange = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onUpdateNotifications(enable, state.preferences.dailyReminderHour, state.preferences.dailyReminderMinute)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("ડેશબોર્ડ કસ્ટમાઇઝેશન અને Fatal5 માપદંડ", style = MaterialTheme.typography.titleMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("મોટિવેશનલ ક્વોટ કાર્ડ")
+                        Switch(
+                            checked = state.preferences.showQuoteCard,
+                            onCheckedChange = { onUpdateDashboardVisibility(it, state.preferences.showCountdownCard, state.preferences.showQuickAccessSection) }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("લક્ષ્ય પરીક્ષા કાઉન્ટડાઉન")
+                        Switch(
+                            checked = state.preferences.showCountdownCard,
+                            onCheckedChange = { onUpdateDashboardVisibility(state.preferences.showQuoteCard, it, state.preferences.showQuickAccessSection) }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("ઝડપી ઍક્સેસ ટાઇલ્સ")
+                        Switch(
+                            checked = state.preferences.showQuickAccessSection,
+                            onCheckedChange = { onUpdateDashboardVisibility(state.preferences.showQuoteCard, state.preferences.showCountdownCard, it) }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = fatal5Text,
+                        onValueChange = { fatal5Text = it },
+                        label = { Text("મેઇન્સ Fatal5 માપદંડ (અલ્પવિરામથી)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { onUpdateFatal5(fatal5Text) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Fatal5 માપદંડ સાચવો")
+                    }
+                }
+            }
+
+            item {
+                DarkCard(elevated = true) {
+                    Text("ડેટા બેકઅપ & રીસ્ટોર (JSON Support)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "તમારા બધા વિષયો, માઇક્રોથીમ્સ, PYQs, લિંક્સ, ફ્લેશકાર્ડ્સ, પ્લાનર અને મેઇન્સ જવાબો સુરક્ષિત JSON તરીકે સેવ/રીસ્ટોર કરો.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val json = onExportJsonString()
+                                    clipboard.setText(AnnotatedString(json))
+                                }
+                            },
+                            modifier = Modifier.weight(1f).testTag("copy_backup_json_btn")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("કોપી JSON")
+                        }
+                        Button(
+                            onClick = { createBackupDoc.launch("my_upsc_journey_backup_${DateTimeUtils.todayIso()}.json") },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Black)
+                            Spacer(Modifier.width(4.dp))
+                            Text("JSON સેવ કરો", color = Color.Black)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { openRestoreDoc.launch(arrayOf("application/json", "text/plain")) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("JSON ફાઇલ")
+                        }
+                        OutlinedButton(
+                            onClick = { showPasteRestoreDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("પેસ્ટથી રીસ્ટોર")
+                        }
+                    }
+                }
+            }
+
+            item {
+                DarkCard(accentBorder = ext.coral.copy(alpha = 0.5f)) {
+                    Text("એપ Reset અને Data Management", style = MaterialTheme.typography.titleMedium, color = ext.coral)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onResetDaily, modifier = Modifier.fillMaxWidth()) {
+                        Text("1. આજના દિવસની પ્રગતિ રીસેટ કરો")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = onResetPlans, modifier = Modifier.fillMaxWidth()) {
+                        Text("2. અભ્યાસ આયોજન અને રિવિઝન રીસેટ કરો")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = { showFactoryResetConfirm = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.coral),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DeleteForever, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("3. સંપૂર્ણ એપ Reset કરો (Factory Reset)")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPasteRestoreDialog) {
+        var jsonInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPasteRestoreDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("JSON પેસ્ટ કરીને રીસ્ટોર કરો") },
+            text = {
+                OutlinedTextField(value = jsonInput, onValueChange = { jsonInput = it }, label = { Text("બેકઅપ JSON") }, minLines = 5)
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onRestoreFromJson(jsonInput)
+                    showPasteRestoreDialog = false
+                }) { Text("રીસ્ટોર કરો") }
+            },
+            dismissButton = { TextButton(onClick = { showPasteRestoreDialog = false }) { Text("રદ કરો") } }
+        )
+    }
+
+    if (showFactoryResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showFactoryResetConfirm = false },
+            containerColor = ext.cardElevated,
+            title = { Text("સંપૂર્ણ એપ રીસેટ?") },
+            text = { Text("આનાથી તમારો વ્યક્તિગત અભ્યાસ ડેટા ભૂંસાઈ જશે અને મૂળ 12 વિષયો / 225 માઇક્રોથીમ્સ પુનઃસ્થાપિત થશે. પહેલા JSON બેકઅપ લેવાની સલાહ છે.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onFactoryReset()
+                        showFactoryResetConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ext.coral)
+                ) { Text("હા, રીસેટ કરો") }
+            },
+            dismissButton = { TextButton(onClick = { showFactoryResetConfirm = false }) { Text("રદ કરો") } }
+        )
+    }
+}
+
+@Composable
+fun MoreHubScreen(
+    onNavigateRoute: (String) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    val itemsList = listOf(
+        Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
+        Triple("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner" to Icons.Default.CalendarMonth),
+        Triple("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions" to Icons.Default.Schedule),
+        Triple("મેઇન્સ જવાબ લેખન", "GS 1–4, Essay, Optional & Fatal5", "mains" to Icons.Default.Book),
+        Triple("કરંટ અફેર્સ", "ઓફલાઇન નોંધ, સ્રોત & માઇક્રોથીમ લિંક", "current_affairs" to Icons.Default.Newspaper),
+        Triple("માય સ્ટડી લાઇબ્રેરી", "NCERT, Standard Books, PDF & Notes", "library" to Icons.Default.Folder),
+        Triple("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet" to Icons.Default.GridView),
+        Triple("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq" to Icons.Default.Link),
+        Triple("બધી 225 માઇક્રોથીમ્સ", "Civilsdaily 2008–26 સંપૂર્ણ સૂચિ", "microthemes" to Icons.Default.School),
+        Triple("સેટિંગ્સ & બેકઅપ", "થીમ, ટાર્ગેટ, નોટિફિકેશન, JSON બેકઅપ", "settings" to Icons.Default.Settings)
+    )
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text("બધા UPSC મોડ્યુલ્સ (સફર & સાધનો)", style = MaterialTheme.typography.headlineSmall)
+        }
+        items(itemsList) { (title, sub, routePair) ->
+            DarkCard(
+                onClick = { onNavigateRoute(routePair.first) },
+                modifier = Modifier.testTag("more_item_${routePair.first}")
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(routePair.second, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                    }
+                }
+            }
+        }
+    }
+}

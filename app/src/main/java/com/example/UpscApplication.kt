@@ -1,0 +1,33 @@
+package com.example
+
+import android.app.Application
+import com.example.data.db.UpscDatabase
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.AppRepository
+import com.example.worker.RevisionNotificationScheduler
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class UpscApplication : Application() {
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val database: UpscDatabase by lazy { UpscDatabase.getInstance(this) }
+    val preferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepository(this) }
+    val repository: AppRepository by lazy { AppRepository(this, database, preferencesRepository) }
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { PDFBoxResourceLoader.init(applicationContext) }
+        applicationScope.launch {
+            repository.ensureInitialSeedData()
+            repository.rolloverMissedRevisions()
+        }
+        runCatching {
+            RevisionNotificationScheduler.createNotificationChannel(this)
+            RevisionNotificationScheduler.scheduleDailyCheck(this)
+        }
+    }
+}

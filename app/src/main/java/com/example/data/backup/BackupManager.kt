@@ -1,0 +1,66 @@
+package com.example.data.backup
+
+import com.example.data.db.CurrentAffairsEntity
+import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.FlashcardDeckEntity
+import com.example.data.db.FlashcardEntity
+import com.example.data.db.FlashcardReviewHistoryEntity
+import com.example.data.db.LibraryFileEntity
+import com.example.data.db.LibraryFolderEntity
+import com.example.data.db.MainsAnswerEntity
+import com.example.data.db.MicrothemeEntity
+import com.example.data.db.OmrSheetEntity
+import com.example.data.db.PracticeSessionEntity
+import com.example.data.db.PyqImportReportEntity
+import com.example.data.db.PyqLinkEntity
+import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.QuestionMicrothemeCrossRef
+import com.example.data.db.StudyTaskEntity
+import com.example.data.db.StudyTimeLogEntity
+import com.example.data.db.SubjectEntity
+import com.example.data.db.SubtopicEntity
+import com.example.data.db.TargetExamEntity
+import com.example.data.db.TopicEntity
+import com.example.data.db.UserQuestionResponseEntity
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class UpscFullBackup(
+    val backupVersion: Int = 1,
+    val exportedAt: Long = System.currentTimeMillis(),
+    val subjects: List<SubjectEntity> = emptyList(),
+    val topics: List<TopicEntity> = emptyList(),
+    val subtopics: List<SubtopicEntity> = emptyList(),
+    val microthemes: List<MicrothemeEntity> = emptyList(),
+    val pyqQuestions: List<PyqQuestionEntity> = emptyList(),
+    val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
+    val pyqLinks: List<PyqLinkEntity> = emptyList(),
+    val flashcardDecks: List<FlashcardDeckEntity> = emptyList(),
+    val flashcards: List<FlashcardEntity> = emptyList(),
+    val flashcardReviewHistory: List<FlashcardReviewHistoryEntity> = emptyList(),
+    val studyTasks: List<StudyTaskEntity> = emptyList(),
+    val targetExams: List<TargetExamEntity> = emptyList(),
+    val practiceSessions: List<PracticeSessionEntity> = emptyList(),
+    val userResponses: List<UserQuestionResponseEntity> = emptyList(),
+    val mainsAnswers: List<MainsAnswerEntity> = emptyList(),
+    val currentAffairs: List<CurrentAffairsEntity> = emptyList(),
+    val libraryFolders: List<LibraryFolderEntity> = emptyList(),
+    val libraryFiles: List<LibraryFileEntity> = emptyList(),
+    val studyTimeLogs: List<StudyTimeLogEntity> = emptyList(),
+    val pyqImportReports: List<PyqImportReportEntity> = emptyList(),
+    val dashboardTiles: List<DashboardTileConfigEntity> = emptyList(),
+    val omrSheets: List<OmrSheetEntity> = emptyList()
+)
+
+object BackupJsonCodec {
+    val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun encode(backup: UpscFullBackup): String = json.encodeToString(UpscFullBackup.serializer(), backup)
+
+    fun decode(rawJson: String): UpscFullBackup = json.decodeFromString(UpscFullBackup.serializer(), rawJson)
+}

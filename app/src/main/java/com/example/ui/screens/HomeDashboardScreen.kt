@@ -1,0 +1,1035 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.StudyTaskEntity
+import com.example.data.db.TargetExamEntity
+import com.example.data.seed.MicrothemeSeedData
+import com.example.ui.components.CircularProgressRing
+import com.example.ui.components.DarkCard
+import com.example.ui.components.DateTimeUtils
+import com.example.ui.components.FilterPill
+import com.example.ui.components.GradientHeroCard
+import com.example.ui.components.StatBadgePill
+import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.HomeSyllabusUiState
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HomeDashboardScreen(
+    state: HomeSyllabusUiState,
+    onNavigateRoute: (String) -> Unit,
+    onUpdateUserName: (String) -> Unit,
+    onNextQuote: () -> Unit,
+    onSaveExam: (String, String, String) -> Unit,
+    onDeleteExam: (TargetExamEntity) -> Unit,
+    onToggleTask: (StudyTaskEntity) -> Unit,
+    onAddQuickTask: (String, String, Int, Int, Long?, Boolean, Boolean) -> Unit,
+    onLogStudyTime: (Int, Long?, String) -> Unit,
+    onMoveTile: (DashboardTileConfigEntity, Int) -> Unit,
+    onRenameTile: (DashboardTileConfigEntity, String, String) -> Unit,
+    onDeleteOrHideTile: (DashboardTileConfigEntity) -> Unit,
+    onAddCustomTile: (String, String, String) -> Unit,
+    onRestoreTiles: () -> Unit
+) {
+    val ext = LocalUpscColors.current
+    val today = remember { DateTimeUtils.todayIso() }
+    val epochDay = remember { DateTimeUtils.currentEpochDay() }
+
+    var taskFilter by remember { mutableStateOf("TODAY") } // TODAY, PENDING, UPCOMING, IMPORTANT
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var showAddExamDialog by remember { mutableStateOf(false) }
+    var showQuickTaskDialog by remember { mutableStateOf(false) }
+    var showLogTimeDialog by remember { mutableStateOf(false) }
+    var selectedTileForAction by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
+    var showRenameTileDialog by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
+    var showAddTileDialog by remember { mutableStateOf(false) }
+
+    val todayTasks = state.tasks.filter { it.dateIso == today }
+    val completedToday = todayTasks.count { it.isCompleted }
+    val pendingAll = state.tasks.filter { !it.isCompleted }
+    val todayRevisions = todayTasks.filter { it.isRevision }
+    val upcomingRevisions = state.tasks.filter { it.isRevision && !it.isCompleted && it.dateIso > today }
+    val dueFlashcards = state.flashcards.count { it.nextReviewEpochDay <= epochDay }
+    val todayMinutes = state.studyTimeLogs.filter { it.dateIso == today }.sumOf { it.durationMinutes }
+    val targetMinutes = state.preferences.dailyStudyTargetMinutes.coerceAtLeast(1)
+
+    val dailyProgress = remember(todayTasks, todayMinutes, targetMinutes) {
+        val taskRatio = if (todayTasks.isNotEmpty()) completedToday.toFloat() / todayTasks.size else 0f
+        val timeRatio = (todayMinutes.toFloat() / targetMinutes).coerceIn(0f, 1f)
+        if (todayTasks.isNotEmpty()) (taskRatio * 0.6f + timeRatio * 0.4f).coerceIn(0f, 1f) else timeRatio
+    }
+
+    val filteredTasks = remember(state.tasks, taskFilter, today) {
+        when (taskFilter) {
+            "TODAY" -> state.tasks.filter { it.dateIso == today }
+            "PENDING" -> state.tasks.filter { !it.isCompleted }
+            "UPCOMING" -> state.tasks.filter { it.dateIso > today }
+            "IMPORTANT" -> state.tasks.filter { it.priority == "IMPORTANT" && !it.isCompleted }
+            else -> todayTasks
+        }
+    }
+
+    val quote = MicrothemeSeedData.motivationalQuotes.getOrElse(
+        state.preferences.currentQuoteIndex % MicrothemeSeedData.motivationalQuotes.size
+    ) { MicrothemeSeedData.motivationalQuotes.first() }
+
+    val visibleTiles = state.dashboardTiles.filter { it.isVisible }.sortedBy { it.sortOrder }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Abhyas Sathi Top Greeting Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = state.preferences.userName.firstOrNull()?.uppercase() ?: "U",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = DateTimeUtils.gujaratiGreeting(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = state.preferences.userName,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(
+                                onClick = { showEditNameDialog = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "નામ બદલો",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatBadgePill(
+                        icon = Icons.Default.LocalFireDepartment,
+                        text = "${state.preferences.studyStreakDays}",
+                        tint = ext.gold
+                    )
+                    StatBadgePill(
+                        icon = Icons.Default.Timer,
+                        text = "${todayMinutes}m",
+                        tint = ext.cyan,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .combinedClickable(onClick = { showLogTimeDialog = true })
+                    )
+                }
+            }
+        }
+
+        // 2. Hero Motivational & Daily Target Card
+        if (state.preferences.showQuoteCard) {
+            item {
+                GradientHeroCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = DateTimeUtils.gujaratiDateBanner(today),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = ext.gold,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "સપના સાકાર કરો",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "“${quote.first}”",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = quote.second,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressRing(
+                                progress = dailyProgress,
+                                centerLabel = "${(dailyProgress * 100).toInt()}%",
+                                subLabel = "Today",
+                                size = 78.dp,
+                                ringColor = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .combinedClickable(onClick = onNextQuote),
+                                shape = RoundedCornerShape(50),
+                                color = ext.cardSurface,
+                                border = BorderStroke(1.dp, ext.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = "નવો વિચાર",
+                                        tint = ext.cyan,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "દૈનિક લક્ષ્ય: $todayMinutes / $targetMinutes મિનિટ",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { showLogTimeDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("સમય ઉમેરો")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Target Exam Countdown Section
+        if (state.preferences.showCountdownCard) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Flag, contentDescription = null, tint = ext.coral, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "લક્ષ્ય પરીક્ષાઓ કાઉન્ટડાઉન",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        TextButton(
+                            onClick = { showAddExamDialog = true },
+                            modifier = Modifier.testTag("add_exam_button")
+                        ) {
+                            Text("+ નવી પરીક્ષા", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    if (state.targetExams.isEmpty()) {
+                        DarkCard(onClick = { showAddExamDialog = true }) {
+                            Text(
+                                text = "હજુ કોઈ લક્ષ્ય પરીક્ષા ઉમેરેલી નથી. '+ નવી પરીક્ષા' પર ક્લિક કરીને ઉમેરો.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            state.targetExams.forEach { exam ->
+                                val daysLeft = DateTimeUtils.daysUntil(exam.examDateIso)
+                                DarkCard(
+                                    modifier = Modifier.width(220.dp),
+                                    elevated = true
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = exam.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { onDeleteExam(exam) },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "કાઢી નાખો", tint = ext.coral, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Text(
+                                        text = if (daysLeft != null && daysLeft >= 0) "$daysLeft દિવસ બાકી" else exam.examDateIso,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = ext.gold
+                                    )
+                                    Text(
+                                        text = exam.examDateIso,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Today's Summary Metrics Strip (Flashcard Due, PYQ Progress, Revisions, Microthemes)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricMiniCard(
+                    modifier = Modifier.weight(1f),
+                    title = "બાકી ફ્લેશકાર્ડ્સ",
+                    value = "$dueFlashcards",
+                    subtitle = "કુલ ${state.flashcards.size}",
+                    accent = MaterialTheme.colorScheme.primary,
+                    icon = Icons.Default.Style,
+                    onClick = { onNavigateRoute("flashcards") }
+                )
+                MetricMiniCard(
+                    modifier = Modifier.weight(1f),
+                    title = "PYQ પ્રશ્નો",
+                    value = "${state.pyqQuestions.size}",
+                    subtitle = "${state.practiceSessions.size} પ્રેક્ટિસ સેશન",
+                    accent = ext.gold,
+                    icon = Icons.Default.Quiz,
+                    onClick = { onNavigateRoute("pyq_bank") }
+                )
+            }
+        }
+
+        item {
+            val masteredMicrothemes = state.microthemes.count { it.isMastered }
+            val completedTopics = state.topics.count { it.isCompleted }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricMiniCard(
+                    modifier = Modifier.weight(1f),
+                    title = "આજના રિવિઝન",
+                    value = "${todayRevisions.count { it.isCompleted }}/${todayRevisions.size}",
+                    subtitle = "${upcomingRevisions.size} આગામી",
+                    accent = ext.emerald,
+                    icon = Icons.Default.Schedule,
+                    onClick = { onNavigateRoute("revisions") }
+                )
+                MetricMiniCard(
+                    modifier = Modifier.weight(1f),
+                    title = "માઇક્રોથીમ્સ",
+                    value = "$masteredMicrothemes/${state.microthemes.size}",
+                    subtitle = "$completedTopics/${state.topics.size} ટોપિક્સ",
+                    accent = ext.cyan,
+                    icon = Icons.Default.School,
+                    onClick = { onNavigateRoute("microthemes") }
+                )
+            }
+        }
+
+        // 5. Today's Tasks & Revisions Section
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "આજના કાર્યો (Tasks & Revisions)",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "$completedToday of ${todayTasks.size} પૂર્ણ (આજે) • ${pendingAll.size} બાકી",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(onClick = { showQuickTaskDialog = true })
+                                .testTag("quick_add_task_button"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Add, contentDescription = "નવું કાર્ય", tint = MaterialTheme.colorScheme.onPrimary)
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill("આજ (${todayTasks.size})", taskFilter == "TODAY", { taskFilter = "TODAY" })
+                    FilterPill("બાકી (${pendingAll.size})", taskFilter == "PENDING", { taskFilter = "PENDING" })
+                    FilterPill("આગામી", taskFilter == "UPCOMING", { taskFilter = "UPCOMING" })
+                    FilterPill("મહત્વપૂર્ણ", taskFilter == "IMPORTANT", { taskFilter = "IMPORTANT" })
+                }
+
+                if (filteredTasks.isEmpty()) {
+                    DarkCard(onClick = { showQuickTaskDialog = true }) {
+                        Text(
+                            text = "આ શ્રેણીમાં કોઈ કાર્ય નથી. '+' દબાવી નવું કાર્ય કે રિવિઝન ઉમેરો.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        items(filteredTasks.take(5), key = { it.id }) { task ->
+            DarkCard(onClick = { onToggleTask(task) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = "પૂર્ણ સ્થિતિ",
+                            tint = if (task.isCompleted) ext.emerald else MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = task.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${task.dateIso} • ${DateTimeUtils.formatMinutes12Hour(task.startTimeMinutes)} (${task.durationMinutes}m)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (task.isRevision) ext.cyan else ext.textMuted
+                            )
+                        }
+                    }
+                    if (task.priority == "IMPORTANT") {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ext.coral.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "મહત્વપૂર્ણ",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.coral
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Subject-wise Progress Snapshot
+        item {
+            DarkCard(onClick = { onNavigateRoute("syllabus") }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("વિષયવાર પ્રગતિ (12 વિષયો • 225 માઇક્રોથીમ્સ)", style = MaterialTheme.typography.titleSmall)
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                state.subjects.take(4).forEach { subject ->
+                    val micros = state.microthemes.filter { it.subjectId == subject.id }
+                    val mastered = micros.count { it.isMastered }
+                    val ratio = if (micros.isNotEmpty()) mastered.toFloat() / micros.size else 0f
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(subject.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("$mastered/${micros.size}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = DateTimeUtils.parseColorHex(subject.colorHex),
+                            trackColor = ext.cardBorder.copy(alpha = 0.45f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 7. Customizable Quick Access Tiles (Long-press to move, edit, rename, delete)
+        if (state.preferences.showQuickAccessSection) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("ઝડપી ઍક્સેસ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "બદલવા, ખસેડવા કે દૂર કરવા ટાઇલ પર લાંબો સમય દબાવો (Long-press)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    Row {
+                        IconButton(onClick = { showAddTileDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = onRestoreTiles) {
+                            Icon(Icons.Default.Tune, contentDescription = "ટાઇલ્સ રીસેટ કરો", tint = ext.textMuted)
+                        }
+                    }
+                }
+            }
+
+            val rows = visibleTiles.chunked(2)
+            items(rows) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { tile ->
+                        val accent = DateTimeUtils.parseColorHex(tile.accentColorHex, MaterialTheme.colorScheme.primary)
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .combinedClickable(
+                                    onClick = { onNavigateRoute(tile.routeKey) },
+                                    onLongClick = { selectedTileForAction = tile }
+                                )
+                                .testTag("dashboard_tile_${tile.tileKey}"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = ext.cardSurface,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(accent.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = tileIconForRoute(tile.routeKey),
+                                        contentDescription = tile.title,
+                                        tint = accent
+                                    )
+                                }
+                                Text(
+                                    text = tile.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tile.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 8. Recent Practice & Activity Summary
+        if (state.practiceSessions.isNotEmpty()) {
+            item {
+                val latest = state.practiceSessions.first()
+                DarkCard(onClick = { onNavigateRoute("analytics") }) {
+                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${latest.title} • ${latest.correctCount}/${latest.totalQuestions} સાચા (${"%.1f".format(latest.accuracyPercent)}%)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.emerald
+                    )
+                }
+            }
+        }
+    }
+
+    // Dialogs
+    if (showEditNameDialog) {
+        var nameInput by remember { mutableStateOf(state.preferences.userName) }
+        AlertDialog(
+            onDismissRequest = { showEditNameDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("પ્રોફાઇલ નામ બદલો") },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text("તમારું નામ") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateUserName(nameInput)
+                    showEditNameDialog = false
+                }) { Text("સાચવો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditNameDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    if (showAddExamDialog) {
+        var examName by remember { mutableStateOf("UPSC Prelims 2027") }
+        var examDate by remember { mutableStateOf("2027-05-23") }
+        var examNotes by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddExamDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("નવી લક્ષ્ય પરીક્ષા ઉમેરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = examName, onValueChange = { examName = it }, label = { Text("પરીક્ષાનું નામ") })
+                    OutlinedTextField(value = examDate, onValueChange = { examDate = it }, label = { Text("તારીખ (YYYY-MM-DD)") })
+                    OutlinedTextField(value = examNotes, onValueChange = { examNotes = it }, label = { Text("નોંધ (વૈકલ્પિક)") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSaveExam(examName, examDate, examNotes)
+                    showAddExamDialog = false
+                }) { Text("ઉમેરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddExamDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    if (showQuickTaskDialog) {
+        var title by remember { mutableStateOf("") }
+        var hour by remember { mutableIntStateOf(9) }
+        var duration by remember { mutableIntStateOf(60) }
+        var important by remember { mutableStateOf(false) }
+        var scheduleRevisions by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { showQuickTaskDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("આજનું નવું કાર્ય / ટોપિક") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("કાર્ય કે ટોપિકનું નામ") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = hour.toString(),
+                            onValueChange = { hour = it.toIntOrNull()?.coerceIn(0, 23) ?: hour },
+                            label = { Text("કલાક (0-23)") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = duration.toString(),
+                            onValueChange = { duration = it.toIntOrNull()?.coerceIn(10, 480) ?: duration },
+                            label = { Text("મિનિટ") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = important, onCheckedChange = { important = it })
+                        Text("મહત્વપૂર્ણ")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = scheduleRevisions, onCheckedChange = { scheduleRevisions = it })
+                        Text("આપોઆપ +1,3,7,15,30 રિવિઝન ઉમેરો")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onAddQuickTask(title, today, hour * 60, duration, null, important, scheduleRevisions)
+                    showQuickTaskDialog = false
+                }) { Text("ઉમેરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickTaskDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    if (showLogTimeDialog) {
+        var minsText by remember { mutableStateOf("45") }
+        AlertDialog(
+            onDismissRequest = { showLogTimeDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("અભ્યાસ સમય ઉમેરો") },
+            text = {
+                OutlinedTextField(
+                    value = minsText,
+                    onValueChange = { minsText = it },
+                    label = { Text("મિનિટ (દા.ત. 45)") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val m = minsText.toIntOrNull() ?: 0
+                    if (m > 0) onLogStudyTime(m, null, today)
+                    showLogTimeDialog = false
+                }) { Text("નોંધો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogTimeDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    selectedTileForAction?.let { tile ->
+        AlertDialog(
+            onDismissRequest = { selectedTileForAction = null },
+            containerColor = ext.cardElevated,
+            title = { Text(tile.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onMoveTile(tile, -1)
+                            selectedTileForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ઉપર ખસેડો (Move Up)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onMoveTile(tile, 1)
+                            selectedTileForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ArrowDownward, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("નીચે ખસેડો (Move Down)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showRenameTileDialog = tile
+                            selectedTileForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("નામ / વિગત બદલો (Rename / Edit)")
+                    }
+                    Button(
+                        onClick = {
+                            onDeleteOrHideTile(tile)
+                            selectedTileForAction = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.coral),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (tile.isCustom) "કાઢી નાખો (Delete)" else "ડેશબોર્ડથી છુપાવો")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTileForAction = null }) { Text("બંધ કરો") }
+            }
+        )
+    }
+
+    showRenameTileDialog?.let { tile ->
+        var title by remember { mutableStateOf(tile.title) }
+        var sub by remember { mutableStateOf(tile.subtitle) }
+        AlertDialog(
+            onDismissRequest = { showRenameTileDialog = null },
+            containerColor = ext.cardElevated,
+            title = { Text("ટાઇલ સંપાદિત કરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("શીર્ષક") })
+                    OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("પેટા-શીર્ષક") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onRenameTile(tile, title, sub)
+                    showRenameTileDialog = null
+                }) { Text("સાચવો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameTileDialog = null }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    if (showAddTileDialog) {
+        var title by remember { mutableStateOf("") }
+        var sub by remember { mutableStateOf("") }
+        var route by remember { mutableStateOf("library") }
+        AlertDialog(
+            onDismissRequest = { showAddTileDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("નવો ડેશબોર્ડ શોર્ટકટ / ફોલ્ડર") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("નામ") })
+                    OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("વિગત") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ").forEach { (r, label) ->
+                            FilterPill(label, route == r, { route = r })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onAddCustomTile(title, sub, route)
+                    showAddTileDialog = false
+                }) { Text("ઉમેરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddTileDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MetricMiniCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalUpscColors.current
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .combinedClickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = ext.cardSurface,
+        border = BorderStroke(1.dp, ext.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
+            }
+        }
+    }
+}
+
+private fun tileIconForRoute(route: String): ImageVector = when (route) {
+    "microthemes" -> Icons.Default.School
+    "flashcards" -> Icons.Default.Style
+    "pyq_bank" -> Icons.Default.Quiz
+    "planner" -> Icons.Default.CalendarMonth
+    "mcq_test" -> Icons.Default.EditNote
+    "omr_sheet" -> Icons.Default.GridView
+    "linked_pyq" -> Icons.Default.Link
+    "mains" -> Icons.Default.Book
+    "library" -> Icons.Default.Folder
+    "current_affairs" -> Icons.Default.Newspaper
+    "analytics" -> Icons.Default.Analytics
+    else -> Icons.Default.Folder
+}
