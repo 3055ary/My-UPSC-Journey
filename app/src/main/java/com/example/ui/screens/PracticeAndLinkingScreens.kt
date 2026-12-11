@@ -1,0 +1,883 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.db.PyqLinkEntity
+import com.example.data.db.PyqQuestionEntity
+import com.example.ui.components.CircularProgressRing
+import com.example.ui.components.DarkCard
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FilterPill
+import com.example.ui.components.UpscTopBar
+import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.PyqModuleUiState
+
+@Composable
+fun PyqPracticeScreen(
+    initialSubjectId: Long,
+    initialMicrothemeId: Long,
+    initialYear: Int,
+    initialFilterMode: String,
+    initialPracticeTab: String = "MIX",
+    state: PyqModuleUiState,
+    onBack: () -> Unit,
+    onSubmitSession: (
+        title: String,
+        mode: String,
+        subjectId: Long?,
+        microthemeId: Long?,
+        year: Int?,
+        questions: List<PyqQuestionEntity>,
+        selectedOptions: Map<Long, String>,
+        markedForReview: Set<Long>,
+        durationSeconds: Long,
+        startedAt: Long
+    ) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    val hasExplicitPreFilter = initialSubjectId != -1L ||
+        initialMicrothemeId != -1L ||
+        initialYear != -1 ||
+        initialFilterMode != "ALL"
+
+    val qMicroMap = remember(state.questionMicrothemeLinks) {
+        state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
+    }
+    val availableYears = remember(state.questions) {
+        state.questions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
+    }
+    val subjectQuestionCounts = remember(state.questions) {
+        state.questions.groupBy { it.subjectId }.mapValues { it.value.size }
+    }
+
+    var phase by remember { mutableStateOf(if (hasExplicitPreFilter) "PRACTICE" else "SETUP") }
+    var practiceTab by remember(initialPracticeTab) {
+        mutableStateOf(
+            when {
+                initialYear != -1 -> "YEAR"
+                initialSubjectId != -1L -> "SUBJECT"
+                else -> initialPracticeTab
+            }
+        )
+    }
+    var selectedSubjectId by remember(initialSubjectId) { mutableLongStateOf(initialSubjectId) }
+    var selectedMicrothemeId by remember(initialMicrothemeId) { mutableLongStateOf(initialMicrothemeId) }
+    var selectedYear by remember(initialYear) { mutableIntStateOf(initialYear) }
+    var statusFilter by remember(initialFilterMode) { mutableStateOf(initialFilterMode) }
+    var questionCountLimit by remember { mutableIntStateOf(-1) } // -1 = All
+    var shuffleQuestions by remember { mutableStateOf(true) }
+    var instantCheckEnabled by remember { mutableStateOf(true) }
+
+    val candidatePool = remember(
+        state.questions,
+        practiceTab,
+        selectedSubjectId,
+        selectedMicrothemeId,
+        selectedYear,
+        statusFilter,
+        state.latestAttemptMap,
+        qMicroMap
+    ) {
+        state.questions.filter { q ->
+            val mSubj = when (practiceTab) {
+                "SUBJECT" -> selectedSubjectId == -1L || q.subjectId == selectedSubjectId
+                else -> initialSubjectId == -1L || q.subjectId == initialSubjectId
+            }
+            val mMicro = selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
+            val mYear = when (practiceTab) {
+                "YEAR" -> selectedYear == -1 || q.examYear == selectedYear
+                else -> initialYear == -1 || q.examYear == initialYear
+            }
+            val attempt = state.latestAttemptMap[q.id]
+            val mMode = when (statusFilter) {
+                "UNATTEMPTED" -> attempt == null
+                "INCORRECT" -> attempt?.isCorrect == false
+                "BOOKMARKED" -> q.isBookmarked
+                "NEEDS_REVIEW" -> q.needsReview
+                else -> true
+            }
+            mSubj && mMicro && mYear && mMode
+        }
+    }
+
+    var activeQuestions by remember(state.questions, hasExplicitPreFilter) {
+        mutableStateOf(if (hasExplicitPreFilter) candidatePool else emptyList())
+    }
+    var currentIndex by remember { mutableIntStateOf(0) }
+    val selectedOptions = remember { mutableStateMapOf<Long, String>() }
+    var markedForReview by remember { mutableStateOf(setOf<Long>()) }
+    var revealedQuestions by remember { mutableStateOf(setOf<Long>()) }
+    var showPaletteDialog by remember { mutableStateOf(false) }
+    var startedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
+
+    fun buildSessionTitle(): String {
+        return when (practiceTab) {
+            "YEAR" -> if (selectedYear != -1) "UPSC $selectedYear વર્ષવાર પ્રેક્ટિસ" else "બધા વર્ષ PYQ પ્રેક્ટિસ"
+            "SUBJECT" -> {
+                val sName = subjectMap[selectedSubjectId]?.name ?: "બધા વિષયો"
+                "$sName વિષયવાર પ્રેક્ટિસ"
+            }
+            else -> "બધા મિક્સ PYQ પ્રેક્ટિસ"
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            UpscTopBar(
+                title = when (phase) {
+                    "SETUP" -> "PYQ પ્રેક્ટિસ સેટઅપ"
+                    "PRACTICE" -> "PYQ પ્રેક્ટિસ (${activeQuestions.size})"
+                    else -> "પ્રેક્ટિસ પરિણામ"
+                },
+                subtitle = when (phase) {
+                    "SETUP" -> "વર્ષ મુજબ, વિષય મુજબ અથવા બધા મિક્સ પસંદ કરો"
+                    "PRACTICE" -> if (activeQuestions.isNotEmpty()) "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size}" else "0 પ્રશ્નો"
+                    else -> buildSessionTitle()
+                },
+                onBack = onBack,
+                actions = {
+                    if (phase == "PRACTICE") {
+                        IconButton(onClick = { phase = "SETUP" }) {
+                            Icon(Icons.Default.Tune, contentDescription = "મોડ બદલો", tint = ext.cyan)
+                        }
+                        if (activeQuestions.isNotEmpty()) {
+                            TextButton(onClick = { showPaletteDialog = true }) { Text("પેલેટ") }
+                        }
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        when (phase) {
+            "SETUP" -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding).testTag("practice_setup_list"),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        DarkCard(elevated = true) {
+                            Text("1. પ્રેક્ટિસ / ટેસ્ટ મોડ પસંદ કરો", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterPill(
+                                    label = "બધા મિક્સ (${state.questions.size})",
+                                    selected = practiceTab == "MIX",
+                                    onClick = {
+                                        practiceTab = "MIX"
+                                        selectedSubjectId = -1L
+                                        selectedMicrothemeId = -1L
+                                        selectedYear = -1
+                                    },
+                                    modifier = Modifier.testTag("practice_mode_mix")
+                                )
+                                FilterPill(
+                                    label = "વર્ષ મુજબ (Year-wise)",
+                                    selected = practiceTab == "YEAR",
+                                    onClick = {
+                                        practiceTab = "YEAR"
+                                        selectedSubjectId = -1L
+                                        selectedMicrothemeId = -1L
+                                        if (selectedYear == -1 && availableYears.isNotEmpty()) {
+                                            selectedYear = availableYears.first()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("practice_mode_year")
+                                )
+                                FilterPill(
+                                    label = "વિષય મુજબ (Subject-wise)",
+                                    selected = practiceTab == "SUBJECT",
+                                    onClick = {
+                                        practiceTab = "SUBJECT"
+                                        selectedYear = -1
+                                        if (selectedSubjectId == -1L) {
+                                            selectedSubjectId = state.subjects.firstOrNull { (subjectQuestionCounts[it.id] ?: 0) > 0 }?.id ?: -1L
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("practice_mode_subject")
+                                )
+                            }
+                        }
+                    }
+
+                    if (practiceTab == "YEAR") {
+                        item {
+                            DarkCard {
+                                Text("પરીક્ષા વર્ષ પસંદ કરો:", style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.height(8.dp))
+                                if (availableYears.isEmpty()) {
+                                    Text("હજુ કોઈ વર્ષવાર PYQ ઉપલબ્ધ નથી.", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                } else {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterPill("બધા વર્ષ (${state.questions.size})", selectedYear == -1, { selectedYear = -1 })
+                                        availableYears.forEach { yr ->
+                                            val yrCount = state.questions.count { it.examYear == yr }
+                                            FilterPill("UPSC $yr ($yrCount)", selectedYear == yr, { selectedYear = yr })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (practiceTab == "SUBJECT") {
+                        item {
+                            DarkCard {
+                                Text("વિષય પસંદ કરો:", style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterPill("બધા વિષયો (${state.questions.size})", selectedSubjectId == -1L, {
+                                        selectedSubjectId = -1L
+                                        selectedMicrothemeId = -1L
+                                    })
+                                    state.subjects.forEach { subj ->
+                                        val count = subjectQuestionCounts[subj.id] ?: 0
+                                        if (count > 0) {
+                                            FilterPill("${subj.name} ($count)", selectedSubjectId == subj.id, {
+                                                selectedSubjectId = subj.id
+                                                selectedMicrothemeId = -1L
+                                            })
+                                        }
+                                    }
+                                }
+                                if (selectedSubjectId != -1L) {
+                                    val subjMicros = state.microthemes.filter { m ->
+                                        m.subjectId == selectedSubjectId &&
+                                            state.questionMicrothemeLinks.any { it.microthemeId == m.id }
+                                    }
+                                    if (subjMicros.isNotEmpty()) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Text("માઇક્રોથીમ ફિલ્ટર (વૈકલ્પિક):", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterPill("બધી", selectedMicrothemeId == -1L, { selectedMicrothemeId = -1L })
+                                            subjMicros.forEach { m ->
+                                                FilterPill(m.name, selectedMicrothemeId == m.id, { selectedMicrothemeId = m.id })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        DarkCard {
+                            Text("2. પ્રશ્નોની સ્થિતિ & સંખ્યા", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "ALL" to "બધા",
+                                    "UNATTEMPTED" to "બાકી",
+                                    "INCORRECT" to "ખોટા",
+                                    "BOOKMARKED" to "બુકમાર્ક"
+                                ).forEach { (key, label) ->
+                                    FilterPill(label, statusFilter == key, { statusFilter = key })
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text("પ્રશ્નોની સંખ્યા (ઉપલબ્ધ: ${candidatePool.size}):", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterPill("બધા (${candidatePool.size})", questionCountLimit == -1, { questionCountLimit = -1 })
+                                listOf(5, 10, 20, 50).forEach { limit ->
+                                    FilterPill("$limit પ્રશ્નો", questionCountLimit == limit, { questionCountLimit = limit })
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("પ્રશ્નો મિક્સ (Shuffle) કરો", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = shuffleQuestions, onCheckedChange = { shuffleQuestions = it })
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("ત્વરિત જવાબ ચકાસણી (Practice Helper)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = instantCheckEnabled, onCheckedChange = { instantCheckEnabled = it })
+                            }
+                        }
+                    }
+
+                    item {
+                        val effectiveCount = if (questionCountLimit <= 0) candidatePool.size else questionCountLimit.coerceAtMost(candidatePool.size)
+                        Button(
+                            onClick = {
+                                val ordered = if (shuffleQuestions) candidatePool.shuffled() else candidatePool
+                                activeQuestions = if (questionCountLimit > 0) ordered.take(questionCountLimit) else ordered
+                                selectedOptions.clear()
+                                markedForReview = emptySet()
+                                revealedQuestions = emptySet()
+                                currentIndex = 0
+                                startedAt = System.currentTimeMillis()
+                                phase = "PRACTICE"
+                            },
+                            enabled = candidatePool.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth().testTag("start_pyq_practice_btn")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("પ્રેક્ટિસ શરૂ કરો ($effectiveCount પ્રશ્નો)")
+                        }
+                    }
+                }
+            }
+            "PRACTICE" -> {
+                if (activeQuestions.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                        EmptyStateCard(
+                            icon = Icons.Default.Quiz,
+                            title = "પ્રેક્ટિસ માટે કોઈ પ્રશ્ન મળ્યો નથી",
+                            subtitle = "પસંદ કરેલ મોડ કે ફિલ્ટર બદલીને ફરી પ્રયાસ કરો.",
+                            actionLabel = "મોડ બદલો",
+                            onAction = { phase = "SETUP" }
+                        )
+                    }
+                    return@Scaffold
+                }
+
+                val q = activeQuestions[currentIndex.coerceIn(0, activeQuestions.lastIndex)]
+                val chosen = selectedOptions[q.id].orEmpty()
+                val isMarked = q.id in markedForReview
+                val isRevealed = q.id in revealedQuestions
+                val subjName = subjectMap[q.subjectId]?.name ?: ""
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        DarkCard(elevated = true) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = "UPSC ${q.examYear}${if (subjName.isNotBlank()) " • $subjName" else ""} • પૃ. ${q.sourcePageNumber}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.gold
+                                )
+                                Text(
+                                    text = if (isMarked) "Marked ★" else q.verificationStatus,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isMarked) ext.gold else ext.cyan
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+
+                    items(listOf("A" to q.optionA, "B" to q.optionB, "C" to q.optionC, "D" to q.optionD)) { (key, text) ->
+                        val isSelected = chosen == key
+                        val isRightOpt = isRevealed && q.correctOption.equals(key, true)
+                        val isWrongSelected = isRevealed && isSelected && q.correctOption.isNotBlank() && !isRightOpt
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { selectedOptions[q.id] = key }
+                                .testTag("practice_option_$key"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = when {
+                                isRightOpt -> ext.emerald.copy(alpha = 0.22f)
+                                isWrongSelected -> ext.coral.copy(alpha = 0.22f)
+                                isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                else -> ext.cardSurface
+                            },
+                            border = BorderStroke(
+                                1.5.dp,
+                                when {
+                                    isRightOpt -> ext.emerald
+                                    isWrongSelected -> ext.coral
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    else -> ext.cardBorder
+                                }
+                            )
+                        ) {
+                            Text(
+                                text = "($key) $text",
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+                    }
+
+                    if (instantCheckEnabled && chosen.isNotBlank()) {
+                        item {
+                            if (!isRevealed) {
+                                OutlinedButton(
+                                    onClick = { revealedQuestions = revealedQuestions + q.id },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("જવાબ અને સમજૂતી જુઓ")
+                                }
+                            } else {
+                                DarkCard(accentBorder = ext.cyan) {
+                                    Text(
+                                        text = "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ext.emerald
+                                    )
+                                    if (q.explanation.isNotBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    markedForReview = if (isMarked) markedForReview - q.id else markedForReview + q.id
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isMarked) "અનમાર્ક" else "રિવ્યુ માર્ક")
+                            }
+                            OutlinedButton(
+                                onClick = { selectedOptions.remove(q.id) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("જવાબ સાફ કરો")
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { if (currentIndex > 0) currentIndex-- },
+                                enabled = currentIndex > 0,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("પાછલું") }
+                            if (currentIndex < activeQuestions.lastIndex) {
+                                Button(
+                                    onClick = { currentIndex++ },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("આગળ") }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
+                                        onSubmitSession(
+                                            buildSessionTitle(),
+                                            "PYQ_PRACTICE",
+                                            selectedSubjectId.takeIf { it != -1L },
+                                            selectedMicrothemeId.takeIf { it != -1L },
+                                            selectedYear.takeIf { it != -1 },
+                                            activeQuestions,
+                                            selectedOptions.toMap(),
+                                            markedForReview,
+                                            dur,
+                                            startedAt
+                                        )
+                                        phase = "RESULT"
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("submit_practice_btn")
+                                ) { Text("સબમિટ કરો") }
+                            }
+                        }
+                    }
+
+                    if (currentIndex < activeQuestions.lastIndex) {
+                        item {
+                            TextButton(
+                                onClick = {
+                                    val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
+                                    onSubmitSession(
+                                        buildSessionTitle(),
+                                        "PYQ_PRACTICE",
+                                        selectedSubjectId.takeIf { it != -1L },
+                                        selectedMicrothemeId.takeIf { it != -1L },
+                                        selectedYear.takeIf { it != -1 },
+                                        activeQuestions,
+                                        selectedOptions.toMap(),
+                                        markedForReview,
+                                        dur,
+                                        startedAt
+                                    )
+                                    phase = "RESULT"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("પ્રેક્ટિસ અહીં સબમિટ કરો")
+                            }
+                        }
+                    }
+                }
+            }
+            "RESULT" -> {
+                val attempted = activeQuestions.count { !selectedOptions[it.id].isNullOrBlank() }
+                val correct = activeQuestions.count {
+                    val sel = selectedOptions[it.id].orEmpty()
+                    sel.isNotBlank() && it.correctOption.equals(sel, true)
+                }
+                val incorrect = activeQuestions.count {
+                    val sel = selectedOptions[it.id].orEmpty()
+                    sel.isNotBlank() && it.correctOption.isNotBlank() && !it.correctOption.equals(sel, true)
+                }
+                val marks = (correct * 2.0) - (incorrect * (2.0 / 3.0))
+                val accuracy = if (attempted > 0) (correct * 100.0) / attempted else 0.0
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        DarkCard(elevated = true) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("પ્રેક્ટિસ પરિણામ સારાંશ", style = MaterialTheme.typography.titleLarge)
+                                    Text("કુલ: ${activeQuestions.size} • પ્રયાસિત: $attempted", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                    Text("સાચા: $correct • ખોટા: $incorrect", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
+                                    Text("ગુણ: ${"%.2f".format(marks)} / ${activeQuestions.size * 2}", style = MaterialTheme.typography.titleSmall, color = ext.gold)
+                                }
+                                CircularProgressRing(
+                                    progress = (accuracy / 100.0).toFloat(),
+                                    centerLabel = "${accuracy.toInt()}%",
+                                    subLabel = "ચોકસાઈ",
+                                    ringColor = ext.emerald
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = { phase = "SETUP" },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("નવી પ્રેક્ટિસ (વર્ષ / વિષય / મિક્સ) પસંદ કરો")
+                            }
+                        }
+                    }
+
+                    items(activeQuestions, key = { it.id }) { q ->
+                        val sel = selectedOptions[q.id].orEmpty()
+                        val isRight = sel.isNotBlank() && q.correctOption.equals(sel, true)
+                        DarkCard(
+                            accentBorder = when {
+                                sel.isBlank() -> ext.cardBorder
+                                isRight -> ext.emerald
+                                else -> ext.coral
+                            }
+                        ) {
+                            Text(q.questionText, style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "તમારો જવાબ: ${sel.ifBlank { "છોડેલ" }} • સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isRight) ext.emerald else ext.gold
+                            )
+                            if (q.explanation.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPaletteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPaletteDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("પ્રશ્ન પેલેટ (${activeQuestions.size})") },
+            text = {
+                LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(activeQuestions.indices.chunked(5)) { rowIndices ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowIndices.forEach { idx ->
+                                val qId = activeQuestions[idx].id
+                                val isSel = !selectedOptions[qId].isNullOrBlank()
+                                val isRev = qId in markedForReview
+                                Surface(
+                                    modifier = Modifier.size(42.dp).clip(CircleShape).clickable {
+                                        currentIndex = idx
+                                        showPaletteDialog = false
+                                    },
+                                    shape = CircleShape,
+                                    color = when {
+                                        isRev -> ext.gold
+                                        isSel -> ext.emerald
+                                        else -> ext.cardSurface
+                                    }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("${idx + 1}", color = if (isRev || isSel) Color.Black else MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPaletteDialog = false }) { Text("બંધ કરો") } }
+        )
+    }
+}
+
+@Composable
+fun LinkedPyqsScreen(
+    state: PyqModuleUiState,
+    onBack: () -> Unit,
+    onOpenQuestion: (Long) -> Unit,
+    onCreateLink: (Long, Long, String, String) -> Unit,
+    onUpdateLink: (PyqLinkEntity) -> Unit,
+    onDeleteLink: (PyqLinkEntity) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var editingLink by remember { mutableStateOf<PyqLinkEntity?>(null) }
+
+    val qMap = remember(state.questions) { state.questions.associateBy { it.id } }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            UpscTopBar(
+                title = "લિંક્ડ PYQs (${state.pyqLinks.size})",
+                subtitle = "PYQ-to-PYQ & માઇક્રોથીમ સંબંધો",
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = { showCreateDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "નવું જોડાણ બનાવો")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        if (state.pyqLinks.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                EmptyStateCard(
+                    icon = Icons.Default.Link,
+                    title = "હજુ કોઈ PYQ લિંક બનાવેલ નથી",
+                    subtitle = "બે સંબંધિત PYQ પ્રશ્નો વચ્ચે જોડાણ (Concept Repeat / Same Theme) અને નોંધ ઉમેરો.",
+                    actionLabel = "+ નવી લિંક બનાવો",
+                    onAction = { showCreateDialog = true }
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(state.pyqLinks, key = { it.id }) { link ->
+                    val q1 = qMap[link.sourceQuestionId]
+                    val q2 = qMap[link.targetQuestionId]
+                    DarkCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(link.relationshipType, style = MaterialTheme.typography.labelLarge, color = ext.cyan)
+                            Row {
+                                TextButton(onClick = { editingLink = link }) { Text("સંપાદિત") }
+                                IconButton(onClick = { onDeleteLink(link) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "કાઢો", tint = ext.coral)
+                                }
+                            }
+                        }
+                        q1?.let {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = ext.cardElevated,
+                                onClick = { onOpenQuestion(it.id) }
+                            ) {
+                                Text("1) (${it.examYear}) ${it.questionText}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        q2?.let {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = ext.cardElevated,
+                                onClick = { onOpenQuestion(it.id) }
+                            ) {
+                                Text("2) (${it.examYear}) ${it.questionText}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (link.note.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("નોંધ: ${link.note}", style = MaterialTheme.typography.bodySmall, color = ext.gold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        var sourceId by remember { mutableLongStateOf(state.questions.firstOrNull()?.id ?: -1L) }
+        var targetId by remember { mutableLongStateOf(state.questions.getOrNull(1)?.id ?: -1L) }
+        var relType by remember { mutableStateOf("Concept Repeat") }
+        var note by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("નવી PYQ લિંક બનાવો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Concept Repeat", "Same Microtheme", "Evolution", "Fact Overlap").forEach { r ->
+                            FilterPill(r, relType == r, { relType = r })
+                        }
+                    }
+                    Text("પ્રશ્ન 1 પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
+                    LazyColumn(modifier = Modifier.height(100.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(state.questions, key = { "s_${it.id}" }) { q ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = if (sourceId == q.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else ext.cardSurface,
+                                onClick = { sourceId = q.id }
+                            ) {
+                                Text("(${q.examYear}) ${q.questionText.take(65)}", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Text("પ્રશ્ન 2 પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
+                    LazyColumn(modifier = Modifier.height(100.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(state.questions.filter { it.id != sourceId }, key = { "t_${it.id}" }) { q ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = if (targetId == q.id) ext.cyan.copy(alpha = 0.28f) else ext.cardSurface,
+                                onClick = { targetId = q.id }
+                            ) {
+                                Text("(${q.examYear}) ${q.questionText.take(65)}", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("જોડાણ નોંધ") })
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = sourceId != -1L && targetId != -1L && sourceId != targetId,
+                    onClick = {
+                        onCreateLink(sourceId, targetId, relType, note)
+                        showCreateDialog = false
+                    }
+                ) { Text("લિંક કરો") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("રદ કરો") } }
+        )
+    }
+
+    editingLink?.let { link ->
+        var rel by remember(link) { mutableStateOf(link.relationshipType) }
+        var note by remember(link) { mutableStateOf(link.note) }
+        AlertDialog(
+            onDismissRequest = { editingLink = null },
+            containerColor = ext.cardElevated,
+            title = { Text("લિંક સંપાદિત કરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = rel, onValueChange = { rel = it }, label = { Text("સંબંધનો પ્રકાર") })
+                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("નોંધ") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateLink(link.copy(relationshipType = rel.trim(), note = note.trim()))
+                    editingLink = null
+                }) { Text("સાચવો") }
+            },
+            dismissButton = { TextButton(onClick = { editingLink = null }) { Text("રદ કરો") } }
+        )
+    }
+}

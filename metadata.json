@@ -1,0 +1,6 @@
+{
+  "name": "My UPSC Journey",
+  "description": "Offline-first Gujarati UPSC preparation platform with Abhyas Sathi design, Leitner Flash Cards, 225 Subject-wise Microthemes, PYQ PDF Importer & Practice, Study Planner, Mains, Current Affairs, and Library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

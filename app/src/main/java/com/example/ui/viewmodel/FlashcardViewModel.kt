@@ -1,0 +1,188 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.db.FlashcardDeckEntity
+import com.example.data.db.FlashcardEntity
+import com.example.data.db.FlashcardReviewHistoryEntity
+import com.example.data.db.MicrothemeEntity
+import com.example.data.db.SubjectEntity
+import com.example.data.preferences.UserPreferences
+import com.example.data.repository.AppRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class DeckExportPayload(
+    val deckTitle: String,
+    val description: String = "",
+    val cards: List<CardExportItem>
+)
+
+@Serializable
+data class CardExportItem(
+    val frontText: String,
+    val backText: String,
+    val notes: String = ""
+)
+
+data class FlashcardsUiState(
+    val preferences: UserPreferences = UserPreferences(),
+    val decks: List<FlashcardDeckEntity> = emptyList(),
+    val cards: List<FlashcardEntity> = emptyList(),
+    val history: List<FlashcardReviewHistoryEntity> = emptyList(),
+    val subjects: List<SubjectEntity> = emptyList(),
+    val microthemes: List<MicrothemeEntity> = emptyList(),
+    val lastUndoCardSnapshot: FlashcardEntity? = null
+)
+
+class FlashcardViewModel(
+    private val repository: AppRepository
+) : ViewModel() {
+
+    private val undoSnapshot = MutableStateFlow<FlashcardEntity?>(null)
+    private val exportCodec = Json { prettyPrint = true; ignoreUnknownKeys = true }
+
+    private val coreFlow = combine(
+        repository.preferencesFlow,
+        repository.decksFlow,
+        repository.cardsFlow,
+        repository.reviewHistoryFlow
+    ) { prefs, decks, cards, hist ->
+        Quad(prefs, decks, cards, hist)
+    }
+
+    val uiState: StateFlow<FlashcardsUiState> = combine(
+        coreFlow,
+        repository.subjectsFlow,
+        repository.microthemesFlow,
+        undoSnapshot
+    ) { core, subjects, microthemes, undo ->
+        FlashcardsUiState(
+            preferences = core.first,
+            decks = core.second,
+            cards = core.third,
+            history = core.fourth,
+            subjects = subjects,
+            microthemes = microthemes,
+            lastUndoCardSnapshot = undo
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = FlashcardsUiState()
+    )
+
+    fun saveDeck(deck: FlashcardDeckEntity) = viewModelScope.launch {
+        if (deck.title.isNotBlank()) repository.upsertDeck(deck)
+    }
+
+    fun deleteDeck(deck: FlashcardDeckEntity) = viewModelScope.launch {
+        repository.deleteDeck(deck)
+    }
+
+    fun saveCard(card: FlashcardEntity) = viewModelScope.launch {
+        if (card.frontText.isNotBlank() && card.backText.isNotBlank()) {
+            repository.upsertCard(card)
+        }
+    }
+
+    fun deleteCard(card: FlashcardEntity) = viewModelScope.launch {
+        repository.deleteCard(card)
+    }
+
+    fun toggleImportant(card: FlashcardEntity) = viewModelScope.launch {
+        repository.upsertCard(card.copy(isImportant = !card.isImportant))
+    }
+
+    fun parseAndInsertBulkCards(
+        deckId: Long,
+        subjectId: Long?,
+        microthemeId: Long?,
+        rawText: String
+    ) = viewModelScope.launch {
+        val parsed = rawText.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val parts = when {
+                    line.contains("::") -> line.split("::", limit = 2)
+                    line.contains("|") -> line.split("|", limit = 2)
+                    line.contains(" - ") -> line.split(" - ", limit = 2)
+                    else -> emptyList()
+                }
+                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    FlashcardEntity(
+                        deckId = deckId,
+                        subjectId = subjectId,
+                        microthemeId = microthemeId,
+                        frontText = parts[0].trim(),
+                        backText = parts[1].trim()
+                    )
+                } else null
+            }
+        if (parsed.isNotEmpty()) repository.insertBulkCards(parsed)
+    }
+
+    fun reviewCard(card: FlashcardEntity, outcome: String) = viewModelScope.launch {
+        undoSnapshot.value = card
+        repository.reviewFlashcard(card, outcome)
+    }
+
+    fun undoLastReview() = viewModelScope.launch {
+        val snapshot = undoSnapshot.value ?: return@launch
+        repository.restoreCardState(snapshot)
+        undoSnapshot.value = null
+    }
+
+    fun exportDeckJson(deck: FlashcardDeckEntity): String {
+        val cards = uiState.value.cards.filter { it.deckId == deck.id }.map {
+            CardExportItem(it.frontText, it.backText, it.notes)
+        }
+        return exportCodec.encodeToString(
+            DeckExportPayload.serializer(),
+            DeckExportPayload(deck.title, deck.description, cards)
+        )
+    }
+
+    fun importDeckJson(rawJson: String, subjectId: Long? = null, microthemeId: Long? = null): Result<Int> {
+        return runCatching {
+            val payload = exportCodec.decodeFromString(DeckExportPayload.serializer(), rawJson)
+            viewModelScope.launch {
+                val deckId = repository.upsertDeck(
+                    FlashcardDeckEntity(
+                        title = payload.deckTitle.ifBlank { "આયાત કરેલ ડેક" },
+                        description = payload.description,
+                        subjectId = subjectId,
+                        microthemeId = microthemeId
+                    )
+                )
+                val cards = payload.cards.map {
+                    FlashcardEntity(
+                        deckId = deckId,
+                        subjectId = subjectId,
+                        microthemeId = microthemeId,
+                        frontText = it.frontText,
+                        backText = it.backText,
+                        notes = it.notes
+                    )
+                }
+                repository.insertBulkCards(cards)
+            }
+            payload.cards.size
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D
+)

@@ -1,0 +1,1009 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.db.OmrSheetEntity
+import com.example.data.omr.OmrCodecAndScorer
+import com.example.ui.components.DarkCard
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FilterPill
+import com.example.ui.components.GradientHeroCard
+import com.example.ui.components.UpscTopBar
+import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.PyqModuleUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun OmrSheetScreen(
+    state: PyqModuleUiState,
+    initialSheetId: Long = -1L,
+    onBack: () -> Unit,
+    onSaveOmrSheet: (
+        sheet: OmrSheetEntity,
+        logStudyTime: Boolean,
+        statusNotice: String?,
+        onSaved: (Long) -> Unit
+    ) -> Unit,
+    onDeleteOmrSheet: (OmrSheetEntity) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    val scope = rememberCoroutineScope()
+
+    var phase by remember { mutableStateOf("SETUP") } // SETUP, FILLING, REVIEW
+    var activeSheet by remember { mutableStateOf<OmrSheetEntity?>(null) }
+
+    // Setup configuration states
+    var titleInput by remember { mutableStateOf("UPSC Prelims OMR") }
+    var selectedSubjectId by remember { mutableStateOf<Long?>(null) }
+    var questionCountText by remember { mutableStateOf("100") }
+    var startQNoText by remember { mutableStateOf("1") }
+    var includeOptionE by remember { mutableStateOf(false) }
+    var treatEAsUnattempted by remember { mutableStateOf(true) }
+    var timerEnabled by remember { mutableStateOf(true) }
+    var durationMinutesText by remember { mutableStateOf("120") }
+    var marksCorrectText by remember { mutableStateOf("2.0") }
+    var negativeWrongText by remember { mutableStateOf("0.67") }
+    var lockSelectionMode by remember { mutableStateOf(false) }
+
+    // Live session states
+    val responses = remember { mutableStateMapOf<Int, String>() }
+    val answerKey = remember { mutableStateMapOf<Int, String>() }
+    var flaggedQuestions by remember { mutableStateOf(setOf<Int>()) }
+    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+    var isTimerPaused by remember { mutableStateOf(false) }
+    var showTimeUpDialog by remember { mutableStateOf(false) }
+    var timeUpAlertShown by remember { mutableStateOf(false) }
+
+    // Filling / Review filters
+    var fillingFilter by remember { mutableStateOf("ALL") } // ALL, UNFILLED, FLAGGED
+    var reviewFilter by remember { mutableStateOf("ALL") } // ALL, WRONG, CORRECT, BLANK, FLAGGED
+    var editKeyMode by remember { mutableStateOf(false) }
+    var showBulkKeyDialog by remember { mutableStateOf(false) }
+    val fillingListState = rememberLazyListState()
+
+    fun loadSheetIntoSession(sheet: OmrSheetEntity, targetPhase: String) {
+        activeSheet = sheet
+        responses.clear()
+        responses.putAll(OmrCodecAndScorer.decodeOptionMap(sheet.responsesJson))
+        answerKey.clear()
+        answerKey.putAll(OmrCodecAndScorer.decodeOptionMap(sheet.answerKeyJson))
+        flaggedQuestions = OmrCodecAndScorer.decodeFlaggedSet(sheet.flaggedQuestionsJson)
+        elapsedSeconds = sheet.elapsedSeconds
+        isTimerPaused = false
+        timeUpAlertShown = sheet.timerEnabled && sheet.elapsedSeconds >= sheet.durationMinutes * 60L
+        showTimeUpDialog = false
+        fillingFilter = "ALL"
+        reviewFilter = "ALL"
+        editKeyMode = answerKey.isEmpty()
+        phase = targetPhase
+    }
+
+    LaunchedEffect(initialSheetId, state.omrSheets) {
+        if (initialSheetId > 0L && activeSheet == null) {
+            val found = state.omrSheets.firstOrNull { it.id == initialSheetId }
+            if (found != null) {
+                val target = if (found.status == "IN_PROGRESS") "FILLING" else "REVIEW"
+                loadSheetIntoSession(found, target)
+            }
+        }
+    }
+
+    // Live timer loop during FILLING
+    LaunchedEffect(phase, isTimerPaused, activeSheet?.id) {
+        if (phase == "FILLING" && !isTimerPaused) {
+            while (true) {
+                delay(1000L)
+                elapsedSeconds += 1L
+                val sheet = activeSheet
+                if (sheet != null && sheet.timerEnabled && !timeUpAlertShown) {
+                    val totalSecs = sheet.durationMinutes.coerceAtLeast(1) * 60L
+                    if (elapsedSeconds >= totalSecs) {
+                        timeUpAlertShown = true
+                        isTimerPaused = true
+                        showTimeUpDialog = true
+                    }
+                }
+            }
+        }
+    }
+
+    fun persistDraftAndExit() {
+        val sheet = activeSheet
+        if (sheet != null && phase == "FILLING") {
+            val updated = OmrCodecAndScorer.applyEvaluation(
+                sheet = sheet.copy(elapsedSeconds = elapsedSeconds),
+                responses = responses.toMap(),
+                answerKey = answerKey.toMap(),
+                flagged = flaggedQuestions,
+                markEvaluatedIfKeyPresent = false
+            )
+            onSaveOmrSheet(updated, false, "OMR ડ્રાફ્ટ સાચવાયો") { savedId ->
+                activeSheet = updated.copy(id = savedId)
+            }
+        }
+        phase = "SETUP"
+    }
+
+    fun submitFillingToReview() {
+        val sheet = activeSheet ?: return
+        val base = sheet.copy(
+            elapsedSeconds = elapsedSeconds,
+            status = if (answerKey.isNotEmpty()) "EVALUATED" else "SUBMITTED",
+            completedAt = System.currentTimeMillis()
+        )
+        val evaluated = OmrCodecAndScorer.applyEvaluation(
+            sheet = base,
+            responses = responses.toMap(),
+            answerKey = answerKey.toMap(),
+            flagged = flaggedQuestions,
+            markEvaluatedIfKeyPresent = true
+        )
+        activeSheet = evaluated
+        onSaveOmrSheet(evaluated, true, "OMR શીટ સબમિટ થઈ!") { savedId ->
+            activeSheet = evaluated.copy(id = savedId)
+        }
+        editKeyMode = answerKey.isEmpty()
+        phase = "REVIEW"
+    }
+
+    BackHandler(enabled = phase != "SETUP") {
+        if (phase == "FILLING") {
+            persistDraftAndExit()
+        } else {
+            phase = "SETUP"
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            val topTitle = when (phase) {
+                "FILLING" -> activeSheet?.title ?: "OMR પ્રેક્ટિસ"
+                "REVIEW" -> "OMR પરિણામ & આન્સર કી"
+                else -> "OMR શીટ પ્રેક્ટિસ"
+            }
+            val topSub = when (phase) {
+                "FILLING" -> "${activeSheet?.questionCount ?: 0} પ્રશ્નો • ${if (activeSheet?.includeOptionE == true) "A–E" else "A–D"}"
+                "REVIEW" -> activeSheet?.title
+                else -> "${state.omrSheets.size} સાચવેલ OMR શીટ્સ"
+            }
+            UpscTopBar(
+                title = topTitle,
+                subtitle = topSub,
+                onBack = {
+                    when (phase) {
+                        "FILLING" -> persistDraftAndExit()
+                        "REVIEW" -> phase = "SETUP"
+                        else -> onBack()
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        when (phase) {
+            "SETUP" -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .testTag("omr_setup_list"),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        GradientHeroCard {
+                            Text("નવી OMR શીટ બનાવો", style = MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "પ્રશ્ન સંખ્યા, વિકલ્પ E (સાથે/વિના), ટાઇમર અને નેગેટિવ માર્કિંગ સેટ કરીને અસલ પરીક્ષા જેવી OMR પ્રેક્ટિસ કરો.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    item {
+                        DarkCard(elevated = true) {
+                            Text("ઝડપી ટેમ્પલેટ (Quick Presets)", style = MaterialTheme.typography.labelLarge, color = ext.cyan)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterPill("UPSC GS (100 • A-D)", false, {
+                                    titleInput = "UPSC GS Prelims OMR"
+                                    questionCountText = "100"
+                                    startQNoText = "1"
+                                    includeOptionE = false
+                                    timerEnabled = true
+                                    durationMinutesText = "120"
+                                    marksCorrectText = "2.0"
+                                    negativeWrongText = "0.67"
+                                })
+                                FilterPill("CSAT (80 • A-D)", false, {
+                                    titleInput = "UPSC CSAT OMR"
+                                    questionCountText = "80"
+                                    startQNoText = "1"
+                                    includeOptionE = false
+                                    timerEnabled = true
+                                    durationMinutesText = "120"
+                                    marksCorrectText = "2.5"
+                                    negativeWrongText = "0.83"
+                                })
+                                FilterPill("GPSC (150 • A-E)", false, {
+                                    titleInput = "GPSC Practice OMR"
+                                    questionCountText = "150"
+                                    startQNoText = "1"
+                                    includeOptionE = true
+                                    treatEAsUnattempted = true
+                                    timerEnabled = true
+                                    durationMinutesText = "180"
+                                    marksCorrectText = "1.0"
+                                    negativeWrongText = "0.33"
+                                })
+                                FilterPill("Mini 25 (30m)", false, {
+                                    titleInput = "Mini Practice OMR (25)"
+                                    questionCountText = "25"
+                                    startQNoText = "1"
+                                    includeOptionE = false
+                                    timerEnabled = true
+                                    durationMinutesText = "30"
+                                    marksCorrectText = "2.0"
+                                    negativeWrongText = "0.67"
+                                })
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = titleInput,
+                                onValueChange = { titleInput = it },
+                                label = { Text("OMR શીટનું શીર્ષક") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("omr_title_input")
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+                            Text("વિષય (વૈકલ્પિક):", style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterPill("જનરલ / બધા", selectedSubjectId == null, { selectedSubjectId = null })
+                                state.subjects.forEach { s ->
+                                    FilterPill(s.name, selectedSubjectId == s.id, { selectedSubjectId = s.id })
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        DarkCard(elevated = true) {
+                            Text("MCQ પ્રશ્નો અને વિકલ્પ E", style = MaterialTheme.typography.labelLarge, color = ext.cyan)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(25, 50, 80, 100, 150, 200).forEach { cnt ->
+                                    FilterPill(
+                                        label = "$cnt Qs",
+                                        selected = questionCountText == cnt.toString(),
+                                        onClick = { questionCountText = cnt.toString() },
+                                        modifier = Modifier.testTag("omr_count_preset_$cnt")
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = questionCountText,
+                                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) questionCountText = it },
+                                    label = { Text("કુલ પ્રશ્નો (1–250)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.2f).testTag("omr_question_count_input")
+                                )
+                                OutlinedTextField(
+                                    value = startQNoText,
+                                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) startQNoText = it },
+                                    label = { Text("શરૂઆતનો ક્રમ (Q#)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("omr_start_qno_input")
+                                )
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("વિકલ્પ E સાથે (A, B, C, D, E)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = if (includeOptionE) "5 બબલ્સ (A–E) સક્રિય" else "4 બબલ્સ (A–D) સક્રિય",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (includeOptionE) ext.cyan else ext.textMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = includeOptionE,
+                                    onCheckedChange = { includeOptionE = it },
+                                    modifier = Modifier.testTag("omr_option_e_switch")
+                                )
+                            }
+
+                            if (includeOptionE) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("E = છોડેલ પ્રશ્ન (Skip / GPSC)", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            text = "E પસંદ કરવાથી નેગેટિવ માર્કિંગ નહીં લાગે",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.textMuted
+                                        )
+                                    }
+                                    Switch(
+                                        checked = treatEAsUnattempted,
+                                        onCheckedChange = { treatEAsUnattempted = it },
+                                        modifier = Modifier.testTag("omr_e_skip_switch")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        DarkCard(elevated = true) {
+                            Text("ટાઇમિંગ અને માર્કિંગ સ્કીમ", style = MaterialTheme.typography.labelLarge, color = ext.cyan)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("ટાઇમિંગ સેટ કરો (Countdown Timer)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = if (timerEnabled) "નિયત સમયમાં કાઉન્ટડાઉન ચાલશે" else "ફ્રી ટાઇમ (Stopwatch) મોડ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = timerEnabled,
+                                    onCheckedChange = { timerEnabled = it },
+                                    modifier = Modifier.testTag("omr_timer_switch")
+                                )
+                            }
+
+                            if (timerEnabled) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(15, 30, 60, 90, 120, 180).forEach { mins ->
+                                        FilterPill(
+                                            label = "$mins મિનિટ",
+                                            selected = durationMinutesText == mins.toString(),
+                                            onClick = { durationMinutesText = mins.toString() }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = durationMinutesText,
+                                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) durationMinutesText = it },
+                                    label = { Text("ટાઇમર મિનિટ (1–360)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("omr_duration_input")
+                                )
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            Text("માર્કિંગ સ્કીમ:", style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterPill("+2 / -0.67 (UPSC)", marksCorrectText == "2.0" && negativeWrongText == "0.67", {
+                                    marksCorrectText = "2.0"; negativeWrongText = "0.67"
+                                })
+                                FilterPill("+1 / -0.33 (GPSC)", marksCorrectText == "1.0" && negativeWrongText == "0.33", {
+                                    marksCorrectText = "1.0"; negativeWrongText = "0.33"
+                                })
+                                FilterPill("+1 / -0.25", marksCorrectText == "1.0" && negativeWrongText == "0.25", {
+                                    marksCorrectText = "1.0"; negativeWrongText = "0.25"
+                                })
+                                FilterPill("+1 / 0 (No Neg)", negativeWrongText == "0" || negativeWrongText == "0.0", {
+                                    marksCorrectText = "1.0"; negativeWrongText = "0.0"
+                                })
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = marksCorrectText,
+                                    onValueChange = { marksCorrectText = it },
+                                    label = { Text("સાચાના ગુણ (+)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = negativeWrongText,
+                                    onValueChange = { negativeWrongText = it },
+                                    label = { Text("ખોટાના કપાત (-)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("રિયલ OMR લોક મોડ (Pen Lock)", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = "ચાલુ રાખશો તો એકવાર ભરેલો બબલ બદલી શકાશે નહીં",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = lockSelectionMode,
+                                    onCheckedChange = { lockSelectionMode = it },
+                                    modifier = Modifier.testTag("omr_lock_mode_switch")
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Button(
+                            onClick = {
+                                val count = (questionCountText.toIntOrNull() ?: 100).coerceIn(1, 250)
+                                val startNo = (startQNoText.toIntOrNull() ?: 1).coerceIn(1, 500)
+                                val durationMins = (durationMinutesText.toIntOrNull() ?: 120).coerceIn(1, 360)
+                                val posMarks = (marksCorrectText.toDoubleOrNull() ?: 2.0).coerceAtLeast(0.25)
+                                val negMarks = (negativeWrongText.toDoubleOrNull() ?: 0.67).coerceAtLeast(0.0)
+                                val newSheet = OmrSheetEntity(
+                                    title = titleInput.trim().ifBlank { "OMR શીટ ($count Qs)" },
+                                    subjectId = selectedSubjectId,
+                                    startQuestionNumber = startNo,
+                                    questionCount = count,
+                                    includeOptionE = includeOptionE,
+                                    treatEAsUnattempted = treatEAsUnattempted,
+                                    timerEnabled = timerEnabled,
+                                    durationMinutes = durationMins,
+                                    marksPerCorrect = posMarks,
+                                    negativeMarksPerWrong = negMarks,
+                                    lockSelectionMode = lockSelectionMode,
+                                    maxMarks = count * posMarks,
+                                    unattemptedCount = count,
+                                    status = "IN_PROGRESS"
+                                )
+                                loadSheetIntoSession(newSheet, "FILLING")
+                                onSaveOmrSheet(newSheet, false, null) { savedId ->
+                                    activeSheet = activeSheet?.copy(id = savedId)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("create_start_omr_btn")
+                        ) {
+                            Icon(Icons.Default.GridView, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("OMR શીટ બનાવો અને શરૂ કરો")
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "સાચવેલી OMR શીટ્સ (${state.omrSheets.size})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+
+                    if (state.omrSheets.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                icon = Icons.Default.GridView,
+                                title = "હજી કોઈ OMR શીટ બનાવી નથી",
+                                subtitle = "ઉપરની સેટિંગ્સ પસંદ કરીને તમારી પહેલી પ્રેક્ટિસ OMR શીટ શરૂ કરો."
+                            )
+                        }
+                    } else {
+                        items(state.omrSheets, key = { it.id }) { sheet ->
+                            SavedOmrSheetCard(
+                                sheet = sheet,
+                                onOpen = {
+                                    val target = if (sheet.status == "IN_PROGRESS") "FILLING" else "REVIEW"
+                                    loadSheetIntoSession(sheet, target)
+                                },
+                                onClonePractice = {
+                                    val cloned = sheet.copy(
+                                        id = 0L,
+                                        title = "${sheet.title} (ફરી)",
+                                        elapsedSeconds = 0L,
+                                        responsesJson = "{}",
+                                        answerKeyJson = "{}",
+                                        flaggedQuestionsJson = "[]",
+                                        status = "IN_PROGRESS",
+                                        correctCount = 0,
+                                        incorrectCount = 0,
+                                        unattemptedCount = sheet.questionCount,
+                                        marksObtained = 0.0,
+                                        maxMarks = sheet.questionCount * sheet.marksPerCorrect,
+                                        accuracyPercent = 0.0,
+                                        createdAt = System.currentTimeMillis(),
+                                        completedAt = null
+                                    )
+                                    loadSheetIntoSession(cloned, "FILLING")
+                                    onSaveOmrSheet(cloned, false, null) { savedId ->
+                                        activeSheet = activeSheet?.copy(id = savedId)
+                                    }
+                                },
+                                onDelete = { onDeleteOmrSheet(sheet) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            "FILLING" -> {
+                val sheet = activeSheet ?: return@Scaffold
+                val options = remember(sheet.includeOptionE) { OmrCodecAndScorer.optionLabels(sheet.includeOptionE) }
+                val allQNos = remember(sheet.startQuestionNumber, sheet.questionCount) {
+                    (sheet.startQuestionNumber until (sheet.startQuestionNumber + sheet.questionCount)).toList()
+                }
+                val filledCount = allQNos.count { !responses[it].isNullOrBlank() }
+                val blankCount = allQNos.size - filledCount
+                val totalSecs = sheet.durationMinutes.coerceAtLeast(1) * 60L
+                val remainingSecs = (totalSecs - elapsedSeconds).coerceAtLeast(0L)
+                val clockText = if (sheet.timerEnabled) {
+                    OmrCodecAndScorer.formatDurationClock(remainingSecs)
+                } else {
+                    OmrCodecAndScorer.formatDurationClock(elapsedSeconds)
+                }
+                val timerColor = when {
+                    sheet.timerEnabled && remainingSecs <= 60L -> ext.coral
+                    sheet.timerEnabled && remainingSecs <= 300L -> ext.gold
+                    else -> ext.cyan
+                }
+
+                val visibleQNos = remember(allQNos, fillingFilter, responses.toMap(), flaggedQuestions) {
+                    when (fillingFilter) {
+                        "UNFILLED" -> allQNos.filter { responses[it].isNullOrBlank() }
+                        "FLAGGED" -> allQNos.filter { it in flaggedQuestions }
+                        else -> allQNos
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    // Sticky timer & progress panel
+                    DarkCard(
+                        elevated = true,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Timer, contentDescription = null, tint = timerColor, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Column {
+                                    Text(
+                                        text = if (sheet.timerEnabled) "બાકી સમય: $clockText" else "સમય: $clockText",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = timerColor,
+                                        modifier = Modifier.testTag("omr_timer_text")
+                                    )
+                                    Text(
+                                        text = "ભરેલા: $filledCount/${allQNos.size} • ખાલી: $blankCount • ડાઉટ: ${flaggedQuestions.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { isTimerPaused = !isTimerPaused },
+                                modifier = Modifier.testTag("omr_pause_timer_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (isTimerPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = if (isTimerPaused) "ટાઇમર ચાલુ કરો" else "ટાઇમર થોભાવો",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { if (allQNos.isNotEmpty()) filledCount.toFloat() / allQNos.size else 0f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = ext.cardBorder
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterPill("બધા (${allQNos.size})", fillingFilter == "ALL", { fillingFilter = "ALL" })
+                            FilterPill("ખાલી ($blankCount)", fillingFilter == "UNFILLED", { fillingFilter = "UNFILLED" })
+                            FilterPill("ડાઉટ (${flaggedQuestions.size})", fillingFilter == "FLAGGED", { fillingFilter = "FLAGGED" })
+
+                            if (fillingFilter == "ALL" && allQNos.size > 25) {
+                                val chunks = allQNos.chunked(25)
+                                chunks.forEachIndexed { idx, chunk ->
+                                    val label = "${chunk.first()}-${chunk.last()}"
+                                    FilterPill(label, false, {
+                                        scope.launch { fillingListState.animateScrollToItem(idx * 25) }
+                                    })
+                                }
+                            }
+                        }
+                    }
+
+                    // Bubble Sheet Grid
+                    LazyColumn(
+                        state = fillingListState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("omr_bubble_list"),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (visibleQNos.isEmpty()) {
+                            item {
+                                EmptyStateCard(
+                                    icon = Icons.Default.CheckCircle,
+                                    title = "આ ફિલ્ટરમાં કોઈ પ્રશ્ન નથી",
+                                    subtitle = "બધા પ્રશ્નો જોવા માટે 'બધા' ફિલ્ટર પસંદ કરો."
+                                )
+                            }
+                        } else {
+                            items(visibleQNos, key = { it }) { qNo ->
+                                val chosen = responses[qNo].orEmpty()
+                                OmrFillingRowCard(
+                                    qNo = qNo,
+                                    options = options,
+                                    selectedOption = chosen,
+                                    isFlagged = qNo in flaggedQuestions,
+                                    treatEAsUnattempted = sheet.treatEAsUnattempted,
+                                    lockSelectionMode = sheet.lockSelectionMode,
+                                    isEvenRow = qNo % 2 == 0,
+                                    onSelectOption = { opt ->
+                                        if (sheet.lockSelectionMode && chosen.isNotBlank()) {
+                                            // Real OMR Lock Mode: cannot alter already bubbled row
+                                            return@OmrFillingRowCard
+                                        }
+                                        if (chosen.equals(opt, ignoreCase = true)) {
+                                            responses.remove(qNo)
+                                        } else {
+                                            responses[qNo] = opt
+                                        }
+                                    },
+                                    onToggleFlag = {
+                                        flaggedQuestions = if (qNo in flaggedQuestions) {
+                                            flaggedQuestions - qNo
+                                        } else {
+                                            flaggedQuestions + qNo
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Action Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { persistDraftAndExit() },
+                            modifier = Modifier.weight(1f).testTag("save_omr_draft_btn")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("ડ્રાફ્ટ સાચવો")
+                        }
+                        Button(
+                            onClick = { submitFillingToReview() },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                            modifier = Modifier.weight(1.3f).testTag("submit_omr_btn")
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("સબમિટ & આન્સર કી", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            "REVIEW" -> {
+                val sheet = activeSheet ?: return@Scaffold
+                val options = remember(sheet.includeOptionE) { OmrCodecAndScorer.optionLabels(sheet.includeOptionE) }
+                val allQNos = remember(sheet.startQuestionNumber, sheet.questionCount) {
+                    (sheet.startQuestionNumber until (sheet.startQuestionNumber + sheet.questionCount)).toList()
+                }
+                val summary = remember(sheet, responses.toMap(), answerKey.toMap()) {
+                    OmrCodecAndScorer.evaluate(sheet, responses.toMap(), answerKey.toMap())
+                }
+                val avgSecsPerQ = if (summary.attemptedCount > 0) elapsedSeconds / summary.attemptedCount else 0L
+
+                val filteredReviewQNos = remember(allQNos, reviewFilter, responses.toMap(), answerKey.toMap(), flaggedQuestions) {
+                    allQNos.filter { qNo ->
+                        val resp = responses[qNo].orEmpty()
+                        val key = answerKey[qNo].orEmpty()
+                        val isSkippedE = sheet.includeOptionE && sheet.treatEAsUnattempted && resp == "E"
+                        val attempted = resp.isNotBlank() && !isSkippedE
+                        when (reviewFilter) {
+                            "WRONG" -> attempted && key.isNotBlank() && key != "*" && !resp.equals(key, true)
+                            "CORRECT" -> attempted && key.isNotBlank() && key != "*" && resp.equals(key, true)
+                            "BLANK" -> !attempted
+                            "FLAGGED" -> qNo in flaggedQuestions
+                            else -> true
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .testTag("omr_review_list"),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item {
+                        DarkCard(elevated = true, accentBorder = ext.emerald.copy(alpha = 0.45f)) {
+                            Text("OMR સ્કોરકાર્ડ અને વિશ્લેષણ", style = MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.height(6.dp))
+                            if (answerKey.isEmpty()) {
+                                Text(
+                                    text = "ગુણ ગણવા માટે નીચે બલ્ક આન્સર કી પેસ્ટ કરો અથવા દરેક પ્રશ્ન સામે સાચો વિકલ્પ પસંદ કરો.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.gold
+                                )
+                            } else {
+                                Text(
+                                    text = "કુલ ગુણ: ${"%.2f".format(summary.marksObtained)} / ${"%.1f".format(summary.maxMarks)} • ચોકસાઈ: ${"%.1f".format(summary.accuracyPercent)}%",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ext.gold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.testTag("omr_score_summary_text")
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "પ્રયાસિત: ${summary.attemptedCount}/${summary.totalQuestions} • સાચા: ${summary.correctCount} • ખોટા: ${summary.incorrectCount} • ખાલી/E: ${summary.unattemptedCount}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.emerald
+                            )
+                            Text(
+                                text = "કુલ સમય: ${OmrCodecAndScorer.formatDurationClock(elapsedSeconds)} • સરેરાશ: ${avgSecsPerQ}s/પ્રશ્ન",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.cyan
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { showBulkKeyDialog = true },
+                                    modifier = Modifier.weight(1f).testTag("omr_bulk_key_btn")
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("બલ્ક Key")
+                                }
+                                OutlinedButton(
+                                    onClick = { editKeyMode = !editKeyMode },
+                                    modifier = Modifier.weight(1f).testTag("omr_edit_key_toggle")
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (editKeyMode) "Key લૉક" else "Key એડિટ")
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        val evaluated = OmrCodecAndScorer.applyEvaluation(
+                                            sheet = sheet.copy(elapsedSeconds = elapsedSeconds),
+                                            responses = responses.toMap(),
+                                            answerKey = answerKey.toMap(),
+                                            flagged = flaggedQuestions,
+                                            markEvaluatedIfKeyPresent = true
+                                        )
+                                        activeSheet = evaluated
+                                        onSaveOmrSheet(evaluated, false, "આન્સર કી અને પરિણામ સેવ થયા!") { savedId ->
+                                            activeSheet = evaluated.copy(id = savedId)
+                                        }
+                                        editKeyMode = false
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                                    modifier = Modifier.weight(1f).testTag("omr_save_evaluation_btn")
+                                ) {
+                                    Icon(Icons.Default.Save, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("પરિણામ સેવ", color = Color.Black, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { phase = "SETUP" },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("નવી OMR")
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterPill("બધા (${allQNos.size})", reviewFilter == "ALL", { reviewFilter = "ALL" })
+                            FilterPill("ખોટા (${summary.incorrectCount})", reviewFilter == "WRONG", { reviewFilter = "WRONG" }, accentColor = ext.coral)
+                            FilterPill("સાચા (${summary.correctCount})", reviewFilter == "CORRECT", { reviewFilter = "CORRECT" }, accentColor = ext.emerald)
+                            FilterPill("ખાલી (${summary.unattemptedCount})", reviewFilter == "BLANK", { reviewFilter = "BLANK" })
+                            FilterPill("ડાઉટ (${flaggedQuestions.size})", reviewFilter == "FLAGGED", { reviewFilter = "FLAGGED" }, accentColor = ext.gold)
+                        }
+                    }
+
+                    items(filteredReviewQNos, key = { it }) { qNo ->
+                        OmrReviewRowCard(
+                            qNo = qNo,
+                            options = options,
+                            userOption = responses[qNo].orEmpty(),
+                            officialKey = answerKey[qNo].orEmpty(),
+                            isFlagged = qNo in flaggedQuestions,
+                            treatEAsUnattempted = sheet.treatEAsUnattempted,
+                            marksPerCorrect = sheet.marksPerCorrect,
+                            negativeMarks = sheet.negativeMarksPerWrong,
+                            editKeyMode = editKeyMode,
+                            onSetOfficialKey = { opt ->
+                                if (answerKey[qNo] == opt) {
+                                    answerKey.remove(qNo)
+                                } else {
+                                    answerKey[qNo] = opt
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTimeUpDialog) {
+        AlertDialog(
+            onDismissRequest = { showTimeUpDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("સમય પૂર્ણ થયો!") },
+            text = { Text("સેટ કરેલો OMR સમય પૂર્ણ થયો છે. તમે હમણાં જ OMR સબમિટ કરી શકો છો અથવા વધારાનો સમય લઈ શકો છો.") },
+            confirmButton = {
+                Button(onClick = {
+                    showTimeUpDialog = false
+                    submitFillingToReview()
+                }) { Text("હમણાં સબમિટ કરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTimeUpDialog = false
+                    isTimerPaused = false
+                }) { Text("વધારાનો સમય લો") }
+            }
+        )
+    }
+
+    val currentSheet = activeSheet
+    if (showBulkKeyDialog && currentSheet != null) {
+        BulkAnswerKeyDialog(
+            startNo = currentSheet.startQuestionNumber,
+            questionCount = currentSheet.questionCount,
+            includeOptionE = currentSheet.includeOptionE,
+            onDismiss = { showBulkKeyDialog = false },
+            onApplyKey = { parsed ->
+                answerKey.putAll(parsed)
+                val evaluated = OmrCodecAndScorer.applyEvaluation(
+                    sheet = currentSheet.copy(elapsedSeconds = elapsedSeconds),
+                    responses = responses.toMap(),
+                    answerKey = answerKey.toMap(),
+                    flagged = flaggedQuestions,
+                    markEvaluatedIfKeyPresent = true
+                )
+                activeSheet = evaluated
+                onSaveOmrSheet(evaluated, false, "${parsed.size} આન્સર કી લાગુ થઈ!") { savedId ->
+                    activeSheet = evaluated.copy(id = savedId)
+                }
+                showBulkKeyDialog = false
+                editKeyMode = false
+            }
+        )
+    }
+}

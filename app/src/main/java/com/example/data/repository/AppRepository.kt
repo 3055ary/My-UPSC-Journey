@@ -1,0 +1,609 @@
+package com.example.data.repository
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.example.data.backup.BackupJsonCodec
+import com.example.data.backup.UpscFullBackup
+import com.example.data.db.CurrentAffairsEntity
+import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.FlashcardDeckEntity
+import com.example.data.db.FlashcardEntity
+import com.example.data.db.FlashcardReviewHistoryEntity
+import com.example.data.db.LatestQuestionAttemptRow
+import com.example.data.db.LibraryFileEntity
+import com.example.data.db.LibraryFolderEntity
+import com.example.data.db.MainsAnswerEntity
+import com.example.data.db.MicrothemeEntity
+import com.example.data.db.MicrothemeStatsRow
+import com.example.data.db.OmrSheetEntity
+import com.example.data.db.PracticeSessionEntity
+import com.example.data.db.PyqImportReportEntity
+import com.example.data.db.PyqLinkEntity
+import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.QuestionMicrothemeCrossRef
+import com.example.data.db.StudyTaskEntity
+import com.example.data.db.StudyTimeLogEntity
+import com.example.data.db.SubjectEntity
+import com.example.data.db.SubjectProgressRow
+import com.example.data.db.SubtopicEntity
+import com.example.data.db.TargetExamEntity
+import com.example.data.db.TopicEntity
+import com.example.data.db.UpscDatabase
+import com.example.data.db.UserQuestionResponseEntity
+import com.example.data.preferences.UserPreferences
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.seed.MicrothemeSeedData
+import com.example.data.seed.PyqSeedLoader
+import com.example.ui.components.DateTimeUtils
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import java.security.MessageDigest
+
+class AppRepository(
+    private val context: Context,
+    private val db: UpscDatabase,
+    val preferencesRepository: UserPreferencesRepository
+) {
+    private val syllabusDao = db.syllabusDao()
+    private val pyqDao = db.pyqDao()
+    private val flashcardDao = db.flashcardDao()
+    private val plannerDao = db.plannerDao()
+    private val practiceDao = db.practiceSessionDao()
+    private val mainsAndCaDao = db.mainsAndCurrentAffairsDao()
+    private val libraryDao = db.libraryDao()
+    private val analyticsDao = db.analyticsAndDashboardDao()
+    private val omrDao = db.omrDao()
+
+    val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow
+
+    // Flows
+    val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects()
+    val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeAllTopics()
+    val subtopicsFlow: Flow<List<SubtopicEntity>> = syllabusDao.observeAllSubtopics()
+    val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes()
+    val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress()
+
+    val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = pyqDao.observeAllQuestions()
+    val questionMicrothemeLinksFlow: Flow<List<QuestionMicrothemeCrossRef>> = pyqDao.observeAllQuestionMicrothemeLinks()
+    val pyqLinksFlow: Flow<List<PyqLinkEntity>> = pyqDao.observeAllPyqLinks()
+    val pyqImportReportsFlow: Flow<List<PyqImportReportEntity>> = pyqDao.observeImportReports()
+    val microthemeStatsFlow: Flow<List<MicrothemeStatsRow>> = pyqDao.observeMicrothemeStats()
+    val latestAttemptStatusFlow: Flow<List<LatestQuestionAttemptRow>> = pyqDao.observeLatestAttemptStatus()
+
+    val decksFlow: Flow<List<FlashcardDeckEntity>> = flashcardDao.observeDecks()
+    val cardsFlow: Flow<List<FlashcardEntity>> = flashcardDao.observeAllCards()
+    val reviewHistoryFlow: Flow<List<FlashcardReviewHistoryEntity>> = flashcardDao.observeReviewHistory()
+
+    val tasksFlow: Flow<List<StudyTaskEntity>> = plannerDao.observeAllTasks()
+    val targetExamsFlow: Flow<List<TargetExamEntity>> = plannerDao.observeTargetExams()
+
+    val practiceSessionsFlow: Flow<List<PracticeSessionEntity>> = practiceDao.observeSessions()
+    val allResponsesFlow: Flow<List<UserQuestionResponseEntity>> = practiceDao.observeAllResponses()
+
+    val mainsAnswersFlow: Flow<List<MainsAnswerEntity>> = mainsAndCaDao.observeMainsAnswers()
+    val currentAffairsFlow: Flow<List<CurrentAffairsEntity>> = mainsAndCaDao.observeCurrentAffairs()
+
+    val libraryFoldersFlow: Flow<List<LibraryFolderEntity>> = libraryDao.observeFolders()
+    val libraryFilesFlow: Flow<List<LibraryFileEntity>> = libraryDao.observeAllFiles()
+
+    val studyTimeLogsFlow: Flow<List<StudyTimeLogEntity>> = analyticsDao.observeStudyTimeLogs()
+    val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles()
+    val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets()
+
+    suspend fun ensureInitialSeedData() {
+        db.withTransaction {
+            syllabusDao.insertSubjectsIgnore(MicrothemeSeedData.subjects)
+            syllabusDao.insertMicrothemesIgnore(MicrothemeSeedData.microthemes)
+            if (libraryDao.getFolderCount() == 0) {
+                libraryDao.insertFoldersIgnore(MicrothemeSeedData.defaultLibraryFolders)
+            }
+            if (analyticsDao.getDashboardTileCount() == 0) {
+                analyticsDao.insertDashboardTilesIgnore(MicrothemeSeedData.defaultDashboardTiles)
+            }
+        }
+        // Seed all extracted UPSC 2013-2024 Hindi PYQs when seed version upgrades or DB is fresh
+        val currentSeedVer = preferencesRepository.preferencesFlow.first().pyqSeedVersion
+        val existingQuestions = pyqDao.getAllQuestionsSync()
+        if (currentSeedVer < PyqSeedLoader.CURRENT_SEED_VERSION || existingQuestions.isEmpty()) {
+            PyqSeedLoader.seedVerifiedPyqsIfPresent(context, this)
+            preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
+        }
+    }
+
+    suspend fun rolloverMissedRevisions() {
+        val today = DateTimeUtils.todayIso()
+        val tasks = plannerDao.getAllTasksSync()
+        tasks.filter { it.isRevision && !it.isCompleted && it.dateIso < today }.forEach { missed ->
+            plannerDao.upsertTask(missed.copy(dateIso = today))
+        }
+    }
+
+    // --- Syllabus & Microthemes ---
+    suspend fun addOrUpdateTopic(topic: TopicEntity, scheduleRevisions: Boolean = true): Long {
+        val isNew = topic.id == 0L
+        val id = syllabusDao.upsertTopic(topic)
+        if (isNew && scheduleRevisions) {
+            scheduleAutomaticRevisions(
+                titlePrefix = topic.name,
+                subjectId = topic.subjectId,
+                topicId = id,
+                microthemeId = null,
+                baseDateIso = DateTimeUtils.todayIso()
+            )
+        }
+        return id
+    }
+
+    suspend fun deleteTopic(topic: TopicEntity) = syllabusDao.deleteTopic(topic)
+
+    suspend fun addOrUpdateSubtopic(subtopic: SubtopicEntity): Long = syllabusDao.upsertSubtopic(subtopic)
+
+    suspend fun deleteSubtopic(subtopic: SubtopicEntity) = syllabusDao.deleteSubtopic(subtopic)
+
+    suspend fun updateMicrotheme(microtheme: MicrothemeEntity) = syllabusDao.upsertMicrotheme(microtheme)
+
+    suspend fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int = 0): Long {
+        val existing = syllabusDao.getAllMicrothemesSync().filter { it.subjectId == subjectId }
+        val nextSr = (existing.maxOfOrNull { it.srNo } ?: 0) + 1
+        val nextId = (syllabusDao.getAllMicrothemesSync().maxOfOrNull { it.id } ?: 2000L) + 1L
+        return syllabusDao.upsertMicrotheme(
+            MicrothemeEntity(
+                id = nextId,
+                subjectId = subjectId,
+                srNo = nextSr,
+                name = name.trim(),
+                historicalQuestionCount = historicalCount,
+                isCustom = true
+            )
+        )
+    }
+
+    // --- Flashcards & Leitner Spaced Repetition ---
+    suspend fun upsertDeck(deck: FlashcardDeckEntity): Long = flashcardDao.upsertDeck(deck)
+
+    suspend fun deleteDeck(deck: FlashcardDeckEntity) = flashcardDao.deleteDeck(deck)
+
+    suspend fun upsertCard(card: FlashcardEntity): Long = flashcardDao.upsertCard(card)
+
+    suspend fun insertBulkCards(cards: List<FlashcardEntity>) = flashcardDao.insertCards(cards)
+
+    suspend fun deleteCard(card: FlashcardEntity) = flashcardDao.deleteCard(card)
+
+    suspend fun reviewFlashcard(
+        card: FlashcardEntity,
+        outcome: String // KNOWN, NEED_PRACTICE, DIFFICULT
+    ): Pair<FlashcardEntity, FlashcardReviewHistoryEntity> {
+        val intervals = preferencesFlow.first().parsedRevisionIntervals()
+        val oldBox = card.leitnerBox
+        val newBox = when (outcome) {
+            "KNOWN" -> (oldBox + 1).coerceAtMost(5)
+            "NEED_PRACTICE" -> oldBox.coerceIn(1, 5)
+            else -> 1 // DIFFICULT resets to Box 1
+        }
+        val intervalIndex = (newBox - 1).coerceIn(0, intervals.lastIndex)
+        val intervalDays = when (outcome) {
+            "DIFFICULT" -> 1
+            "NEED_PRACTICE" -> intervals.firstOrNull() ?: 1
+            else -> intervals[intervalIndex]
+        }
+        val nextEpoch = DateTimeUtils.currentEpochDay() + intervalDays
+        val updated = card.copy(
+            leitnerBox = newBox,
+            status = outcome,
+            intervalDays = intervalDays,
+            nextReviewEpochDay = nextEpoch,
+            lastReviewedAt = System.currentTimeMillis(),
+            reviewCount = card.reviewCount + 1,
+            correctCount = card.correctCount + if (outcome == "KNOWN") 1 else 0
+        )
+        flashcardDao.upsertCard(updated)
+        val history = FlashcardReviewHistoryEntity(
+            cardId = card.id,
+            deckId = card.deckId,
+            previousBox = oldBox,
+            newBox = newBox,
+            outcome = outcome
+        )
+        val histId = flashcardDao.insertReviewHistory(history)
+        logStudyActivity(DateTimeUtils.todayIso(), card.subjectId, "FLASHCARD", 1)
+        return updated to history.copy(id = histId)
+    }
+
+    suspend fun restoreCardState(card: FlashcardEntity) {
+        flashcardDao.upsertCard(card)
+    }
+
+    // --- Study Planner & Revisions ---
+    suspend fun hasTaskOverlap(
+        dateIso: String,
+        startMinutes: Int,
+        durationMinutes: Int,
+        excludeTaskId: Long = 0L
+    ): Boolean {
+        val endMinutes = startMinutes + durationMinutes
+        return plannerDao.getAllTasksSync().any { existing ->
+            existing.id != excludeTaskId &&
+                existing.dateIso == dateIso &&
+                !existing.isCompleted &&
+                startMinutes < (existing.startTimeMinutes + existing.durationMinutes) &&
+                endMinutes > existing.startTimeMinutes
+        }
+    }
+
+    suspend fun upsertTask(task: StudyTaskEntity, createRevisionsIfTopic: Boolean = false): Long {
+        val isNew = task.id == 0L
+        val id = plannerDao.upsertTask(task)
+        if (isNew && createRevisionsIfTopic && !task.isRevision) {
+            scheduleAutomaticRevisions(
+                titlePrefix = task.title,
+                subjectId = task.subjectId,
+                topicId = task.topicId,
+                microthemeId = task.microthemeId,
+                baseDateIso = task.dateIso,
+                parentId = id
+            )
+        }
+        return id
+    }
+
+    suspend fun scheduleAutomaticRevisions(
+        titlePrefix: String,
+        subjectId: Long?,
+        topicId: Long?,
+        microthemeId: Long?,
+        baseDateIso: String,
+        parentId: Long? = null
+    ) {
+        val intervals = preferencesFlow.first().parsedRevisionIntervals()
+        val revisionTasks = intervals.mapIndexed { idx, dayOffset ->
+            StudyTaskEntity(
+                title = "પુનરાવર્તન (+$dayOffset દિવસ): $titlePrefix",
+                description = "આપોઆપ રિવિઝન રિમાઇન્ડર (Stage ${idx + 1})",
+                subjectId = subjectId,
+                topicId = topicId,
+                microthemeId = microthemeId,
+                dateIso = DateTimeUtils.addDaysToIso(baseDateIso, dayOffset),
+                startTimeMinutes = 9 * 60 + idx * 15,
+                durationMinutes = 30,
+                priority = "NORMAL",
+                isCompleted = false,
+                isRevision = true,
+                revisionStageDay = dayOffset,
+                parentTopicOrTaskId = parentId,
+                allowOverlap = true
+            )
+        }
+        plannerDao.insertTasks(revisionTasks)
+    }
+
+    suspend fun toggleTaskCompleted(task: StudyTaskEntity) {
+        val nowComplete = !task.isCompleted
+        plannerDao.upsertTask(task.copy(isCompleted = nowComplete))
+        if (nowComplete) {
+            logStudyActivity(
+                dateIso = DateTimeUtils.todayIso(),
+                subjectId = task.subjectId,
+                activityType = if (task.isRevision) "REVISION" else "STUDY",
+                durationMinutes = task.durationMinutes.coerceAtLeast(15)
+            )
+        }
+    }
+
+    suspend fun deleteTask(task: StudyTaskEntity) = plannerDao.deleteTask(task)
+
+    suspend fun upsertTargetExam(exam: TargetExamEntity): Long = plannerDao.upsertTargetExam(exam)
+
+    suspend fun deleteTargetExam(exam: TargetExamEntity) = plannerDao.deleteTargetExam(exam)
+
+    // --- PYQ Bank, PDF Import & Linking ---
+    fun computeQuestionHash(questionText: String, optionA: String, optionB: String): String {
+        val normalized = (questionText + "|" + optionA + "|" + optionB)
+            .lowercase()
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }.take(24)
+    }
+
+    suspend fun importValidatedPyqs(
+        questionsWithMicrothemes: List<Pair<PyqQuestionEntity, List<Long>>>,
+        sourcePdfName: String,
+        totalDetected: Int,
+        requiringReview: Int,
+        failedPagesCsv: String
+    ): PyqImportReportEntity {
+        val existingHashes = pyqDao.getAllContentHashes().toMutableSet()
+        var duplicateCount = 0
+        var importedCount = 0
+
+        db.withTransaction {
+            for ((q, microIds) in questionsWithMicrothemes) {
+                val hash = q.contentHash.ifBlank { computeQuestionHash(q.questionText, q.optionA, q.optionB) }
+                if (existingHashes.contains(hash)) {
+                    duplicateCount++
+                    continue
+                }
+                val insertedId = pyqDao.insertQuestionIgnore(q.copy(contentHash = hash))
+                if (insertedId > 0L) {
+                    existingHashes.add(hash)
+                    importedCount++
+                    microIds.distinct().forEach { mId ->
+                        pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(insertedId, mId))
+                    }
+                } else {
+                    duplicateCount++
+                }
+            }
+        }
+
+        val report = PyqImportReportEntity(
+            sourcePdfName = sourcePdfName,
+            totalDetected = totalDetected,
+            successfullyExtracted = questionsWithMicrothemes.size,
+            requiringReview = requiringReview,
+            failedPagesCsv = failedPagesCsv,
+            duplicateCount = duplicateCount,
+            importedCount = importedCount
+        )
+        val reportId = pyqDao.insertImportReport(report)
+        return report.copy(id = reportId)
+    }
+
+    suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
+
+    suspend fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) {
+        pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, microthemeId))
+    }
+
+    suspend fun unlinkQuestionFromMicrotheme(questionId: Long, microthemeId: Long) {
+        pyqDao.deleteQuestionMicrothemeLink(questionId, microthemeId)
+    }
+
+    suspend fun createPyqLink(
+        sourceQuestionId: Long,
+        targetQuestionId: Long,
+        relationshipType: String,
+        note: String
+    ): Boolean {
+        if (sourceQuestionId == targetQuestionId) return false
+        val existing = pyqDao.getAllPyqLinksSync().any {
+            (it.sourceQuestionId == sourceQuestionId && it.targetQuestionId == targetQuestionId) ||
+                (it.sourceQuestionId == targetQuestionId && it.targetQuestionId == sourceQuestionId)
+        }
+        if (existing) return false
+        val id = pyqDao.insertPyqLink(
+            PyqLinkEntity(
+                sourceQuestionId = sourceQuestionId,
+                targetQuestionId = targetQuestionId,
+                relationshipType = relationshipType,
+                note = note.trim()
+            )
+        )
+        return id > 0L
+    }
+
+    suspend fun updatePyqLink(link: PyqLinkEntity) = pyqDao.updatePyqLink(link)
+
+    suspend fun deletePyqLink(link: PyqLinkEntity) = pyqDao.deletePyqLink(link)
+
+    // --- Practice Sessions & MCQ Tests ---
+    suspend fun savePracticeSession(
+        title: String,
+        mode: String,
+        subjectFilterId: Long?,
+        microthemeFilterId: Long?,
+        yearFilter: Int?,
+        questions: List<PyqQuestionEntity>,
+        selectedOptions: Map<Long, String>,
+        markedForReview: Set<Long>,
+        durationSeconds: Long,
+        startedAt: Long
+    ): Long {
+        var attempted = 0
+        var correct = 0
+        var incorrect = 0
+        questions.forEach { q ->
+            val sel = selectedOptions[q.id].orEmpty()
+            if (sel.isNotEmpty()) {
+                attempted++
+                if (q.correctOption.isNotBlank()) {
+                    if (sel.equals(q.correctOption, ignoreCase = true)) {
+                        correct++
+                    } else {
+                        incorrect++
+                    }
+                }
+            }
+        }
+        val marksObtained = (correct * 2.0) - (incorrect * (2.0 / 3.0))
+        val maxMarks = questions.size * 2.0
+        val accuracy = if (attempted > 0) (correct.toDouble() / attempted) * 100.0 else 0.0
+
+        val sessionId = practiceDao.insertSession(
+            PracticeSessionEntity(
+                title = title,
+                mode = mode,
+                subjectFilterId = subjectFilterId,
+                microthemeFilterId = microthemeFilterId,
+                yearFilter = yearFilter,
+                totalQuestions = questions.size,
+                attemptedCount = attempted,
+                correctCount = correct,
+                incorrectCount = incorrect,
+                marksObtained = marksObtained,
+                maxMarks = maxMarks,
+                accuracyPercent = accuracy,
+                durationSeconds = durationSeconds,
+                startedAt = startedAt
+            )
+        )
+
+        val responses = questions.map { q ->
+            val sel = selectedOptions[q.id].orEmpty()
+            val isCorrect = sel.isNotEmpty() && q.correctOption.isNotBlank() && sel.equals(q.correctOption, ignoreCase = true)
+            UserQuestionResponseEntity(
+                sessionId = sessionId,
+                questionId = q.id,
+                selectedOption = sel,
+                isCorrect = isCorrect,
+                markedForReview = q.id in markedForReview
+            )
+        }
+        practiceDao.insertResponses(responses)
+        val mins = (durationSeconds / 60).toInt().coerceAtLeast(1)
+        logStudyActivity(DateTimeUtils.todayIso(), subjectFilterId, "PYQ", mins)
+        return sessionId
+    }
+
+    // --- OMR Sheets ---
+    suspend fun upsertOmrSheet(sheet: OmrSheetEntity, logStudyTime: Boolean = false): Long {
+        val id = omrDao.upsertOmrSheet(sheet)
+        if (logStudyTime && sheet.elapsedSeconds > 0L) {
+            val mins = (sheet.elapsedSeconds / 60L).toInt().coerceAtLeast(1)
+            logStudyActivity(DateTimeUtils.todayIso(), sheet.subjectId, "PYQ", mins)
+        }
+        return id
+    }
+
+    suspend fun deleteOmrSheet(sheet: OmrSheetEntity) = omrDao.deleteOmrSheet(sheet)
+
+    // --- Mains Answer Writing ---
+    suspend fun upsertMainsAnswer(answer: MainsAnswerEntity): Long {
+        val id = mainsAndCaDao.upsertMainsAnswer(answer.copy(updatedAt = System.currentTimeMillis()))
+        if (!answer.isDraft && answer.timeSpentMinutes > 0) {
+            logStudyActivity(DateTimeUtils.todayIso(), answer.subjectId, "MAINS", answer.timeSpentMinutes)
+        }
+        return id
+    }
+
+    suspend fun deleteMainsAnswer(answer: MainsAnswerEntity) = mainsAndCaDao.deleteMainsAnswer(answer)
+
+    // --- Current Affairs ---
+    suspend fun upsertCurrentAffair(item: CurrentAffairsEntity): Long = mainsAndCaDao.upsertCurrentAffair(item)
+
+    suspend fun deleteCurrentAffair(item: CurrentAffairsEntity) = mainsAndCaDao.deleteCurrentAffair(item)
+
+    // --- Study Library ---
+    suspend fun upsertLibraryFolder(folder: LibraryFolderEntity): Long = libraryDao.upsertFolder(folder)
+
+    suspend fun deleteLibraryFolder(folder: LibraryFolderEntity) = libraryDao.deleteFolder(folder)
+
+    suspend fun upsertLibraryFile(file: LibraryFileEntity): Long = libraryDao.upsertFile(file)
+
+    suspend fun deleteLibraryFile(file: LibraryFileEntity) = libraryDao.deleteFile(file)
+
+    // --- Study Time Logs & Dashboard Customization ---
+    suspend fun logStudyActivity(dateIso: String, subjectId: Long?, activityType: String, durationMinutes: Int) {
+        analyticsDao.insertStudyTimeLog(
+            StudyTimeLogEntity(
+                dateIso = dateIso,
+                subjectId = subjectId,
+                activityType = activityType,
+                durationMinutes = durationMinutes.coerceAtLeast(1)
+            )
+        )
+        preferencesRepository.recordStudyActivityDate(
+            todayIso = DateTimeUtils.todayIso(),
+            yesterdayIso = DateTimeUtils.yesterdayIso()
+        )
+    }
+
+    suspend fun upsertDashboardTile(tile: DashboardTileConfigEntity): Long = analyticsDao.upsertDashboardTile(tile)
+
+    suspend fun deleteDashboardTile(tile: DashboardTileConfigEntity) = analyticsDao.deleteDashboardTile(tile)
+
+    suspend fun moveDashboardTile(tile: DashboardTileConfigEntity, delta: Int) {
+        val tiles = analyticsDao.getAllDashboardTilesSync().sortedBy { it.sortOrder }.toMutableList()
+        val idx = tiles.indexOfFirst { it.id == tile.id }
+        val target = idx + delta
+        if (idx in tiles.indices && target in tiles.indices) {
+            val swapped = tiles[target]
+            tiles[target] = tiles[idx]
+            tiles[idx] = swapped
+            tiles.forEachIndexed { order, item ->
+                analyticsDao.upsertDashboardTile(item.copy(sortOrder = order + 1))
+            }
+        }
+    }
+
+    // --- Backup & Restore ---
+    suspend fun exportBackupJson(): String {
+        val backup = UpscFullBackup(
+            subjects = syllabusDao.getAllSubjectsSync(),
+            topics = syllabusDao.getAllTopicsSync(),
+            subtopics = syllabusDao.getAllSubtopicsSync(),
+            microthemes = syllabusDao.getAllMicrothemesSync(),
+            pyqQuestions = pyqDao.getAllQuestionsSync(),
+            questionMicrothemeLinks = pyqDao.getAllQuestionMicrothemeLinksSync(),
+            pyqLinks = pyqDao.getAllPyqLinksSync(),
+            flashcardDecks = flashcardDao.getAllDecksSync(),
+            flashcards = flashcardDao.getAllCardsSync(),
+            flashcardReviewHistory = flashcardDao.getAllReviewHistorySync(),
+            studyTasks = plannerDao.getAllTasksSync(),
+            targetExams = plannerDao.getAllTargetExamsSync(),
+            practiceSessions = practiceDao.getAllSessionsSync(),
+            userResponses = practiceDao.getAllResponsesSync(),
+            mainsAnswers = mainsAndCaDao.getAllMainsAnswersSync(),
+            currentAffairs = mainsAndCaDao.getAllCurrentAffairsSync(),
+            libraryFolders = libraryDao.getAllFoldersSync(),
+            libraryFiles = libraryDao.getAllFilesSync(),
+            studyTimeLogs = analyticsDao.getAllStudyTimeLogsSync(),
+            pyqImportReports = pyqDao.getAllImportReportsSync(),
+            dashboardTiles = analyticsDao.getAllDashboardTilesSync(),
+            omrSheets = omrDao.getAllOmrSheetsSync()
+        )
+        return BackupJsonCodec.encode(backup)
+    }
+
+    suspend fun restoreFromBackupJson(rawJson: String): Result<Int> = runCatching {
+        val backup = BackupJsonCodec.decode(rawJson)
+        var restoredRecords = 0
+        db.withTransaction {
+            db.clearAllTables()
+            syllabusDao.insertSubjectsIgnore(backup.subjects.ifEmpty { MicrothemeSeedData.subjects })
+            syllabusDao.insertMicrothemesIgnore(backup.microthemes.ifEmpty { MicrothemeSeedData.microthemes })
+            backup.topics.forEach { syllabusDao.upsertTopic(it); restoredRecords++ }
+            backup.subtopics.forEach { syllabusDao.upsertSubtopic(it); restoredRecords++ }
+            backup.pyqQuestions.forEach { pyqDao.insertQuestionIgnore(it); restoredRecords++ }
+            backup.questionMicrothemeLinks.forEach { pyqDao.insertQuestionMicrothemeLink(it) }
+            backup.pyqLinks.forEach { pyqDao.insertPyqLink(it) }
+            backup.flashcardDecks.forEach { flashcardDao.upsertDeck(it); restoredRecords++ }
+            backup.flashcards.forEach { flashcardDao.upsertCard(it); restoredRecords++ }
+            backup.flashcardReviewHistory.forEach { flashcardDao.insertReviewHistory(it) }
+            backup.studyTasks.forEach { plannerDao.upsertTask(it); restoredRecords++ }
+            backup.targetExams.forEach { plannerDao.upsertTargetExam(it); restoredRecords++ }
+            backup.practiceSessions.forEach { practiceDao.insertSession(it); restoredRecords++ }
+            practiceDao.insertResponses(backup.userResponses)
+            backup.mainsAnswers.forEach { mainsAndCaDao.upsertMainsAnswer(it); restoredRecords++ }
+            backup.currentAffairs.forEach { mainsAndCaDao.upsertCurrentAffair(it); restoredRecords++ }
+            backup.libraryFolders.sortedBy { it.parentFolderId ?: 0L }.forEach { libraryDao.upsertFolder(it); restoredRecords++ }
+            backup.libraryFiles.forEach { libraryDao.upsertFile(it); restoredRecords++ }
+            backup.studyTimeLogs.forEach { analyticsDao.insertStudyTimeLog(it) }
+            backup.pyqImportReports.forEach { pyqDao.insertImportReport(it) }
+            backup.omrSheets.forEach { omrDao.upsertOmrSheet(it); restoredRecords++ }
+            val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
+            tiles.forEach { analyticsDao.upsertDashboardTile(it) }
+        }
+        restoredRecords
+    }
+
+    suspend fun resetDailyProgressOnly() {
+        val today = DateTimeUtils.todayIso()
+        analyticsDao.deleteLogsForDate(today)
+        plannerDao.getAllTasksSync().filter { it.dateIso == today && it.isCompleted }.forEach {
+            plannerDao.upsertTask(it.copy(isCompleted = false))
+        }
+    }
+
+    suspend fun resetStudyPlansOnly() {
+        plannerDao.deleteAllTasks()
+    }
+
+    suspend fun factoryResetAllData() {
+        db.withTransaction {
+            db.clearAllTables()
+        }
+        preferencesRepository.resetSettingsOnly()
+        ensureInitialSeedData()
+    }
+}
