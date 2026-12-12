@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -716,6 +717,13 @@ fun HomeDashboardScreen(
                     icon = Icons.Default.DocumentScanner,
                     onClick = { onNavigateRoute("pyq_import") },
                     modifier = Modifier.testTag("lavender_ai_import_card")
+                )
+                LavenderFeatureCard(
+                    title = "AI Document Translator – Smart Gujarati Translation",
+                    subtitle = "PDF / ફોટા • OCR & Direct Vision • મૂળ લેઆઉટ + ગુજરાતી PDF & Text",
+                    icon = Icons.Default.Translate,
+                    onClick = { onNavigateRoute("translator") },
+                    modifier = Modifier.testTag("lavender_ai_translator_card")
                 )
                 LavenderFeatureCard(
                     title = "Smart Flash Cards (${state.flashcards.size})",

@@ -28,14 +28,19 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.SubjectProgressRow
 import com.example.data.db.SubtopicEntity
 import com.example.data.db.TargetExamEntity
+import com.example.data.db.TerminologyEntryEntity
 import com.example.data.db.TopicEntity
+import com.example.data.db.TranslatedDocumentEntity
+import com.example.data.db.TranslatedPageEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.PyqSeedLoader
+import com.example.data.translator.TerminologySeedData
 import com.example.ui.components.DateTimeUtils
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.security.MessageDigest
@@ -55,6 +60,7 @@ class AppRepository(
     private val analyticsDao = db.analyticsAndDashboardDao()
     private val omrDao = db.omrDao()
     private val importJobDao = db.importJobDao()
+    private val translatorDao = db.translatorDao()
 
     val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow
 
@@ -92,6 +98,9 @@ class AppRepository(
     val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles()
     val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets()
     val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs()
+    val translatedDocumentsFlow: Flow<List<TranslatedDocumentEntity>> = translatorDao.observeDocuments()
+    val translatedPagesFlow: Flow<List<TranslatedPageEntity>> = translatorDao.observeAllPages()
+    val terminologyEntriesFlow: Flow<List<TerminologyEntryEntity>> = translatorDao.observeTerminology()
 
     suspend fun ensureInitialSeedData() {
         db.withTransaction {
@@ -102,6 +111,9 @@ class AppRepository(
             }
             if (analyticsDao.getDashboardTileCount() == 0) {
                 analyticsDao.insertDashboardTilesIgnore(MicrothemeSeedData.defaultDashboardTiles)
+            }
+            if (translatorDao.getTerminologyCount() == 0) {
+                translatorDao.insertTerminologyIgnore(TerminologySeedData.defaultEntries)
             }
         }
         // Seed all extracted UPSC 2013-2024 Hindi PYQs when seed version upgrades or DB is fresh
@@ -285,6 +297,169 @@ class AppRepository(
     suspend fun getLatestRecoverableImportJob(target: String): ImportJobEntity? = importJobDao.getLatestRecoverableJob(target)
 
     suspend fun deleteImportJob(job: ImportJobEntity) = importJobDao.deleteJob(job)
+
+    // --- AI Document Translator & Offline Library ---
+    suspend fun upsertTranslatedDocument(doc: TranslatedDocumentEntity): Long =
+        translatorDao.upsertDocument(doc.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun getTranslatedDocumentSync(docId: Long): TranslatedDocumentEntity? =
+        translatorDao.getDocumentByIdSync(docId)
+
+    suspend fun upsertTranslatedPage(page: TranslatedPageEntity): Long =
+        translatorDao.upsertPage(page.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun upsertTranslatedPages(pages: List<TranslatedPageEntity>) =
+        translatorDao.upsertPages(pages)
+
+    suspend fun getTranslatedPagesSync(docId: Long): List<TranslatedPageEntity> =
+        translatorDao.getPagesForDocumentSync(docId)
+
+    suspend fun deleteTranslatedDocumentWithMode(
+        doc: TranslatedDocumentEntity,
+        mode: String // ORIGINAL_ONLY, TRANSLATED_ONLY, BOTH
+    ) {
+        val pages = translatorDao.getPagesForDocumentSync(doc.id)
+        when (mode.uppercase()) {
+            "ORIGINAL_ONLY" -> {
+                if (doc.originalFilePath.isNotBlank()) runCatching { File(doc.originalFilePath).delete() }
+                pages.forEach { p ->
+                    if (p.originalImagePath.isNotBlank()) runCatching { File(p.originalImagePath).delete() }
+                    translatorDao.upsertPage(p.copy(originalImagePath = ""))
+                }
+                if (!doc.hasTranslated) {
+                    translatorDao.deleteDocument(doc)
+                } else {
+                    translatorDao.upsertDocument(
+                        doc.copy(
+                            originalFilePath = "",
+                            hasOriginal = false,
+                            bothPageMode = false,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            "TRANSLATED_ONLY" -> {
+                if (doc.translatedPdfPath.isNotBlank()) runCatching { File(doc.translatedPdfPath).delete() }
+                if (doc.translatedTextPath.isNotBlank()) runCatching { File(doc.translatedTextPath).delete() }
+                if (doc.bilingualTextPath.isNotBlank()) runCatching { File(doc.bilingualTextPath).delete() }
+                pages.forEach { p ->
+                    translatorDao.upsertPage(p.copy(translatedText = "", blocksJson = "[]", isEdited = false))
+                }
+                if (!doc.hasOriginal) {
+                    translatorDao.deleteDocument(doc)
+                } else {
+                    translatorDao.upsertDocument(
+                        doc.copy(
+                            translatedPdfPath = "",
+                            translatedTextPath = "",
+                            bilingualTextPath = "",
+                            translatedPageCount = 0,
+                            hasTranslated = false,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            else -> { // BOTH
+                if (doc.originalFilePath.isNotBlank()) runCatching { File(doc.originalFilePath).delete() }
+                if (doc.translatedPdfPath.isNotBlank()) runCatching { File(doc.translatedPdfPath).delete() }
+                if (doc.translatedTextPath.isNotBlank()) runCatching { File(doc.translatedTextPath).delete() }
+                if (doc.bilingualTextPath.isNotBlank()) runCatching { File(doc.bilingualTextPath).delete() }
+                pages.forEach { p ->
+                    if (p.originalImagePath.isNotBlank()) runCatching { File(p.originalImagePath).delete() }
+                }
+                translatorDao.deleteDocument(doc)
+            }
+        }
+    }
+
+    suspend fun upsertTerminologyEntry(entry: TerminologyEntryEntity): Long =
+        translatorDao.upsertTerminology(entry.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deleteTerminologyEntry(entry: TerminologyEntryEntity) =
+        translatorDao.deleteTerminology(entry)
+
+    suspend fun getAllTerminologySync(): List<TerminologyEntryEntity> =
+        translatorDao.getAllTerminologySync()
+
+    suspend fun sendTranslatedSnippetToFlashcard(
+        frontText: String,
+        backText: String,
+        originalText: String,
+        subjectCategory: String,
+        sourceFileName: String,
+        pageNumber: Int
+    ): Long {
+        val decks = flashcardDao.getAllDecksSync()
+        val deck = decks.find { it.title == "Translated Study Cards" } ?: run {
+            val id = flashcardDao.upsertDeck(
+                FlashcardDeckEntity(
+                    title = "Translated Study Cards",
+                    description = "AI Document Translator માંથી સેવ કરેલા મહત્વપૂર્ણ ફ્લેશકાર્ડ્સ",
+                    categoryType = "IMPORTED",
+                    isImportedDeck = true
+                )
+            )
+            FlashcardDeckEntity(id = id, title = "Translated Study Cards")
+        }
+        val subjectId = syllabusDao.getAllSubjectsSync().find {
+            subjectCategory.contains(it.name, ignoreCase = true) ||
+                it.name.contains(subjectCategory, ignoreCase = true)
+        }?.id
+        return flashcardDao.upsertCard(
+            FlashcardEntity(
+                deckId = deck.id,
+                subjectId = subjectId,
+                frontText = frontText.trim().take(280),
+                backText = backText.trim(),
+                originalText = originalText.trim(),
+                shortRevisionText = backText.trim().take(120),
+                sourceLanguage = "AUTO",
+                outputLanguage = "GU",
+                sourceFileName = sourceFileName,
+                sourcePageNumber = pageNumber,
+                extractionMode = "TRANSLATOR",
+                isVerifiedBySource = true
+            )
+        )
+    }
+
+    suspend fun sendTranslatedSnippetToPyq(
+        questionText: String,
+        originalText: String,
+        subjectCategory: String,
+        sourceFileName: String,
+        pageNumber: Int
+    ): Boolean {
+        val hash = computeQuestionHash(questionText, "", "")
+        val existing = pyqDao.getAllContentHashes().toSet()
+        if (hash in existing) return false
+        val subjectId = syllabusDao.getAllSubjectsSync().find {
+            subjectCategory.contains(it.name, ignoreCase = true) ||
+                it.name.contains(subjectCategory, ignoreCase = true)
+        }?.id
+        val id = pyqDao.insertQuestionIgnore(
+            PyqQuestionEntity(
+                questionText = questionText.trim(),
+                optionA = "વિકલ્પ (A) – સંપાદિત કરો",
+                optionB = "વિકલ્પ (B) – સંપાદિત કરો",
+                optionC = "વિકલ્પ (C) – સંપાદિત કરો",
+                optionD = "વિકલ્પ (D) – સંપાદિત કરો",
+                correctOption = "",
+                explanation = "AI Document Translator ($sourceFileName, પૃષ્ઠ $pageNumber) માંથી ઉમેરેલ સંદર્ભ.",
+                subjectId = subjectId,
+                sourcePdfName = sourceFileName,
+                sourcePageNumber = pageNumber,
+                verificationStatus = "NEEDS_REVIEW",
+                needsReview = true,
+                contentHash = hash,
+                originalText = originalText.trim(),
+                translatedText = questionText.trim()
+            )
+        )
+        return id > 0L
+    }
 
     // --- Study Planner & Revisions ---
     suspend fun hasTaskOverlap(
@@ -672,7 +847,10 @@ class AppRepository(
             pyqImportReports = pyqDao.getAllImportReportsSync(),
             dashboardTiles = analyticsDao.getAllDashboardTilesSync(),
             omrSheets = omrDao.getAllOmrSheetsSync(),
-            importJobs = importJobDao.getAllJobsSync()
+            importJobs = importJobDao.getAllJobsSync(),
+            translatedDocuments = translatorDao.getAllDocumentsSync(),
+            translatedPages = translatorDao.getAllPagesSync(),
+            terminologyEntries = translatorDao.getAllTerminologySync()
         )
         return BackupJsonCodec.encode(backup)
     }
@@ -704,6 +882,10 @@ class AppRepository(
             backup.pyqImportReports.forEach { pyqDao.insertImportReport(it) }
             backup.omrSheets.forEach { omrDao.upsertOmrSheet(it); restoredRecords++ }
             backup.importJobs.forEach { importJobDao.upsertJob(it) }
+            backup.translatedDocuments.forEach { translatorDao.upsertDocument(it); restoredRecords++ }
+            backup.translatedPages.forEach { translatorDao.upsertPage(it); restoredRecords++ }
+            val terms = backup.terminologyEntries.ifEmpty { TerminologySeedData.defaultEntries }
+            translatorDao.insertTerminologyIgnore(terms)
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
         }

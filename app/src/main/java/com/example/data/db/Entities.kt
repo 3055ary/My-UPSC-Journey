@@ -568,3 +568,97 @@ data class OmrSheetEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null
 )
+
+@Serializable
+@Entity(
+    tableName = "translated_documents",
+    indices = [
+        Index("subjectCategory"),
+        Index("folderName"),
+        Index("updatedAt"),
+        Index("isBookmarked")
+    ]
+)
+data class TranslatedDocumentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val sourceFileName: String,
+    val sourceFileType: String, // PDF or IMAGE
+    val originalFilePath: String = "",
+    val translatedPdfPath: String = "",
+    val translatedTextPath: String = "",
+    val bilingualTextPath: String = "",
+    val inputLanguage: String = "AUTO",
+    val outputLanguage: String = "GU",
+    val extractionMode: String = "AUTO", // OCR, WITHOUT_OCR, AUTO
+    val layoutMode: String = "HIGH_FIDELITY", // HIGH_FIDELITY, REFLOW
+    val bothPageMode: Boolean = true,
+    val subjectCategory: String = "General",
+    val folderName: String = "My Translated Documents",
+    val pageRangeLabel: String = "All",
+    val totalPages: Int = 1,
+    val translatedPageCount: Int = 0,
+    val qualitySummary: String = "NEEDS_REVIEW",
+    val hasOriginal: Boolean = true,
+    val hasTranslated: Boolean = true,
+    val isBookmarked: Boolean = false,
+    val aiConsentAccepted: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "translated_pages",
+    foreignKeys = [
+        ForeignKey(
+            entity = TranslatedDocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index("documentId"),
+        Index(value = ["documentId", "pageNumber"], unique = true)
+    ]
+)
+data class TranslatedPageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val documentId: Long,
+    val pageNumber: Int,
+    val originalImagePath: String = "",
+    val originalText: String = "",
+    val translatedText: String = "",
+    val detectedLanguage: String = "AUTO",
+    val extractionMethodUsed: String = "AUTO", // TEXT_EXTRACT, OCR, DIRECT_VISION
+    val layoutAdjusted: Boolean = false,
+    val hasVisualElements: Boolean = false,
+    val visualLabelsJson: String = "[]",
+    val blocksJson: String = "[]",
+    val unclearSegmentsJson: String = "[]",
+    val qualityStatus: String = "VERIFIED_BY_CHECKS",
+    val verificationNotes: String = "",
+    val personalNote: String = "",
+    val isEdited: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "upsc_terminology_dictionary",
+    indices = [
+        Index("subjectCategory"),
+        Index(value = ["englishTerm", "subjectCategory"], unique = true)
+    ]
+)
+data class TerminologyEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val subjectCategory: String,
+    val englishTerm: String,
+    val gujaratiTerm: String,
+    val includeEnglishInParentheses: Boolean = true,
+    val isDefault: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+

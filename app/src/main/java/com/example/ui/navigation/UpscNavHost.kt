@@ -52,6 +52,7 @@ import androidx.navigation.toRoute
 import com.example.UpscApplication
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CurrentAffairsScreen
+import com.example.ui.screens.DocumentTranslatorScreen
 import com.example.ui.screens.FlashcardStudyScreen
 import com.example.ui.screens.FlashcardsImportScreen
 import com.example.ui.screens.FlashcardsScreen
@@ -74,11 +75,13 @@ import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
+import com.example.ui.screens.TranslatedDocumentViewerScreen
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.FlashcardViewModel
 import com.example.ui.viewmodel.HomeAndSyllabusViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
+import com.example.ui.viewmodel.TranslatorViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
 
 private data class BottomTabItem(
@@ -103,11 +106,13 @@ fun UpscAppShell(app: UpscApplication) {
     val flashVm: FlashcardViewModel = viewModel(factory = factory)
     val pyqVm: PyqAndPracticeViewModel = viewModel(factory = factory)
     val modulesVm: PlannerAndModulesViewModel = viewModel(factory = factory)
+    val translatorVm: TranslatorViewModel = viewModel(factory = factory)
 
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
+    val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -136,6 +141,14 @@ fun UpscAppShell(app: UpscApplication) {
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             flashVm.clearStatus()
+        }
+    }
+
+    LaunchedEffect(translatorState.statusMessage) {
+        val msg = translatorState.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            translatorVm.clearStatus()
         }
     }
 
@@ -179,6 +192,7 @@ fun UpscAppShell(app: UpscApplication) {
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
+            "translator" -> navController.navigate(DocumentTranslatorRoute)
             else -> navController.navigate(MoreHubRoute)
         }
     }
@@ -282,10 +296,12 @@ fun UpscAppShell(app: UpscApplication) {
                             flashVm = flashVm,
                             pyqVm = pyqVm,
                             modulesVm = modulesVm,
+                            translatorVm = translatorVm,
                             homeState = homeState,
                             flashState = flashState,
                             pyqState = pyqState,
                             modulesState = modulesState,
+                            translatorState = translatorState,
                             onNavigateKey = navigateByKey
                         )
                     }
@@ -317,10 +333,12 @@ private fun UpscNavGraph(
     flashVm: FlashcardViewModel,
     pyqVm: PyqAndPracticeViewModel,
     modulesVm: PlannerAndModulesViewModel,
+    translatorVm: TranslatorViewModel,
     homeState: com.example.ui.viewmodel.HomeSyllabusUiState,
     flashState: com.example.ui.viewmodel.FlashcardsUiState,
     pyqState: com.example.ui.viewmodel.PyqModuleUiState,
     modulesState: com.example.ui.viewmodel.ModulesUiState,
+    translatorState: com.example.ui.viewmodel.TranslatorUiState,
     onNavigateKey: (String) -> Unit
 ) {
     NavHost(
@@ -651,6 +669,52 @@ private fun UpscNavGraph(
 
         composable<MoreHubRoute> {
             MoreHubScreen(onNavigateRoute = onNavigateKey)
+        }
+
+        composable<DocumentTranslatorRoute> {
+            DocumentTranslatorScreen(
+                state = translatorState,
+                onBack = { navController.popBackStack() },
+                onOpenDocumentViewer = { docId -> navController.navigate(TranslatedDocViewerRoute(docId)) },
+                onAddSourceUris = translatorVm::addSourceUris,
+                onAddCameraCapture = translatorVm::addCameraCapture,
+                onRemoveStagedSource = translatorVm::removeStagedSource,
+                onUpdateConfig = translatorVm::updateConfig,
+                onRequestStartTranslation = translatorVm::requestStartTranslation,
+                onConfirmAiConsent = translatorVm::confirmAiConsentAndStart,
+                onDismissConsentDialog = translatorVm::dismissConsentDialog,
+                onPauseTranslation = translatorVm::pauseTranslation,
+                onResumeTranslation = translatorVm::resumeTranslation,
+                onRetryFailedPages = translatorVm::retryFailedPages,
+                onCancelTranslation = translatorVm::cancelTranslation,
+                onDiscardRecoverable = translatorVm::discardRecoverableJob,
+                onRenameDocument = translatorVm::renameDocument,
+                onMoveDocument = translatorVm::moveDocumentToFolder,
+                onToggleBookmark = translatorVm::toggleBookmarkDocument,
+                onDeleteDocumentWithMode = translatorVm::deleteDocumentWithMode,
+                onUpsertDictionaryEntry = translatorVm::upsertDictionaryEntry,
+                onDeleteDictionaryEntry = translatorVm::deleteDictionaryEntry
+            )
+        }
+
+        composable<TranslatedDocViewerRoute> { entry ->
+            val args = entry.toRoute<TranslatedDocViewerRoute>()
+            TranslatedDocumentViewerScreen(
+                documentId = args.documentId,
+                state = translatorState,
+                onBack = { navController.popBackStack() },
+                onToggleBookmark = translatorVm::toggleBookmarkDocument,
+                onUpdatePageTranslation = translatorVm::updatePageTranslation,
+                onUpdatePageBlock = translatorVm::updatePageBlock,
+                onRetranslateBlock = translatorVm::retranslateSingleBlock,
+                onUpdatePageNote = translatorVm::updatePageNote,
+                onAcceptPageVerified = translatorVm::acceptPageAsVerified,
+                onSwapTechnicalTerm = translatorVm::swapTechnicalTermOnPage,
+                onSendToFlashcard = translatorVm::sendToFlashcard,
+                onSendToPyq = translatorVm::sendToPyq,
+                onRegenerateExports = translatorVm::regenerateExportsForDoc,
+                onBuildShareIntent = translatorVm::buildShareFileIntent
+            )
         }
     }
 }

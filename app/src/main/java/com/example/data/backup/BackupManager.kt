@@ -21,7 +21,10 @@ import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.SubtopicEntity
 import com.example.data.db.TargetExamEntity
+import com.example.data.db.TerminologyEntryEntity
 import com.example.data.db.TopicEntity
+import com.example.data.db.TranslatedDocumentEntity
+import com.example.data.db.TranslatedPageEntity
 import com.example.data.db.UserQuestionResponseEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -52,7 +55,10 @@ data class UpscFullBackup(
     val pyqImportReports: List<PyqImportReportEntity> = emptyList(),
     val dashboardTiles: List<DashboardTileConfigEntity> = emptyList(),
     val omrSheets: List<OmrSheetEntity> = emptyList(),
-    val importJobs: List<ImportJobEntity> = emptyList()
+    val importJobs: List<ImportJobEntity> = emptyList(),
+    val translatedDocuments: List<TranslatedDocumentEntity> = emptyList(),
+    val translatedPages: List<TranslatedPageEntity> = emptyList(),
+    val terminologyEntries: List<TerminologyEntryEntity> = emptyList()
 )
 
 object BackupJsonCodec {

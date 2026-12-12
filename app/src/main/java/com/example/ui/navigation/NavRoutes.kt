@@ -55,3 +55,8 @@ import kotlinx.serialization.Serializable
 @Serializable object SettingsRoute
 
 @Serializable object MoreHubRoute
+
+@Serializable object DocumentTranslatorRoute
+
+@Serializable data class TranslatedDocViewerRoute(val documentId: Long)
+
