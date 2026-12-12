@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/upsc_journey_icon"
+        android:drawable="@drawable/upsc_graduation_cap_icon_1797051003481"
         android:gravity="center" />
 </layer-list>

@@ -178,6 +178,11 @@ class PlannerAndModulesViewModel(
         repository.preferencesRepository.updateDarkThemeStyle(style)
     }
 
+    fun updateFontScale(scale: Float) = viewModelScope.launch {
+        repository.preferencesRepository.updateFontScale(scale)
+        statusMsg.value = "ફૉન્ટ સાઇઝ બદલાયો"
+    }
+
     fun updateTargets(studyMin: Int, flashTarget: Int, pyqTarget: Int) = viewModelScope.launch {
         repository.preferencesRepository.updateStudyTargets(studyMin, flashTarget, pyqTarget)
         statusMsg.value = "દૈનિક ટાર્ગેટ અપડેટ થયા"

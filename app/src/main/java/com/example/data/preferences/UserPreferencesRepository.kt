@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -32,7 +33,8 @@ data class UserPreferences(
     val studyStreakDays: Int = 0,
     val lastStudyDateIso: String = "",
     val fatal5CriteriaCsv: String = "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
-    val pyqSeedVersion: Int = 0
+    val pyqSeedVersion: Int = 0,
+    val fontScale: Float = 1.0f
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -66,6 +68,7 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_STUDY_DATE = stringPreferencesKey("last_study_date")
         val FATAL5_CRITERIA = stringPreferencesKey("fatal5_criteria")
         val PYQ_SEED_VERSION = intPreferencesKey("pyq_seed_version")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -90,7 +93,8 @@ class UserPreferencesRepository(private val context: Context) {
             lastStudyDateIso = prefs[Keys.LAST_STUDY_DATE] ?: "",
             fatal5CriteriaCsv = prefs[Keys.FATAL5_CRITERIA]
                 ?: "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
-            pyqSeedVersion = prefs[Keys.PYQ_SEED_VERSION] ?: 0
+            pyqSeedVersion = prefs[Keys.PYQ_SEED_VERSION] ?: 0,
+            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
     }
 
@@ -104,6 +108,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun updateDarkThemeStyle(style: DarkThemeStyle) {
         context.dataStore.edit { it[Keys.DARK_THEME_STYLE] = style.name }
+    }
+
+    suspend fun updateFontScale(scale: Float) {
+        context.dataStore.edit { it[Keys.FONT_SCALE] = scale }
     }
 
     suspend fun updateStudyTargets(studyMinutes: Int, flashcardTarget: Int, pyqTarget: Int) {

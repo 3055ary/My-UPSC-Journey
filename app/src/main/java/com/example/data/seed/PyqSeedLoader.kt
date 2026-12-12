@@ -24,7 +24,7 @@ data class PyqSeedRecord(
 )
 
 object PyqSeedLoader {
-    const val CURRENT_SEED_VERSION = 2
+    const val CURRENT_SEED_VERSION = 3
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun seedVerifiedPyqsIfPresent(context: Context, repository: AppRepository) {

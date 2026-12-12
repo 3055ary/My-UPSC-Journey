@@ -368,7 +368,10 @@ private fun UpscNavGraph(
                 state = homeState,
                 onBack = { navController.popBackStack() },
                 onOpenMicrotheme = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
-                onPracticeMicrotheme = { mId -> navController.navigate(PyqPracticeRoute(microthemeId = mId)) },
+                onPracticeMicrotheme = { mId ->
+                    val sId = homeState.microthemes.find { it.id == mId }?.subjectId ?: -1L
+                    navController.navigate(PyqPracticeRoute(subjectId = sId, microthemeId = mId))
+                },
                 onToggleBookmark = homeVm::updateMicrotheme,
                 onAddCustomMicrotheme = homeVm::addCustomMicrotheme
             )
@@ -380,7 +383,10 @@ private fun UpscNavGraph(
                 microthemeId = args.microthemeId,
                 state = homeState,
                 onBack = { navController.popBackStack() },
-                onPracticeMicrotheme = { mId -> navController.navigate(PyqPracticeRoute(microthemeId = mId)) },
+                onPracticeMicrotheme = { mId ->
+                    val sId = homeState.microthemes.find { it.id == mId }?.subjectId ?: -1L
+                    navController.navigate(PyqPracticeRoute(subjectId = sId, microthemeId = mId))
+                },
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
                 onUpdateMicrotheme = homeVm::updateMicrotheme,
                 onLinkPyq = homeVm::linkPyqToMicrotheme,
@@ -572,6 +578,7 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onUpdateLanguage = modulesVm::updateLanguage,
                 onUpdateTheme = modulesVm::updateDarkTheme,
+                onUpdateFontScale = modulesVm::updateFontScale,
                 onUpdateTargets = modulesVm::updateTargets,
                 onUpdateIntervals = modulesVm::updateRevisionIntervals,
                 onUpdateNotifications = modulesVm::updateNotifications,
