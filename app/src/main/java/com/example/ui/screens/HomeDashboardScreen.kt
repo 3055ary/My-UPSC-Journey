@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -120,6 +121,7 @@ fun HomeDashboardScreen(
     var selectedTileForAction by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
     var showRenameTileDialog by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
     var showAddTileDialog by remember { mutableStateOf(false) }
+    var showUpdateNotificationModal by remember { mutableStateOf(false) }
 
     val todayTasks = state.tasks.filter { it.dateIso == today }
     val completedToday = todayTasks.count { it.isCompleted }
@@ -226,6 +228,72 @@ fun HomeDashboardScreen(
                             .clip(RoundedCornerShape(50))
                             .combinedClickable(onClick = { showLogTimeDialog = true })
                     )
+                }
+            }
+        }
+
+        // 1.5. Prominent "Update Notification" Action Card / Banner
+        item {
+            DarkCard(
+                onClick = { showUpdateNotificationModal = true },
+                accentBorder = MaterialTheme.colorScheme.primary,
+                elevated = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("update_notification_button")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = "Update Notification",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Update Notification",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "GitHub Releases API થી નવી આવૃત્તિ તપાસો",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.cyan
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { showUpdateNotificationModal = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Check",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
                 }
             }
         }
@@ -972,6 +1040,12 @@ fun HomeDashboardScreen(
             dismissButton = {
                 TextButton(onClick = { showAddTileDialog = false }) { Text("રદ કરો") }
             }
+        )
+    }
+
+    if (showUpdateNotificationModal) {
+        UpdateNotificationModal(
+            onDismiss = { showUpdateNotificationModal = false }
         )
     }
 }

@@ -20,8 +20,8 @@ class UpscApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { PDFBoxResourceLoader.init(applicationContext) }
         applicationScope.launch {
+            runCatching { PDFBoxResourceLoader.init(applicationContext) }
             repository.ensureInitialSeedData()
             repository.rolloverMissedRevisions()
         }
