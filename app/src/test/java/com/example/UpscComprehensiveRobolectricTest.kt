@@ -7,20 +7,32 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.CurrentAffairsEntity
+import com.example.data.db.DatabaseMigrations
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
+import com.example.data.db.ImportJobEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MainsAnswerEntity
 import com.example.data.db.OmrSheetEntity
+import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.TopicEntity
 import com.example.data.db.UpscDatabase
+import com.example.data.export.PyqResultExporter
+import com.example.data.importengine.ExtractionMode
+import com.example.data.importengine.FlashcardCardType
+import com.example.data.importengine.OutputLanguage
+import com.example.data.importengine.UnifiedImportEngine
 import com.example.data.omr.OmrCodecAndScorer
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
@@ -30,6 +42,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -526,5 +540,279 @@ class UpscComprehensiveRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("omr_score_summary_text").assertIsDisplayed()
+    }
+
+    @Test
+    fun roomMigration2To3PreservesExistingDataAndCreatesImportJobsTable() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE pyq_questions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, questionText TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE flashcard_decks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE flashcards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deckId INTEGER NOT NULL, frontText TEXT NOT NULL, backText TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE pyq_import_reports (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sourcePdfName TEXT NOT NULL)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                })
+                .build()
+        )
+        val v2Db = helper.writableDatabase
+        v2Db.execSQL("INSERT INTO pyq_questions (id, questionText) VALUES (42, 'Existing Legacy PYQ')")
+        v2Db.execSQL("INSERT INTO flashcards (id, deckId, frontText, backText) VALUES (7, 1, 'Legacy Front', 'Legacy Back')")
+
+        DatabaseMigrations.MIGRATION_2_3.migrate(v2Db)
+
+        v2Db.query("SELECT questionText, examName, editHistoryJson FROM pyq_questions WHERE id = 42").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Existing Legacy PYQ", c.getString(0))
+            assertEquals("UPSC", c.getString(1))
+            assertEquals("[]", c.getString(2))
+        }
+        v2Db.query("SELECT frontText, cardType, isForgotten FROM flashcards WHERE id = 7").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Legacy Front", c.getString(0))
+            assertEquals("QA", c.getString(1))
+            assertEquals(0, c.getInt(2))
+        }
+        v2Db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='import_jobs'").use { c ->
+            assertTrue(c.moveToFirst())
+        }
+        helper.close()
+    }
+
+    @Test
+    fun unifiedImportEngineMultilingualParsingAndAll18FlashcardTypes() = runBlocking {
+        repository.ensureInitialSeedData()
+        val subjects = repository.subjectsFlow.first()
+        val microthemes = repository.microthemesFlow.first()
+
+        assertEquals(18, FlashcardCardType.entries.size)
+        assertEquals("GU", UnifiedImportEngine.detectScriptLanguage("ભારતીય બંધારણ અને મૂળભૂત અધિકારો"))
+        assertEquals("HI", UnifiedImportEngine.detectScriptLanguage("भारत का संविधान और मौलिक अधिकार"))
+        assertEquals("EN", UnifiedImportEngine.detectScriptLanguage("Indian Constitution and Fundamental Rights"))
+
+        val gujaratiSample = """
+            1. ભારતીય બંધારણની કઈ કલમ હેઠળ જીવન અને વ્યક્તિગત સ્વાતંત્ર્યનું રક્ષણ છે?
+            (a) કલમ 19
+            (b) કલમ 21
+            (c) કલમ 14
+            (d) કલમ 32
+            જવાબ: (b) કલમ 21 હેઠળ રક્ષણ મળે છે.
+
+            2. નીચેનામાંથી કઈ નદી પશ્ચિમ તરફ વહે છે?
+            (a) ગોદાવરી
+            (b) કૃષ્ણા
+            (c) નર્મદા
+            (d) કાવેરી
+        """.trimIndent()
+
+        val drafts = UnifiedImportEngine.parsePyqsLocallyFromText(
+            rawText = gujaratiSample,
+            pageNumber = 4,
+            sourceName = "gujarati_test_2022.pdf",
+            mode = ExtractionMode.OCR,
+            outputLang = OutputLanguage.ORIGINAL,
+            subjects = subjects,
+            microthemes = microthemes
+        )
+        assertEquals(2, drafts.size)
+        assertEquals("GU", drafts[0].originalLanguage)
+        assertEquals("B", drafts[0].officialAnswerOption)
+        assertEquals("VERIFIED", drafts[0].verificationStatus)
+        assertTrue(drafts[0].originalText.contains("ભારતીય બંધારણ"))
+
+        // Q2 has no answer key in source -> must be NOT_VERIFIED and empty officialAnswerOption
+        assertEquals("", drafts[1].officialAnswerOption)
+        assertEquals("NOT_VERIFIED", drafts[1].verificationStatus)
+        assertTrue(drafts[1].needsReview)
+
+        val notesSample = """
+            Article 21: Protection of Life and Personal Liberty under Part III of Indian Constitution
+            1951 First Amendment: Added Ninth Schedule and land reform protections
+        """.trimIndent()
+        val fcDrafts = UnifiedImportEngine.parseStudyNotesToFlashcardsLocal(
+            rawText = notesSample,
+            pageNumber = 1,
+            sourceName = "polity_notes.pdf",
+            mode = ExtractionMode.AUTO,
+            preferredType = FlashcardCardType.CONSTITUTIONAL_ARTICLES,
+            outputLang = OutputLanguage.ORIGINAL,
+            subjects = subjects,
+            microthemes = microthemes
+        )
+        assertEquals(2, fcDrafts.size)
+        assertEquals(FlashcardCardType.CONSTITUTIONAL_ARTICLES.code, fcDrafts[0].cardType)
+        assertEquals("Article 21", fcDrafts[0].frontText)
+        assertTrue(fcDrafts[0].originalText.contains("Article 21"))
+    }
+
+    @Test
+    fun pyqMoveMicrothemeAndEditHistoryPreserveIdsNotesAndOriginals() = runBlocking {
+        repository.ensureInitialSeedData()
+        val micros = repository.microthemesFlow.first()
+        val m1 = micros[0]
+        val m2 = micros[1]
+        val hash = repository.computeQuestionHash("Original Question Stem", "Opt A", "Opt B")
+        repository.importValidatedPyqs(
+            questionsWithMicrothemes = listOf(
+                PyqQuestionEntity(
+                    questionText = "Original Question Stem",
+                    originalText = "Original Question Stem Unchanged",
+                    optionA = "Opt A",
+                    optionB = "Opt B",
+                    optionC = "Opt C",
+                    optionD = "Opt D",
+                    correctOption = "A",
+                    personalNotes = "Important UPSC Note",
+                    isBookmarked = true,
+                    examYear = 2023,
+                    subjectId = m1.subjectId,
+                    contentHash = hash
+                ) to listOf(m1.id)
+            ),
+            sourcePdfName = "unit_test.pdf",
+            totalDetected = 1,
+            requiringReview = 0,
+            failedPagesCsv = ""
+        )
+        val qId = repository.pyqQuestionsFlow.first().first { it.contentHash == hash }.id
+        val otherQ = repository.pyqQuestionsFlow.first().first { it.id != qId }
+        assertTrue(repository.createPyqLink(qId, otherQ.id, "Same Theme", "Keep link"))
+
+        repository.moveQuestionToMicrotheme(qId, m1.id, m2.id)
+        val linksAfterMove = repository.questionMicrothemeLinksFlow.first().filter { it.questionId == qId }
+        assertFalse(linksAfterMove.any { it.microthemeId == m1.id })
+        assertTrue(linksAfterMove.any { it.microthemeId == m2.id })
+
+        val qLoaded = repository.pyqQuestionsFlow.first().first { it.id == qId }
+        assertEquals("Important UPSC Note", qLoaded.personalNotes)
+        assertTrue(qLoaded.isBookmarked)
+        assertTrue(repository.pyqLinksFlow.first().any { it.sourceQuestionId == qId })
+
+        repository.updateQuestionPreservingHistory(qLoaded.copy(questionText = "Edited Question Stem"))
+        val qAfterEdit = repository.pyqQuestionsFlow.first().first { it.id == qId }
+        assertEquals("Edited Question Stem", qAfterEdit.questionText)
+        assertEquals("Original Question Stem Unchanged", qAfterEdit.originalText)
+        assertTrue(qAfterEdit.editHistoryJson.contains("Edited"))
+    }
+
+    @Test
+    fun flashcardMultiDeckLinkingAndForgottenToggleWorkWithoutDuplicatingCards() = runBlocking {
+        val deck1 = repository.upsertDeck(FlashcardDeckEntity(title = "Primary Deck"))
+        val deck2 = repository.upsertDeck(FlashcardDeckEntity(title = "Revision Deck"))
+        val cardId = repository.upsertCard(
+            FlashcardEntity(
+                deckId = deck1,
+                cardType = FlashcardCardType.MAP_BASED.code,
+                frontText = "Strait of Hormuz",
+                backText = "Connects Persian Gulf with Gulf of Oman",
+                shortRevisionText = "Persian Gulf <-> Oman",
+                originalText = "Strait of Hormuz connects Persian Gulf and Gulf of Oman"
+            )
+        )
+        val card = repository.cardsFlow.first().first { it.id == cardId }
+        repository.toggleCardForgotten(card)
+        val afterToggle = repository.cardsFlow.first().first { it.id == cardId }
+        assertTrue(afterToggle.isForgotten)
+
+        repository.linkCardToDeck(afterToggle, deck2)
+        val allCards = repository.cardsFlow.first()
+        assertEquals(1, allCards.size)
+        assertTrue(allCards.first().linkedDeckIdsCsv.split(",").contains(deck2.toString()))
+
+        repository.unlinkCardFromDeck(allCards.first(), deck2)
+        val afterUnlink = repository.cardsFlow.first().first { it.id == cardId }
+        assertFalse(afterUnlink.linkedDeckIdsCsv.contains(deck2.toString()))
+    }
+
+    @Test
+    fun importJobCrashRecoveryStoresResumesAndDeletesJobs() = runBlocking {
+        val jobId = repository.upsertImportJob(
+            ImportJobEntity(
+                importTarget = "PYQ",
+                extractionMode = ExtractionMode.WITHOUT_OCR.name,
+                inputLanguage = "AUTO",
+                outputLanguage = "GU",
+                sourceSummary = "upsc_gs1.pdf",
+                sourceDescriptorsJson = "[]",
+                pageRangeStart = 1,
+                pageRangeEnd = 5,
+                totalPages = 5,
+                completedPages = 2,
+                status = "PAUSED",
+                stagedPreviewJson = "[]"
+            )
+        )
+        assertTrue(jobId > 0L)
+        val loaded = repository.getLatestRecoverableImportJob("PYQ")
+        assertNotNull(loaded)
+        assertEquals(2, loaded?.completedPages)
+        assertEquals("PAUSED", loaded?.status)
+
+        repository.deleteImportJob(loaded!!)
+        assertNull(repository.getLatestRecoverableImportJob("PYQ"))
+    }
+
+    @Test
+    fun pyqResultExporterCreatesValidPdfAndPngFiles() = runBlocking {
+        repository.ensureInitialSeedData()
+        val subjects = repository.subjectsFlow.first()
+        val questions = repository.pyqQuestionsFlow.first().take(4)
+        val selections = mapOf(
+            questions[0].id to questions[0].correctOption,
+            questions[1].id to listOf("A", "B", "C", "D").first { !it.equals(questions[1].correctOption, true) }
+        )
+        val summary = PyqResultExporter.buildSummaryFromPractice(
+            title = "Robolectric PYQ Mock",
+            questions = questions,
+            selectedOptions = selections,
+            durationSeconds = 125L,
+            subjects = subjects
+        )
+        assertEquals(4, summary.totalQuestions)
+        assertEquals(2, summary.attempted)
+        assertEquals(1, summary.correct)
+        assertEquals(1, summary.incorrect)
+
+        val pdfFile = PyqResultExporter.exportResultPdf(context, summary)
+        val pngFile = PyqResultExporter.exportResultImage(context, summary)
+        assertTrue(pdfFile.exists() && pdfFile.length() > 100L)
+        assertTrue(pngFile.exists() && pngFile.length() > 100L)
+        val pdfHeader = pdfFile.inputStream().use { ByteArray(4).also { b -> it.read(b) } }
+        assertEquals("%PDF", String(pdfHeader))
+        val pngHeader = pngFile.inputStream().use { ByteArray(4).also { b -> it.read(b) } }
+        assertEquals(0x89.toByte(), pngHeader[0])
+        assertEquals('P'.code.toByte(), pngHeader[1])
+        assertEquals('N'.code.toByte(), pngHeader[2])
+        assertEquals('G'.code.toByte(), pngHeader[3])
+    }
+
+    @Test
+    fun unifiedPyqAndFlashcardsImportScreensLaunchCleanly() {
+        composeRule.waitForIdle()
+        // Navigate to PYQ Hub -> AI PYQ Import Screen
+        composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("open_pyq_import_btn"))
+        composeRule.onNodeWithTag("open_pyq_import_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pyq_import_screen_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("start_unified_pyq_import_btn").performScrollTo().assertIsDisplayed()
+
+        // Return to top-level hub so bottom nav is visible, then navigate to More -> Flashcards -> Smart Flashcards Import Screen
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_item_flashcards").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("open_flashcards_import_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("flashcards_import_screen_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("start_unified_flashcard_import_btn").performScrollTo().assertIsDisplayed()
     }
 }

@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,10 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
@@ -36,19 +37,15 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,18 +55,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.data.db.PyqQuestionEntity
-import com.example.data.pdf.ExtractedPyqCandidate
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.ImageEditorAndPreviewDialog
+import com.example.ui.components.LavenderFeatureCard
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
+import org.json.JSONArray
+import java.io.File
 
 @Composable
 fun PyqHubScreen(
@@ -154,13 +157,12 @@ fun PyqHubScreen(
         }
 
         item {
-            HubActionCard(
-                title = "UPSC PYQ PDF ઇમ્પોર્ટ (OCR સહિત)",
-                subtitle = "કોઈપણ UPSC PDF (2-Column / સ્કેન્ડ હિન્દી-અંગ્રેજી) માંથી પ્રશ્નો કાઢી ચકાસીને સેવ કરો",
-                icon = Icons.Default.PictureAsPdf,
-                accent = ext.gold,
+            LavenderFeatureCard(
+                title = "AI PYQ ઇમ્પોર્ટ (PDF / ફોટા / OCR / Vision)",
+                subtitle = "1/2-કોલમ PDF, Photos, Camera, ગુજરાતી/Hindi/English સાથે પ્રશ્નો કાઢી ચકાસીને સેવ કરો",
+                icon = Icons.Default.AutoAwesome,
                 onClick = onOpenPdfImport,
-                tag = "open_pyq_import_btn"
+                modifier = Modifier.testTag("open_pyq_import_btn")
             )
         }
 
@@ -430,6 +432,7 @@ fun PyqDetailScreen(
     onUpdateQuestion: (PyqQuestionEntity) -> Unit,
     onLinkMicrotheme: (Long, Long) -> Unit,
     onUnlinkMicrotheme: (Long, Long) -> Unit,
+    onMoveToMicrotheme: (Long, Long?, Long) -> Unit = { _, _, _ -> },
     onCreatePyqLink: (Long, Long, String, String) -> Unit
 ) {
     val ext = LocalUpscColors.current
@@ -441,15 +444,31 @@ fun PyqDetailScreen(
 
     var notes by remember(question?.personalNotes) { mutableStateOf(question?.personalNotes.orEmpty()) }
     var showMicroPicker by remember { mutableStateOf(false) }
+    var showMoveMicroDialog by remember { mutableStateOf(false) }
     var showPyqLinkDialog by remember { mutableStateOf(false) }
     var showEditQuestionDialog by remember { mutableStateOf(false) }
+    var showOriginalLanguage by remember { mutableStateOf(false) }
+    var zoomImagePath by remember { mutableStateOf<String?>(null) }
+
+    val imagePaths = remember(question?.imagePathsJson) {
+        runCatching {
+            val arr = JSONArray(question?.imagePathsJson ?: "[]")
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
+        }.getOrDefault(emptyList())
+    }
+    val editHistory = remember(question?.editHistoryJson) {
+        runCatching {
+            val arr = JSONArray(question?.editHistoryJson ?: "[]")
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { h -> h.isNotBlank() } }
+        }.getOrDefault(emptyList())
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             UpscTopBar(
                 title = "PYQ વિગત",
-                subtitle = "UPSC ${question?.examYear ?: ""} • ${subject?.name ?: ""}",
+                subtitle = "${question?.examName ?: "UPSC"} ${if ((question?.examYear ?: 0) > 0) question?.examYear else ""} • ${subject?.name ?: ""}",
                 onBack = onBack,
                 actions = {
                     if (question != null) {
@@ -484,12 +503,51 @@ fun PyqDetailScreen(
             item {
                 DarkCard(elevated = true) {
                     Text(
-                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.verificationStatus}",
+                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.originalLanguage} • ${question.verificationStatus}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.cyan
                     )
+                    if (question.sourceBook.isNotBlank() || question.paper.isNotBlank()) {
+                        Text(
+                            "${question.paper} ${if (question.sourceBook.isNotBlank()) "• ${question.sourceBook}" else ""}".trim(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    if (question.originalText.isNotBlank() && question.originalText != question.questionText) {
+                        Spacer(Modifier.height(6.dp))
+                        FilterPill(
+                            label = if (showOriginalLanguage) "મૂળ લખાણ બતાવેલ છે (અનુવાદિત જુઓ)" else "મૂળ સ્રોત લખાણ જુઓ (${question.originalLanguage})",
+                            selected = showOriginalLanguage,
+                            onClick = { showOriginalLanguage = !showOriginalLanguage }
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
-                    Text(question.questionText, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (showOriginalLanguage && question.originalText.isNotBlank()) question.originalText else question.questionText,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (imagePaths.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            imagePaths.forEach { path ->
+                                val model: Any = if (path.startsWith("content://")) Uri.parse(path) else File(path)
+                                AsyncImage(
+                                    model = model,
+                                    contentDescription = "પ્રશ્ન છબી (ઝૂમ કરો)",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(110.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
+                                        .clickable { zoomImagePath = path }
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     listOf("A" to question.optionA, "B" to question.optionB, "C" to question.optionC, "D" to question.optionD).forEach { (key, opt) ->
                         val isAns = question.correctOption.equals(key, true)
@@ -507,12 +565,18 @@ fun PyqDetailScreen(
                             )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                     if (question.correctOption.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("સાચો જવાબ: (${question.correctOption})", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
+                        Text("સત્તાવાર જવાબ: (${question.correctOption})", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
                     } else {
-                        Spacer(Modifier.height(8.dp))
-                        Text("જવાબ ચકાસાયેલ નથી (Unverified)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                        Text("સત્તાવાર જવાબ ઉપલબ્ધ નથી (Not Verified)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                    }
+                    if (question.aiSuggestedOption.isNotBlank()) {
+                        Text(
+                            "AI સૂચિત વિકલ્પ: (${question.aiSuggestedOption}) — માત્ર સંદર્ભ માટે",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.lavenderAccent
+                        )
                     }
                     if (question.explanation.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -526,7 +590,14 @@ fun PyqDetailScreen(
                 DarkCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("લિંક્ડ માઇક્રોથીમ્સ (${linkedMicros.size})", style = MaterialTheme.typography.titleSmall)
-                        TextButton(onClick = { showMicroPicker = true }) { Text("+ જોડો") }
+                        Row {
+                            TextButton(onClick = { showMoveMicroDialog = true }, modifier = Modifier.testTag("move_pyq_microtheme_btn")) {
+                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("ખસેડો")
+                            }
+                            TextButton(onClick = { showMicroPicker = true }) { Text("+ જોડો") }
+                        }
                     }
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         linkedMicros.forEach { m ->
@@ -569,6 +640,18 @@ fun PyqDetailScreen(
                 }
             }
 
+            if (editHistory.isNotEmpty()) {
+                item {
+                    DarkCard {
+                        Text("સંપાદન ઇતિહાસ (${editHistory.size})", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        editHistory.takeLast(5).forEach { entry ->
+                            Text("• $entry", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
+                    }
+                }
+            }
+
             item {
                 DarkCard {
                     Text("વ્યક્તિગત નોંધ / ગુજરાતી સમજૂતી", style = MaterialTheme.typography.titleSmall)
@@ -587,6 +670,50 @@ fun PyqDetailScreen(
                 }
             }
         }
+    }
+
+    zoomImagePath?.let { img ->
+        ImageEditorAndPreviewDialog(imagePath = img, onDismiss = { zoomImagePath = null })
+    }
+
+    if (showMoveMicroDialog && question != null) {
+        var fromMicroId by remember { mutableStateOf(linkedMicroIds.firstOrNull()) }
+        AlertDialog(
+            onDismissRequest = { showMoveMicroDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("પ્રશ્ન અન્ય માઇક્રોથીમમાં ખસેડો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("પ્રશ્ન ID, નોંધ, લિંક્સ અને પ્રેક્ટિસ ઇતિહાસ સુરક્ષિત રહેશે.", style = MaterialTheme.typography.labelSmall, color = ext.emerald)
+                    if (linkedMicros.isNotEmpty()) {
+                        Text("કઈ માઇક્રોથીમમાંથી ખસેડવું:", style = MaterialTheme.typography.labelMedium)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterPill("બધી જાળવી રાખો (Copy)", fromMicroId == null, { fromMicroId = null })
+                            linkedMicros.forEach { m ->
+                                FilterPill(m.name.take(24), fromMicroId == m.id, { fromMicroId = m.id })
+                            }
+                        }
+                    }
+                    Text("નવી માઇક્રોથીમ પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
+                    LazyColumn(modifier = Modifier.height(240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(state.microthemes, key = { it.id }) { m ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = ext.cardSurface,
+                                onClick = {
+                                    onMoveToMicrotheme(question.id, fromMicroId, m.id)
+                                    showMoveMicroDialog = false
+                                }
+                            ) {
+                                Text(m.name, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMoveMicroDialog = false }) { Text("બંધ કરો") } }
+        )
     }
 
     if (showMicroPicker) {
@@ -720,245 +847,6 @@ fun PyqDetailScreen(
                 }) { Text("સાચવો") }
             },
             dismissButton = { TextButton(onClick = { showEditQuestionDialog = false }) { Text("રદ કરો") } }
-        )
-    }
-}
-
-@Composable
-fun PyqImportScreen(
-    state: PyqModuleUiState,
-    onBack: () -> Unit,
-    onStartExtract: (Uri, Int, Int, Boolean) -> Unit,
-    onUpdateCandidate: (ExtractedPyqCandidate) -> Unit,
-    onApproveAndSave: () -> Unit,
-    onDiscardPreview: () -> Unit
-) {
-    val ext = LocalUpscColors.current
-    var startPageText by remember { mutableStateOf("7") }
-    var maxPagesText by remember { mutableStateOf("10") }
-    var useOcrFallback by remember { mutableStateOf(true) }
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
-    var editingCandidate by remember { mutableStateOf<ExtractedPyqCandidate?>(null) }
-
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            selectedUri = uri
-            onStartExtract(
-                uri,
-                startPageText.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                maxPagesText.toIntOrNull()?.coerceIn(1, 50) ?: 10,
-                useOcrFallback
-            )
-        }
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            UpscTopBar(
-                title = "PYQ PDF ઇમ્પોર્ટ સિસ્ટમ",
-                subtitle = "પસંદગી → નિષ્કર્ષણ → પૂર્વાવલોકન → મંજૂરી → Room DB",
-                onBack = onBack
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                DarkCard(elevated = true) {
-                    Text("PDF નિષ્કર્ષણ સેટિંગ્સ", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "મલ્ટિ-કોલમ PDF પાર્સર અને સ્કેન્ડ/જૂના હિન્દી ફોન્ટ માટે ઓન-ડિવાઇસ ML Kit Devanagari OCR.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.textMuted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = startPageText,
-                            onValueChange = { startPageText = it },
-                            label = { Text("શરૂઆતનું પૃષ્ઠ") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = maxPagesText,
-                            onValueChange = { maxPagesText = it },
-                            label = { Text("મહત્તમ પૃષ્ઠો") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("OCR ફોલબેક સક્ષમ રાખો", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = useOcrFallback, onCheckedChange = { useOcrFallback = it })
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
-                        modifier = Modifier.fillMaxWidth().testTag("pick_pyq_pdf_btn")
-                    ) {
-                        Icon(Icons.Default.UploadFile, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("PDF ફાઇલ પસંદ કરો અને કાઢો")
-                    }
-                }
-            }
-
-            state.pdfImportProgress?.let { (cur, tot) ->
-                item {
-                    DarkCard {
-                        Text("પૃષ્ઠ $cur / $tot સ્કેન થઈ રહ્યું છે...", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { if (tot > 0) cur.toFloat() / tot else 0f },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            state.lastReport?.let { rep ->
-                item {
-                    DarkCard(accentBorder = ext.emerald) {
-                        Text("તાજેતરનો ઇમ્પોર્ટ રિપોર્ટ — ${rep.sourcePdfName}", style = MaterialTheme.typography.titleMedium, color = ext.emerald)
-                        Spacer(Modifier.height(6.dp))
-                        Text("કુલ શોધાયેલ પ્રશ્નો: ${rep.totalDetected}")
-                        Text("સફળતાપૂર્વક કાઢેલા: ${rep.successfullyExtracted}")
-                        Text("ચકાસણી જરૂરી (Needs Review): ${rep.requiringReview}")
-                        Text("નિષ્ફળ પૃષ્ઠો: ${rep.failedPagesCsv.ifBlank { "કોઈ નહીં" }}")
-                        Text("ડુપ્લિકેટ અવગણેલા: ${rep.duplicateCount}")
-                        Text("ડેટાબેઝમાં સેવ થયા: ${rep.importedCount}", fontWeight = FontWeight.Bold, color = ext.emerald)
-                    }
-                }
-            }
-
-            state.pdfPreview?.let { preview ->
-                item {
-                    DarkCard(accentBorder = ext.gold) {
-                        Text("પૂર્વાવલોકન અને ચકાસણી (${preview.candidates.size} પ્રશ્નો)", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "OCR પૃષ્ઠો: ${preview.usedOcrPages.size} • નિષ્ફળ પૃષ્ઠો: ${preview.failedPages.joinToString(",").ifBlank { "0" }}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.cyan
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onApproveAndSave, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("મંજૂર કરી સેવ કરો")
-                            }
-                            OutlinedButton(onClick = onDiscardPreview, modifier = Modifier.weight(1f)) {
-                                Text("રદ કરો")
-                            }
-                        }
-                    }
-                }
-
-                items(preview.candidates, key = { it.tempId }) { cand ->
-                    DarkCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = cand.selected,
-                                onCheckedChange = { onUpdateCandidate(cand.copy(selected = it)) }
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "પૃષ્ઠ ${cand.sourcePageNumber} • વર્ષ ${if (cand.examYear > 0) cand.examYear else "N/A"} • ${cand.verificationStatus}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (cand.verificationStatus == "VERIFIED") ext.emerald else ext.gold
-                                )
-                                Text(cand.questionText, style = MaterialTheme.typography.bodySmall, maxLines = 4)
-                                Text(
-                                    "જવાબ: ${cand.correctOption.ifBlank { "Unverified" }}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.cyan
-                                )
-                            }
-                            IconButton(onClick = { editingCandidate = cand }) {
-                                Icon(Icons.Default.Edit, contentDescription = "પૂર્વાવલોકન સંપાદિત કરો", tint = ext.cyan)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (state.importReports.isNotEmpty()) {
-                item {
-                    Text("પાછલા PDF ઇમ્પોર્ટ ઇતિહાસ (${state.importReports.size})", style = MaterialTheme.typography.titleMedium)
-                }
-                items(state.importReports, key = { it.id }) { rep ->
-                    DarkCard {
-                        Text(rep.sourcePdfName, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "આયાત: ${rep.importedCount} • ડુપ્લિકેટ: ${rep.duplicateCount} • ચકાસણી: ${rep.requiringReview} • નિષ્ફળ પૃષ્ઠો: ${rep.failedPagesCsv.ifBlank { "0" }}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    editingCandidate?.let { cand ->
-        var qText by remember(cand) { mutableStateOf(cand.questionText) }
-        var optA by remember(cand) { mutableStateOf(cand.optionA) }
-        var optB by remember(cand) { mutableStateOf(cand.optionB) }
-        var optC by remember(cand) { mutableStateOf(cand.optionC) }
-        var optD by remember(cand) { mutableStateOf(cand.optionD) }
-        var ans by remember(cand) { mutableStateOf(cand.correctOption) }
-        var yrText by remember(cand) { mutableStateOf(if (cand.examYear > 0) cand.examYear.toString() else "") }
-        var expText by remember(cand) { mutableStateOf(cand.explanation) }
-        AlertDialog(
-            onDismissRequest = { editingCandidate = null },
-            containerColor = ext.cardElevated,
-            title = { Text("આયાત કરેલ પ્રશ્ન સંપાદિત કરો") },
-            text = {
-                LazyColumn(modifier = Modifier.height(340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item { OutlinedTextField(value = qText, onValueChange = { qText = it }, label = { Text("પ્રશ્ન") }, minLines = 2, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("(A)") }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text("(B)") }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(value = optC, onValueChange = { optC = it }, label = { Text("(C)") }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(value = optD, onValueChange = { optD = it }, label = { Text("(D)") }, modifier = Modifier.fillMaxWidth()) }
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("A", "B", "C", "D").forEach { o -> FilterPill(o, ans.equals(o, true), { ans = o }) }
-                        }
-                    }
-                    item { OutlinedTextField(value = yrText, onValueChange = { yrText = it }, label = { Text("પરીક્ષા વર્ષ") }, modifier = Modifier.fillMaxWidth()) }
-                    item { OutlinedTextField(value = expText, onValueChange = { expText = it }, label = { Text("સ્પષ્ટીકરણ") }, minLines = 2, modifier = Modifier.fillMaxWidth()) }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val cleanAns = ans.trim()
-                    onUpdateCandidate(
-                        cand.copy(
-                            questionText = qText.trim(),
-                            optionA = optA.trim(),
-                            optionB = optB.trim(),
-                            optionC = optC.trim(),
-                            optionD = optD.trim(),
-                            correctOption = cleanAns,
-                            examYear = yrText.toIntOrNull() ?: cand.examYear,
-                            explanation = expText.trim(),
-                            verificationStatus = if (cleanAns.isNotBlank()) "VERIFIED" else "UNVERIFIED",
-                            selected = true
-                        )
-                    )
-                    editingCandidate = null
-                }) { Text("અપડેટ કરો") }
-            },
-            dismissButton = { TextButton(onClick = { editingCandidate = null }) { Text("રદ કરો") } }
         )
     }
 }

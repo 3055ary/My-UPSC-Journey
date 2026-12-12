@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Tune
@@ -33,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,19 +60,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.export.ExportedResultSummary
+import com.example.data.export.PyqResultExporter
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.ImageEditorAndPreviewDialog
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
+import org.json.JSONArray
+import java.io.File
 
 @Composable
 fun PyqPracticeScreen(
@@ -88,9 +102,12 @@ fun PyqPracticeScreen(
         markedForReview: Set<Long>,
         durationSeconds: Long,
         startedAt: Long
-    ) -> Unit
+    ) -> Unit,
+    onExportResultPdf: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
+    onExportResultImage: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
+    val context = LocalContext.current
     val hasExplicitPreFilter = initialSubjectId != -1L ||
         initialMicrothemeId != -1L ||
         initialYear != -1 ||
@@ -195,6 +212,8 @@ fun PyqPracticeScreen(
     var revealedQuestions by remember { mutableStateOf(setOf<Long>()) }
     var showPaletteDialog by remember { mutableStateOf(false) }
     var startedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastDurationSec by remember { mutableLongStateOf(0L) }
+    var zoomImagePath by remember { mutableStateOf<String?>(null) }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
@@ -462,10 +481,16 @@ fun PyqPracticeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
+                        val imgPaths = remember(q.imagePathsJson) {
+                            runCatching {
+                                val arr = JSONArray(q.imagePathsJson)
+                                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
+                            }.getOrDefault(emptyList())
+                        }
                         DarkCard(elevated = true) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    text = "UPSC ${q.examYear}${if (subjName.isNotBlank()) " • $subjName" else ""} • પૃ. ${q.sourcePageNumber}",
+                                    text = "${q.examName} ${if (q.examYear > 0) q.examYear else ""}${if (subjName.isNotBlank()) " • $subjName" else ""} • પૃ. ${q.sourcePageNumber}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.gold
                                 )
@@ -477,6 +502,27 @@ fun PyqPracticeScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                            if (imgPaths.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    imgPaths.forEach { path ->
+                                        val model: Any = if (path.startsWith("content://")) Uri.parse(path) else File(path)
+                                        AsyncImage(
+                                            model = model,
+                                            contentDescription = "પ્રશ્ન છબી (ઝૂમ કરો)",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(96.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .border(1.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                                                .clickable { zoomImagePath = path }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -579,6 +625,7 @@ fun PyqPracticeScreen(
                                 Button(
                                     onClick = {
                                         val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
+                                        lastDurationSec = dur
                                         onSubmitSession(
                                             buildSessionTitle(),
                                             "PYQ_PRACTICE",
@@ -604,6 +651,7 @@ fun PyqPracticeScreen(
                             TextButton(
                                 onClick = {
                                     val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
+                                    lastDurationSec = dur
                                     onSubmitSession(
                                         buildSessionTitle(),
                                         "PYQ_PRACTICE",
@@ -627,17 +675,15 @@ fun PyqPracticeScreen(
                 }
             }
             "RESULT" -> {
-                val attempted = activeQuestions.count { !selectedOptions[it.id].isNullOrBlank() }
-                val correct = activeQuestions.count {
-                    val sel = selectedOptions[it.id].orEmpty()
-                    sel.isNotBlank() && it.correctOption.equals(sel, true)
+                val summary = remember(activeQuestions, selectedOptions.toMap(), lastDurationSec, state.subjects) {
+                    PyqResultExporter.buildSummaryFromPractice(
+                        title = buildSessionTitle(),
+                        questions = activeQuestions,
+                        selectedOptions = selectedOptions.toMap(),
+                        durationSeconds = lastDurationSec.coerceAtLeast(1L),
+                        subjects = state.subjects
+                    )
                 }
-                val incorrect = activeQuestions.count {
-                    val sel = selectedOptions[it.id].orEmpty()
-                    sel.isNotBlank() && it.correctOption.isNotBlank() && !it.correctOption.equals(sel, true)
-                }
-                val marks = (correct * 2.0) - (incorrect * (2.0 / 3.0))
-                val accuracy = if (attempted > 0) (correct * 100.0) / attempted else 0.0
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
@@ -653,23 +699,99 @@ fun PyqPracticeScreen(
                             ) {
                                 Column {
                                     Text("પ્રેક્ટિસ પરિણામ સારાંશ", style = MaterialTheme.typography.titleLarge)
-                                    Text("કુલ: ${activeQuestions.size} • પ્રયાસિત: $attempted", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
-                                    Text("સાચા: $correct • ખોટા: $incorrect", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
-                                    Text("ગુણ: ${"%.2f".format(marks)} / ${activeQuestions.size * 2}", style = MaterialTheme.typography.titleSmall, color = ext.gold)
+                                    Text("કુલ: ${summary.totalQuestions} • પ્રયાસિત: ${summary.attempted} • છોડેલ: ${summary.unattempted}", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                    Text("સાચા: ${summary.correct} • ખોટા: ${summary.incorrect}", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
+                                    Text("ગુણ: ${"%.2f".format(summary.marksObtained)} / ${summary.maxMarks.toInt()} • ${summary.durationSeconds / 60}m ${summary.durationSeconds % 60}s", style = MaterialTheme.typography.titleSmall, color = ext.gold)
                                 }
                                 CircularProgressRing(
-                                    progress = (accuracy / 100.0).toFloat(),
-                                    centerLabel = "${accuracy.toInt()}%",
+                                    progress = (summary.accuracyPercent / 100.0).toFloat(),
+                                    centerLabel = "${summary.accuracyPercent.toInt()}%",
                                     subLabel = "ચોકસાઈ",
                                     ringColor = ext.emerald
                                 )
                             }
                             Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onExportResultPdf(summary) { file ->
+                                            val intent = PyqResultExporter.buildShareIntent(context, file, "application/pdf", summary.title)
+                                            context.startActivity(Intent.createChooser(intent, "PYQ પરિણામ PDF શેર કરો"))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("export_result_pdf_btn")
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Export PDF", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onExportResultImage(summary) { file ->
+                                            val intent = PyqResultExporter.buildShareIntent(context, file, "image/png", summary.title)
+                                            context.startActivity(Intent.createChooser(intent, "PYQ પરિણામ ઇમેજ શેર કરો"))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("export_result_image_btn")
+                                ) {
+                                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Export Image", maxLines = 1)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = { phase = "SETUP" },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("નવી પ્રેક્ટિસ (વર્ષ / વિષય / મિક્સ) પસંદ કરો")
+                            }
+                        }
+                    }
+
+                    if (summary.subjectBreakdown.isNotEmpty()) {
+                        item {
+                            DarkCard {
+                                Text("વિષયવાર વિશ્લેષણ (Subject-wise)", style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.height(6.dp))
+                                summary.subjectBreakdown.forEach { (subj, corr, tot) ->
+                                    val ratio = if (tot > 0) corr.toFloat() / tot else 0f
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(subj, style = MaterialTheme.typography.bodySmall)
+                                        Text("$corr / $tot", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { ratio },
+                                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                                        color = if (ratio < 0.5f) ext.coral else ext.emerald
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    if (summary.weakAreas.isNotEmpty()) {
+                        item {
+                            DarkCard(accentBorder = ext.coral.copy(alpha = 0.6f)) {
+                                Text("નબળા વિષયો (<50% ચોકસાઈ)", style = MaterialTheme.typography.titleSmall, color = ext.coral)
+                                Text(summary.weakAreas.joinToString(" • "), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    if (state.practiceSessions.size > 1) {
+                        item {
+                            DarkCard {
+                                Text("પાછલા સેશન સાથે સરખામણી", style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.height(4.dp))
+                                state.practiceSessions.take(4).forEach { sess ->
+                                    Text(
+                                        "• ${sess.title}: ${sess.correctCount}/${sess.totalQuestions} (${sess.accuracyPercent.toInt()}%)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -738,6 +860,10 @@ fun PyqPracticeScreen(
             },
             confirmButton = { TextButton(onClick = { showPaletteDialog = false }) { Text("બંધ કરો") } }
         )
+    }
+
+    zoomImagePath?.let { img ->
+        ImageEditorAndPreviewDialog(imagePath = img, onDismiss = { zoomImagePath = null })
     }
 }
 

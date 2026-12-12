@@ -8,11 +8,6 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object DatabaseMigrations {
-    /**
-     * Explicit versioned migration strategy.
-     * Never use fallbackToDestructiveMigration() so existing user study data is always preserved.
-     * Future schema bumps append MIGRATION_1_2, MIGRATION_2_3, etc. here.
-     */
     val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
@@ -51,7 +46,76 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // PyqQuestionEntity v3 columns
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `examName` TEXT NOT NULL DEFAULT 'UPSC'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `paper` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `topicName` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `questionType` TEXT NOT NULL DEFAULT 'MCQ'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `originalLanguage` TEXT NOT NULL DEFAULT 'AUTO'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `originalText` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `translatedText` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `aiSuggestedOption` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `officialKeyReference` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `sourceBook` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `sourceChapter` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `imagePathsJson` TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `editHistoryJson` TEXT NOT NULL DEFAULT '[]'")
+
+            // FlashcardDeckEntity v3 columns
+            db.execSQL("ALTER TABLE `flashcard_decks` ADD COLUMN `examYear` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `flashcard_decks` ADD COLUMN `categoryType` TEXT NOT NULL DEFAULT 'CUSTOM'")
+            db.execSQL("ALTER TABLE `flashcard_decks` ADD COLUMN `isImportedDeck` INTEGER NOT NULL DEFAULT 0")
+
+            // FlashcardEntity v3 columns
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `cardType` TEXT NOT NULL DEFAULT 'QA'")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `examYear` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `originalText` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `shortRevisionText` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `aiExplanation` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `sourceLanguage` TEXT NOT NULL DEFAULT 'AUTO'")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `outputLanguage` TEXT NOT NULL DEFAULT 'ORIGINAL'")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `sourceFileName` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `sourcePageNumber` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `extractionMode` TEXT NOT NULL DEFAULT 'MANUAL'")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `isVerifiedBySource` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `extraImageUrisJson` TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `linkedDeckIdsCsv` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `isForgotten` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `flashcards` ADD COLUMN `createdAt` INTEGER NOT NULL DEFAULT 0")
+
+            // PyqImportReportEntity v3 columns
+            db.execSQL("ALTER TABLE `pyq_import_reports` ADD COLUMN `importTarget` TEXT NOT NULL DEFAULT 'PYQ'")
+            db.execSQL("ALTER TABLE `pyq_import_reports` ADD COLUMN `extractionMode` TEXT NOT NULL DEFAULT 'AUTO'")
+
+            // ImportJobEntity for crash-recoverable pause/resume background imports
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `import_jobs` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `importTarget` TEXT NOT NULL,
+                    `extractionMode` TEXT NOT NULL,
+                    `inputLanguage` TEXT NOT NULL,
+                    `outputLanguage` TEXT NOT NULL,
+                    `sourceSummary` TEXT NOT NULL,
+                    `sourceDescriptorsJson` TEXT NOT NULL,
+                    `pageRangeStart` INTEGER NOT NULL,
+                    `pageRangeEnd` INTEGER NOT NULL,
+                    `totalPages` INTEGER NOT NULL,
+                    `completedPages` INTEGER NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `stagedPreviewJson` TEXT NOT NULL,
+                    `errorMessage` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
 
 @Database(
@@ -76,10 +140,11 @@ object DatabaseMigrations {
         LibraryFileEntity::class,
         StudyTimeLogEntity::class,
         PyqImportReportEntity::class,
+        ImportJobEntity::class,
         DashboardTileConfigEntity::class,
         OmrSheetEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -92,6 +157,7 @@ abstract class UpscDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
     abstract fun analyticsAndDashboardDao(): AnalyticsAndDashboardDao
     abstract fun omrDao(): OmrDao
+    abstract fun importJobDao(): ImportJobDao
 
     companion object {
         @Volatile

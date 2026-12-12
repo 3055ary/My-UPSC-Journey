@@ -114,19 +114,33 @@ data class PyqQuestionEntity(
     val optionB: String,
     val optionC: String,
     val optionD: String,
-    val correctOption: String = "", // "A", "B", "C", "D", or "" if unverified
+    val correctOption: String = "", // "A", "B", "C", "D", or "" if no official key
     val explanation: String = "",
     val examYear: Int = 0,
     val subjectId: Long? = null,
     val topicId: Long? = null,
     val sourcePdfName: String = "",
     val sourcePageNumber: Int = 0,
-    val verificationStatus: String = "VERIFIED", // VERIFIED, NEEDS_REVIEW, UNVERIFIED
+    val verificationStatus: String = "VERIFIED", // VERIFIED, NEEDS_REVIEW, NOT_VERIFIED
     val isBookmarked: Boolean = false,
     val needsReview: Boolean = false,
     val personalNotes: String = "",
     val contentHash: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // v3 Multilingual & Source Fidelity Fields
+    val examName: String = "UPSC",
+    val paper: String = "",
+    val topicName: String = "",
+    val questionType: String = "MCQ", // MCQ, STATEMENT, MATCH_FOLLOWING, MAP_BASED, DIAGRAM_BASED
+    val originalLanguage: String = "AUTO", // GU, EN, HI, OTHER
+    val originalText: String = "",
+    val translatedText: String = "",
+    val aiSuggestedOption: String = "",
+    val officialKeyReference: String = "",
+    val sourceBook: String = "",
+    val sourceChapter: String = "",
+    val imagePathsJson: String = "[]",
+    val editHistoryJson: String = "[]"
 )
 
 @Serializable
@@ -198,12 +212,16 @@ data class FlashcardDeckEntity(
     val subjectId: Long? = null,
     val topicId: Long? = null,
     val microthemeId: Long? = null,
-    val boxColorHex: String = "#1C6EA4",
-    val cardColorHex: String = "#6C5CE7",
+    val boxColorHex: String = "#7438D1",
+    val cardColorHex: String = "#9255F5",
     val fontSizeSp: Int = 16,
     val showTableSurface: Boolean = false,
     val dailyTarget: Int = 25,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // v3 Smart Deck Fields
+    val examYear: Int = 0,
+    val categoryType: String = "CUSTOM", // SUBJECT, TOPIC, MICROTHEME, YEAR, IMPORTED, CUSTOM
+    val isImportedDeck: Boolean = false
 )
 
 @Serializable
@@ -237,7 +255,23 @@ data class FlashcardEntity(
     val nextReviewEpochDay: Long = 0L,
     val lastReviewedAt: Long = 0L,
     val reviewCount: Int = 0,
-    val correctCount: Int = 0
+    val correctCount: Int = 0,
+    // v3 Smart Flashcard Import Fields
+    val cardType: String = "QA",
+    val examYear: Int = 0,
+    val originalText: String = "",
+    val shortRevisionText: String = "",
+    val aiExplanation: String = "",
+    val sourceLanguage: String = "AUTO",
+    val outputLanguage: String = "ORIGINAL",
+    val sourceFileName: String = "",
+    val sourcePageNumber: Int = 0,
+    val extractionMode: String = "MANUAL",
+    val isVerifiedBySource: Boolean = true,
+    val extraImageUrisJson: String = "[]",
+    val linkedDeckIdsCsv: String = "",
+    val isForgotten: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Serializable
@@ -364,7 +398,7 @@ data class MainsAnswerEntity(
     val topicId: Long? = null,
     val linkedPyqId: Long? = null,
     val selfScoreNote: String = "",
-    val fatal5NotesJson: String = "", // User-defined Fatal5 self-check criteria entries
+    val fatal5NotesJson: String = "",
     val personalNotes: String = "",
     val isDraft: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis()
@@ -462,7 +496,30 @@ data class PyqImportReportEntity(
     val failedPagesCsv: String,
     val duplicateCount: Int,
     val importedCount: Int,
-    val importedAt: Long = System.currentTimeMillis()
+    val importedAt: Long = System.currentTimeMillis(),
+    val importTarget: String = "PYQ", // PYQ or FLASHCARD
+    val extractionMode: String = "AUTO" // OCR, WITHOUT_OCR, AUTO
+)
+
+@Serializable
+@Entity(tableName = "import_jobs")
+data class ImportJobEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val importTarget: String, // PYQ or FLASHCARD
+    val extractionMode: String, // OCR, WITHOUT_OCR, AUTO
+    val inputLanguage: String = "AUTO",
+    val outputLanguage: String = "ORIGINAL",
+    val sourceSummary: String = "",
+    val sourceDescriptorsJson: String = "[]",
+    val pageRangeStart: Int = 1,
+    val pageRangeEnd: Int = 0,
+    val totalPages: Int = 0,
+    val completedPages: Int = 0,
+    val status: String = "PAUSED", // RUNNING, PAUSED, COMPLETED, CANCELLED, FAILED
+    val stagedPreviewJson: String = "[]",
+    val errorMessage: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Serializable
@@ -476,7 +533,7 @@ data class DashboardTileConfigEntity(
     val sortOrder: Int,
     val isVisible: Boolean = true,
     val isCustom: Boolean = false,
-    val accentColorHex: String = "#8A6BFF"
+    val accentColorHex: String = "#9255F5"
 )
 
 @Serializable
@@ -501,7 +558,7 @@ data class OmrSheetEntity(
     val responsesJson: String = "{}",
     val answerKeyJson: String = "{}",
     val flaggedQuestionsJson: String = "[]",
-    val status: String = "IN_PROGRESS", // IN_PROGRESS, SUBMITTED, EVALUATED
+    val status: String = "IN_PROGRESS",
     val correctCount: Int = 0,
     val incorrectCount: Int = 0,
     val unattemptedCount: Int = 0,

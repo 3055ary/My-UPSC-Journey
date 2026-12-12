@@ -4,9 +4,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,9 +96,9 @@ fun GradientHeroCard(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF392772),
-                        Color(0xFF281A52),
-                        Color(0xFF1F1440)
+                        Color(0xFF4F2B8C),
+                        Color(0xFF3D226E),
+                        Color(0xFF301B57)
                     )
                 )
             )
@@ -104,6 +106,152 @@ fun GradientHeroCard(
             .padding(18.dp)
     ) {
         Column(content = content)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PastelQuickTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    backgroundColor: Color,
+    iconTint: Color,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalUpscColors.current
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        shape = shape,
+        color = backgroundColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(30.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = ext.primaryPurple,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.lavenderCardSubtitle,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun LavenderFeatureCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    centeredLayout: Boolean = false
+) {
+    val ext = LocalUpscColors.current
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = ext.lavenderCardBg
+    ) {
+        if (centeredLayout) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = ext.primaryPurple,
+                    modifier = Modifier.size(28.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.lavenderCardHeading,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.lavenderCardSubtitle,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ext.primaryPurple),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.lavenderCardHeading
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.lavenderCardSubtitle
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -121,7 +269,7 @@ fun CircularProgressRing(
         animationSpec = tween(durationMillis = 600),
         label = "ring"
     )
-    val trackColor = LocalUpscColors.current.cardBorder.copy(alpha = 0.6f)
+    val trackColor = LocalUpscColors.current.cardBorder.copy(alpha = 0.55f)
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
             val stroke = strokeWidth.toPx()
@@ -225,14 +373,15 @@ fun FilterPill(
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
-        color = if (selected) accentColor else ext.cardSurface,
+        color = if (selected) accentColor else ext.cardElevated,
         border = BorderStroke(1.dp, if (selected) accentColor else ext.cardBorder)
     ) {
         Text(
             text = label,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
     }
@@ -260,13 +409,13 @@ fun EmptyStateCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = ext.lavenderAccent,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -384,9 +533,9 @@ object DateTimeUtils {
     fun gujaratiGreeting(): String {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         return when {
-            hour < 12 -> "શુભ સવાર / Good Morning"
-            hour < 17 -> "શુભ બપોર / Good Afternoon"
-            else -> "શુભ સાંજ / Good Evening"
+            hour < 12 -> "શુભ સવાર / Good morning"
+            hour < 17 -> "શુભ બપોર / Good afternoon"
+            else -> "શુભ સાંજ / Good evening"
         }
     }
 
@@ -424,7 +573,7 @@ object DateTimeUtils {
         }.getOrNull()
     }
 
-    fun parseColorHex(hex: String, fallback: Color = Color(0xFF8A6BFF)): Color {
+    fun parseColorHex(hex: String, fallback: Color = Color(0xFF9255F5)): Color {
         return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
     }
 }

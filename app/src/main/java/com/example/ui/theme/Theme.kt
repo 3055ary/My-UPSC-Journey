@@ -9,6 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 enum class DarkThemeStyle {
@@ -21,6 +23,12 @@ data class UpscExtendedColors(
     val cardSurface: Color,
     val cardElevated: Color,
     val cardBorder: Color,
+    val primaryPurple: Color,
+    val brightViolet: Color,
+    val lavenderAccent: Color,
+    val lavenderCardBg: Color,
+    val lavenderCardHeading: Color,
+    val lavenderCardSubtitle: Color,
     val gold: Color,
     val emerald: Color,
     val coral: Color,
@@ -34,6 +42,12 @@ val LocalUpscColors = staticCompositionLocalOf {
         cardSurface = CardDarkViolet,
         cardElevated = CardDarkVioletElevated,
         cardBorder = BorderViolet,
+        primaryPurple = PrimaryPurple,
+        brightViolet = AccentViolet,
+        lavenderAccent = AccentLavender,
+        lavenderCardBg = LavenderCardBg,
+        lavenderCardHeading = LavenderCardHeading,
+        lavenderCardSubtitle = LavenderCardSubtitle,
         gold = AccentGold,
         emerald = AccentEmerald,
         coral = AccentCoral,
@@ -46,54 +60,54 @@ val LocalUpscColors = staticCompositionLocalOf {
 private val IndigoNightColorScheme = darkColorScheme(
     primary = AccentViolet,
     onPrimary = TextPrimary,
-    primaryContainer = CardDarkVioletElevated,
-    onPrimaryContainer = AccentLavender,
-    secondary = AccentGold,
+    primaryContainer = PrimaryPurple,
+    onPrimaryContainer = TextPrimary,
+    secondary = AccentLavender,
     onSecondary = BgDeepNight,
-    secondaryContainer = TileAmberDark,
-    onSecondaryContainer = AccentAmber,
+    secondaryContainer = CardDarkVioletElevated,
+    onSecondaryContainer = TextSecondary,
     tertiary = AccentEmerald,
     onTertiary = BgDeepNight,
     tertiaryContainer = TileGreenDark,
     onTertiaryContainer = AccentEmerald,
     background = BgDeepNight,
     onBackground = TextPrimary,
-    surface = BgIndigoSurface,
+    surface = CardDarkViolet,
     onSurface = TextPrimary,
-    surfaceVariant = CardDarkViolet,
+    surfaceVariant = CardDarkVioletElevated,
     onSurfaceVariant = TextSecondary,
     outline = BorderViolet,
     outlineVariant = BorderSubtle,
     error = AccentCoral,
     onError = TextPrimary,
-    errorContainer = Color(0xFF3E1824),
+    errorContainer = Color(0xFF4A192C),
     onErrorContainer = Color(0xFFFFB4AB)
 )
 
 private val ObsidianColorScheme = darkColorScheme(
     primary = AccentViolet,
     onPrimary = TextPrimary,
-    primaryContainer = CardObsidianElevated,
-    onPrimaryContainer = AccentLavender,
-    secondary = AccentGold,
+    primaryContainer = PrimaryPurple,
+    onPrimaryContainer = TextPrimary,
+    secondary = AccentLavender,
     onSecondary = BgObsidian,
-    secondaryContainer = TileAmberDark,
-    onSecondaryContainer = AccentAmber,
+    secondaryContainer = CardObsidianElevated,
+    onSecondaryContainer = TextSecondary,
     tertiary = AccentEmerald,
     onTertiary = BgObsidian,
     tertiaryContainer = TileGreenDark,
     onTertiaryContainer = AccentEmerald,
     background = BgObsidian,
     onBackground = TextPrimary,
-    surface = BgObsidianSurface,
+    surface = CardObsidian,
     onSurface = TextPrimary,
-    surfaceVariant = CardObsidian,
+    surfaceVariant = CardObsidianElevated,
     onSurfaceVariant = TextSecondary,
-    outline = BorderSubtle,
-    outlineVariant = Color(0xFF282040),
+    outline = BorderViolet,
+    outlineVariant = BorderSubtle,
     error = AccentCoral,
     onError = TextPrimary,
-    errorContainer = Color(0xFF3A1520),
+    errorContainer = Color(0xFF431727),
     onErrorContainer = Color(0xFFFFB4AB)
 )
 
@@ -107,6 +121,7 @@ private val AppShapes = Shapes(
 @Composable
 fun MyUpscJourneyTheme(
     themeStyle: DarkThemeStyle = DarkThemeStyle.INDIGO_NIGHT,
+    fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeStyle) {
@@ -118,6 +133,12 @@ fun MyUpscJourneyTheme(
             cardSurface = CardDarkViolet,
             cardElevated = CardDarkVioletElevated,
             cardBorder = BorderViolet,
+            primaryPurple = PrimaryPurple,
+            brightViolet = AccentViolet,
+            lavenderAccent = AccentLavender,
+            lavenderCardBg = LavenderCardBg,
+            lavenderCardHeading = LavenderCardHeading,
+            lavenderCardSubtitle = LavenderCardSubtitle,
             gold = AccentGold,
             emerald = AccentEmerald,
             coral = AccentCoral,
@@ -128,7 +149,13 @@ fun MyUpscJourneyTheme(
         DarkThemeStyle.OBSIDIAN_AMOLED -> UpscExtendedColors(
             cardSurface = CardObsidian,
             cardElevated = CardObsidianElevated,
-            cardBorder = BorderSubtle,
+            cardBorder = BorderViolet,
+            primaryPurple = PrimaryPurple,
+            brightViolet = AccentViolet,
+            lavenderAccent = AccentLavender,
+            lavenderCardBg = LavenderCardBg,
+            lavenderCardHeading = LavenderCardHeading,
+            lavenderCardSubtitle = LavenderCardSubtitle,
             gold = AccentGold,
             emerald = AccentEmerald,
             coral = AccentCoral,
@@ -138,7 +165,16 @@ fun MyUpscJourneyTheme(
         )
     }
 
-    CompositionLocalProvider(LocalUpscColors provides extended) {
+    val currentDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = currentDensity.density,
+        fontScale = (currentDensity.fontScale * fontScale.coerceIn(0.85f, 1.3f))
+    )
+
+    CompositionLocalProvider(
+        LocalUpscColors provides extended,
+        LocalDensity provides scaledDensity
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,

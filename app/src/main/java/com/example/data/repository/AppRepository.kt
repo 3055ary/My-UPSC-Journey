@@ -9,6 +9,7 @@ import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.FlashcardReviewHistoryEntity
+import com.example.data.db.ImportJobEntity
 import com.example.data.db.LatestQuestionAttemptRow
 import com.example.data.db.LibraryFileEntity
 import com.example.data.db.LibraryFolderEntity
@@ -53,6 +54,7 @@ class AppRepository(
     private val libraryDao = db.libraryDao()
     private val analyticsDao = db.analyticsAndDashboardDao()
     private val omrDao = db.omrDao()
+    private val importJobDao = db.importJobDao()
 
     val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow
 
@@ -89,6 +91,7 @@ class AppRepository(
     val studyTimeLogsFlow: Flow<List<StudyTimeLogEntity>> = analyticsDao.observeStudyTimeLogs()
     val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles()
     val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets()
+    val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs()
 
     suspend fun ensureInitialSeedData() {
         db.withTransaction {
@@ -213,6 +216,76 @@ class AppRepository(
         flashcardDao.upsertCard(card)
     }
 
+    suspend fun toggleCardForgotten(card: FlashcardEntity) {
+        flashcardDao.upsertCard(card.copy(isForgotten = !card.isForgotten))
+    }
+
+    suspend fun linkCardToDeck(card: FlashcardEntity, extraDeckId: Long) {
+        if (card.deckId == extraDeckId) return
+        val existing = card.linkedDeckIdsCsv.split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toMutableSet()
+        existing.add(extraDeckId)
+        flashcardDao.upsertCard(card.copy(linkedDeckIdsCsv = existing.sorted().joinToString(",")))
+    }
+
+    suspend fun unlinkCardFromDeck(card: FlashcardEntity, deckIdToRemove: Long) {
+        val updated = card.linkedDeckIdsCsv.split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .filter { it != deckIdToRemove }
+            .joinToString(",")
+        flashcardDao.upsertCard(card.copy(linkedDeckIdsCsv = updated))
+    }
+
+    suspend fun importValidatedFlashcards(
+        cards: List<FlashcardEntity>,
+        sourceSummary: String,
+        extractionMode: String,
+        totalDetected: Int,
+        requiringReview: Int,
+        failedPagesCsv: String
+    ): PyqImportReportEntity {
+        val existingCards = flashcardDao.getAllCardsSync()
+        val existingKeys = existingCards.map {
+            (it.frontText.trim().lowercase() + "|" + it.backText.trim().lowercase())
+        }.toMutableSet()
+
+        var duplicateCount = 0
+        var importedCount = 0
+        db.withTransaction {
+            cards.forEach { card ->
+                val key = card.frontText.trim().lowercase() + "|" + card.backText.trim().lowercase()
+                if (key in existingKeys) {
+                    duplicateCount++
+                } else {
+                    existingKeys.add(key)
+                    flashcardDao.upsertCard(card)
+                    importedCount++
+                }
+            }
+        }
+        val report = PyqImportReportEntity(
+            sourcePdfName = sourceSummary,
+            totalDetected = totalDetected,
+            successfullyExtracted = cards.size,
+            requiringReview = requiringReview,
+            failedPagesCsv = failedPagesCsv,
+            duplicateCount = duplicateCount,
+            importedCount = importedCount,
+            importTarget = "FLASHCARD",
+            extractionMode = extractionMode
+        )
+        val reportId = pyqDao.insertImportReport(report)
+        return report.copy(id = reportId)
+    }
+
+    // --- Import Jobs (Background Pause / Resume / Crash Recovery) ---
+    suspend fun upsertImportJob(job: ImportJobEntity): Long = importJobDao.upsertJob(job.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun getLatestRecoverableImportJob(target: String): ImportJobEntity? = importJobDao.getLatestRecoverableJob(target)
+
+    suspend fun deleteImportJob(job: ImportJobEntity) = importJobDao.deleteJob(job)
+
     // --- Study Planner & Revisions ---
     suspend fun hasTaskOverlap(
         dateIso: String,
@@ -310,7 +383,8 @@ class AppRepository(
         sourcePdfName: String,
         totalDetected: Int,
         requiringReview: Int,
-        failedPagesCsv: String
+        failedPagesCsv: String,
+        extractionMode: String = "AUTO"
     ): PyqImportReportEntity {
         val existingQuestions = pyqDao.getAllQuestionsSync()
         val existingMap = existingQuestions.associateBy { it.contentHash }
@@ -329,7 +403,8 @@ class AppRepository(
                     }
                     continue
                 }
-                val insertedId = pyqDao.insertQuestionIgnore(q.copy(contentHash = hash))
+                val enriched = if (q.originalText.isBlank()) q.copy(originalText = q.questionText, contentHash = hash) else q.copy(contentHash = hash)
+                val insertedId = pyqDao.insertQuestionIgnore(enriched)
                 if (insertedId > 0L) {
                     existingHashes.add(hash)
                     importedCount++
@@ -349,13 +424,53 @@ class AppRepository(
             requiringReview = requiringReview,
             failedPagesCsv = failedPagesCsv,
             duplicateCount = duplicateCount,
-            importedCount = importedCount
+            importedCount = importedCount,
+            importTarget = "PYQ",
+            extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
         return report.copy(id = reportId)
     }
 
     suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
+
+    suspend fun updateQuestionPreservingHistory(updated: PyqQuestionEntity) {
+        val old = pyqDao.getQuestionById(updated.id)
+        if (old == null) {
+            pyqDao.updateQuestion(updated)
+            return
+        }
+        val original = old.originalText.ifBlank { old.questionText }
+        val historyEntry = "${DateTimeUtils.todayIso()}: Edited (${old.questionText.take(60).replace("\"", "'")})"
+        val existingHist = old.editHistoryJson.trim()
+        val appendedHist = if (existingHist.startsWith("[") && existingHist.endsWith("]")) {
+            val inner = existingHist.removePrefix("[").removeSuffix("]").trim()
+            val escaped = "\"${historyEntry.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+            if (inner.isBlank()) "[$escaped]" else "[$inner,$escaped]"
+        } else {
+            "[\"${historyEntry.replace("\"", "\\\"")}\"]"
+        }
+        pyqDao.updateQuestion(
+            updated.copy(
+                originalText = original,
+                editHistoryJson = appendedHist
+            )
+        )
+    }
+
+    suspend fun moveQuestionToMicrotheme(
+        questionId: Long,
+        fromMicrothemeId: Long?,
+        toMicrothemeId: Long
+    ) {
+        db.withTransaction {
+            // Preserves questionId, bookmarks, notes, PYQ-PYQ links, and practice history
+            pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, toMicrothemeId))
+            if (fromMicrothemeId != null && fromMicrothemeId != toMicrothemeId) {
+                pyqDao.deleteQuestionMicrothemeLink(questionId, fromMicrothemeId)
+            }
+        }
+    }
 
     suspend fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) {
         pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, microthemeId))
@@ -556,7 +671,8 @@ class AppRepository(
             studyTimeLogs = analyticsDao.getAllStudyTimeLogsSync(),
             pyqImportReports = pyqDao.getAllImportReportsSync(),
             dashboardTiles = analyticsDao.getAllDashboardTilesSync(),
-            omrSheets = omrDao.getAllOmrSheetsSync()
+            omrSheets = omrDao.getAllOmrSheetsSync(),
+            importJobs = importJobDao.getAllJobsSync()
         )
         return BackupJsonCodec.encode(backup)
     }
@@ -587,6 +703,7 @@ class AppRepository(
             backup.studyTimeLogs.forEach { analyticsDao.insertStudyTimeLog(it) }
             backup.pyqImportReports.forEach { pyqDao.insertImportReport(it) }
             backup.omrSheets.forEach { omrDao.upsertOmrSheet(it); restoredRecords++ }
+            backup.importJobs.forEach { importJobDao.upsertJob(it) }
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
         }
