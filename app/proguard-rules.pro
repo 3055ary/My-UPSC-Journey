@@ -19,3 +19,36 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# PdfBox-Android optional JPEG2000 (JPXDecode) codec:
+# PyqPdfImporter uses PDFBox strictly for text extraction (PDFTextStripper) and uses
+# Android's native PdfRenderer (PDFium) for page bitmap rendering. JPXFilter guards
+# JP2Decoder via Class.forName(...) and throws MissingImageReaderException if absent.
+-dontwarn com.gemalto.jp2.JP2Decoder
+-dontwarn com.gemalto.jp2.JP2Encoder
+
+# Preserve PdfBox-Android runtime reflection & filter/security classes
+-keep class com.tom_roush.pdfbox.pdmodel.encryption.SecurityHandler { *; }
+-keep class * extends com.tom_roush.pdfbox.pdmodel.encryption.SecurityHandler {
+    public <init>(...);
+}
+-keep class com.tom_roush.pdfbox.filter.Filter { *; }
+-keep class * extends com.tom_roush.pdfbox.filter.Filter { *; }
+
+# Kotlinx Serialization runtime support
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.example.**$$serializer { *; }
+-keepclassmembers class com.example.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+

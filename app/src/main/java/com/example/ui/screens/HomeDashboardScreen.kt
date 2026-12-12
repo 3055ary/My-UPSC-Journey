@@ -33,8 +33,10 @@ import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
@@ -87,8 +89,18 @@ import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.FilterPill
 import com.example.ui.components.GradientHeroCard
+import com.example.ui.components.LavenderFeatureCard
+import com.example.ui.components.PastelQuickTile
 import com.example.ui.components.StatBadgePill
 import com.example.ui.theme.LocalUpscColors
+import com.example.ui.theme.PastelAmberBg
+import com.example.ui.theme.PastelAmberIcon
+import com.example.ui.theme.PastelBlueBg
+import com.example.ui.theme.PastelBlueIcon
+import com.example.ui.theme.PastelGreenBg
+import com.example.ui.theme.PastelGreenIcon
+import com.example.ui.theme.PastelRoseBg
+import com.example.ui.theme.PastelRoseIcon
 import com.example.ui.viewmodel.HomeSyllabusUiState
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -113,7 +125,7 @@ fun HomeDashboardScreen(
     val today = remember { DateTimeUtils.todayIso() }
     val epochDay = remember { DateTimeUtils.currentEpochDay() }
 
-    var taskFilter by remember { mutableStateOf("TODAY") } // TODAY, PENDING, UPCOMING, IMPORTANT
+    var taskFilter by remember { mutableStateOf("TODAY") }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showAddExamDialog by remember { mutableStateOf(false) }
     var showQuickTaskDialog by remember { mutableStateOf(false) }
@@ -161,7 +173,7 @@ fun HomeDashboardScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Abhyas Sathi Top Greeting Header
+        // 1. Top Greeting Profile Header (Matches Reference Screenshot)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -176,13 +188,14 @@ fun HomeDashboardScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(ext.lavenderCardBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = state.preferences.userName.firstOrNull()?.uppercase() ?: "U",
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            fontWeight = FontWeight.Bold,
+                            color = ext.primaryPurple
                         )
                     }
                     Spacer(Modifier.width(10.dp))
@@ -196,6 +209,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = state.preferences.userName,
                                 style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -207,7 +221,7 @@ fun HomeDashboardScreen(
                                 Icon(
                                     Icons.Default.Edit,
                                     contentDescription = "નામ બદલો",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = ext.lavenderAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -228,72 +242,6 @@ fun HomeDashboardScreen(
                             .clip(RoundedCornerShape(50))
                             .combinedClickable(onClick = { showLogTimeDialog = true })
                     )
-                }
-            }
-        }
-
-        // 1.5. Prominent "Update Notification" Action Card / Banner
-        item {
-            DarkCard(
-                onClick = { showUpdateNotificationModal = true },
-                accentBorder = MaterialTheme.colorScheme.primary,
-                elevated = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("update_notification_button")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.SystemUpdate,
-                                contentDescription = "Update Notification",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Update Notification",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "GitHub Releases API થી નવી આવૃત્તિ તપાસો",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ext.cyan
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = { showUpdateNotificationModal = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text(
-                            text = "Check",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
                 }
             }
         }
@@ -321,8 +269,8 @@ fun HomeDashboardScreen(
                             Spacer(Modifier.height(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                                color = ext.primaryPurple.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, ext.lavenderAccent.copy(alpha = 0.45f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -336,9 +284,9 @@ fun HomeDashboardScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "સપના સાકાર કરો",
+                                        text = "સાતત્યની શક્તિ",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                        color = Color.White
                                     )
                                 }
                             }
@@ -346,7 +294,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = "“${quote.first}”",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(6.dp))
@@ -363,7 +311,7 @@ fun HomeDashboardScreen(
                                 centerLabel = "${(dailyProgress * 100).toInt()}%",
                                 subLabel = "Today",
                                 size = 78.dp,
-                                ringColor = MaterialTheme.colorScheme.primary
+                                ringColor = ext.brightViolet
                             )
                             Spacer(Modifier.height(8.dp))
                             Surface(
@@ -385,7 +333,7 @@ fun HomeDashboardScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
-                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall)
+                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 }
                             }
                         }
@@ -402,16 +350,82 @@ fun HomeDashboardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         TextButton(onClick = { showLogTimeDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.lavenderAccent)
                             Spacer(Modifier.width(4.dp))
-                            Text("સમય ઉમેરો")
+                            Text("સમય ઉમેરો", color = ext.lavenderAccent)
                         }
                     }
                 }
             }
         }
 
-        // 3. Target Exam Countdown Section
+        // 3. Prominent "Update Notification" Action Card
+        item {
+            DarkCard(
+                onClick = { showUpdateNotificationModal = true },
+                accentBorder = ext.brightViolet,
+                elevated = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("update_notification_button")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(ext.primaryPurple),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = "Update Notification",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Update Notification",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "GitHub Releases API થી નવી આવૃત્તિ તપાસો",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.lavenderAccent
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { showUpdateNotificationModal = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.brightViolet),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Check",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Target Exam Countdown Section
         if (state.preferences.showCountdownCard) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -425,14 +439,16 @@ fun HomeDashboardScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "લક્ષ્ય પરીક્ષાઓ કાઉન્ટડાઉન",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                         }
                         TextButton(
                             onClick = { showAddExamDialog = true },
                             modifier = Modifier.testTag("add_exam_button")
                         ) {
-                            Text("+ નવી પરીક્ષા", color = MaterialTheme.colorScheme.primary)
+                            Text("+ નવી પરીક્ષા", color = ext.lavenderAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     if (state.targetExams.isEmpty()) {
@@ -493,61 +509,6 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 4. Today's Summary Metrics Strip (Flashcard Due, PYQ Progress, Revisions, Microthemes)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricMiniCard(
-                    modifier = Modifier.weight(1f),
-                    title = "બાકી ફ્લેશકાર્ડ્સ",
-                    value = "$dueFlashcards",
-                    subtitle = "કુલ ${state.flashcards.size}",
-                    accent = MaterialTheme.colorScheme.primary,
-                    icon = Icons.Default.Style,
-                    onClick = { onNavigateRoute("flashcards") }
-                )
-                MetricMiniCard(
-                    modifier = Modifier.weight(1f),
-                    title = "PYQ પ્રશ્નો",
-                    value = "${state.pyqQuestions.size}",
-                    subtitle = "${state.practiceSessions.size} પ્રેક્ટિસ સેશન",
-                    accent = ext.gold,
-                    icon = Icons.Default.Quiz,
-                    onClick = { onNavigateRoute("pyq_bank") }
-                )
-            }
-        }
-
-        item {
-            val masteredMicrothemes = state.microthemes.count { it.isMastered }
-            val completedTopics = state.topics.count { it.isCompleted }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricMiniCard(
-                    modifier = Modifier.weight(1f),
-                    title = "આજના રિવિઝન",
-                    value = "${todayRevisions.count { it.isCompleted }}/${todayRevisions.size}",
-                    subtitle = "${upcomingRevisions.size} આગામી",
-                    accent = ext.emerald,
-                    icon = Icons.Default.Schedule,
-                    onClick = { onNavigateRoute("revisions") }
-                )
-                MetricMiniCard(
-                    modifier = Modifier.weight(1f),
-                    title = "માઇક્રોથીમ્સ",
-                    value = "$masteredMicrothemes/${state.microthemes.size}",
-                    subtitle = "$completedTopics/${state.topics.size} ટોપિક્સ",
-                    accent = ext.cyan,
-                    icon = Icons.Default.School,
-                    onClick = { onNavigateRoute("microthemes") }
-                )
-            }
-        }
-
         // 5. Today's Tasks & Revisions Section
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -556,10 +517,12 @@ fun HomeDashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "આજના કાર્યો (Tasks & Revisions)",
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                         Text(
                             text = "$completedToday of ${todayTasks.size} પૂર્ણ (આજે) • ${pendingAll.size} બાકી",
@@ -578,12 +541,19 @@ fun HomeDashboardScreen(
                                 .combinedClickable(onClick = { showQuickTaskDialog = true })
                                 .testTag("quick_add_task_button"),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary
+                            color = ext.brightViolet
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Add, contentDescription = "નવું કાર્ય", tint = MaterialTheme.colorScheme.onPrimary)
+                                Icon(Icons.Default.Add, contentDescription = "નવું કાર્ય", tint = Color.White)
                             }
                         }
+                        CircularProgressRing(
+                            progress = if (todayTasks.isEmpty()) 0f else completedToday.toFloat() / todayTasks.size,
+                            centerLabel = if (todayTasks.isEmpty()) "0%" else "${(completedToday * 100 / todayTasks.size)}%",
+                            size = 42.dp,
+                            strokeWidth = 4.dp,
+                            ringColor = ext.brightViolet
+                        )
                     }
                 }
 
@@ -600,7 +570,7 @@ fun HomeDashboardScreen(
                 if (filteredTasks.isEmpty()) {
                     DarkCard(onClick = { showQuickTaskDialog = true }) {
                         Text(
-                            text = "આ શ્રેણીમાં કોઈ કાર્ય નથી. '+' દબાવી નવું કાર્ય કે રિવિઝન ઉમેરો.",
+                            text = "આજના દિવસ માટે કોઈ ટાસ્ક શેડ્યૂલ નથી. '+' દબાવી નવું કાર્ય ઉમેરો.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -623,13 +593,14 @@ fun HomeDashboardScreen(
                         Icon(
                             imageVector = if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                             contentDescription = "પૂર્ણ સ્થિતિ",
-                            tint = if (task.isCompleted) ext.emerald else MaterialTheme.colorScheme.primary
+                            tint = if (task.isCompleted) ext.emerald else ext.brightViolet
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = task.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -657,16 +628,121 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 6. Subject-wise Progress Snapshot
+        // 6. 4 Canonical Pastel Quick Access Tiles (Matches Reference Screenshot)
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "લાઇબ્રેરી & અભ્યાસ ફોલ્ડર્સ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.lavenderAccent
+                    )
+                    TextButton(onClick = { onNavigateRoute("planner") }) {
+                        Text("બધા ટાસ્ક જુઓ →", color = ext.lavenderAccent)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelQuickTile(
+                        title = "My Folders",
+                        subtitle = "${state.subjects.size} વિષય ફોલ્ડર્સ",
+                        icon = Icons.Default.Folder,
+                        backgroundColor = PastelBlueBg,
+                        iconTint = PastelBlueIcon,
+                        onClick = { onNavigateRoute("library") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_folders")
+                    )
+                    PastelQuickTile(
+                        title = "Study Planner",
+                        subtitle = "& Tasks (${pendingAll.size})",
+                        icon = Icons.Default.CalendarMonth,
+                        backgroundColor = PastelGreenBg,
+                        iconTint = PastelGreenIcon,
+                        onClick = { onNavigateRoute("planner") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_planner")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelQuickTile(
+                        title = "Analytics",
+                        subtitle = "${state.practiceSessions.size} ટેસ્ટ રિપોર્ટ",
+                        icon = Icons.Default.Analytics,
+                        backgroundColor = PastelAmberBg,
+                        iconTint = PastelAmberIcon,
+                        onClick = { onNavigateRoute("analytics") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_analytics")
+                    )
+                    PastelQuickTile(
+                        title = "Revisions",
+                        subtitle = "${todayRevisions.size} આજે • ${upcomingRevisions.size} આગામી",
+                        icon = Icons.Default.EmojiEvents,
+                        backgroundColor = PastelRoseBg,
+                        iconTint = PastelRoseIcon,
+                        onClick = { onNavigateRoute("revisions") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_revisions")
+                    )
+                }
+            }
+        }
+
+        // 7. Full-Width Light Lavender Feature Cards (Matches Reference Screenshot)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavenderFeatureCard(
+                    title = "દૈનિક રૂટિન & આદતો",
+                    subtitle = "સ્ટ્રીક્સ • અભ્યાસ સમય • આજના રિવિઝન",
+                    icon = Icons.Default.LocalFireDepartment,
+                    onClick = { onNavigateRoute("revisions") },
+                    centeredLayout = true
+                )
+                LavenderFeatureCard(
+                    title = "MCQ SHEET & પ્રેક્ટિસ સેન્ટર",
+                    subtitle = "વિષય સંચાલન • પ્રશ્ન બેંક (${state.pyqQuestions.size}) • લાઇવ ટેસ્ટ • પરિણામ વિશ્લેષણ",
+                    icon = Icons.Default.Quiz,
+                    onClick = { onNavigateRoute("pyq_hub") }
+                )
+                LavenderFeatureCard(
+                    title = "AI PYQ & Smart Flash Cards Import",
+                    subtitle = "PDF • Photo • Camera • OCR • Direct AI Vision • બહુભાષી સપોર્ટ",
+                    icon = Icons.Default.DocumentScanner,
+                    onClick = { onNavigateRoute("pyq_import") },
+                    modifier = Modifier.testTag("lavender_ai_import_card")
+                )
+                LavenderFeatureCard(
+                    title = "Smart Flash Cards (${state.flashcards.size})",
+                    subtitle = "$dueFlashcards બાકી • 18 પ્રકારના AI કાર્ડ્સ & Leitner 5-Box રિવિઝન",
+                    icon = Icons.Default.Style,
+                    onClick = { onNavigateRoute("flashcards") },
+                    modifier = Modifier.testTag("lavender_flashcards_card")
+                )
+            }
+        }
+
+        // 8. Subject-wise Progress Snapshot
+        item {
+            val masteredMicrothemes = state.microthemes.count { it.isMastered }
             DarkCard(onClick = { onNavigateRoute("syllabus") }) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("વિષયવાર પ્રગતિ (12 વિષયો • 225 માઇક્રોથીમ્સ)", style = MaterialTheme.typography.titleSmall)
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "વિષયવાર પ્રગતિ ($masteredMicrothemes/${state.microthemes.size} માઇક્રોથીમ્સ)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.lavenderAccent, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.height(10.dp))
                 state.subjects.take(4).forEach { subject ->
@@ -693,7 +769,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 7. Customizable Quick Access Tiles (Long-press to move, edit, rename, delete)
+        // 9. Customizable Quick Access Shortcuts
         if (state.preferences.showQuickAccessSection) {
             item {
                 Row(
@@ -702,16 +778,16 @@ fun HomeDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("ઝડપી ઍક્સેસ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium)
+                        Text("કસ્ટમ શોર્ટકટ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium, color = Color.White)
                         Text(
-                            text = "બદલવા, ખસેડવા કે દૂર કરવા ટાઇલ પર લાંબો સમય દબાવો (Long-press)",
+                            text = "ખસેડવા કે દૂર કરવા ટાઇલ પર લાંબો સમય દબાવો",
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.textMuted
                         )
                     }
                     Row {
                         IconButton(onClick = { showAddTileDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = ext.lavenderAccent)
                         }
                         IconButton(onClick = onRestoreTiles) {
                             Icon(Icons.Default.Tune, contentDescription = "ટાઇલ્સ રીસેટ કરો", tint = ext.textMuted)
@@ -727,7 +803,7 @@ fun HomeDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     pair.forEach { tile ->
-                        val accent = DateTimeUtils.parseColorHex(tile.accentColorHex, MaterialTheme.colorScheme.primary)
+                        val accent = DateTimeUtils.parseColorHex(tile.accentColorHex, ext.brightViolet)
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
@@ -739,7 +815,7 @@ fun HomeDashboardScreen(
                                 .testTag("dashboard_tile_${tile.tileKey}"),
                             shape = RoundedCornerShape(18.dp),
                             color = ext.cardSurface,
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                            border = BorderStroke(1.dp, ext.cardBorder)
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -749,7 +825,7 @@ fun HomeDashboardScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(accent.copy(alpha = 0.18f)),
+                                        .background(accent.copy(alpha = 0.2f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -761,7 +837,7 @@ fun HomeDashboardScreen(
                                 Text(
                                     text = tile.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -780,12 +856,12 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 8. Recent Practice & Activity Summary
+        // 10. Recent Practice & Activity Summary
         if (state.practiceSessions.isNotEmpty()) {
             item {
                 val latest = state.practiceSessions.first()
                 DarkCard(onClick = { onNavigateRoute("analytics") }) {
-                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall)
+                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall, color = Color.White)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "${latest.title} • ${latest.correctCount}/${latest.totalQuestions} સાચા (${"%.1f".format(latest.accuracyPercent)}%)",
@@ -1025,7 +1101,7 @@ fun HomeDashboardScreen(
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("નામ") })
                     OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("વિગત") })
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ").forEach { (r, label) ->
+                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "flashcards_import" to "AI કાર્ડ્સ").forEach { (r, label) ->
                             FilterPill(label, route == r, { route = r })
                         }
                     }
@@ -1050,52 +1126,10 @@ fun HomeDashboardScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun MetricMiniCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    accent: Color,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ext = LocalUpscColors.current
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .combinedClickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = ext.cardSurface,
-        border = BorderStroke(1.dp, ext.cardBorder)
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
-            }
-        }
-    }
-}
-
 private fun tileIconForRoute(route: String): ImageVector = when (route) {
     "microthemes" -> Icons.Default.School
     "flashcards" -> Icons.Default.Style
+    "flashcards_import" -> Icons.Default.DocumentScanner
     "pyq_bank" -> Icons.Default.Quiz
     "planner" -> Icons.Default.CalendarMonth
     "mcq_test" -> Icons.Default.EditNote

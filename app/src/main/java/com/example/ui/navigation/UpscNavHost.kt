@@ -53,6 +53,7 @@ import com.example.UpscApplication
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CurrentAffairsScreen
 import com.example.ui.screens.FlashcardStudyScreen
+import com.example.ui.screens.FlashcardsImportScreen
 import com.example.ui.screens.FlashcardsScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.LibraryScreen
@@ -130,6 +131,14 @@ fun UpscAppShell(app: UpscApplication) {
         }
     }
 
+    LaunchedEffect(flashState.statusMessage) {
+        val msg = flashState.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            flashVm.clearStatus()
+        }
+    }
+
     val showTopLevelNav = currentDest?.let { dest ->
         dest.hasRoute<HomeRoute>() ||
             dest.hasRoute<SyllabusRoute>() ||
@@ -157,6 +166,7 @@ fun UpscAppShell(app: UpscApplication) {
             "more" -> navigateTopTab(MoreHubRoute)
             "microthemes" -> navController.navigate(MicrothemeListRoute(-1L))
             "flashcards" -> navController.navigate(FlashcardsRoute)
+            "flashcards_import" -> navController.navigate(FlashcardsImportRoute)
             "pyq_bank" -> navController.navigate(PyqBankRoute)
             "pyq_practice" -> navController.navigate(PyqPracticeRoute())
             "pyq_import" -> navController.navigate(PyqImportRoute)
@@ -195,7 +205,7 @@ fun UpscAppShell(app: UpscApplication) {
             bottomBar = {
                 if (showTopLevelNav && !useRail) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = ext.cardSurface,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         topLevelTabs.forEach { tab ->
@@ -212,11 +222,11 @@ fun UpscAppShell(app: UpscApplication) {
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                    unselectedIconColor = ext.textMuted,
-                                    unselectedTextColor = ext.textMuted
+                                    selectedIconColor = androidx.compose.ui.graphics.Color.White,
+                                    selectedTextColor = androidx.compose.ui.graphics.Color.White,
+                                    indicatorColor = ext.primaryPurple,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = ext.lavenderAccent
                                 ),
                                 modifier = Modifier.testTag(tab.tag)
                             )
@@ -232,7 +242,7 @@ fun UpscAppShell(app: UpscApplication) {
             ) {
                 if (showTopLevelNav && useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = ext.cardSurface,
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         topLevelTabs.forEach { tab ->
@@ -243,11 +253,11 @@ fun UpscAppShell(app: UpscApplication) {
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label, maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                    unselectedIconColor = ext.textMuted,
-                                    unselectedTextColor = ext.textMuted
+                                    selectedIconColor = androidx.compose.ui.graphics.Color.White,
+                                    selectedTextColor = androidx.compose.ui.graphics.Color.White,
+                                    indicatorColor = ext.primaryPurple,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = ext.lavenderAccent
                                 ),
                                 modifier = Modifier.testTag(tab.tag)
                             )
@@ -399,13 +409,41 @@ private fun UpscNavGraph(
                 state = flashState,
                 onBack = { navController.popBackStack() },
                 onOpenDeckStudy = { dId -> navController.navigate(FlashcardStudyRoute(dId)) },
+                onOpenSmartImport = { navController.navigate(FlashcardsImportRoute) },
                 onSaveDeck = flashVm::saveDeck,
                 onDeleteDeck = flashVm::deleteDeck,
                 onSaveCard = flashVm::saveCard,
                 onDeleteCard = flashVm::deleteCard,
+                onLinkCardToDeck = flashVm::linkCardToDeck,
                 onBulkAddCards = flashVm::parseAndInsertBulkCards,
                 onExportDeck = flashVm::exportDeckJson,
                 onImportDeckJson = flashVm::importDeckJson
+            )
+        }
+
+        composable<FlashcardsImportRoute> {
+            FlashcardsImportScreen(
+                state = flashState,
+                onBack = { navController.popBackStack() },
+                onAddSourceUris = flashVm::addSourceUris,
+                onAddCameraCapture = flashVm::addCameraCapture,
+                onRemoveSource = flashVm::removeStagedSource,
+                onUpdateConfig = flashVm::updateImportConfig,
+                onToggleCardType = flashVm::toggleCardType,
+                onSelectAllCardTypes = flashVm::selectAllCardTypes,
+                onStartImport = flashVm::startUnifiedFlashcardImport,
+                onPauseImport = flashVm::pauseUnifiedImport,
+                onResumeImport = flashVm::resumeUnifiedImport,
+                onCancelImport = flashVm::cancelUnifiedImport,
+                onDiscardRecoverable = flashVm::discardRecoverableJob,
+                onUpdateDraft = flashVm::updateDraft,
+                onRemoveDraft = flashVm::removeDraft,
+                onRecheckDraft = flashVm::recheckDraftWithMode,
+                onChangeDraftLanguage = flashVm::changeDraftLanguage,
+                onAddAttachmentImages = flashVm::addAttachmentImagesToDraft,
+                onAddAttachmentCamera = flashVm::addCameraImageToDraft,
+                onSaveCards = flashVm::approveAndSaveUnifiedCards,
+                onDiscardDrafts = flashVm::discardUnifiedDrafts
             )
         }
 
@@ -417,6 +455,7 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onReviewCard = flashVm::reviewCard,
                 onToggleImportant = flashVm::toggleImportant,
+                onToggleForgotten = flashVm::toggleForgotten,
                 onUndo = flashVm::undoLastReview
             )
         }
@@ -455,6 +494,7 @@ private fun UpscNavGraph(
                 onUpdateQuestion = pyqVm::updateQuestion,
                 onLinkMicrotheme = pyqVm::linkQuestionToMicrotheme,
                 onUnlinkMicrotheme = pyqVm::unlinkQuestionFromMicrotheme,
+                onMoveToMicrotheme = pyqVm::moveQuestionToMicrotheme,
                 onCreatePyqLink = pyqVm::createPyqLink
             )
         }
@@ -471,7 +511,9 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start ->
                     pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start) {}
-                }
+                },
+                onExportResultPdf = pyqVm::exportPracticeResultPdf,
+                onExportResultImage = pyqVm::exportPracticeResultImage
             )
         }
 
@@ -479,10 +521,23 @@ private fun UpscNavGraph(
             PyqImportScreen(
                 state = pyqState,
                 onBack = { navController.popBackStack() },
-                onStartExtract = pyqVm::extractPdfForPreview,
-                onUpdateCandidate = pyqVm::updateCandidate,
-                onApproveAndSave = pyqVm::approveAndImportPreview,
-                onDiscardPreview = pyqVm::discardPreview
+                onAddSourceUris = pyqVm::addSourceUris,
+                onAddCameraCapture = pyqVm::addCameraCapture,
+                onRemoveSource = pyqVm::removeStagedSource,
+                onUpdateConfig = pyqVm::updateImportConfig,
+                onStartImport = pyqVm::startUnifiedPyqImport,
+                onPauseImport = pyqVm::pauseUnifiedImport,
+                onResumeImport = pyqVm::resumeUnifiedImport,
+                onCancelImport = pyqVm::cancelUnifiedImport,
+                onDiscardRecoverable = pyqVm::discardRecoverableJob,
+                onUpdateDraft = pyqVm::updateUnifiedDraft,
+                onRemoveDraft = pyqVm::removeUnifiedDraft,
+                onRecheckDraft = pyqVm::recheckDraftWithMode,
+                onChangeDraftLanguage = pyqVm::changeDraftLanguage,
+                onAddAttachmentImages = pyqVm::addAttachmentImagesToDraft,
+                onAddAttachmentCamera = pyqVm::addCameraImageToDraft,
+                onApproveAndSave = pyqVm::approveAndSaveUnifiedPyqs,
+                onDiscardDrafts = pyqVm::discardUnifiedDrafts
             )
         }
 

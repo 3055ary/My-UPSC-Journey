@@ -16,6 +16,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class FlashcardStudyRoute(val deckId: Long)
 
+@Serializable object FlashcardsImportRoute
+
 @Serializable object PyqHubRoute
 
 @Serializable object PyqBankRoute

@@ -394,3 +394,22 @@ interface OmrDao {
     @Delete
     suspend fun deleteOmrSheet(sheet: OmrSheetEntity)
 }
+
+@Dao
+interface ImportJobDao {
+    @Query("SELECT * FROM import_jobs ORDER BY updatedAt DESC")
+    fun observeImportJobs(): Flow<List<ImportJobEntity>>
+
+    @Query("SELECT * FROM import_jobs WHERE importTarget = :target AND status IN ('PAUSED', 'RUNNING', 'FAILED') ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getLatestRecoverableJob(target: String): ImportJobEntity?
+
+    @Query("SELECT * FROM import_jobs")
+    suspend fun getAllJobsSync(): List<ImportJobEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertJob(job: ImportJobEntity): Long
+
+    @Delete
+    suspend fun deleteJob(job: ImportJobEntity)
+}
+

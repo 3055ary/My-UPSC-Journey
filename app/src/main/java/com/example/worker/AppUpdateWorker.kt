@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.MainActivity
 import com.example.data.update.GitHubUpdateChecker
+import com.example.data.update.ReleaseCheckResult
 import java.util.concurrent.TimeUnit
 
 class AppUpdateWorker(
@@ -23,25 +24,21 @@ class AppUpdateWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val jsonUrl = "https://raw.githubusercontent.com/3055ary/My-UPSC-Journey/main/version.json"
-
-        val result = GitHubUpdateChecker.fetchLatestVersionInfo(jsonUrl)
-        result.onSuccess { info ->
-            val pInfo = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0)
-            val currentVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pInfo.longVersionCode.toInt()
-            } else {
-                @Suppress("DEPRECATION")
-                pInfo.versionCode
-            }
-            if (info.versionCode > currentVersionCode) {
-                showUpdateNotification(applicationContext, info.versionName, info.releaseNotes)
-            }
+        val result = GitHubUpdateChecker.checkOfficialRelease(applicationContext)
+        if (result is ReleaseCheckResult.UpdateAvailable) {
+            showUpdateNotification(applicationContext, result.latestVersionName, result.releaseNotes)
         }
         return Result.success()
     }
 
     private fun showUpdateNotification(context: Context, versionName: String, releaseNotes: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
         val channelId = "upsc_update_channel"
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 

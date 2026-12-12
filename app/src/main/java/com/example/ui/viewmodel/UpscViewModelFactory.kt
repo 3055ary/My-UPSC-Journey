@@ -16,7 +16,7 @@ class UpscViewModelFactory(
             modelClass.isAssignableFrom(HomeAndSyllabusViewModel::class.java) ->
                 HomeAndSyllabusViewModel(repository) as T
             modelClass.isAssignableFrom(FlashcardViewModel::class.java) ->
-                FlashcardViewModel(repository) as T
+                FlashcardViewModel(app, repository) as T
             modelClass.isAssignableFrom(PyqAndPracticeViewModel::class.java) ->
                 PyqAndPracticeViewModel(app, repository) as T
             modelClass.isAssignableFrom(PlannerAndModulesViewModel::class.java) ->

@@ -113,20 +113,23 @@ object GitHubUpdateChecker {
 
             val formattedDate = formatIsoDate(publishedAt)
 
-            // Look for APK in assets
+            // Look for APK and version.json in assets
             val assetsArray = jsonObject.optJSONArray("assets")
             var apkUrl: String? = null
             var apkSizeBytes: Long = 0
+            var versionJsonAssetUrl: String? = null
 
             if (assetsArray != null) {
                 for (i in 0 until assetsArray.length()) {
                     val asset = assetsArray.getJSONObject(i)
                     val name = asset.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true) && !name.contains("debug", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url")
-                        apkSizeBytes = asset.optLong("size", 0L)
-                        if (name.contains("release", ignoreCase = true)) {
-                            break
+                    val downloadUrl = asset.optString("browser_download_url", "")
+                    if (name.equals("version.json", ignoreCase = true) && downloadUrl.isNotBlank()) {
+                        versionJsonAssetUrl = downloadUrl
+                    } else if (name.endsWith(".apk", ignoreCase = true) && !name.contains("debug", ignoreCase = true)) {
+                        if (apkUrl.isNullOrBlank() || name.contains("release", ignoreCase = true)) {
+                            apkUrl = downloadUrl
+                            apkSizeBytes = asset.optLong("size", 0L)
                         }
                     }
                 }
@@ -136,14 +139,23 @@ object GitHubUpdateChecker {
                 apkUrl = "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk"
             }
 
+            val assetVersionInfo = versionJsonAssetUrl?.let { fetchLatestVersionInfo(it).getOrNull() }
+            val resolvedVersionName = assetVersionInfo?.versionName?.ifBlank { tagName }
+                ?: tagName.ifBlank { installedName }
+            val resolvedVersionCode = assetVersionInfo?.versionCode
+                ?: parseVersionCodeOrFallback(tagName, installedCode)
+
             val apkSizeFormatted = if (apkSizeBytes > 0) formatFileSize(apkSizeBytes) else "Approx 50 MB"
-            val latestVersionCode = parseVersionCode(tagName)
-            val isNewer = latestVersionCode > installedCode || isVersionNameGreater(tagName, installedName)
+            val isNewer = if (assetVersionInfo != null) {
+                assetVersionInfo.versionCode > installedCode || isVersionNameGreater(resolvedVersionName, installedName)
+            } else {
+                isVersionNameGreater(resolvedVersionName, installedName)
+            }
 
             if (isNewer) {
                 ReleaseCheckResult.UpdateAvailable(
-                    latestVersionCode = latestVersionCode,
-                    latestVersionName = tagName.ifBlank { "1.0.1" },
+                    latestVersionCode = resolvedVersionCode,
+                    latestVersionName = resolvedVersionName,
                     releaseName = releaseName,
                     releaseNotes = releaseNotes,
                     releaseDate = formattedDate,
@@ -157,7 +169,7 @@ object GitHubUpdateChecker {
                 ReleaseCheckResult.AlreadyUpToDate(
                     installedVersionCode = installedCode,
                     installedVersionName = installedName,
-                    latestVersionName = tagName.ifBlank { installedName },
+                    latestVersionName = resolvedVersionName,
                     lastCheckedTime = currentTimeStr
                 )
             }
@@ -293,9 +305,15 @@ object GitHubUpdateChecker {
         }
     }
 
-    private fun parseVersionCode(versionStr: String): Int {
-        val digits = versionStr.replace(Regex("[^0-9]"), "")
-        return digits.toIntOrNull() ?: 1
+    private fun parseVersionCodeOrFallback(versionStr: String, installedCode: Int): Int {
+        val trimmed = versionStr.removePrefix("v").trim()
+        val pureDigits = trimmed.toIntOrNull()
+        if (pureDigits != null) return pureDigits
+        val parts = trimmed.split(".").mapNotNull { it.toIntOrNull() }
+        if (parts.size >= 3) {
+            return maxOf(parts.last(), installedCode)
+        }
+        return installedCode
     }
 
     private fun isVersionNameGreater(remote: String, local: String): Boolean {

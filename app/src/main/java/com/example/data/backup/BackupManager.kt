@@ -5,6 +5,7 @@ import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.FlashcardReviewHistoryEntity
+import com.example.data.db.ImportJobEntity
 import com.example.data.db.LibraryFileEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MainsAnswerEntity
@@ -50,7 +51,8 @@ data class UpscFullBackup(
     val studyTimeLogs: List<StudyTimeLogEntity> = emptyList(),
     val pyqImportReports: List<PyqImportReportEntity> = emptyList(),
     val dashboardTiles: List<DashboardTileConfigEntity> = emptyList(),
-    val omrSheets: List<OmrSheetEntity> = emptyList()
+    val omrSheets: List<OmrSheetEntity> = emptyList(),
+    val importJobs: List<ImportJobEntity> = emptyList()
 )
 
 object BackupJsonCodec {

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +34,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -41,7 +45,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
@@ -89,19 +93,24 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
+import com.example.data.importengine.FlashcardCardType
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.ImageEditorAndPreviewDialog
+import com.example.ui.components.LavenderFeatureCard
 import com.example.ui.components.LeitnerBoxCanvas
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.FlashcardsUiState
+import org.json.JSONArray
+import java.io.File
 import java.util.Locale
 
 private val deckColorPalette = listOf(
-    "#1C6EA4", "#6C5CE7", "#10B981", "#F59E0B", "#EC4899", "#0EA5E9", "#EF4444", "#8B5CF6"
+    "#7438D1", "#9255F5", "#10B981", "#F59E0B", "#EC4899", "#0EA5E9", "#EF4444", "#5F2E9E"
 )
 
 @Composable
@@ -109,10 +118,12 @@ fun FlashcardsScreen(
     state: FlashcardsUiState,
     onBack: () -> Unit,
     onOpenDeckStudy: (Long) -> Unit,
+    onOpenSmartImport: () -> Unit = {},
     onSaveDeck: (FlashcardDeckEntity) -> Unit,
     onDeleteDeck: (FlashcardDeckEntity) -> Unit,
     onSaveCard: (FlashcardEntity) -> Unit,
     onDeleteCard: (FlashcardEntity) -> Unit,
+    onLinkCardToDeck: (FlashcardEntity, Long) -> Unit = { _, _ -> },
     onBulkAddCards: (Long, Long?, Long?, String) -> Unit,
     onExportDeck: (FlashcardDeckEntity) -> String,
     onImportDeckJson: (String, Long?, Long?) -> Result<Int>
@@ -122,30 +133,41 @@ fun FlashcardsScreen(
     val epochDay = remember { DateTimeUtils.currentEpochDay() }
 
     var searchQuery by remember { mutableStateOf("") }
-    var filterMode by remember { mutableStateOf("DECKS") } // DECKS, DUE, DIFFICULT, IMPORTANT, SEARCH
+    var filterMode by remember { mutableStateOf("DECKS") } // DECKS, DUE, IMPORTED, RECENT, DIFFICULT, FORGOTTEN, IMPORTANT, SEARCH
+    var selectedSubjectFilter by remember { mutableStateOf<Long?>(null) }
+    var selectedTypeFilter by remember { mutableStateOf<String?>(null) }
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var editingDeck by remember { mutableStateOf<FlashcardDeckEntity?>(null) }
     var addingCardsForDeck by remember { mutableStateOf<FlashcardDeckEntity?>(null) }
+    var linkingCardToDeck by remember { mutableStateOf<FlashcardEntity?>(null) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     val dueCards = state.cards.filter { it.nextReviewEpochDay <= epochDay }
     val overdueCards = state.cards.filter { it.nextReviewEpochDay < epochDay && it.reviewCount > 0 }
+    val recentThreshold = remember { System.currentTimeMillis() - 7 * 86_400_000L }
 
-    val filteredCards = remember(state.cards, searchQuery, filterMode, epochDay) {
-        state.cards.filter { card ->
+    val filteredCards = remember(state.cards, searchQuery, filterMode, epochDay, selectedSubjectFilter, selectedTypeFilter) {
+        val base = state.cards.filter { card ->
             val matchQuery = searchQuery.isBlank() ||
                 card.frontText.contains(searchQuery, true) ||
                 card.backText.contains(searchQuery, true) ||
+                card.shortRevisionText.contains(searchQuery, true) ||
                 card.notes.contains(searchQuery, true)
             val matchMode = when (filterMode) {
                 "DUE" -> card.nextReviewEpochDay <= epochDay
+                "IMPORTED" -> card.extractionMode != "MANUAL"
+                "RECENT" -> card.createdAt >= recentThreshold
                 "DIFFICULT" -> card.status == "DIFFICULT" || card.status == "NEED_PRACTICE"
+                "FORGOTTEN" -> card.isForgotten
                 "IMPORTANT" -> card.isImportant
                 else -> true
             }
-            matchQuery && matchMode
+            val matchSubj = selectedSubjectFilter == null || card.subjectId == selectedSubjectFilter
+            val matchType = selectedTypeFilter == null || card.cardType == selectedTypeFilter
+            matchQuery && matchMode && matchSubj && matchType
         }
+        if (filterMode == "RECENT") base.sortedByDescending { it.createdAt } else base
     }
 
     Scaffold(
@@ -156,8 +178,11 @@ fun FlashcardsScreen(
                 subtitle = "${state.decks.size} ડેક • ${dueCards.size} બાકી (${overdueCards.size} ઓવરડ્યુ)",
                 onBack = onBack,
                 actions = {
+                    IconButton(onClick = onOpenSmartImport, modifier = Modifier.testTag("open_flashcards_import_btn")) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI સ્માર્ટ ઇમ્પોર્ટ", tint = ext.lavenderAccent)
+                    }
                     IconButton(onClick = { showImportDialog = true }) {
-                        Icon(Icons.Default.FileDownload, contentDescription = "ડેક ઇમ્પોર્ટ કરો")
+                        Icon(Icons.Default.FileDownload, contentDescription = "JSON ઇમ્પોર્ટ")
                     }
                 }
             )
@@ -227,6 +252,16 @@ fun FlashcardsScreen(
             }
 
             item {
+                LavenderFeatureCard(
+                    title = "AI Smart Flash Cards Import (PDF / ફોટા)",
+                    subtitle = "18 પ્રકારનાં સ્માર્ટ કાર્ડ્સ • OCR & Direct AI Vision • ગુજરાતી/Hindi/English",
+                    icon = Icons.Default.AutoAwesome,
+                    onClick = onOpenSmartImport,
+                    modifier = Modifier.testTag("flashcards_smart_import_card")
+                )
+            }
+
+            item {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = {
@@ -247,9 +282,31 @@ fun FlashcardsScreen(
                 ) {
                     FilterPill("મારા ડેકો (${state.decks.size})", filterMode == "DECKS", { filterMode = "DECKS" })
                     FilterPill("આજના બાકી (${dueCards.size})", filterMode == "DUE", { filterMode = "DUE" })
-                    FilterPill("મુશ્કેલ / પ્રેક્ટિસ", filterMode == "DIFFICULT", { filterMode = "DIFFICULT" })
+                    FilterPill("ઇમ્પોર્ટેડ", filterMode == "IMPORTED", { filterMode = "IMPORTED" })
+                    FilterPill("તાજેતરના", filterMode == "RECENT", { filterMode = "RECENT" })
+                    FilterPill("મુશ્કેલ", filterMode == "DIFFICULT", { filterMode = "DIFFICULT" })
+                    FilterPill("ભૂલાયેલા", filterMode == "FORGOTTEN", { filterMode = "FORGOTTEN" })
                     FilterPill("મહત્વપૂર્ણ ★", filterMode == "IMPORTANT", { filterMode = "IMPORTANT" })
                     FilterPill("બધા કાર્ડ્સ (${state.cards.size})", filterMode == "SEARCH", { filterMode = "SEARCH" })
+                }
+            }
+
+            if (filterMode != "DECKS") {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterPill("બધા વિષય", selectedSubjectFilter == null, { selectedSubjectFilter = null })
+                            state.subjects.forEach { s ->
+                                FilterPill(s.name, selectedSubjectFilter == s.id, { selectedSubjectFilter = s.id })
+                            }
+                        }
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterPill("બધા પ્રકાર", selectedTypeFilter == null, { selectedTypeFilter = null })
+                            FlashcardCardType.entries.forEach { t ->
+                                FilterPill(t.labelGu, selectedTypeFilter == t.code, { selectedTypeFilter = t.code })
+                            }
+                        }
+                    }
                 }
             }
 
@@ -259,14 +316,17 @@ fun FlashcardsScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Style,
                             title = "હજુ કોઈ ફ્લેશકાર્ડ ડેક નથી",
-                            subtitle = "વિષય અને માઇક્રોથીમ સાથે 3D લાઇટનર બોક્સ ડેક બનાવો અને સ્પેસ્ડ રિપીટિશનથી યાદ રાખો.",
+                            subtitle = "વિષય અને માઇક્રોથીમ સાથે 3D લાઇટનર બોક્સ ડેક બનાવો અથવા PDF/ફોટામાંથી AI દ્વારા કાર્ડ્સ ઇમ્પોર્ટ કરો.",
                             actionLabel = "+ નવો ડેક બનાવો",
                             onAction = { showCreateDeckDialog = true }
                         )
                     }
                 } else {
                     items(state.decks, key = { it.id }) { deck ->
-                        val deckCards = state.cards.filter { it.deckId == deck.id }
+                        val deckCards = state.cards.filter { card ->
+                            card.deckId == deck.id ||
+                                card.linkedDeckIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.contains(deck.id)
+                        }
                         val deckDue = deckCards.count { it.nextReviewEpochDay <= epochDay }
                         val knownCount = deckCards.count { it.status == "KNOWN" }
                         val masteryPct = if (deckCards.isNotEmpty()) (knownCount * 100) / deckCards.size else 0
@@ -377,6 +437,7 @@ fun FlashcardsScreen(
                     }
                 } else {
                     items(filteredCards, key = { it.id }) { card ->
+                        val typeLabel = FlashcardCardType.fromCode(card.cardType).labelGu
                         DarkCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -385,7 +446,7 @@ fun FlashcardsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "Box ${card.leitnerBox} • ${card.status} • અંતરાલ ${card.intervalDays}d",
+                                        "$typeLabel • Box ${card.leitnerBox} • ${card.status}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.cyan
                                     )
@@ -393,8 +454,13 @@ fun FlashcardsScreen(
                                     Text(card.frontText, style = MaterialTheme.typography.titleSmall)
                                     Text(card.backText, style = MaterialTheme.typography.bodySmall, color = ext.textMuted, maxLines = 3)
                                 }
-                                IconButton(onClick = { onDeleteCard(card) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "કાર્ડ કાઢો", tint = ext.coral)
+                                Row {
+                                    IconButton(onClick = { linkingCardToDeck = card }) {
+                                        Icon(Icons.Default.Link, contentDescription = "બીજા ડેકમાં લિંક કરો", tint = ext.lavenderAccent)
+                                    }
+                                    IconButton(onClick = { onDeleteCard(card) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "કાર્ડ કાઢો", tint = ext.coral)
+                                    }
                                 }
                             }
                         }
@@ -402,6 +468,33 @@ fun FlashcardsScreen(
                 }
             }
         }
+    }
+
+    linkingCardToDeck?.let { card ->
+        AlertDialog(
+            onDismissRequest = { linkingCardToDeck = null },
+            containerColor = ext.cardElevated,
+            title = { Text("અન્ય ડેકમાં લિંક કરો (ડુપ્લિકેટ વિના)") },
+            text = {
+                LazyColumn(modifier = Modifier.height(240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(state.decks.filter { it.id != card.deckId }, key = { it.id }) { d ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ext.cardSurface,
+                            onClick = {
+                                onLinkCardToDeck(card, d.id)
+                                statusBanner = "કાર્ડ '${d.title}' સાથે લિંક થયું!"
+                                linkingCardToDeck = null
+                            }
+                        ) {
+                            Text(d.title, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { linkingCardToDeck = null }) { Text("બંધ કરો") } }
+        )
     }
 
     if (showCreateDeckDialog || editingDeck != null) {
@@ -605,18 +698,25 @@ fun FlashcardStudyScreen(
     onBack: () -> Unit,
     onReviewCard: (FlashcardEntity, String) -> Unit,
     onToggleImportant: (FlashcardEntity) -> Unit,
+    onToggleForgotten: (FlashcardEntity) -> Unit = {},
     onUndo: () -> Unit
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
     val deck = state.decks.find { it.id == deckId }
-    val allDeckCards = remember(state.cards, deckId) { state.cards.filter { it.deckId == deckId } }
+    val allDeckCards = remember(state.cards, deckId) {
+        state.cards.filter { card ->
+            card.deckId == deckId ||
+                card.linkedDeckIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.contains(deckId)
+        }
+    }
 
     var shuffled by remember { mutableStateOf(false) }
     var onlyDue by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var isFlipped by remember { mutableStateOf(false) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
+    var zoomImagePath by remember { mutableStateOf<String?>(null) }
 
     val epochDay = remember { DateTimeUtils.currentEpochDay() }
     val studyCards = remember(allDeckCards, shuffled, onlyDue, epochDay) {
@@ -694,8 +794,16 @@ fun FlashcardStudyScreen(
                     onAction = { onlyDue = false }
                 )
             } else {
-                val cardAccent = DateTimeUtils.parseColorHex(deck?.cardColorHex ?: "#6C5CE7")
+                val cardAccent = DateTimeUtils.parseColorHex(deck?.cardColorHex ?: "#7438D1")
                 val fontSp = (deck?.fontSizeSp ?: 16).sp
+                val cardImages = remember(currentCard) {
+                    val extra = runCatching {
+                        val arr = JSONArray(currentCard.extraImageUrisJson)
+                        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
+                    }.getOrDefault(emptyList())
+                    val base = if (isFlipped) currentCard.backImageUri else currentCard.frontImageUri
+                    (listOf(base) + extra).filter { it.isNotBlank() }.distinct()
+                }
 
                 // Flip & Swipe Flashcard Surface
                 Surface(
@@ -732,7 +840,7 @@ fun FlashcardStudyScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { rotationY = if (showingBack) 180f else 0f }
-                            .padding(22.dp),
+                            .padding(20.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
@@ -740,17 +848,32 @@ fun FlashcardStudyScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (showingBack) "જવાબ / વ્યાખ્યા (Back)" else "પ્રશ્ન / શબ્દ (Front) • Box ${currentCard.leitnerBox}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ext.gold
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (showingBack) "જવાબ / વ્યાખ્યા (Back)" else "પ્રશ્ન / શબ્દ • Box ${currentCard.leitnerBox}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ext.gold
+                                )
+                                Text(
+                                    text = FlashcardCardType.fromCode(currentCard.cardType).labelGu +
+                                        if (!currentCard.isVerifiedBySource) " • AI (Unverified)" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.cyan
+                                )
+                            }
                             Row {
                                 IconButton(onClick = {
                                     val spoken = if (showingBack) currentCard.backText else currentCard.frontText
                                     tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "card_${currentCard.id}")
                                 }) {
                                     Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "વાંચો (TTS)", tint = ext.cyan)
+                                }
+                                IconButton(onClick = { onToggleForgotten(currentCard) }) {
+                                    Icon(
+                                        if (currentCard.isForgotten) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        contentDescription = "ભૂલાયેલું",
+                                        tint = if (currentCard.isForgotten) ext.coral else ext.textMuted
+                                    )
                                 }
                                 IconButton(onClick = { onToggleImportant(currentCard) }) {
                                     Icon(
@@ -765,19 +888,27 @@ fun FlashcardStudyScreen(
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            val imgUri = if (showingBack) currentCard.backImageUri else currentCard.frontImageUri
-                            if (imgUri.isNotBlank()) {
-                                AsyncImage(
-                                    model = imgUri,
-                                    contentDescription = "કાર્ડ છબી",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(140.dp)
-                                        .clip(RoundedCornerShape(14.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
+                            if (cardImages.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    cardImages.forEach { imgPath ->
+                                        val model: Any = if (imgPath.startsWith("content://")) Uri.parse(imgPath) else File(imgPath)
+                                        AsyncImage(
+                                            model = model,
+                                            contentDescription = "કાર્ડ છબી (ઝૂમ કરો)",
+                                            modifier = Modifier
+                                                .size(width = if (cardImages.size == 1) 240.dp else 130.dp, height = 130.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .border(1.dp, ext.cardBorder, RoundedCornerShape(14.dp))
+                                                .clickable { zoomImagePath = imgPath },
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                }
                             }
                             Text(
                                 text = if (showingBack) currentCard.backText else currentCard.frontText,
@@ -787,6 +918,22 @@ fun FlashcardStudyScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center
                             )
+                            if (showingBack && currentCard.shortRevisionText.isNotBlank()) {
+                                Text(
+                                    text = "ઝડપી રિવિઝન: ${currentCard.shortRevisionText}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ext.lavenderAccent,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            if (showingBack && currentCard.aiExplanation.isNotBlank()) {
+                                Text(
+                                    text = "AI સમજૂતી: ${currentCard.aiExplanation}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.gold,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                             if (showingBack && currentCard.notes.isNotBlank()) {
                                 Text(
                                     text = "નોંધ: ${currentCard.notes}",
@@ -849,5 +996,9 @@ fun FlashcardStudyScreen(
                 }
             }
         }
+    }
+
+    zoomImagePath?.let { img ->
+        ImageEditorAndPreviewDialog(imagePath = img, onDismiss = { zoomImagePath = null })
     }
 }

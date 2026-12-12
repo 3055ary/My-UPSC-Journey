@@ -48,8 +48,8 @@ fun LeitnerBoxCanvas(
             lineTo(w * 0.44f, h * 0.86f)
             close()
         }
-        drawPath(trayPath, color = Color(0xFF171E2C))
-        drawPath(trayPath, color = Color(0xFF334155), style = Stroke(width = 2f))
+        drawPath(trayPath, color = Color(0xFF271746))
+        drawPath(trayPath, color = Color(0xFF7043A5), style = Stroke(width = 2f))
 
         // 5 receding Leitner divider cards from Box V (back) to Box I (front)
         for (idx in 4 downTo 0) {
@@ -61,9 +61,9 @@ fun LeitnerBoxCanvas(
             val cardH = h * 0.30f
 
             val cardColor = if (count > 0) {
-                accentColor.copy(alpha = (0.92f - t * 0.35f).coerceIn(0.45f, 0.95f))
+                accentColor.copy(alpha = (0.94f - t * 0.32f).coerceIn(0.45f, 0.95f))
             } else {
-                Color(0xFF283244).copy(alpha = 0.55f)
+                Color(0xFF43266F).copy(alpha = 0.65f)
             }
 
             drawRoundRect(
@@ -73,7 +73,7 @@ fun LeitnerBoxCanvas(
                 cornerRadius = CornerRadius(12f, 12f)
             )
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.22f),
+                color = Color(0xFFB58AFF).copy(alpha = 0.35f),
                 topLeft = Offset(leftX, topY),
                 size = Size(cardW, cardH),
                 cornerRadius = CornerRadius(12f, 12f),
@@ -96,13 +96,13 @@ fun LeitnerBoxCanvas(
             val tabY = topY - tabH * 0.55f
 
             drawRoundRect(
-                color = Color(0xFF1E293B),
+                color = Color(0xFF38245F),
                 topLeft = Offset(tabX, tabY),
                 size = Size(tabW, tabH),
                 cornerRadius = CornerRadius(8f, 8f)
             )
             drawRoundRect(
-                color = accentColor.copy(alpha = 0.7f),
+                color = accentColor.copy(alpha = 0.8f),
                 topLeft = Offset(tabX, tabY),
                 size = Size(tabW, tabH),
                 cornerRadius = CornerRadius(8f, 8f),
@@ -124,10 +124,10 @@ fun LeitnerBoxCanvas(
             lineTo(w * 0.10f, h * 0.52f)
             close()
         }
-        drawPath(frontRim, color = Color(0xFF1F2937))
+        drawPath(frontRim, color = Color(0xFF38245F))
         val titleMeasured = textMeasurer.measure(
             text = deckTitle.take(22),
-            style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            style = TextStyle(color = Color(0xFFD5C6EE), fontSize = 10.sp, fontWeight = FontWeight.Medium)
         )
         drawText(
             textLayoutResult = titleMeasured,
