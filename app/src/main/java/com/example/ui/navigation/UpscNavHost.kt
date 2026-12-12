@@ -71,6 +71,7 @@ import com.example.ui.screens.PyqDetailScreen
 import com.example.ui.screens.PyqHubScreen
 import com.example.ui.screens.PyqImportScreen
 import com.example.ui.screens.PyqPracticeScreen
+import com.example.ui.screens.PyqMicrothemeAnalysisScreen
 import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SubjectDetailScreen
@@ -504,7 +505,8 @@ private fun UpscNavGraph(
                 onOpenPdfImport = { navController.navigate(PyqImportRoute) },
                 onOpenLinkedPyqs = { navController.navigate(LinkedPyqsRoute) },
                 onOpenMcqTest = { navController.navigate(McqTestRoute) },
-                onOpenOmrSheet = { navController.navigate(OmrSheetRoute()) }
+                onOpenOmrSheet = { navController.navigate(OmrSheetRoute()) },
+                onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) }
             )
         }
 
@@ -660,7 +662,20 @@ private fun UpscNavGraph(
         }
 
         composable<AnalyticsRoute> {
-            AnalyticsScreen(state = modulesState)
+            AnalyticsScreen(
+                state = modulesState,
+                onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) }
+            )
+        }
+
+        composable<PyqMicrothemeAnalysisRoute> {
+            PyqMicrothemeAnalysisScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenPracticeForMicrotheme = { microId: Long ->
+                    navController.navigate(PyqPracticeRoute(microthemeId = microId))
+                }
+            )
         }
 
         composable<SettingsRoute> {

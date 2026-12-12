@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -82,7 +83,8 @@ fun PyqHubScreen(
     onOpenPdfImport: () -> Unit,
     onOpenLinkedPyqs: () -> Unit,
     onOpenMcqTest: () -> Unit,
-    onOpenOmrSheet: () -> Unit = {}
+    onOpenOmrSheet: () -> Unit = {},
+    onOpenMicrothemeAnalysis: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val attemptedCount = state.latestAttemptMap.size
@@ -106,6 +108,17 @@ fun PyqHubScreen(
                     color = ext.cyan
                 )
             }
+        }
+
+        item {
+            HubActionCard(
+                title = "સંપૂર્ણ માઇક્રો થીમ એનાલિસિસ (PYQ Ranking)",
+                subtitle = "સૌથી વધુ થી ઓછા PYQs • Top 10, 20, 30 Imp વિશ્લેષણ અને પ્રેક્ટિસ",
+                icon = Icons.Default.Analytics,
+                accent = ext.gold,
+                onClick = onOpenMicrothemeAnalysis,
+                tag = "open_microtheme_analysis_btn"
+            )
         }
 
         item {

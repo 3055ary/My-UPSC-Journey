@@ -89,7 +89,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun AnalyticsScreen(
-    state: ModulesUiState
+    state: ModulesUiState,
+    onOpenMicrothemeAnalysis: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
@@ -155,6 +156,26 @@ fun AnalyticsScreen(
                 FilterPill("સમગ્ર", tab == "OVERALL", { tab = "OVERALL" }, Modifier.weight(1f))
                 FilterPill("પ્રિલિમ્સ", tab == "PRELIMS", { tab = "PRELIMS" }, Modifier.weight(1f))
                 FilterPill("મેઇન્સ", tab == "MAINS", { tab = "MAINS" }, Modifier.weight(1f))
+            }
+        }
+        item {
+            DarkCard(
+                onClick = onOpenMicrothemeAnalysis,
+                accentBorder = ext.gold.copy(alpha = 0.5f),
+                modifier = Modifier.testTag("analytics_microtheme_analysis_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("માઇક્રો થીમ PYQ એનાલિસિસ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ext.gold)
+                        Spacer(Modifier.height(2.dp))
+                        Text("સૌથી વધુ થી ઓછા PYQ ક્રમ અને Top 10, 20, 30 Imp માઇક્રો થીમ્સ જુઓ", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                    }
+                    Icon(Icons.Default.Analytics, contentDescription = null, tint = ext.gold)
+                }
             }
         }
 

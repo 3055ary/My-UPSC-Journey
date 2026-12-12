@@ -61,3 +61,4 @@ import kotlinx.serialization.Serializable
 @Serializable data class TranslatedDocViewerRoute(val documentId: Long)
 
 @Serializable object AiGeneratorRoute
+@Serializable object PyqMicrothemeAnalysisRoute
