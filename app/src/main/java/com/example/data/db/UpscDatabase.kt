@@ -115,7 +115,91 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `translated_documents` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `sourceFileName` TEXT NOT NULL,
+                    `sourceFileType` TEXT NOT NULL,
+                    `originalFilePath` TEXT NOT NULL,
+                    `translatedPdfPath` TEXT NOT NULL,
+                    `translatedTextPath` TEXT NOT NULL,
+                    `bilingualTextPath` TEXT NOT NULL,
+                    `inputLanguage` TEXT NOT NULL,
+                    `outputLanguage` TEXT NOT NULL,
+                    `extractionMode` TEXT NOT NULL,
+                    `layoutMode` TEXT NOT NULL,
+                    `bothPageMode` INTEGER NOT NULL,
+                    `subjectCategory` TEXT NOT NULL,
+                    `folderName` TEXT NOT NULL,
+                    `pageRangeLabel` TEXT NOT NULL,
+                    `totalPages` INTEGER NOT NULL,
+                    `translatedPageCount` INTEGER NOT NULL,
+                    `qualitySummary` TEXT NOT NULL,
+                    `hasOriginal` INTEGER NOT NULL,
+                    `hasTranslated` INTEGER NOT NULL,
+                    `isBookmarked` INTEGER NOT NULL,
+                    `aiConsentAccepted` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_translated_documents_subjectCategory` ON `translated_documents` (`subjectCategory`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_translated_documents_folderName` ON `translated_documents` (`folderName`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_translated_documents_updatedAt` ON `translated_documents` (`updatedAt`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_translated_documents_isBookmarked` ON `translated_documents` (`isBookmarked`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `translated_pages` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `documentId` INTEGER NOT NULL,
+                    `pageNumber` INTEGER NOT NULL,
+                    `originalImagePath` TEXT NOT NULL,
+                    `originalText` TEXT NOT NULL,
+                    `translatedText` TEXT NOT NULL,
+                    `detectedLanguage` TEXT NOT NULL,
+                    `extractionMethodUsed` TEXT NOT NULL,
+                    `layoutAdjusted` INTEGER NOT NULL,
+                    `hasVisualElements` INTEGER NOT NULL,
+                    `visualLabelsJson` TEXT NOT NULL,
+                    `blocksJson` TEXT NOT NULL,
+                    `unclearSegmentsJson` TEXT NOT NULL,
+                    `qualityStatus` TEXT NOT NULL,
+                    `verificationNotes` TEXT NOT NULL,
+                    `personalNote` TEXT NOT NULL,
+                    `isEdited` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    FOREIGN KEY(`documentId`) REFERENCES `translated_documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_translated_pages_documentId` ON `translated_pages` (`documentId`)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_translated_pages_documentId_pageNumber` ON `translated_pages` (`documentId`, `pageNumber`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `upsc_terminology_dictionary` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `subjectCategory` TEXT NOT NULL,
+                    `englishTerm` TEXT NOT NULL,
+                    `gujaratiTerm` TEXT NOT NULL,
+                    `includeEnglishInParentheses` INTEGER NOT NULL,
+                    `isDefault` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_upsc_terminology_dictionary_subjectCategory` ON `upsc_terminology_dictionary` (`subjectCategory`)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_upsc_terminology_dictionary_englishTerm_subjectCategory` ON `upsc_terminology_dictionary` (`englishTerm`, `subjectCategory`)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }
 
 @Database(
@@ -142,9 +226,12 @@ object DatabaseMigrations {
         PyqImportReportEntity::class,
         ImportJobEntity::class,
         DashboardTileConfigEntity::class,
-        OmrSheetEntity::class
+        OmrSheetEntity::class,
+        TranslatedDocumentEntity::class,
+        TranslatedPageEntity::class,
+        TerminologyEntryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -158,6 +245,7 @@ abstract class UpscDatabase : RoomDatabase() {
     abstract fun analyticsAndDashboardDao(): AnalyticsAndDashboardDao
     abstract fun omrDao(): OmrDao
     abstract fun importJobDao(): ImportJobDao
+    abstract fun translatorDao(): TranslatorDao
 
     companion object {
         @Volatile

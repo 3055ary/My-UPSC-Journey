@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -649,6 +650,7 @@ fun MoreHubScreen(
     val ext = LocalUpscColors.current
     val itemsList = listOf(
         Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
+        Triple("AI Document Translator (ગુજરાતી અનુવાદ)", "PDF/ફોટા • OCR & Vision • મૂળ લેઆઉટ + શબ્દકોશ", "translator" to Icons.Default.Translate),
         Triple("AI સ્માર્ટ ફ્લેશ કાર્ડ્સ ઇમ્પોર્ટ", "18 પ્રકાર • PDF / ફોટા • OCR & Vision", "flashcards_import" to Icons.Default.Style),
         Triple("AI PYQ ઇમ્પોર્ટ (PDF / ફોટા)", "1/2-કોલમ, ગુજરાતી/Hindi/English, OCR & Vision", "pyq_import" to Icons.Default.Quiz),
         Triple("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner" to Icons.Default.CalendarMonth),

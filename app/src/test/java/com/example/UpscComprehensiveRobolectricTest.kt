@@ -26,7 +26,10 @@ import com.example.data.db.MainsAnswerEntity
 import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.StudyTaskEntity
+import com.example.data.db.TerminologyEntryEntity
 import com.example.data.db.TopicEntity
+import com.example.data.db.TranslatedDocumentEntity
+import com.example.data.db.TranslatedPageEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.export.PyqResultExporter
 import com.example.data.importengine.ExtractionMode
@@ -36,9 +39,19 @@ import com.example.data.importengine.UnifiedImportEngine
 import com.example.data.omr.OmrCodecAndScorer
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
+import com.example.data.translator.DocumentTranslatorEngine
+import com.example.data.translator.LayoutPreservationMode
+import com.example.data.translator.TerminologySeedData
+import com.example.data.translator.TranslatedPageBlock
+import com.example.data.translator.TranslatedPdfAndTextExporter
+import com.example.data.translator.TranslationQualityStatus
+import com.example.data.translator.TranslatorVerificationEngine
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -815,4 +828,239 @@ class UpscComprehensiveRobolectricTest {
         composeRule.onNodeWithTag("flashcards_import_screen_list").assertIsDisplayed()
         composeRule.onNodeWithTag("start_unified_flashcard_import_btn").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun roomMigration3To4CreatesTranslatorAndDictionaryTables() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE subjects (id INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                })
+                .build()
+        )
+        val v3Db = helper.writableDatabase
+        v3Db.execSQL("INSERT INTO subjects (id, name) VALUES (1, 'Polity')")
+
+        DatabaseMigrations.MIGRATION_3_4.migrate(v3Db)
+
+        listOf("translated_documents", "translated_pages", "upsc_terminology_dictionary").forEach { table ->
+            v3Db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='$table'").use { c ->
+                assertTrue("Missing table $table after migration 3->4", c.moveToFirst())
+            }
+        }
+        v3Db.query("SELECT name FROM subjects WHERE id = 1").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Polity", c.getString(0))
+        }
+        helper.close()
+    }
+
+    @Test
+    fun upscGujaratiDictionarySeedsAllSubjectsAndSupportsCustomCrud() = runBlocking {
+        repository.ensureInitialSeedData()
+        val seeded = repository.terminologyEntriesFlow.first()
+        assertTrue("Expected >= 50 default UPSC terms, got ${seeded.size}", seeded.size >= 50)
+        assertTrue(seeded.any { it.englishTerm == "Fundamental Rights" && it.gujaratiTerm.contains("મૂળભૂત અધિકારો") })
+        assertTrue(seeded.any { it.englishTerm == "Judicial Review" && it.gujaratiTerm.contains("ન્યાયિક સમીક્ષા") })
+
+        val id = repository.upsertTerminologyEntry(
+            TerminologyEntryEntity(
+                subjectCategory = "Indian Polity",
+                englishTerm = "Doctrine of Severability",
+                gujaratiTerm = "વિભાજ્યતાનો સિદ્ધાંત",
+                includeEnglishInParentheses = true
+            )
+        )
+        assertTrue(id > 0L)
+        val updatedList = repository.terminologyEntriesFlow.first()
+        val created = updatedList.first { it.id == id }
+        assertEquals("વિભાજ્યતાનો સિદ્ધાંત", created.gujaratiTerm)
+
+        repository.deleteTerminologyEntry(created)
+        assertFalse(repository.terminologyEntriesFlow.first().any { it.id == id })
+    }
+
+    @Test
+    fun translatorVerificationEngineValidatesNumbersGlossaryAndUnclearMarkers() = runBlocking {
+        repository.ensureInitialSeedData()
+        val dict = repository.getAllTerminologySync()
+
+        val cleanResult = TranslatorVerificationEngine.verifyPage(
+            originalText = "Fundamental Rights were adopted in 1950 with 6 categories.",
+            translatedText = "મૂળભૂત અધિકારો (Fundamental Rights) ૧૯૫૦માં 6 શ્રેણીઓ સાથે અપનાવવામાં આવ્યા હતા.",
+            blocks = listOf(
+                TranslatedPageBlock(
+                    blockType = "PARAGRAPH",
+                    originalText = "Fundamental Rights...",
+                    translatedText = "મૂળભૂત અધિકારો..."
+                )
+            ),
+            unclearSegments = emptyList(),
+            dictionary = dict,
+            subjectCategory = "Constitution"
+        )
+        assertEquals(TranslationQualityStatus.VERIFIED_BY_CHECKS, cleanResult.status)
+
+        val missingNumResult = TranslatorVerificationEngine.verifyPage(
+            originalText = "The 42nd Amendment Act 1976 introduced Fundamental Duties.",
+            translatedText = "સુધારા અધિનિયમ દ્વારા ફરજો ઉમેરવામાં આવી.",
+            blocks = emptyList(),
+            unclearSegments = emptyList(),
+            dictionary = dict,
+            subjectCategory = "Constitution"
+        )
+        assertEquals(TranslationQualityStatus.NEEDS_REVIEW, missingNumResult.status)
+
+        val unclearResult = TranslatorVerificationEngine.verifyPage(
+            originalText = "Article [અસ્પષ્ટ] provides protection.",
+            translatedText = "કલમ [અસ્પષ્ટ] રક્ષણ આપે છે.",
+            blocks = emptyList(),
+            unclearSegments = listOf("blury number"),
+            dictionary = dict,
+            subjectCategory = "Constitution"
+        )
+        assertEquals(TranslationQualityStatus.UNCLEAR_SOURCE_TEXT, unclearResult.status)
+    }
+
+    @Test
+    fun translatedPdfAndTextExporterGeneratesSearchableGujaratiPdfAndTextFiles() = runBlocking {
+        val doc = TranslatedDocumentEntity(
+            id = 99L,
+            title = "Polity Chapter 3",
+            sourceFileName = "laxmikanth_ch3.pdf",
+            sourceFileType = "PDF",
+            subjectCategory = "Indian Polity",
+            layoutMode = LayoutPreservationMode.HIGH_FIDELITY.name,
+            bothPageMode = true
+        )
+        val blocks = listOf(
+            TranslatedPageBlock(
+                blockType = "HEADING",
+                originalText = "Salient Features of Constitution",
+                translatedText = "બંધારણની મુખ્ય વિશેષતાઓ"
+            ),
+            TranslatedPageBlock(
+                blockType = "PARAGRAPH",
+                originalText = "Fundamental Rights are protected by Article 32.",
+                translatedText = "મૂળભૂત અધિકારો (Fundamental Rights) કલમ 32 દ્વારા સુરક્ષિત છે."
+            )
+        )
+        val page = TranslatedPageEntity(
+            documentId = 99L,
+            pageNumber = 1,
+            originalText = "Salient Features of Constitution. Fundamental Rights are protected by Article 32.",
+            translatedText = "બંધારણની મુખ્ય વિશેષતાઓ\nમૂળભૂત અધિકારો (Fundamental Rights) કલમ 32 દ્વારા સુરક્ષિત છે.",
+            blocksJson = Json.encodeToString(blocks),
+            qualityStatus = TranslationQualityStatus.VERIFIED_BY_CHECKS.name
+        )
+
+        val pdfResult = TranslatedPdfAndTextExporter.exportTranslatedPdf(
+            context = context,
+            document = doc,
+            pages = listOf(page),
+            layoutMode = LayoutPreservationMode.HIGH_FIDELITY,
+            bothPageMode = true
+        )
+        assertTrue(pdfResult.file.exists() && pdfResult.file.length() > 200L)
+        assertEquals(2, pdfResult.pageCountWritten) // Both Page: Original + Gujarati
+
+        val pdfHeader = pdfResult.file.inputStream().use { ByteArray(4).also { b -> it.read(b) } }
+        assertEquals("%PDF", String(pdfHeader))
+
+        val (validFontsAndText, extracted) = TranslatedPdfAndTextExporter.verifyPdfTextAndFonts(pdfResult.file)
+        assertTrue("Expected embedded font & extractable text in PDF", validFontsAndText)
+        assertTrue("Expected Gujarati or heading text extracted from PDF, got: $extracted", extracted.contains("મૂળભૂત") || extracted.contains("Fundamental Rights"))
+
+        val guTxt = TranslatedPdfAndTextExporter.exportGujaratiTextFile(context, doc, listOf(page))
+        val biTxt = TranslatedPdfAndTextExporter.exportBilingualTextFile(context, doc, listOf(page))
+        assertTrue(guTxt.exists() && guTxt.readText().contains("બંધારણની મુખ્ય વિશેષતાઓ"))
+        assertTrue(biTxt.exists() && biTxt.readText().contains("Salient Features of Constitution"))
+    }
+
+    @Test
+    fun translatorRangeParserAndCacheCleanupWorkProperly() {
+        assertEquals(listOf(1, 2, 3, 4, 5), DocumentTranslatorEngine.parsePageRange("All", 5))
+        assertEquals(listOf(2, 3, 4, 7, 9, 10), DocumentTranslatorEngine.parsePageRange("2-4, 7, 9-12", 10))
+
+        val tmpDir = DocumentTranslatorEngine.tempProcessingDir(context)
+        val tmpFile = File(tmpDir, "temp_page_test.jpg").apply { writeText("dummy") }
+        assertTrue(tmpFile.exists())
+
+        DocumentTranslatorEngine.cleanupTemporaryProcessingFiles(context)
+        assertFalse(tmpFile.exists())
+    }
+
+    @Test
+    fun granularDocumentDeletionRemovesOnlyRequestedTargetAndPreservesCompanion() = runBlocking {
+        repository.ensureInitialSeedData()
+
+        val origFile = File(DocumentTranslatorEngine.originalsDir(context), "orig_test.pdf").apply { writeText("pdf") }
+        val guPdf = File(DocumentTranslatorEngine.outputsDir(context), "gu_test.pdf").apply { writeText("gu") }
+
+        val docId = repository.upsertTranslatedDocument(
+            TranslatedDocumentEntity(
+                title = "Granular Delete Doc",
+                sourceFileName = "orig_test.pdf",
+                sourceFileType = "PDF",
+                originalFilePath = origFile.absolutePath,
+                translatedPdfPath = guPdf.absolutePath,
+                hasOriginal = true,
+                hasTranslated = true
+            )
+        )
+        repository.upsertTranslatedPage(
+            TranslatedPageEntity(
+                documentId = docId,
+                pageNumber = 1,
+                originalText = "Original content",
+                translatedText = "અનુવાદિત લખાણ"
+            )
+        )
+
+        // Delete ONLY Original
+        val doc1 = repository.getTranslatedDocumentSync(docId)!!
+        repository.deleteTranslatedDocumentWithMode(doc1, "ORIGINAL_ONLY")
+        assertFalse(origFile.exists())
+        assertTrue(guPdf.exists())
+        val afterOrigDelete = repository.getTranslatedDocumentSync(docId)!!
+        assertFalse(afterOrigDelete.hasOriginal)
+        assertTrue(afterOrigDelete.hasTranslated)
+
+        // Send snippet to Flashcards & PYQs
+        val fcId = repository.sendTranslatedSnippetToFlashcard("Preamble", "આમુખ (Preamble)", "Preamble", "Constitution", "orig_test.pdf", 1)
+        assertTrue(fcId > 0L)
+        assertTrue(repository.sendTranslatedSnippetToPyq("ભારતના બંધારણનું આમુખ કયા દેશે પ્રેરિત કર્યું?", "Preamble", "Constitution", "orig_test.pdf", 1))
+
+        // Delete BOTH / remaining
+        repository.deleteTranslatedDocumentWithMode(afterOrigDelete, "BOTH")
+        assertFalse(guPdf.exists())
+        assertNull(repository.getTranslatedDocumentSync(docId))
+    }
+
+    @Test
+    fun documentTranslatorScreenAndTabsNavigateCleanly() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("more_item_translator").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("translator_upload_pdf_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("translator_upload_photo_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("translator_start_btn").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("translator_tab_library").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("translator_library_search").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("translator_tab_dictionary").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("add_dictionary_term_btn").assertIsDisplayed()
+    }
 }
+
