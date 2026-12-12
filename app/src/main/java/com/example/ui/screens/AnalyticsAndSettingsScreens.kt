@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -334,6 +335,7 @@ fun SettingsScreen(
 
     var showPasteRestoreDialog by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
+    var showUpdateModal by remember { mutableStateOf(false) }
 
     val createBackupDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) onSaveBackupToUri(uri)
@@ -494,6 +496,31 @@ fun SettingsScreen(
             }
 
             item {
+                DarkCard(accentBorder = MaterialTheme.colorScheme.primary, elevated = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("Update Notification (અપડેટ ચકાસણી)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("સત્તાવાર GitHub Releases API થી નવી આવૃત્તિ તપાસો", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                            }
+                        }
+                        Button(
+                            onClick = { showUpdateModal = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text("Check", color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
+                }
+            }
+
+            item {
                 DarkCard(elevated = true) {
                     Text("ડેટા બેકઅપ & રીસ્ટોર (JSON Support)", style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -608,6 +635,10 @@ fun SettingsScreen(
             },
             dismissButton = { TextButton(onClick = { showFactoryResetConfirm = false }) { Text("રદ કરો") } }
         )
+    }
+
+    if (showUpdateModal) {
+        UpdateNotificationModal(onDismiss = { showUpdateModal = false })
     }
 }
 
