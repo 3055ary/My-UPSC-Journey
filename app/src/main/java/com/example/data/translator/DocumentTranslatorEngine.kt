@@ -118,33 +118,53 @@ class DocumentTranslatorEngine(
             val name = resolveDisplayName(uri)
             val sizeBytes = resolveFileSize(uri)
             val isPdf = isPdfUri(uri, name)
-            if (isPdf) {
-                val localPdf = copyUriToOriginalsFile(uri, name, "pdf")
-                val pages = if (localPdf != null) countPdfPages(localPdf) else 1
-                val firstPageSample = if (localPdf != null) extractSelectableTextFromPdfFile(localPdf, 1).orEmpty() else ""
-                val langHint = if (firstPageSample.length >= 25) UnifiedImportEngine.detectScriptLanguage(firstPageSample) else "AUTO"
-                TranslatorSourceDescriptor(
-                    id = UUID.randomUUID().toString().take(8),
-                    uriString = uri.toString(),
-                    fileName = name,
-                    fileType = "PDF",
-                    totalPages = pages,
-                    fileSizeBytes = localPdf?.length() ?: sizeBytes,
-                    detectedLanguageHint = langHint,
-                    localOriginalPath = localPdf?.absolutePath.orEmpty()
-                )
-            } else {
-                val localImg = copyScaledImageToOriginalsFile(uri, name) ?: return@mapNotNull null
-                TranslatorSourceDescriptor(
-                    id = UUID.randomUUID().toString().take(8),
-                    uriString = uri.toString(),
-                    fileName = name,
-                    fileType = "IMAGE",
-                    totalPages = 1,
-                    fileSizeBytes = localImg.length().takeIf { it > 0L } ?: sizeBytes,
-                    detectedLanguageHint = "AUTO",
-                    localOriginalPath = localImg.absolutePath
-                )
+            val isTxt = !isPdf && com.example.data.importengine.MediaStorageAndBitmapUtils.isTextUri(context, uri, name)
+            when {
+                isPdf -> {
+                    val localPdf = copyUriToOriginalsFile(uri, name, "pdf")
+                    val pages = if (localPdf != null) countPdfPages(localPdf) else 1
+                    val firstPageSample = if (localPdf != null) extractSelectableTextFromPdfFile(localPdf, 1).orEmpty() else ""
+                    val langHint = if (firstPageSample.length >= 25) UnifiedImportEngine.detectScriptLanguage(firstPageSample) else "AUTO"
+                    TranslatorSourceDescriptor(
+                        id = UUID.randomUUID().toString().take(8),
+                        uriString = uri.toString(),
+                        fileName = name,
+                        fileType = "PDF",
+                        totalPages = pages,
+                        fileSizeBytes = localPdf?.length() ?: sizeBytes,
+                        detectedLanguageHint = langHint,
+                        localOriginalPath = localPdf?.absolutePath.orEmpty()
+                    )
+                }
+                isTxt -> {
+                    val localTxt = copyUriToOriginalsFile(uri, name, "txt") ?: return@mapNotNull null
+                    val rawText = runCatching { localTxt.readText(Charsets.UTF_8) }.getOrDefault("")
+                    val chunks = com.example.data.importengine.MediaStorageAndBitmapUtils.splitTextIntoLogicalPages(rawText)
+                    val langHint = if (rawText.length >= 15) UnifiedImportEngine.detectScriptLanguage(rawText) else "AUTO"
+                    TranslatorSourceDescriptor(
+                        id = UUID.randomUUID().toString().take(8),
+                        uriString = uri.toString(),
+                        fileName = name,
+                        fileType = "TXT",
+                        totalPages = chunks.size.coerceAtLeast(1),
+                        fileSizeBytes = localTxt.length().takeIf { it > 0L } ?: sizeBytes,
+                        detectedLanguageHint = langHint,
+                        localOriginalPath = localTxt.absolutePath
+                    )
+                }
+                else -> {
+                    val localImg = copyScaledImageToOriginalsFile(uri, name) ?: return@mapNotNull null
+                    TranslatorSourceDescriptor(
+                        id = UUID.randomUUID().toString().take(8),
+                        uriString = uri.toString(),
+                        fileName = name,
+                        fileType = "IMAGE",
+                        totalPages = 1,
+                        fileSizeBytes = localImg.length().takeIf { it > 0L } ?: sizeBytes,
+                        detectedLanguageHint = "AUTO",
+                        localOriginalPath = localImg.absolutePath
+                    )
+                }
             }
         }
     }
@@ -182,23 +202,35 @@ class DocumentTranslatorEngine(
         dictionary: List<TerminologyEntryEntity>,
         keepEnglishParentheses: Boolean
     ): TranslatedPageEntity = withContext(Dispatchers.IO) {
-        val originalPdfFile = source.localOriginalPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+        com.example.data.ai.AiConnectivityAndErrorUtils.ensureOnlineOrThrow(context)
+
+        val originalFile = source.localOriginalPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
         val pagePreviewImagePath: String
         var selectablePdfText = ""
+        var txtChunkText = ""
 
-        if (source.fileType == "PDF") {
-            pagePreviewImagePath = if (originalPdfFile != null) {
-                renderPdfPageToOriginalsImage(originalPdfFile, pageNumber - 1, source.fileName)
-            } else {
-                ""
+        when (source.fileType) {
+            "PDF" -> {
+                pagePreviewImagePath = if (originalFile != null) {
+                    renderPdfPageToOriginalsImage(originalFile, pageNumber - 1, source.fileName)
+                } else {
+                    ""
+                }
+                selectablePdfText = if (originalFile != null) {
+                    extractSelectableTextFromPdfFile(originalFile, pageNumber).orEmpty()
+                } else {
+                    ""
+                }
             }
-            selectablePdfText = if (originalPdfFile != null) {
-                extractSelectableTextFromPdfFile(originalPdfFile, pageNumber).orEmpty()
-            } else {
-                ""
+            "TXT" -> {
+                pagePreviewImagePath = ""
+                val fullTxt = if (originalFile != null) runCatching { originalFile.readText(Charsets.UTF_8) }.getOrDefault("") else ""
+                val chunks = com.example.data.importengine.MediaStorageAndBitmapUtils.splitTextIntoLogicalPages(fullTxt)
+                txtChunkText = chunks.getOrElse(pageNumber - 1) { fullTxt }
             }
-        } else {
-            pagePreviewImagePath = source.localOriginalPath
+            else -> {
+                pagePreviewImagePath = source.localOriginalPath
+            }
         }
 
         // Write a bounded temporary copy inside cacheDir/translator_tmp/ when doing AI work, then delete it
@@ -206,7 +238,22 @@ class DocumentTranslatorEngine(
 
         try {
             var methodUsed = "AUTO"
-            val output: GeminiPageTranslationOutput = when (mode) {
+            val output: GeminiPageTranslationOutput = if (source.fileType == "TXT") {
+                methodUsed = "TEXT_EXTRACT"
+                if (txtChunkText.isBlank()) {
+                    throw IllegalStateException("પૃષ્ઠ $pageNumber પર ટેક્સ્ટ ફાઇલ ખાલી છે.")
+                }
+                geminiService.translateStructuredText(
+                    sourceText = txtChunkText,
+                    pageNumber = pageNumber,
+                    sourceName = source.fileName,
+                    inputLang = inputLang,
+                    outputLang = outputLang,
+                    subjectCategory = subjectCategory,
+                    dictionary = dictionary,
+                    keepEnglishParentheses = keepEnglishParentheses
+                )
+            } else when (mode) {
                 TranslatorExtractionMode.WITHOUT_OCR -> {
                     methodUsed = "DIRECT_VISION"
                     val bmp = loadBoundedBitmap(tmpAiFile?.absolutePath ?: pagePreviewImagePath, 1600)
@@ -361,6 +408,7 @@ class DocumentTranslatorEngine(
         dictionary: List<TerminologyEntryEntity>,
         keepEnglishParentheses: Boolean
     ): Pair<String, Boolean> = withContext(Dispatchers.IO) {
+        com.example.data.ai.AiConnectivityAndErrorUtils.ensureOnlineOrThrow(context)
         geminiService.retranslateSingleBlock(
             originalBlockText = originalBlockText,
             surroundingContext = surroundingContext,

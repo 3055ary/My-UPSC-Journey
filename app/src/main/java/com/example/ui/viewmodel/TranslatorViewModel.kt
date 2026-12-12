@@ -172,7 +172,18 @@ class TranslatorViewModel(
     fun requestStartTranslation() {
         val state = mutableSlice.value
         if (state.stagedSources.isEmpty()) {
-            mutableSlice.update { it.copy(statusMessage = "કૃપા કરીને પહેલા PDF અથવા ફોટો પસંદ કરો") }
+            mutableSlice.update { it.copy(statusMessage = "કૃપા કરીને પહેલા PDF, TXT અથવા ફોટો પસંદ કરો") }
+            return
+        }
+        if (!com.example.data.ai.AiConnectivityAndErrorUtils.isNetworkConnected(getApplication())) {
+            mutableSlice.update {
+                it.copy(
+                    statusMessage = "ઇન્ટરનેટ કનેક્શન ઉપલબ્ધ નથી. AI અનુવાદ માટે Wi-Fi/Mobile Data ચાલુ કરો.",
+                    progress = it.progress.copy(
+                        errorMessage = "ઇન્ટરનેટ કનેક્શન ઉપલબ્ધ નથી (Offline). AI અનુવાદ માટે ઇન્ટરનેટ ચાલુ કરો."
+                    )
+                )
+            }
             return
         }
         if (!state.aiConsentGranted) {
@@ -193,21 +204,77 @@ class TranslatorViewModel(
 
     private fun beginTranslationBatch(resumeFromDocId: Long?, failedPagesOnly: List<Int>? = null) {
         val current = mutableSlice.value
-        val sources = current.stagedSources
-        if (sources.isEmpty() && resumeFromDocId == null) return
+        if (current.stagedSources.isEmpty() && resumeFromDocId == null) return
 
-        val cfg = current.config
         activeTranslationJob?.cancel()
         activeTranslationJob = viewModelScope.launch {
             val dictionary = repository.getAllTerminologySync()
+            var sources = mutableSlice.value.stagedSources
+            var cfg = mutableSlice.value.config
+            var existingJobEntity = mutableSlice.value.recoverableJob
             var targetDocId = resumeFromDocId
             var completedCount = 0
             val failedList = mutableListOf<Int>()
+            var jobId = existingJobEntity?.id ?: 0L
+            var totalToProcess = 1
+            var docTitleForJob = ""
+
+            // Cold-start recovery: restore stagedSources & config from DB ImportJobEntity / DocumentEntity
+            if (sources.isEmpty() && targetDocId != null) {
+                val dbJob = existingJobEntity ?: repository.getLatestRecoverableImportJob("TRANSLATOR")
+                if (dbJob != null) {
+                    existingJobEntity = dbJob
+                    jobId = dbJob.id
+                    sources = runCatching {
+                        jsonCodec.decodeFromString<List<TranslatorSourceDescriptor>>(dbJob.sourceDescriptorsJson)
+                    }.getOrDefault(emptyList())
+                }
+                val docSnap = repository.getTranslatedDocumentSync(targetDocId)
+                if (docSnap != null) {
+                    cfg = cfg.copy(
+                        extractionMode = runCatching { TranslatorExtractionMode.valueOf(docSnap.extractionMode) }
+                            .getOrDefault(cfg.extractionMode),
+                        inputLang = TranslatorInputLang.entries.find { it.code == docSnap.inputLanguage } ?: cfg.inputLang,
+                        outputLang = TranslatorOutputLang.entries.find { it.code == docSnap.outputLanguage } ?: cfg.outputLang,
+                        layoutMode = runCatching { LayoutPreservationMode.valueOf(docSnap.layoutMode) }
+                            .getOrDefault(cfg.layoutMode),
+                        bothPageMode = docSnap.bothPageMode,
+                        subjectCategory = docSnap.subjectCategory,
+                        folderName = docSnap.folderName,
+                        pageRangeSpec = docSnap.pageRangeLabel
+                    )
+                    if (sources.isEmpty() && docSnap.originalFilePath.isNotBlank() && File(docSnap.originalFilePath).exists()) {
+                        sources = listOf(
+                            TranslatorSourceDescriptor(
+                                id = "recovered_${docSnap.id}",
+                                uriString = Uri.fromFile(File(docSnap.originalFilePath)).toString(),
+                                fileName = docSnap.sourceFileName.ifBlank { docSnap.title },
+                                fileType = docSnap.sourceFileType.ifBlank { "PDF" },
+                                totalPages = docSnap.totalPages.coerceAtLeast(1),
+                                fileSizeBytes = File(docSnap.originalFilePath).length(),
+                                detectedLanguageHint = docSnap.inputLanguage,
+                                localOriginalPath = docSnap.originalFilePath
+                            )
+                        )
+                    }
+                }
+                if (sources.isEmpty()) {
+                    mutableSlice.update {
+                        it.copy(
+                            statusMessage = "અધૂરો સત્ર પુનઃસ્થાપિત કરવા માટે મૂળ ફાઇલ મળી નથી. કૃપા કરીને ફાઇલ ફરી અપલોડ કરો.",
+                            recoverableJob = null
+                        )
+                    }
+                    dbJob?.let { repository.deleteImportJob(it) }
+                    return@launch
+                }
+                mutableSlice.update { it.copy(stagedSources = sources, config = cfg) }
+            }
 
             try {
                 if (targetDocId == null) {
                     val primary = sources.first()
-                    val selectedPages = if (sources.size == 1 && primary.fileType == "PDF") {
+                    val selectedPages = if (sources.size == 1 && (primary.fileType == "PDF" || primary.fileType == "TXT")) {
                         DocumentTranslatorEngine.parsePageRange(cfg.pageRangeSpec, primary.totalPages)
                     } else {
                         val total = sources.sumOf { it.totalPages.coerceAtLeast(1) }
@@ -242,11 +309,12 @@ class TranslatorViewModel(
 
                 val docId = targetDocId
                 val docEntity = repository.getTranslatedDocumentSync(docId) ?: return@launch
+                docTitleForJob = docEntity.title
                 val existingPages = repository.getTranslatedPagesSync(docId).map { it.pageNumber }.toSet()
 
                 // Map global logical page -> (source descriptor, source page num)
                 val tasks = mutableListOf<Triple<Int, TranslatorSourceDescriptor, Int>>()
-                if (sources.size == 1 && sources.first().fileType == "PDF") {
+                if (sources.size == 1 && (sources.first().fileType == "PDF" || sources.first().fileType == "TXT")) {
                     val primary = sources.first()
                     val pageNums = failedPagesOnly ?: DocumentTranslatorEngine.parsePageRange(cfg.pageRangeSpec, primary.totalPages)
                     pageNums.forEach { pNum ->
@@ -266,11 +334,12 @@ class TranslatorViewModel(
                     }
                 }
 
-                val totalToProcess = (existingPages.size + tasks.size).coerceAtLeast(1)
+                totalToProcess = (existingPages.size + tasks.size).coerceAtLeast(1)
                 completedCount = existingPages.size
 
-                val jobId = repository.upsertImportJob(
+                jobId = repository.upsertImportJob(
                     ImportJobEntity(
+                        id = jobId,
                         importTarget = "TRANSLATOR",
                         extractionMode = cfg.extractionMode.name,
                         inputLanguage = cfg.inputLang.code,
@@ -355,11 +424,12 @@ class TranslatorViewModel(
                         throw e
                     } catch (e: Exception) {
                         failedList.add(logicalPageNum)
+                        val friendlyErr = com.example.data.ai.AiConnectivityAndErrorUtils.formatFriendlyAiError(e)
                         mutableSlice.update {
                             it.copy(
                                 progress = it.progress.copy(
                                     failedPages = failedList.toList(),
-                                    errorMessage = "પૃષ્ઠ $logicalPageNum ભૂલ: ${e.message ?: "AI નેટવર્ક ઉપલબ્ધ નથી"}"
+                                    errorMessage = "પૃષ્ઠ $logicalPageNum ભૂલ: $friendlyErr"
                                 )
                             )
                         }
@@ -373,7 +443,12 @@ class TranslatorViewModel(
                 }
 
                 val wasPaused = mutableSlice.value.progress.isPaused
-                val finalStatusJob = if (wasPaused) "PAUSED" else "COMPLETED"
+                val hasFailures = failedList.isNotEmpty()
+                val finalStatusJob = when {
+                    wasPaused -> "PAUSED"
+                    hasFailures -> "FAILED"
+                    else -> "COMPLETED"
+                }
                 val latestJob = ImportJobEntity(
                     id = jobId,
                     importTarget = "TRANSLATOR",
@@ -385,25 +460,63 @@ class TranslatorViewModel(
                     totalPages = totalToProcess,
                     completedPages = completedCount,
                     status = finalStatusJob,
-                    stagedPreviewJson = docId.toString()
+                    stagedPreviewJson = docId.toString(),
+                    errorMessage = if (hasFailures) mutableSlice.value.progress.errorMessage.orEmpty() else ""
                 )
                 repository.upsertImportJob(latestJob)
 
                 mutableSlice.update {
                     it.copy(
-                        recoverableJob = if (wasPaused) latestJob else null,
+                        recoverableJob = if (wasPaused || hasFailures) latestJob else null,
                         progress = it.progress.copy(
                             isRunning = false,
-                            canResume = wasPaused || failedList.isNotEmpty(),
+                            canResume = wasPaused || hasFailures,
                             statusMessage = when {
                                 wasPaused -> "અનુવાદ રોકવામાં આવ્યો (Paused) — ગમે ત્યારે ફરી શરૂ કરી શકાય છે"
-                                failedList.isNotEmpty() -> "પૂર્ણ ($completedCount પેજ), ${failedList.size} પેજ નિષ્ફળ — ફરી પ્રયાસ કરો"
+                                hasFailures -> "પૂર્ણ ($completedCount પેજ), ${failedList.size} પેજ નિષ્ફળ — ફરી પ્રયાસ કરો"
                                 else -> "અનુવાદ પૂર્ણ ($completedCount પૃષ્ઠ) અને ઓફલાઇન સેવ ✓"
                             }
                         ),
-                        statusMessage = if (failedList.isEmpty() && !wasPaused) "દસ્તાવેજ અનુવાદ સફળતાપૂર્વક સેવ થયો" else null
+                        statusMessage = if (!hasFailures && !wasPaused) "દસ્તાવેજ અનુવાદ સફળતાપૂર્વક સેવ થયો" else null
                     )
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                val docId = targetDocId
+                val isPausedNow = mutableSlice.value.progress.isPaused
+                if (isPausedNow && docId != null && jobId > 0L) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        val pausedJob = ImportJobEntity(
+                            id = jobId,
+                            importTarget = "TRANSLATOR",
+                            extractionMode = cfg.extractionMode.name,
+                            inputLanguage = cfg.inputLang.code,
+                            outputLanguage = cfg.outputLang.code,
+                            sourceSummary = docTitleForJob.ifBlank { "Document #$docId" },
+                            sourceDescriptorsJson = jsonCodec.encodeToString(sources),
+                            totalPages = totalToProcess,
+                            completedPages = completedCount,
+                            status = "PAUSED",
+                            stagedPreviewJson = docId.toString()
+                        )
+                        repository.upsertImportJob(pausedJob)
+                        val partialPages = repository.getTranslatedPagesSync(docId)
+                        val partialDoc = repository.getTranslatedDocumentSync(docId)
+                        if (partialDoc != null && partialPages.isNotEmpty()) {
+                            generateAndLinkExports(partialDoc, partialPages)
+                        }
+                        mutableSlice.update {
+                            it.copy(
+                                recoverableJob = pausedJob,
+                                progress = it.progress.copy(
+                                    isRunning = false,
+                                    canResume = true,
+                                    statusMessage = "અનુવાદ રોકવામાં આવ્યો (Paused) — ગમે ત્યારે ફરી શરૂ કરી શકાય છે"
+                                )
+                            )
+                        }
+                    }
+                }
+                throw ce
             } finally {
                 DocumentTranslatorEngine.cleanupTemporaryProcessingFiles(getApplication())
             }
@@ -418,27 +531,53 @@ class TranslatorViewModel(
     }
 
     fun resumeTranslation() {
-        val docId = mutableSlice.value.activeDocumentId
-            ?: mutableSlice.value.recoverableJob?.stagedPreviewJson?.toLongOrNull()
-        if (docId != null) {
-            mutableSlice.update { it.copy(progress = it.progress.copy(isPaused = false, isCancelled = false)) }
-            beginTranslationBatch(resumeFromDocId = docId)
+        viewModelScope.launch {
+            val slice = mutableSlice.value
+            val recJob = slice.recoverableJob ?: repository.getLatestRecoverableImportJob("TRANSLATOR")
+            val docId = slice.activeDocumentId ?: recJob?.stagedPreviewJson?.toLongOrNull()
+            if (docId != null) {
+                mutableSlice.update {
+                    it.copy(
+                        recoverableJob = recJob,
+                        progress = it.progress.copy(isPaused = false, isCancelled = false, errorMessage = null)
+                    )
+                }
+                beginTranslationBatch(resumeFromDocId = docId)
+            } else {
+                mutableSlice.update {
+                    it.copy(statusMessage = "ફરી શરૂ કરવા માટે કોઈ અધૂરો સત્ર ઉપલબ્ધ નથી")
+                }
+            }
         }
     }
 
     fun retryFailedPages() {
-        val docId = mutableSlice.value.activeDocumentId ?: return
-        val failed = mutableSlice.value.progress.failedPages
-        if (failed.isEmpty()) return
-        mutableSlice.update { it.copy(progress = it.progress.copy(isPaused = false, failedPages = emptyList(), errorMessage = null)) }
+        val slice = mutableSlice.value
+        val docId = slice.activeDocumentId ?: slice.recoverableJob?.stagedPreviewJson?.toLongOrNull() ?: return
+        val failed = slice.progress.failedPages
+        if (failed.isEmpty()) {
+            resumeTranslation()
+            return
+        }
+        mutableSlice.update {
+            it.copy(progress = it.progress.copy(isPaused = false, isCancelled = false, failedPages = emptyList(), errorMessage = null))
+        }
         beginTranslationBatch(resumeFromDocId = docId, failedPagesOnly = failed)
     }
 
     fun cancelTranslation() {
+        val jobToDelete = mutableSlice.value.recoverableJob
         mutableSlice.update {
-            it.copy(progress = it.progress.copy(isCancelled = true, isRunning = false))
+            it.copy(
+                recoverableJob = null,
+                progress = it.progress.copy(isCancelled = true, isPaused = false, isRunning = false, canResume = false)
+            )
         }
         activeTranslationJob?.cancel()
+        viewModelScope.launch {
+            if (jobToDelete != null) repository.deleteImportJob(jobToDelete)
+            repository.getLatestRecoverableImportJob("TRANSLATOR")?.let { repository.deleteImportJob(it) }
+        }
         DocumentTranslatorEngine.cleanupTemporaryProcessingFiles(getApplication())
     }
 
@@ -561,7 +700,8 @@ class TranslatorViewModel(
                 )
                 mutableSlice.update { it.copy(statusMessage = "ફકરાનો ફરી અનુવાદ પૂર્ણ ✓") }
             }.onFailure { err ->
-                mutableSlice.update { it.copy(statusMessage = "ફરી અનુવાદ નિષ્ફળ: ${err.message}") }
+                val friendly = com.example.data.ai.AiConnectivityAndErrorUtils.formatFriendlyAiError(err)
+                mutableSlice.update { it.copy(statusMessage = "ફરી અનુવાદ નિષ્ફળ: $friendly") }
             }
         }
     }
@@ -620,24 +760,29 @@ class TranslatorViewModel(
         }
     }
 
-    suspend fun regenerateExportsForDoc(docId: Long): TranslatedDocumentEntity? = withContext(Dispatchers.IO) {
+    suspend fun regenerateExportsForDoc(
+        docId: Long,
+        bothPageModeOverride: Boolean? = null
+    ): TranslatedDocumentEntity? = withContext(Dispatchers.IO) {
         val doc = repository.getTranslatedDocumentSync(docId) ?: return@withContext null
         val pages = repository.getTranslatedPagesSync(docId)
-        generateAndLinkExports(doc, pages)
+        generateAndLinkExports(doc, pages, bothPageModeOverride)
     }
 
     private suspend fun generateAndLinkExports(
         doc: TranslatedDocumentEntity,
-        pages: List<TranslatedPageEntity>
+        pages: List<TranslatedPageEntity>,
+        bothPageModeOverride: Boolean? = null
     ): TranslatedDocumentEntity = withContext(Dispatchers.IO) {
         val layoutMode = runCatching { LayoutPreservationMode.valueOf(doc.layoutMode) }
             .getOrDefault(LayoutPreservationMode.HIGH_FIDELITY)
+        val effectiveBothPage = bothPageModeOverride ?: doc.bothPageMode
         val pdfResult = TranslatedPdfAndTextExporter.exportTranslatedPdf(
             context = getApplication(),
             document = doc,
             pages = pages,
             layoutMode = layoutMode,
-            bothPageMode = doc.bothPageMode
+            bothPageMode = effectiveBothPage
         )
         val guTxtFile = TranslatedPdfAndTextExporter.exportGujaratiTextFile(getApplication(), doc, pages)
         val biTxtFile = TranslatedPdfAndTextExporter.exportBilingualTextFile(getApplication(), doc, pages)

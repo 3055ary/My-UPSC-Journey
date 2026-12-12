@@ -386,11 +386,31 @@ object TranslatedPdfAndTextExporter {
                 y -= 24f
                 cs.newLineAtOffset(0f, -24f)
 
+                val blocks = decodeBlocks(pageEntity.blocksJson)
+                val labels = decodeVisualLabels(pageEntity.visualLabelsJson)
                 val contentText = buildString {
-                    appendLine(pageEntity.translatedText)
-                    val labels = decodeVisualLabels(pageEntity.visualLabelsJson)
+                    if (blocks.isNotEmpty()) {
+                        blocks.forEach { b ->
+                            if (b.blockType == "TABLE" && b.rowsTranslated.isNotEmpty()) {
+                                b.rowsTranslated.forEach { row ->
+                                    appendLine("| " + row.joinToString(" | ") + " |")
+                                }
+                                appendLine()
+                            } else {
+                                val t = b.translatedText.ifBlank { b.originalText }
+                                if (t.isNotBlank()) {
+                                    if (b.blockType == "BULLET" && !t.startsWith("•")) appendLine("• $t")
+                                    else appendLine(t)
+                                    appendLine()
+                                }
+                            }
+                        }
+                    } else {
+                        appendLine(pageEntity.translatedText.ifBlank { "[અનુવાદિત લખાણ ઉપલબ્ધ નથી]" })
+                    }
                     if (labels.isNotEmpty()) {
                         appendLine()
+                        appendLine("ચિત્ર / નકશા / ડાયાગ્રામ લેબલ્સ (ગુજરાતી):")
                         labels.forEach { appendLine("• ${it.translatedLabel} (${it.originalLabel})") }
                     }
                 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContentCopy
@@ -649,6 +650,7 @@ fun MoreHubScreen(
 ) {
     val ext = LocalUpscColors.current
     val itemsList = listOf(
+        Triple("AI Flashcard / MCQ Generator", "ટેક્સ્ટ, PDF, ફોટા → 7 પ્રકારનાં કાર્ડ્સ & MCQs (ટોકન-મુક્ત)", "ai_generator" to Icons.Default.AutoAwesome),
         Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
         Triple("AI Document Translator (ગુજરાતી અનુવાદ)", "PDF/ફોટા • OCR & Vision • મૂળ લેઆઉટ + શબ્દકોશ", "translator" to Icons.Default.Translate),
         Triple("AI સ્માર્ટ ફ્લેશ કાર્ડ્સ ઇમ્પોર્ટ", "18 પ્રકાર • PDF / ફોટા • OCR & Vision", "flashcards_import" to Icons.Default.Style),

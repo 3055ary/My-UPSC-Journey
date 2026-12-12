@@ -69,7 +69,7 @@ data class TranslatorSourceDescriptor(
     val id: String,
     val uriString: String,
     val fileName: String,
-    val fileType: String, // PDF or IMAGE
+    val fileType: String, // PDF, IMAGE, or TXT
     val totalPages: Int,
     val fileSizeBytes: Long,
     val detectedLanguageHint: String = "AUTO",

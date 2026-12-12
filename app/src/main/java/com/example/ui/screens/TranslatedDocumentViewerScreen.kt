@@ -107,7 +107,7 @@ fun TranslatedDocumentViewerScreen(
     onSwapTechnicalTerm: (TranslatedPageEntity, String, String) -> Unit,
     onSendToFlashcard: (String, String, TranslatedPageEntity, String) -> Unit,
     onSendToPyq: (String, TranslatedPageEntity, String) -> Unit,
-    onRegenerateExports: suspend (Long) -> TranslatedDocumentEntity?,
+    onRegenerateExports: suspend (Long, Boolean?) -> TranslatedDocumentEntity?,
     onBuildShareIntent: (File, String, String) -> android.content.Intent
 ) {
     val ext = LocalUpscColors.current
@@ -645,29 +645,52 @@ fun TranslatedDocumentViewerScreen(
                     Button(
                         onClick = {
                             scope.launch {
-                                val updated = onRegenerateExports(doc.id) ?: doc
+                                val updated = onRegenerateExports(doc.id, false) ?: doc
                                 val pdfFile = File(updated.translatedPdfPath)
                                 if (pdfFile.exists()) {
                                     context.startActivity(
                                         android.content.Intent.createChooser(
                                             onBuildShareIntent(pdfFile, "application/pdf", "${doc.title} (Gujarati PDF)"),
-                                            "ગુજરાતી PDF શેર કરો"
+                                            "ગુજરાતી-માત્ર PDF શેર કરો"
                                         )
                                     )
                                 }
                                 showExportDialog = false
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("export_gujarati_only_pdf_btn")
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("ગુજરાતી PDF બનાવો & શેર કરો")
+                        Text("1. ગુજરાતી-માત્ર PDF શેર કરો")
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val updated = onRegenerateExports(doc.id, true) ?: doc
+                                val pdfFile = File(updated.translatedPdfPath)
+                                if (pdfFile.exists()) {
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(
+                                            onBuildShareIntent(pdfFile, "application/pdf", "${doc.title} (Combined PDF)"),
+                                            "મૂળ + ગુજરાતી સંયુક્ત PDF શેર કરો"
+                                        )
+                                    )
+                                }
+                                showExportDialog = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.brightViolet),
+                        modifier = Modifier.fillMaxWidth().testTag("export_combined_pdf_btn")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("2. મૂળ + ગુજરાતી સંયુક્ત PDF")
                     }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                val updated = onRegenerateExports(doc.id) ?: doc
+                                val updated = onRegenerateExports(doc.id, null) ?: doc
                                 val txtFile = File(updated.translatedTextPath)
                                 if (txtFile.exists()) {
                                     context.startActivity(
@@ -680,12 +703,12 @@ fun TranslatedDocumentViewerScreen(
                                 showExportDialog = false
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("ગુજરાતી Text (.txt) શેર કરો") }
+                        modifier = Modifier.fillMaxWidth().testTag("export_gujarati_txt_btn")
+                    ) { Text("3. ગુજરાતી Text (.txt) શેર કરો") }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                val updated = onRegenerateExports(doc.id) ?: doc
+                                val updated = onRegenerateExports(doc.id, null) ?: doc
                                 val biFile = File(updated.bilingualTextPath)
                                 if (biFile.exists()) {
                                     context.startActivity(
@@ -698,8 +721,8 @@ fun TranslatedDocumentViewerScreen(
                                 showExportDialog = false
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("દ્વિભાષી (Original + Gujarati) .txt શેર કરો") }
+                        modifier = Modifier.fillMaxWidth().testTag("export_bilingual_txt_btn")
+                    ) { Text("4. દ્વિભાષી (Original + Gujarati) .txt") }
                     OutlinedButton(
                         onClick = {
                             val allText = TranslatedPdfAndTextExporter.buildGujaratiPlainText(doc, pages)

@@ -23,6 +23,8 @@ class UpscViewModelFactory(
                 PlannerAndModulesViewModel(app, repository) as T
             modelClass.isAssignableFrom(TranslatorViewModel::class.java) ->
                 TranslatorViewModel(app, repository) as T
+            modelClass.isAssignableFrom(AiGeneratorViewModel::class.java) ->
+                AiGeneratorViewModel(app, repository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
