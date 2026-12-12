@@ -56,6 +56,47 @@ object MediaStorageAndBitmapUtils {
         return mime.contains("pdf", ignoreCase = true) || displayName.lowercase().endsWith(".pdf")
     }
 
+    fun isTextUri(context: Context, uri: Uri, displayName: String): Boolean {
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        return mime.startsWith("text/", ignoreCase = true) ||
+            displayName.lowercase().endsWith(".txt") ||
+            displayName.lowercase().endsWith(".md")
+    }
+
+    fun splitTextIntoLogicalPages(rawText: String, maxCharsPerPage: Int = 2600): List<String> {
+        val cleaned = rawText.replace("\r\n", "\n").trim()
+        if (cleaned.isBlank()) return emptyList()
+        if (cleaned.length <= maxCharsPerPage) return listOf(cleaned)
+        val pages = mutableListOf<String>()
+        val paragraphs = cleaned.split(Regex("\n{2,}"))
+        val current = StringBuilder()
+        for (para in paragraphs) {
+            val trimmed = para.trim()
+            if (trimmed.isEmpty()) continue
+            if (current.isNotEmpty() && current.length + trimmed.length + 2 > maxCharsPerPage) {
+                pages.add(current.toString().trim())
+                current.clear()
+            }
+            if (trimmed.length > maxCharsPerPage) {
+                var idx = 0
+                while (idx < trimmed.length) {
+                    val end = (idx + maxCharsPerPage).coerceAtMost(trimmed.length)
+                    if (current.isNotEmpty()) {
+                        pages.add(current.toString().trim())
+                        current.clear()
+                    }
+                    pages.add(trimmed.substring(idx, end).trim())
+                    idx = end
+                }
+            } else {
+                if (current.isNotEmpty()) current.append("\n\n")
+                current.append(trimmed)
+            }
+        }
+        if (current.isNotEmpty()) pages.add(current.toString().trim())
+        return pages
+    }
+
     suspend fun getPdfPageCount(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
         runCatching {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->

@@ -119,6 +119,7 @@ fun FlashcardsScreen(
     onBack: () -> Unit,
     onOpenDeckStudy: (Long) -> Unit,
     onOpenSmartImport: () -> Unit = {},
+    onOpenAiGenerator: () -> Unit = {},
     onSaveDeck: (FlashcardDeckEntity) -> Unit,
     onDeleteDeck: (FlashcardDeckEntity) -> Unit,
     onSaveCard: (FlashcardEntity) -> Unit,
@@ -252,13 +253,22 @@ fun FlashcardsScreen(
             }
 
             item {
-                LavenderFeatureCard(
-                    title = "AI Smart Flash Cards Import (PDF / ફોટા)",
-                    subtitle = "18 પ્રકારનાં સ્માર્ટ કાર્ડ્સ • OCR & Direct AI Vision • ગુજરાતી/Hindi/English",
-                    icon = Icons.Default.AutoAwesome,
-                    onClick = onOpenSmartImport,
-                    modifier = Modifier.testTag("flashcards_smart_import_card")
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LavenderFeatureCard(
+                        title = "AI Flashcard & MCQ Generator (ટેક્સ્ટ / PDF / ફોટા)",
+                        subtitle = "7 પ્રકારના ફ્લેશકાર્ડ્સ & MCQs બનાવો • Standard & Advanced ફ્રી",
+                        icon = Icons.Default.AutoAwesome,
+                        onClick = onOpenAiGenerator,
+                        modifier = Modifier.testTag("flashcards_ai_generator_card")
+                    )
+                    LavenderFeatureCard(
+                        title = "AI Smart Flash Cards Import (PDF / ફોટા)",
+                        subtitle = "18 પ્રકારનાં સ્માર્ટ કાર્ડ્સ • OCR & Direct AI Vision • ગુજરાતી/Hindi/English",
+                        icon = Icons.Default.Style,
+                        onClick = onOpenSmartImport,
+                        modifier = Modifier.testTag("flashcards_smart_import_card")
+                    )
+                }
             }
 
             item {

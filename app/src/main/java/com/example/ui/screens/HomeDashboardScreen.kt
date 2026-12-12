@@ -719,6 +719,13 @@ fun HomeDashboardScreen(
                     modifier = Modifier.testTag("lavender_ai_import_card")
                 )
                 LavenderFeatureCard(
+                    title = "AI Flashcard & MCQ Generator",
+                    subtitle = "ટેક્સ્ટ • PDF • ફોટા • કેમેરા → 7 પ્રકારનાં કાર્ડ્સ & MCQs (ટોકન-મુક્ત)",
+                    icon = Icons.Default.AutoAwesome,
+                    onClick = { onNavigateRoute("ai_generator") },
+                    modifier = Modifier.testTag("lavender_ai_generator_card")
+                )
+                LavenderFeatureCard(
                     title = "AI Document Translator – Smart Gujarati Translation",
                     subtitle = "PDF / ફોટા • OCR & Direct Vision • મૂળ લેઆઉટ + ગુજરાતી PDF & Text",
                     icon = Icons.Default.Translate,
@@ -1147,5 +1154,6 @@ private fun tileIconForRoute(route: String): ImageVector = when (route) {
     "library" -> Icons.Default.Folder
     "current_affairs" -> Icons.Default.Newspaper
     "analytics" -> Icons.Default.Analytics
+    "ai_generator" -> Icons.Default.AutoAwesome
     else -> Icons.Default.Folder
 }

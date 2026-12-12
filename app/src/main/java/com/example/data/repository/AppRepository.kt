@@ -174,6 +174,29 @@ class AppRepository(
     }
 
     // --- Flashcards & Leitner Spaced Repetition ---
+    suspend fun getAllDecksSync(): List<FlashcardDeckEntity> = flashcardDao.getAllDecksSync()
+
+    suspend fun createOrGetDeckByTitle(
+        title: String,
+        subjectId: Long? = null,
+        microthemeId: Long? = null,
+        categoryType: String = "IMPORTED"
+    ): Long {
+        val cleanTitle = title.trim().ifBlank { "AI Generated Flashcards" }
+        val existing = flashcardDao.getAllDecksSync().find { it.title.equals(cleanTitle, ignoreCase = true) }
+        if (existing != null) return existing.id
+        return flashcardDao.upsertDeck(
+            FlashcardDeckEntity(
+                title = cleanTitle,
+                description = "AI Generator દ્વારા બનાવેલ ફ્લેશકાર્ડ્સ",
+                subjectId = subjectId,
+                microthemeId = microthemeId,
+                categoryType = categoryType,
+                isImportedDeck = true
+            )
+        )
+    }
+
     suspend fun upsertDeck(deck: FlashcardDeckEntity): Long = flashcardDao.upsertDeck(deck)
 
     suspend fun deleteDeck(deck: FlashcardDeckEntity) = flashcardDao.deleteDeck(deck)

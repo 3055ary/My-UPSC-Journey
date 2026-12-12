@@ -139,6 +139,9 @@ fun DocumentTranslatorScreen(
     val multiPdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onAddSourceUris(uris)
     }
+    val txtFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onAddSourceUris(uris)
+    }
     val fileManagerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onAddSourceUris(uris)
     }
@@ -226,9 +229,9 @@ fun DocumentTranslatorScreen(
                         // Upload Options Card
                         item {
                             DarkCard(elevated = true) {
-                                Text("1. દસ્તાવેજ અપલોડ કરો (PDF / ફોટા / કેમેરા)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("1. દસ્તાવેજ અપલોડ કરો (PDF / TXT / ફોટા / કેમેરા)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "1-કોલમ, 2-કોલમ, ટેબલ, NCERT, UPSC/GPSC પેપર, હસ્તલિખિત નોંધ & સ્કેન કરેલી PDF સપોર્ટેડ",
+                                    "1-કોલમ, 2-કોલમ, ટેબલ, .txt ટેક્સ્ટ ફાઇલ, NCERT, UPSC/GPSC પેપર & સ્કેન કરેલી PDF સપોર્ટેડ",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ext.textMuted
                                 )
@@ -258,6 +261,15 @@ fun DocumentTranslatorScreen(
                                         Spacer(Modifier.width(4.dp))
                                         Text("ફોટા")
                                     }
+                                    Button(
+                                        onClick = { txtFilePicker.launch(arrayOf("text/plain")) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ext.primaryPurple),
+                                        modifier = Modifier.weight(1f).testTag("translator_upload_txt_btn")
+                                    ) {
+                                        Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(".TXT")
+                                    }
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Row(
@@ -277,7 +289,7 @@ fun DocumentTranslatorScreen(
                                         Text("કેમેરા")
                                     }
                                     OutlinedButton(
-                                        onClick = { fileManagerPicker.launch(arrayOf("application/pdf", "image/*")) },
+                                        onClick = { fileManagerPicker.launch(arrayOf("application/pdf", "image/*", "text/plain")) },
                                         modifier = Modifier.weight(1f).testTag("translator_upload_files_btn")
                                     ) {
                                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -75,8 +75,10 @@ import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
+import com.example.ui.screens.AiGeneratorScreen
 import com.example.ui.screens.TranslatedDocumentViewerScreen
 import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.AiGeneratorViewModel
 import com.example.ui.viewmodel.FlashcardViewModel
 import com.example.ui.viewmodel.HomeAndSyllabusViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
@@ -107,12 +109,14 @@ fun UpscAppShell(app: UpscApplication) {
     val pyqVm: PyqAndPracticeViewModel = viewModel(factory = factory)
     val modulesVm: PlannerAndModulesViewModel = viewModel(factory = factory)
     val translatorVm: TranslatorViewModel = viewModel(factory = factory)
+    val aiGenVm: AiGeneratorViewModel = viewModel(factory = factory)
 
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
     val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
+    val aiGenState by aiGenVm.uiState.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -149,6 +153,14 @@ fun UpscAppShell(app: UpscApplication) {
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             translatorVm.clearStatus()
+        }
+    }
+
+    LaunchedEffect(aiGenState.statusMessage) {
+        val msg = aiGenState.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            aiGenVm.clearStatus()
         }
     }
 
@@ -193,6 +205,7 @@ fun UpscAppShell(app: UpscApplication) {
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
             "translator" -> navController.navigate(DocumentTranslatorRoute)
+            "ai_generator" -> navController.navigate(AiGeneratorRoute)
             else -> navController.navigate(MoreHubRoute)
         }
     }
@@ -297,11 +310,13 @@ fun UpscAppShell(app: UpscApplication) {
                             pyqVm = pyqVm,
                             modulesVm = modulesVm,
                             translatorVm = translatorVm,
+                            aiGenVm = aiGenVm,
                             homeState = homeState,
                             flashState = flashState,
                             pyqState = pyqState,
                             modulesState = modulesState,
                             translatorState = translatorState,
+                            aiGenState = aiGenState,
                             onNavigateKey = navigateByKey
                         )
                     }
@@ -334,11 +349,13 @@ private fun UpscNavGraph(
     pyqVm: PyqAndPracticeViewModel,
     modulesVm: PlannerAndModulesViewModel,
     translatorVm: TranslatorViewModel,
+    aiGenVm: AiGeneratorViewModel,
     homeState: com.example.ui.viewmodel.HomeSyllabusUiState,
     flashState: com.example.ui.viewmodel.FlashcardsUiState,
     pyqState: com.example.ui.viewmodel.PyqModuleUiState,
     modulesState: com.example.ui.viewmodel.ModulesUiState,
     translatorState: com.example.ui.viewmodel.TranslatorUiState,
+    aiGenState: com.example.ui.viewmodel.AiGeneratorUiState,
     onNavigateKey: (String) -> Unit
 ) {
     NavHost(
@@ -428,6 +445,7 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenDeckStudy = { dId -> navController.navigate(FlashcardStudyRoute(dId)) },
                 onOpenSmartImport = { navController.navigate(FlashcardsImportRoute) },
+                onOpenAiGenerator = { navController.navigate(AiGeneratorRoute) },
                 onSaveDeck = flashVm::saveDeck,
                 onDeleteDeck = flashVm::deleteDeck,
                 onSaveCard = flashVm::saveCard,
@@ -714,6 +732,35 @@ private fun UpscNavGraph(
                 onSendToPyq = translatorVm::sendToPyq,
                 onRegenerateExports = translatorVm::regenerateExportsForDoc,
                 onBuildShareIntent = translatorVm::buildShareFileIntent
+            )
+        }
+
+        composable<AiGeneratorRoute> {
+            AiGeneratorScreen(
+                state = aiGenState,
+                onBack = { navController.popBackStack() },
+                onAddSourceUris = aiGenVm::addSourceUris,
+                onAddCameraCapture = aiGenVm::addCameraCapture,
+                onRemoveStagedSource = aiGenVm::removeStagedSource,
+                onClearSources = aiGenVm::clearSources,
+                onUpdateConfig = aiGenVm::updateConfig,
+                onStartGeneration = { aiGenVm.startGeneration() },
+                onPauseGeneration = aiGenVm::pauseGeneration,
+                onResumeGeneration = aiGenVm::resumeGeneration,
+                onRetryFailed = aiGenVm::retryFailedUnits,
+                onCancelGeneration = aiGenVm::cancelGeneration,
+                onDiscardRecoverable = aiGenVm::discardRecoverableJob,
+                onUpdateDraft = aiGenVm::updateDraft,
+                onDeleteDraft = aiGenVm::deleteDraft,
+                onToggleBookmark = aiGenVm::toggleBookmarkDraft,
+                onToggleSelect = aiGenVm::toggleSelectDraft,
+                onSelectAll = aiGenVm::selectAllDrafts,
+                onRegenerateSingle = aiGenVm::regenerateSingleDraft,
+                onRegenerateAll = aiGenVm::regenerateAll,
+                onSaveToFlashcards = aiGenVm::saveSelectedToFlashcards,
+                onSaveToMcqBank = aiGenVm::saveSelectedToMcqBank,
+                onOpenFlashcards = { navController.navigate(FlashcardsRoute) },
+                onOpenMcqBank = { navController.navigate(PyqBankRoute) }
             )
         }
     }
