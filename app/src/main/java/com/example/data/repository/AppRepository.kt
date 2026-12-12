@@ -312,15 +312,21 @@ class AppRepository(
         requiringReview: Int,
         failedPagesCsv: String
     ): PyqImportReportEntity {
-        val existingHashes = pyqDao.getAllContentHashes().toMutableSet()
+        val existingQuestions = pyqDao.getAllQuestionsSync()
+        val existingMap = existingQuestions.associateBy { it.contentHash }
+        val existingHashes = existingMap.keys.toMutableSet()
         var duplicateCount = 0
         var importedCount = 0
 
         db.withTransaction {
             for ((q, microIds) in questionsWithMicrothemes) {
                 val hash = q.contentHash.ifBlank { computeQuestionHash(q.questionText, q.optionA, q.optionB) }
-                if (existingHashes.contains(hash)) {
+                val existingQ = existingMap[hash]
+                if (existingQ != null) {
                     duplicateCount++
+                    microIds.distinct().forEach { mId ->
+                        pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(existingQ.id, mId))
+                    }
                     continue
                 }
                 val insertedId = pyqDao.insertQuestionIgnore(q.copy(contentHash = hash))

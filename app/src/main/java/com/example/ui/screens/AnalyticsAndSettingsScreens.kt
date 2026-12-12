@@ -297,6 +297,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onUpdateLanguage: (String) -> Unit,
     onUpdateTheme: (DarkThemeStyle) -> Unit,
+    onUpdateFontScale: (Float) -> Unit,
     onUpdateTargets: (Int, Int, Int) -> Unit,
     onUpdateIntervals: (String) -> Unit,
     onUpdateNotifications: (Boolean, Int, Int) -> Unit,
@@ -379,6 +380,18 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterPill("Indigo Night", state.preferences.darkThemeStyle == DarkThemeStyle.INDIGO_NIGHT, { onUpdateTheme(DarkThemeStyle.INDIGO_NIGHT) })
                         FilterPill("Obsidian AMOLED", state.preferences.darkThemeStyle == DarkThemeStyle.OBSIDIAN_AMOLED, { onUpdateTheme(DarkThemeStyle.OBSIDIAN_AMOLED) })
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("ફૉન્ટ સાઇઝ (Font Size)", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill("A- (નાનું)", state.preferences.fontScale <= 0.9f, { onUpdateFontScale(0.85f) }, Modifier.weight(1f))
+                        FilterPill("Default", state.preferences.fontScale in 0.95f..1.05f, { onUpdateFontScale(1.0f) }, Modifier.weight(1f))
+                        FilterPill("A+ (મોટું)", state.preferences.fontScale >= 1.1f, { onUpdateFontScale(1.15f) }, Modifier.weight(1f))
                     }
                 }
             }

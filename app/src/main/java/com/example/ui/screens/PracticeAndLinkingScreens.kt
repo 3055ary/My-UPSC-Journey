@@ -42,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -105,17 +106,26 @@ fun PyqPracticeScreen(
         state.questions.groupBy { it.subjectId }.mapValues { it.value.size }
     }
 
+    val initialMicro = remember(initialMicrothemeId, state.microthemes) {
+        state.microthemes.find { it.id == initialMicrothemeId }
+    }
     var phase by remember { mutableStateOf(if (hasExplicitPreFilter) "PRACTICE" else "SETUP") }
-    var practiceTab by remember(initialPracticeTab) {
+    var practiceTab by remember(initialPracticeTab, initialMicrothemeId) {
         mutableStateOf(
             when {
+                initialMicrothemeId != -1L -> "SUBJECT"
                 initialYear != -1 -> "YEAR"
                 initialSubjectId != -1L -> "SUBJECT"
                 else -> initialPracticeTab
             }
         )
     }
-    var selectedSubjectId by remember(initialSubjectId) { mutableLongStateOf(initialSubjectId) }
+    var selectedSubjectId by remember(initialSubjectId, initialMicro) {
+        mutableLongStateOf(
+            if (initialSubjectId != -1L) initialSubjectId
+            else initialMicro?.subjectId ?: -1L
+        )
+    }
     var selectedMicrothemeId by remember(initialMicrothemeId) { mutableLongStateOf(initialMicrothemeId) }
     var selectedYear by remember(initialYear) { mutableIntStateOf(initialYear) }
     var statusFilter by remember(initialFilterMode) { mutableStateOf(initialFilterMode) }
@@ -133,7 +143,7 @@ fun PyqPracticeScreen(
         state.latestAttemptMap,
         qMicroMap
     ) {
-        state.questions.filter { q ->
+        val filtered = state.questions.filter { q ->
             val mSubj = when (practiceTab) {
                 "SUBJECT" -> selectedSubjectId == -1L || q.subjectId == selectedSubjectId
                 else -> initialSubjectId == -1L || q.subjectId == initialSubjectId
@@ -153,11 +163,32 @@ fun PyqPracticeScreen(
             }
             mSubj && mMicro && mYear && mMode
         }
+        if (filtered.isNotEmpty() || selectedMicrothemeId == -1L) {
+            filtered
+        } else {
+            // Intelligent fallback: if a specific microtheme has no direct matches,
+            // fallback to questions of that microtheme's subject so practice never fails!
+            val targetMicro = state.microthemes.find { it.id == selectedMicrothemeId }
+            val fallbackSubjId = targetMicro?.subjectId ?: (if (selectedSubjectId != -1L) selectedSubjectId else initialSubjectId)
+            if (fallbackSubjId != -1L) {
+                state.questions.filter { it.subjectId == fallbackSubjId }
+            } else {
+                state.questions
+            }
+        }
     }
 
     var activeQuestions by remember(state.questions, hasExplicitPreFilter) {
         mutableStateOf(if (hasExplicitPreFilter) candidatePool else emptyList())
     }
+
+    LaunchedEffect(candidatePool, hasExplicitPreFilter) {
+        if (hasExplicitPreFilter && activeQuestions.isEmpty() && candidatePool.isNotEmpty()) {
+            val ordered = if (shuffleQuestions) candidatePool.shuffled() else candidatePool
+            activeQuestions = if (questionCountLimit > 0) ordered.take(questionCountLimit) else ordered
+        }
+    }
+
     var currentIndex by remember { mutableIntStateOf(0) }
     val selectedOptions = remember { mutableStateMapOf<Long, String>() }
     var markedForReview by remember { mutableStateOf(setOf<Long>()) }
@@ -168,9 +199,11 @@ fun PyqPracticeScreen(
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
     fun buildSessionTitle(): String {
-        return when (practiceTab) {
-            "YEAR" -> if (selectedYear != -1) "UPSC $selectedYear વર્ષવાર પ્રેક્ટિસ" else "બધા વર્ષ PYQ પ્રેક્ટિસ"
-            "SUBJECT" -> {
+        val targetMicro = state.microthemes.find { it.id == selectedMicrothemeId }
+        return when {
+            targetMicro != null -> "${targetMicro.name} માઇક્રોથીમ પ્રેક્ટિસ"
+            practiceTab == "YEAR" -> if (selectedYear != -1) "UPSC $selectedYear વર્ષવાર પ્રેક્ટિસ" else "બધા વર્ષ PYQ પ્રેક્ટિસ"
+            practiceTab == "SUBJECT" -> {
                 val sName = subjectMap[selectedSubjectId]?.name ?: "બધા વિષયો"
                 "$sName વિષયવાર પ્રેક્ટિસ"
             }
