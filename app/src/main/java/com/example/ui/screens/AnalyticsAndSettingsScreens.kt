@@ -26,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContentCopy
@@ -37,6 +36,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -671,11 +670,8 @@ fun MoreHubScreen(
 ) {
     val ext = LocalUpscColors.current
     val itemsList = listOf(
-        Triple("AI Flashcard / MCQ Generator", "ટેક્સ્ટ, PDF, ફોટા → 7 પ્રકારનાં કાર્ડ્સ & MCQs (ટોકન-મુક્ત)", "ai_generator" to Icons.Default.AutoAwesome),
+        Triple("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import" to Icons.Default.PictureAsPdf),
         Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
-        Triple("AI Document Translator (ગુજરાતી અનુવાદ)", "PDF/ફોટા • OCR & Vision • મૂળ લેઆઉટ + શબ્દકોશ", "translator" to Icons.Default.Translate),
-        Triple("AI સ્માર્ટ ફ્લેશ કાર્ડ્સ ઇમ્પોર્ટ", "18 પ્રકાર • PDF / ફોટા • OCR & Vision", "flashcards_import" to Icons.Default.Style),
-        Triple("AI PYQ ઇમ્પોર્ટ (PDF / ફોટા)", "1/2-કોલમ, ગુજરાતી/Hindi/English, OCR & Vision", "pyq_import" to Icons.Default.Quiz),
         Triple("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner" to Icons.Default.CalendarMonth),
         Triple("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions" to Icons.Default.Schedule),
         Triple("મેઇન્સ જવાબ લેખન", "GS 1–4, Essay, Optional & Fatal5", "mains" to Icons.Default.Book),

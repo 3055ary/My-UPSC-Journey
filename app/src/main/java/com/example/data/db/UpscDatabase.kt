@@ -199,7 +199,19 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS `translated_pages`")
+            db.execSQL("DROP TABLE IF EXISTS `translated_documents`")
+            db.execSQL("DROP TABLE IF EXISTS `upsc_terminology_dictionary`")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `examCategory` TEXT NOT NULL DEFAULT 'UPSC'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `statementsJson` TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `extraOptionsJson` TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `additionalNotes` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }
 
 @Database(
@@ -226,12 +238,9 @@ object DatabaseMigrations {
         PyqImportReportEntity::class,
         ImportJobEntity::class,
         DashboardTileConfigEntity::class,
-        OmrSheetEntity::class,
-        TranslatedDocumentEntity::class,
-        TranslatedPageEntity::class,
-        TerminologyEntryEntity::class
+        OmrSheetEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -245,7 +254,6 @@ abstract class UpscDatabase : RoomDatabase() {
     abstract fun analyticsAndDashboardDao(): AnalyticsAndDashboardDao
     abstract fun omrDao(): OmrDao
     abstract fun importJobDao(): ImportJobDao
-    abstract fun translatorDao(): TranslatorDao
 
     companion object {
         @Volatile

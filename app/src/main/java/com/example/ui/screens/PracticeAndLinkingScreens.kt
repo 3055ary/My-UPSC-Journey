@@ -474,6 +474,23 @@ fun PyqPracticeScreen(
                 val isMarked = q.id in markedForReview
                 val isRevealed = q.id in revealedQuestions
                 val subjName = subjectMap[q.subjectId]?.name ?: ""
+                val practiceOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson) {
+                    buildList {
+                        if (q.optionA.isNotBlank()) add("A" to q.optionA)
+                        if (q.optionB.isNotBlank()) add("B" to q.optionB)
+                        if (q.optionC.isNotBlank()) add("C" to q.optionC)
+                        if (q.optionD.isNotBlank()) add("D" to q.optionD)
+                        runCatching {
+                            val arr = JSONArray(q.extraOptionsJson)
+                            (0 until arr.length()).forEach { idx ->
+                                val obj = arr.optJSONObject(idx)
+                                val lbl = obj?.optString("label")?.trim().orEmpty()
+                                val txt = obj?.optString("text")?.trim().orEmpty()
+                                if (lbl.isNotBlank() && txt.isNotBlank()) add(lbl to txt)
+                            }
+                        }
+                    }
+                }
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
@@ -502,6 +519,19 @@ fun PyqPracticeScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                            val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
+                                parseExtraStatementsToDisplay(q.questionText, q.statementsJson)
+                            }
+                            if (extraStatements.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                extraStatements.forEach { st ->
+                                    Text(
+                                        text = st,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (imgPaths.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
                                 Row(
@@ -526,7 +556,7 @@ fun PyqPracticeScreen(
                         }
                     }
 
-                    items(listOf("A" to q.optionA, "B" to q.optionB, "C" to q.optionC, "D" to q.optionD)) { (key, text) ->
+                    items(practiceOptions) { (key, text) ->
                         val isSelected = chosen == key
                         val isRightOpt = isRevealed && q.correctOption.equals(key, true)
                         val isWrongSelected = isRevealed && isSelected && q.correctOption.isNotBlank() && !isRightOpt
@@ -582,6 +612,10 @@ fun PyqPracticeScreen(
                                     if (q.explanation.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (q.additionalNotes.isNotBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("વધારાની નોંધ: ${q.additionalNotes}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
                                     }
                                 }
                             }

@@ -1,26 +1,15 @@
 package com.example.data.pdf
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 data class ExtractedPyqCandidate(
     val tempId: String,
@@ -44,8 +33,7 @@ data class PdfExtractionPreviewResult(
     val totalPagesScanned: Int,
     val candidates: List<ExtractedPyqCandidate>,
     val failedPages: List<Int>,
-    val requiringReviewCount: Int,
-    val usedOcrPages: List<Int>
+    val requiringReviewCount: Int
 )
 
 class PyqPdfImporter(private val context: Context) {
@@ -91,16 +79,11 @@ class PyqPdfImporter(private val context: Context) {
         subjects: List<SubjectEntity>,
         startPage: Int = 1,
         maxPages: Int = 25,
-        preferOcrFallback: Boolean = true,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): PdfExtractionPreviewResult = withContext(Dispatchers.IO) {
         val fileName = resolveFileName(uri)
         val candidates = mutableListOf<ExtractedPyqCandidate>()
         val failedPages = mutableListOf<Int>()
-        val usedOcrPages = mutableListOf<Int>()
-
-        val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-        val renderer = pfd?.let { runCatching { PdfRenderer(it) }.getOrNull() }
 
         val pdfBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("PDF ફાઇલ ખોલી શકાઈ નહીં")
@@ -135,15 +118,6 @@ class PyqPdfImporter(private val context: Context) {
                     }
                 }
 
-                if ((!pageOk || pageText.length < 40) && preferOcrFallback && renderer != null) {
-                    val ocrText = runCatching { ocrPdfPageColumns(renderer, pageNum - 1) }.getOrNull().orEmpty()
-                    if (ocrText.isNotBlank()) {
-                        pageText = ocrText
-                        pageOk = true
-                        usedOcrPages.add(pageNum)
-                    }
-                }
-
                 if (!pageOk || pageText.isBlank()) {
                     failedPages.add(pageNum)
                     continue
@@ -171,54 +145,11 @@ class PyqPdfImporter(private val context: Context) {
                 totalPagesScanned = totalToProcess,
                 candidates = candidates,
                 failedPages = failedPages,
-                requiringReviewCount = candidates.count { it.verificationStatus != "VERIFIED" },
-                usedOcrPages = usedOcrPages
+                requiringReviewCount = candidates.count { it.verificationStatus != "VERIFIED" }
             )
         } finally {
             runCatching { doc.close() }
-            runCatching { renderer?.close() }
-            runCatching { pfd?.close() }
         }
-    }
-
-    private suspend fun ocrPdfPageColumns(renderer: PdfRenderer, pageIndex: Int): String {
-        if (pageIndex < 0 || pageIndex >= renderer.pageCount) return ""
-        val page = renderer.openPage(pageIndex)
-        val scale = 2
-        val fullW = page.width * scale
-        val fullH = page.height * scale
-        val bitmap = Bitmap.createBitmap(fullW, fullH, Bitmap.Config.ARGB_8888)
-        Canvas(bitmap).drawColor(Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        page.close()
-
-        val recognizer = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
-        val leftBmp = Bitmap.createBitmap(bitmap, 0, 0, fullW / 2, fullH)
-        val rightBmp = Bitmap.createBitmap(bitmap, fullW / 2, 0, fullW - (fullW / 2), fullH)
-
-        val leftText = recognizeBitmap(recognizer, leftBmp)
-        val rightText = recognizeBitmap(recognizer, rightBmp)
-
-        bitmap.recycle()
-        leftBmp.recycle()
-        rightBmp.recycle()
-        recognizer.close()
-
-        return "$leftText\n$rightText"
-    }
-
-    private suspend fun recognizeBitmap(
-        recognizer: com.google.mlkit.vision.text.TextRecognizer,
-        bitmap: Bitmap
-    ): String = suspendCancellableCoroutine { cont ->
-        val img = InputImage.fromBitmap(bitmap, 0)
-        recognizer.process(img)
-            .addOnSuccessListener { result ->
-                if (cont.isActive) cont.resume(result.text)
-            }
-            .addOnFailureListener { err ->
-                if (cont.isActive) cont.resumeWithException(err)
-            }
     }
 
     private fun looksGarbledDevanagari(text: String): Boolean {

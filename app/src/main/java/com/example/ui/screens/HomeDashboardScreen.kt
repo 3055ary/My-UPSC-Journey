@@ -28,12 +28,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -43,6 +41,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
@@ -51,7 +50,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -278,7 +276,7 @@ fun HomeDashboardScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        Icons.Default.AutoAwesome,
+                                        Icons.Default.EmojiEvents,
                                         contentDescription = null,
                                         tint = ext.gold,
                                         modifier = Modifier.size(14.dp)
@@ -712,29 +710,15 @@ fun HomeDashboardScreen(
                     onClick = { onNavigateRoute("pyq_hub") }
                 )
                 LavenderFeatureCard(
-                    title = "AI PYQ & Smart Flash Cards Import",
-                    subtitle = "PDF • Photo • Camera • OCR • Direct AI Vision • બહુભાષી સપોર્ટ",
-                    icon = Icons.Default.DocumentScanner,
+                    title = "PYQ Import Center – Offline",
+                    subtitle = "PDF Upload • Bulk Text Paste • Structured Import • 100% ઓફલાઇન",
+                    icon = Icons.Default.PictureAsPdf,
                     onClick = { onNavigateRoute("pyq_import") },
-                    modifier = Modifier.testTag("lavender_ai_import_card")
-                )
-                LavenderFeatureCard(
-                    title = "AI Flashcard & MCQ Generator",
-                    subtitle = "ટેક્સ્ટ • PDF • ફોટા • કેમેરા → 7 પ્રકારનાં કાર્ડ્સ & MCQs (ટોકન-મુક્ત)",
-                    icon = Icons.Default.AutoAwesome,
-                    onClick = { onNavigateRoute("ai_generator") },
-                    modifier = Modifier.testTag("lavender_ai_generator_card")
-                )
-                LavenderFeatureCard(
-                    title = "AI Document Translator – Smart Gujarati Translation",
-                    subtitle = "PDF / ફોટા • OCR & Direct Vision • મૂળ લેઆઉટ + ગુજરાતી PDF & Text",
-                    icon = Icons.Default.Translate,
-                    onClick = { onNavigateRoute("translator") },
-                    modifier = Modifier.testTag("lavender_ai_translator_card")
+                    modifier = Modifier.testTag("lavender_offline_pyq_import_card")
                 )
                 LavenderFeatureCard(
                     title = "Smart Flash Cards (${state.flashcards.size})",
-                    subtitle = "$dueFlashcards બાકી • 18 પ્રકારના AI કાર્ડ્સ & Leitner 5-Box રિવિઝન",
+                    subtitle = "$dueFlashcards બાકી • Leitner 5-Box સ્પેસ્ડ રિપીટિશન",
                     icon = Icons.Default.Style,
                     onClick = { onNavigateRoute("flashcards") },
                     modifier = Modifier.testTag("lavender_flashcards_card")
@@ -1116,7 +1100,7 @@ fun HomeDashboardScreen(
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("નામ") })
                     OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("વિગત") })
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "flashcards_import" to "AI કાર્ડ્સ").forEach { (r, label) ->
+                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "pyq_import" to "PYQ Import").forEach { (r, label) ->
                             FilterPill(label, route == r, { route = r })
                         }
                     }
@@ -1144,7 +1128,7 @@ fun HomeDashboardScreen(
 private fun tileIconForRoute(route: String): ImageVector = when (route) {
     "microthemes" -> Icons.Default.School
     "flashcards" -> Icons.Default.Style
-    "flashcards_import" -> Icons.Default.DocumentScanner
+    "pyq_import" -> Icons.Default.PictureAsPdf
     "pyq_bank" -> Icons.Default.Quiz
     "planner" -> Icons.Default.CalendarMonth
     "mcq_test" -> Icons.Default.EditNote
@@ -1154,6 +1138,5 @@ private fun tileIconForRoute(route: String): ImageVector = when (route) {
     "library" -> Icons.Default.Folder
     "current_affairs" -> Icons.Default.Newspaper
     "analytics" -> Icons.Default.Analytics
-    "ai_generator" -> Icons.Default.AutoAwesome
     else -> Icons.Default.Folder
 }
