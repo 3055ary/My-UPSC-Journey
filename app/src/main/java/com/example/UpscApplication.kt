@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
+import com.example.worker.AppUpdateWorker
 import com.example.worker.RevisionNotificationScheduler
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ class UpscApplication : Application() {
         runCatching {
             RevisionNotificationScheduler.createNotificationChannel(this)
             RevisionNotificationScheduler.scheduleDailyCheck(this)
+            AppUpdateWorker.schedule(this)
         }
     }
 }

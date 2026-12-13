@@ -63,11 +63,12 @@ class AppUpdateWorker(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val safeNotes = releaseNotes.ifBlank { "My UPSC Journey નું નવું સંસ્કરણ ઉપલબ્ધ છે." }
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_menu_upload)
             .setContentTitle("નવું અપડેટ ઉપલબ્ધ છે: v$versionName")
-            .setContentText(releaseNotes.ifBlank { "My UPSC Journey નું નવું સંસ્કરણ ઉપલબ્ધ છે." })
-            .setStyle(NotificationCompat.BigTextStyle().bigText(releaseNotes))
+            .setContentText(safeNotes)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeNotes))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
