@@ -1,3 +1,4 @@
+
 name: My UPSC Journey - Automatic Release
 
 on:
@@ -164,7 +165,7 @@ jobs:
           payload = {
               "versionCode": int(os.environ["ACTUAL_VERSION_CODE"]),
               "versionName": os.environ["ACTUAL_VERSION_NAME"],
-              "apkUrl": "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk",
+              "apkUrl": "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk",
               "releaseNotes": f"My UPSC Journey v{os.environ['ACTUAL_VERSION_NAME']} improvements and bug fixes",
               "minimumSupportedVersion": 1
           }
@@ -177,31 +178,73 @@ jobs:
 
           python3 -m json.tool version.json > /dev/null
 
-      - name: Publish GitHub Release
+      - name: Publish Private Source Repository Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${ACTUAL_VERSION_NAME}"
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$TAG" \
+              --repo "${{ github.repository }}" \
               --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
               --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
               --latest
           else
             gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
               --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
               --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
               --latest
           fi
 
           gh release upload "$TAG" \
+            --repo "${{ github.repository }}" \
             app/build/outputs/apk/release/app-release.apk \
             version.json \
             --clobber
 
-          echo "Release published: ${TAG}"
+          echo "Private release published: ${TAG}"
+
+      - name: Publish Public App Updates Release
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
+        run: |
+          set -e
+
+          UPDATES_REPO="3055ary/My-UPSC-Journey-Updates"
+          TAG="v${ACTUAL_VERSION_NAME}"
+
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Missing UPDATES_REPO_TOKEN secret"
+            exit 1
+          fi
+
+          gh api "repos/${UPDATES_REPO}" --jq '.full_name'
+
+          if gh release view "$TAG" --repo "$UPDATES_REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --repo "$UPDATES_REPO" \
+              --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
+              --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
+              --latest
+          else
+            gh release create "$TAG" \
+              --repo "$UPDATES_REPO" \
+              --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
+              --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
+              --latest
+          fi
+
+          gh release upload "$TAG" \
+            --repo "$UPDATES_REPO" \
+            app/build/outputs/apk/release/app-release.apk \
+            version.json \
+            --clobber
+
+          echo "Public app update published: ${TAG}"
 
       - name: Remove Temporary Keystore
         if: always()
         run: rm -f my-upload-key.jks
+        
