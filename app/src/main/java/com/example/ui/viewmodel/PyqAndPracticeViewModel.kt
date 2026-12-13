@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ai.GeminiImportService
 import com.example.data.db.ImportJobEntity
 import com.example.data.db.LatestQuestionAttemptRow
 import com.example.data.db.MicrothemeEntity
@@ -18,17 +17,22 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.export.ExportedResultSummary
 import com.example.data.export.PyqResultExporter
-import com.example.data.importengine.ExtractionMode
-import com.example.data.importengine.ImportProgressState
-import com.example.data.importengine.ImportSourceDescriptor
-import com.example.data.importengine.InputLanguage
 import com.example.data.importengine.MediaStorageAndBitmapUtils
-import com.example.data.importengine.OutputLanguage
-import com.example.data.importengine.UnifiedImportEngine
-import com.example.data.importengine.UnifiedPyqDraft
 import com.example.data.pdf.ExtractedPyqCandidate
 import com.example.data.pdf.PdfExtractionPreviewResult
 import com.example.data.pdf.PyqPdfImporter
+import com.example.data.pyqimport.BatchImportProgress
+import com.example.data.pyqimport.DraftStatus
+import com.example.data.pyqimport.DuplicateResolution
+import com.example.data.pyqimport.OfflineBulkTextCleaner
+import com.example.data.pyqimport.OfflineExamCategory
+import com.example.data.pyqimport.OfflineImportTab
+import com.example.data.pyqimport.OfflinePdfTextExtractor
+import com.example.data.pyqimport.OfflinePyqDraft
+import com.example.data.pyqimport.OfflinePyqParsers
+import com.example.data.pyqimport.OfflineSubjectMapper
+import com.example.data.pyqimport.PdfExtractionOutcome
+import com.example.data.pyqimport.PdfSourceItem
 import com.example.data.repository.AppRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +49,28 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
 
+data class OfflineImportUiSlice(
+    val activeImportTab: OfflineImportTab = OfflineImportTab.PDF_UPLOAD,
+    val pdfSources: List<PdfSourceItem> = emptyList(),
+    val pdfFullMode: Boolean = true,
+    val pdfStartPage: Int = 1,
+    val pdfEndPage: Int = 20,
+    val pdfExamCategory: String = OfflineExamCategory.UPSC.code,
+    val pdfOutcome: PdfExtractionOutcome? = null,
+    val bulkTextInput: String = "",
+    val bulkCleanEnabled: Boolean = true,
+    val bulkExamCategory: String = OfflineExamCategory.UPSC.code,
+    val bulkDefaultYear: String = "",
+    val bulkSourceLabel: String = "Bulk Text Paste",
+    val structuredTextInput: String = "",
+    val structuredExamCategory: String = OfflineExamCategory.UPSC.code,
+    val structuredDefaultSource: String = "Structured Bulk Import",
+    val previewStatusFilter: DraftStatus? = null,
+    val batchProgress: BatchImportProgress = BatchImportProgress(),
+    val offlineDrafts: List<OfflinePyqDraft> = emptyList(),
+    val recoverableOfflineJob: ImportJobEntity? = null
+)
+
 data class PyqModuleUiState(
     val subjects: List<SubjectEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
@@ -60,26 +86,7 @@ data class PyqModuleUiState(
     val pdfPreview: PdfExtractionPreviewResult? = null,
     val lastReport: PyqImportReportEntity? = null,
     val statusMessage: String? = null,
-    // Unified Multilingual Import Engine State
-    val stagedSources: List<ImportSourceDescriptor> = emptyList(),
-    val extractionMode: ExtractionMode = ExtractionMode.AUTO,
-    val inputLanguage: InputLanguage = InputLanguage.AUTO_DETECT,
-    val outputLanguage: OutputLanguage = OutputLanguage.ORIGINAL,
-    val fullPdf: Boolean = false,
-    val pageStart: Int = 1,
-    val pageEnd: Int = 10,
-    val unifiedProgress: ImportProgressState = ImportProgressState(),
-    val unifiedDrafts: List<UnifiedPyqDraft> = emptyList(),
-    val recoverableJob: ImportJobEntity? = null
-)
-
-private data class PyqImportConfig(
-    val mode: ExtractionMode = ExtractionMode.AUTO,
-    val inputLang: InputLanguage = InputLanguage.AUTO_DETECT,
-    val outputLang: OutputLanguage = OutputLanguage.ORIGINAL,
-    val fullPdf: Boolean = false,
-    val pageStart: Int = 1,
-    val pageEnd: Int = 10
+    val offlineImport: OfflineImportUiSlice = OfflineImportUiSlice()
 )
 
 class PyqAndPracticeViewModel(
@@ -88,28 +95,23 @@ class PyqAndPracticeViewModel(
 ) : ViewModel() {
 
     private val importer = PyqPdfImporter(app)
-    private val geminiService = GeminiImportService()
-    private val unifiedEngine = UnifiedImportEngine(app, geminiService)
+    private val pdfExtractor = OfflinePdfTextExtractor(app)
     private val jsonCodec = Json { ignoreUnknownKeys = true }
 
     private val importProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     private val previewState = MutableStateFlow<PdfExtractionPreviewResult?>(null)
     private val lastReportState = MutableStateFlow<PyqImportReportEntity?>(null)
     private val statusMsg = MutableStateFlow<String?>(null)
+    private val offlineSlice = MutableStateFlow(OfflineImportUiSlice())
 
-    private val stagedSourcesFlow = MutableStateFlow<List<ImportSourceDescriptor>>(emptyList())
-    private val importConfigFlow = MutableStateFlow(PyqImportConfig())
-    private val unifiedProgressFlow = MutableStateFlow(ImportProgressState())
-    private val unifiedDraftsFlow = MutableStateFlow<List<UnifiedPyqDraft>>(emptyList())
-    private val recoverableJobFlow = MutableStateFlow<ImportJobEntity?>(null)
-
-    private var activeImportJob: Job? = null
-    @Volatile
-    private var pauseRequested = false
+    private var activeBatchJob: Job? = null
 
     init {
         viewModelScope.launch {
-            recoverableJobFlow.value = repository.getLatestRecoverableImportJob("PYQ")
+            val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE")
+            if (job != null) {
+                offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
+            }
         }
     }
 
@@ -136,15 +138,7 @@ class PyqAndPracticeViewModel(
         statusMsg
     ) { prog, prev, rep, msg -> P4(prog, prev, rep, msg) }
 
-    private val unifiedImportFlow = combine(
-        stagedSourcesFlow,
-        importConfigFlow,
-        unifiedProgressFlow,
-        unifiedDraftsFlow,
-        recoverableJobFlow
-    ) { srcs, cfg, prog, drafts, rec -> P5(srcs, cfg, prog, drafts, rec) }
-
-    val uiState: StateFlow<PyqModuleUiState> = combine(dbFlowA, dbFlowB, localImportFlow, unifiedImportFlow) { a, b, l, u ->
+    val uiState: StateFlow<PyqModuleUiState> = combine(dbFlowA, dbFlowB, localImportFlow, offlineSlice) { a, b, l, off ->
         PyqModuleUiState(
             subjects = a.a,
             microthemes = a.b,
@@ -160,16 +154,7 @@ class PyqAndPracticeViewModel(
             pdfPreview = l.b,
             lastReport = l.c,
             statusMessage = l.d,
-            stagedSources = u.a,
-            extractionMode = u.b.mode,
-            inputLanguage = u.b.inputLang,
-            outputLanguage = u.b.outputLang,
-            fullPdf = u.b.fullPdf,
-            pageStart = u.b.pageStart,
-            pageEnd = u.b.pageEnd,
-            unifiedProgress = u.c,
-            unifiedDrafts = u.d,
-            recoverableJob = u.e
+            offlineImport = off
         )
     }.stateIn(
         scope = viewModelScope,
@@ -179,462 +164,468 @@ class PyqAndPracticeViewModel(
 
     fun clearStatus() { statusMsg.value = null }
 
-    // --- Unified Multi-Source PYQ Import ---
-    fun addSourceUris(uris: List<Uri>) = viewModelScope.launch {
-        val descriptors = unifiedEngine.buildDescriptors(uris)
-        if (descriptors.isEmpty()) {
-            statusMsg.value = "પસંદ કરેલ ફાઇલો વાંચી શકાઈ નહીં"
+    // =========================================================================
+    // OFFLINE PYQ IMPORT CENTER (4 MODES — ZERO AI / ZERO OCR / ZERO TRANSLATION)
+    // =========================================================================
+
+    fun setImportTab(tab: OfflineImportTab) {
+        offlineSlice.value = offlineSlice.value.copy(activeImportTab = tab)
+    }
+
+    fun setPreviewStatusFilter(status: DraftStatus?) {
+        offlineSlice.value = offlineSlice.value.copy(previewStatusFilter = status)
+    }
+
+    // --- Mode 1: Selectable PDF Text Extraction ---
+    fun addPdfUris(uris: List<Uri>) = viewModelScope.launch {
+        if (uris.isEmpty()) return@launch
+        val items = withContext(Dispatchers.IO) {
+            uris.mapNotNull { uri ->
+                runCatching {
+                    val (name, pages) = pdfExtractor.inspectPdfPageCount(uri)
+                    PdfSourceItem(
+                        id = UUID.randomUUID().toString().take(8),
+                        uriString = uri.toString(),
+                        displayName = name,
+                        pageCount = pages
+                    )
+                }.getOrNull()
+            }
+        }
+        if (items.isEmpty()) {
+            statusMsg.value = "પસંદ કરેલ PDF ફાઇલ વાંચી શકાઈ નહીં"
             return@launch
         }
-        stagedSourcesFlow.value = stagedSourcesFlow.value + descriptors
-        val maxPdfPages = stagedSourcesFlow.value.filter { it.isPdf }.maxOfOrNull { it.pageCount }
-        if (maxPdfPages != null && importConfigFlow.value.pageEnd > maxPdfPages) {
-            importConfigFlow.value = importConfigFlow.value.copy(pageEnd = maxPdfPages.coerceAtLeast(1))
-        }
-    }
-
-    fun addCameraCapture(file: File, displayName: String) = viewModelScope.launch {
-        val localPath = MediaStorageAndBitmapUtils.copyFileToLocalMedia(app, file, "cam") ?: return@launch
-        val descriptor = ImportSourceDescriptor(
-            id = UUID.randomUUID().toString().take(8),
-            uriString = Uri.fromFile(File(localPath)).toString(),
-            displayName = displayName,
-            isPdf = false,
-            pageCount = 1,
-            localMediaPath = localPath
+        val merged = (offlineSlice.value.pdfSources + items).distinctBy { it.uriString }
+        val maxPages = merged.maxOfOrNull { it.pageCount } ?: 20
+        offlineSlice.value = offlineSlice.value.copy(
+            pdfSources = merged,
+            pdfEndPage = if (offlineSlice.value.pdfEndPage > maxPages) maxPages else offlineSlice.value.pdfEndPage
         )
-        stagedSourcesFlow.value = stagedSourcesFlow.value + descriptor
     }
 
-    fun removeStagedSource(id: String) {
-        stagedSourcesFlow.value = stagedSourcesFlow.value.filterNot { it.id == id }
+    fun removePdfSource(id: String) {
+        offlineSlice.value = offlineSlice.value.copy(
+            pdfSources = offlineSlice.value.pdfSources.filterNot { it.id == id }
+        )
     }
 
-    fun updateImportConfig(
-        mode: ExtractionMode,
-        inputLang: InputLanguage,
-        outputLang: OutputLanguage,
-        fullPdf: Boolean,
-        pageStart: Int,
-        pageEnd: Int
-    ) {
-        importConfigFlow.value = PyqImportConfig(mode, inputLang, outputLang, fullPdf, pageStart, pageEnd)
+    fun updatePdfConfig(fullMode: Boolean, startPage: Int, endPage: Int, examCategory: String) {
+        offlineSlice.value = offlineSlice.value.copy(
+            pdfFullMode = fullMode,
+            pdfStartPage = startPage.coerceAtLeast(1),
+            pdfEndPage = endPage.coerceAtLeast(startPage.coerceAtLeast(1)),
+            pdfExamCategory = examCategory
+        )
     }
 
-    fun startUnifiedPyqImport() {
-        val sources = stagedSourcesFlow.value
-        if (sources.isEmpty()) return
-        val cfg = importConfigFlow.value
-        unifiedDraftsFlow.value = emptyList()
-        lastReportState.value = null
-        launchPageWorker(sources, cfg, startFromIndex = 0, existingJobId = 0L, initialDrafts = emptyList())
-    }
-
-    fun pauseUnifiedImport() {
-        pauseRequested = true
-        statusMsg.value = "ચાલુ પૃષ્ઠ પૂર્ણ થયા પછી પ્રક્રિયા થોભાવવામાં આવશે..."
-    }
-
-    fun resumeUnifiedImport() {
-        val jobEntity = recoverableJobFlow.value
-        if (jobEntity != null && !unifiedProgressFlow.value.isPaused) {
-            val sources = runCatching {
-                jsonCodec.decodeFromString<List<ImportSourceDescriptor>>(jobEntity.sourceDescriptorsJson)
-            }.getOrDefault(emptyList())
-            if (sources.isEmpty()) {
-                discardRecoverableJob()
-                return
-            }
-            val restoredDrafts = runCatching {
-                jsonCodec.decodeFromString<List<UnifiedPyqDraft>>(jobEntity.stagedPreviewJson)
-            }.getOrDefault(emptyList())
-            val cfg = PyqImportConfig(
-                mode = runCatching { ExtractionMode.valueOf(jobEntity.extractionMode) }.getOrDefault(ExtractionMode.AUTO),
-                inputLang = InputLanguage.entries.find { it.code == jobEntity.inputLanguage } ?: InputLanguage.AUTO_DETECT,
-                outputLang = OutputLanguage.entries.find { it.code == jobEntity.outputLanguage } ?: OutputLanguage.ORIGINAL,
-                fullPdf = jobEntity.pageRangeEnd == 0,
-                pageStart = jobEntity.pageRangeStart,
-                pageEnd = if (jobEntity.pageRangeEnd > 0) jobEntity.pageRangeEnd else 10
-            )
-            stagedSourcesFlow.value = sources
-            importConfigFlow.value = cfg
-            unifiedDraftsFlow.value = restoredDrafts
-            launchPageWorker(
-                sources = sources,
-                cfg = cfg,
-                startFromIndex = jobEntity.completedPages,
-                existingJobId = jobEntity.id,
-                initialDrafts = restoredDrafts
-            )
-        } else {
-            // Resume from in-memory pause state
-            val prog = unifiedProgressFlow.value
-            val sources = stagedSourcesFlow.value
-            val cfg = importConfigFlow.value
-            if (sources.isNotEmpty()) {
-                launchPageWorker(
-                    sources = sources,
-                    cfg = cfg,
-                    startFromIndex = prog.completedPages,
-                    existingJobId = prog.jobId,
-                    initialDrafts = unifiedDraftsFlow.value
-                )
-            }
+    fun extractSelectedPdfsOffline() {
+        val slice = offlineSlice.value
+        if (slice.pdfSources.isEmpty()) {
+            statusMsg.value = "કૃપા કરીને ઓછામાં ઓછી એક PDF ફાઇલ પસંદ કરો."
+            return
         }
-    }
-
-    fun cancelUnifiedImport() {
-        pauseRequested = false
-        activeImportJob?.cancel()
-        activeImportJob = null
-        viewModelScope.launch {
-            recoverableJobFlow.value?.let { repository.deleteImportJob(it) }
-            recoverableJobFlow.value = null
-        }
-        unifiedProgressFlow.value = ImportProgressState(isCancelled = true, statusMessage = "ઇમ્પોર્ટ રદ કર્યું")
-    }
-
-    fun discardRecoverableJob() = viewModelScope.launch {
-        recoverableJobFlow.value?.let { repository.deleteImportJob(it) }
-        recoverableJobFlow.value = null
-    }
-
-    private fun launchPageWorker(
-        sources: List<ImportSourceDescriptor>,
-        cfg: PyqImportConfig,
-        startFromIndex: Int,
-        existingJobId: Long,
-        initialDrafts: List<UnifiedPyqDraft>
-    ) {
-        activeImportJob?.cancel()
-        pauseRequested = false
-
-        val pageTasks = mutableListOf<Pair<ImportSourceDescriptor, Int>>()
-        sources.forEach { src ->
-            if (src.isPdf) {
-                val start = if (cfg.fullPdf) 1 else cfg.pageStart.coerceIn(1, src.pageCount)
-                val end = if (cfg.fullPdf) src.pageCount else cfg.pageEnd.coerceIn(start, src.pageCount)
-                for (p in start..end) pageTasks.add(src to p)
-            } else {
-                pageTasks.add(src to 1)
-            }
-        }
-
-        if (pageTasks.isEmpty()) return
-
-        activeImportJob = viewModelScope.launch {
-            val summaryName = sources.joinToString(", ") { it.displayName }.take(120)
-            var dbJobId = existingJobId
-            if (dbJobId == 0L) {
-                dbJobId = repository.upsertImportJob(
-                    ImportJobEntity(
-                        importTarget = "PYQ",
-                        extractionMode = cfg.mode.name,
-                        inputLanguage = cfg.inputLang.code,
-                        outputLanguage = cfg.outputLang.code,
-                        sourceSummary = summaryName,
-                        sourceDescriptorsJson = jsonCodec.encodeToString(sources),
-                        pageRangeStart = cfg.pageStart,
-                        pageRangeEnd = if (cfg.fullPdf) 0 else cfg.pageEnd,
-                        totalPages = pageTasks.size,
-                        completedPages = startFromIndex,
-                        status = "RUNNING",
-                        stagedPreviewJson = jsonCodec.encodeToString(initialDrafts)
-                    )
-                )
-            }
-
-            val accumulated = initialDrafts.toMutableList()
-            val failedPages = mutableListOf<String>()
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            lastReportState.value = null
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
-            val existingHashes = uiState.value.questions.map { it.contentHash }.toSet()
+            val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
 
-            for (idx in startFromIndex until pageTasks.size) {
-                if (pauseRequested) {
-                    val pausedEntity = ImportJobEntity(
-                        id = dbJobId,
-                        importTarget = "PYQ",
-                        extractionMode = cfg.mode.name,
-                        inputLanguage = cfg.inputLang.code,
-                        outputLanguage = cfg.outputLang.code,
-                        sourceSummary = summaryName,
-                        sourceDescriptorsJson = jsonCodec.encodeToString(sources),
-                        pageRangeStart = cfg.pageStart,
-                        pageRangeEnd = if (cfg.fullPdf) 0 else cfg.pageEnd,
-                        totalPages = pageTasks.size,
-                        completedPages = idx,
-                        status = "PAUSED",
-                        stagedPreviewJson = jsonCodec.encodeToString(accumulated.toList())
-                    )
-                    repository.upsertImportJob(pausedEntity)
-                    recoverableJobFlow.value = pausedEntity
-                    unifiedProgressFlow.value = ImportProgressState(
-                        jobId = dbJobId,
-                        isRunning = false,
-                        isPaused = true,
-                        totalPages = pageTasks.size,
-                        completedPages = idx,
-                        canResume = true,
-                        failedPages = failedPages.toList(),
-                        statusMessage = "પૃષ્ઠ $idx/${pageTasks.size} પર થોભાવેલ"
-                    )
-                    return@launch
-                }
+            val allDrafts = mutableListOf<OfflinePyqDraft>()
+            val allScannedPages = mutableListOf<Int>()
+            val allGarbledPages = mutableListOf<Int>()
+            var totalPagesChecked = 0
+            val messages = mutableListOf<String>()
 
-                val (src, pageNum) = pageTasks[idx]
-                unifiedProgressFlow.value = ImportProgressState(
-                    jobId = dbJobId,
+            offlineSlice.value = offlineSlice.value.copy(
+                batchProgress = BatchImportProgress(
                     isRunning = true,
-                    totalPages = pageTasks.size,
-                    completedPages = idx,
-                    currentFileName = src.displayName,
-                    currentPageNumber = pageNum,
-                    failedPages = failedPages.toList(),
-                    statusMessage = "વિશ્લેષણ ચાલુ છે..."
+                    processed = 0,
+                    total = slice.pdfSources.sumOf { it.pageCount },
+                    phaseLabel = "PDF ટેક્સ્ટ નિષ્કર્ષણ ચાલુ છે (100% Offline)..."
                 )
+            )
 
-                try {
-                    val pageDrafts = unifiedEngine.processSingleSourcePageForPyq(
-                        descriptor = src,
-                        pageNumber = pageNum,
-                        mode = cfg.mode,
-                        inputLang = cfg.inputLang,
-                        outputLang = cfg.outputLang,
+            try {
+                for (pdfItem in slice.pdfSources) {
+                    val uri = Uri.parse(pdfItem.uriString)
+                    val sPage = if (slice.pdfFullMode) 1 else slice.pdfStartPage
+                    val ePage = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
+                    val outcome = pdfExtractor.extractFromPdfUri(
+                        uri = uri,
+                        startPage = sPage,
+                        endPage = ePage,
+                        examCategory = slice.pdfExamCategory,
                         subjects = subjects,
                         microthemes = microthemes,
-                        existingHashes = existingHashes
+                        existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
+                        onProgress = { cur, tot ->
+                            offlineSlice.value = offlineSlice.value.copy(
+                                batchProgress = BatchImportProgress(
+                                    isRunning = true,
+                                    processed = cur,
+                                    total = tot,
+                                    phaseLabel = "${pdfItem.displayName}: પૃષ્ઠ $cur/$tot"
+                                )
+                            )
+                        }
                     )
-                    accumulated.addAll(pageDrafts)
-                    unifiedDraftsFlow.value = accumulated.toList()
-
-                    val checkpoint = ImportJobEntity(
-                        id = dbJobId,
-                        importTarget = "PYQ",
-                        extractionMode = cfg.mode.name,
-                        inputLanguage = cfg.inputLang.code,
-                        outputLanguage = cfg.outputLang.code,
-                        sourceSummary = summaryName,
-                        sourceDescriptorsJson = jsonCodec.encodeToString(sources),
-                        pageRangeStart = cfg.pageStart,
-                        pageRangeEnd = if (cfg.fullPdf) 0 else cfg.pageEnd,
-                        totalPages = pageTasks.size,
-                        completedPages = idx + 1,
-                        status = "RUNNING",
-                        stagedPreviewJson = jsonCodec.encodeToString(accumulated.toList())
-                    )
-                    repository.upsertImportJob(checkpoint)
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    failedPages.add("${src.displayName} p.$pageNum")
-                    unifiedProgressFlow.value = unifiedProgressFlow.value.copy(
-                        errorMessage = "${src.displayName} p.$pageNum: ${e.message}",
-                        failedPages = failedPages.toList()
-                    )
+                    totalPagesChecked += outcome.totalPagesChecked
+                    allDrafts.addAll(outcome.drafts)
+                    allScannedPages.addAll(outcome.scannedOrEmptyPages)
+                    allGarbledPages.addAll(outcome.garbledEncodingPages)
+                    if (outcome.statusMessage.isNotBlank()) messages.add(outcome.statusMessage)
                 }
-            }
 
-            val completedEntity = ImportJobEntity(
-                id = dbJobId,
-                importTarget = "PYQ",
-                extractionMode = cfg.mode.name,
-                inputLanguage = cfg.inputLang.code,
-                outputLanguage = cfg.outputLang.code,
-                sourceSummary = summaryName,
-                sourceDescriptorsJson = jsonCodec.encodeToString(sources),
-                pageRangeStart = cfg.pageStart,
-                pageRangeEnd = if (cfg.fullPdf) 0 else cfg.pageEnd,
-                totalPages = pageTasks.size,
-                completedPages = pageTasks.size,
-                status = "COMPLETED",
-                stagedPreviewJson = jsonCodec.encodeToString(accumulated.toList())
-            )
-            repository.upsertImportJob(completedEntity)
-            recoverableJobFlow.value = null
+                val combinedOutcome = PdfExtractionOutcome(
+                    sourceName = slice.pdfSources.joinToString(", ") { it.displayName },
+                    totalPagesChecked = totalPagesChecked,
+                    drafts = allDrafts,
+                    scannedOrEmptyPages = allScannedPages.distinct(),
+                    garbledEncodingPages = allGarbledPages.distinct(),
+                    statusMessage = messages.joinToString(" | ")
+                )
 
-            val dupCount = accumulated.count { it.isDuplicate }
-            unifiedProgressFlow.value = ImportProgressState(
-                jobId = dbJobId,
-                isRunning = false,
-                totalPages = pageTasks.size,
-                completedPages = pageTasks.size,
-                failedPages = failedPages.toList(),
-                duplicateCount = dupCount,
-                statusMessage = "${accumulated.size} પ્રશ્નો પૂર્વાવલોકન માટે તૈયાર ($dupCount ડુપ્લિકેટ)"
-            )
-            statusMsg.value = "${accumulated.size} પ્રશ્નો પૂર્વાવલોકન માટે તૈયાર છે — ચકાસીને મંજૂર કરો."
-        }
-    }
+                persistOfflineCheckpoint(
+                    mode = "PDF_TEXT",
+                    summary = combinedOutcome.sourceName.take(120),
+                    drafts = allDrafts
+                )
 
-    fun updateUnifiedDraft(updated: UnifiedPyqDraft) {
-        unifiedDraftsFlow.value = unifiedDraftsFlow.value.map {
-            if (it.tempId == updated.tempId) updated else it
-        }
-    }
-
-    fun removeUnifiedDraft(tempId: String) {
-        unifiedDraftsFlow.value = unifiedDraftsFlow.value.filterNot { it.tempId == tempId }
-    }
-
-    fun recheckDraftWithMode(tempId: String, mode: ExtractionMode) = viewModelScope.launch {
-        val draft = unifiedDraftsFlow.value.find { it.tempId == tempId } ?: return@launch
-        if (draft.previewImagePath.isBlank()) {
-            statusMsg.value = "પુનઃચકાસણી માટે મૂળ પૃષ્ઠ છબી ઉપલબ્ધ નથી."
-            return@launch
-        }
-        statusMsg.value = "ફરીથી ${mode.labelGu} દ્વારા ચકાસાઈ રહ્યું છે..."
-        val subjects = uiState.value.subjects
-        val microthemes = uiState.value.microthemes
-        val inputLang = InputLanguage.entries.find { it.code == draft.originalLanguage } ?: InputLanguage.AUTO_DETECT
-        val outputLang = OutputLanguage.entries.find { it.code == draft.outputLanguage } ?: OutputLanguage.ORIGINAL
-
-        runCatching {
-            withContext(Dispatchers.IO) {
-                if (mode == ExtractionMode.WITHOUT_OCR) {
-                    val bmp = MediaStorageAndBitmapUtils.loadBitmapForAi(draft.previewImagePath)
-                        ?: error("ઇમેજ લોડ થઈ શકી નહીં")
-                    try {
-                        geminiService.extractPyqsFromPageImage(
-                            bitmap = bmp,
-                            pageNumber = draft.sourcePageNumber,
-                            sourceName = draft.sourcePdfName,
-                            mode = ExtractionMode.WITHOUT_OCR,
-                            inputLang = inputLang,
-                            outputLang = outputLang,
-                            subjects = subjects,
-                            microthemes = microthemes,
-                            previewImagePath = draft.previewImagePath
-                        )
-                    } finally {
-                        bmp.recycle()
-                    }
+                offlineSlice.value = offlineSlice.value.copy(
+                    pdfOutcome = combinedOutcome,
+                    offlineDrafts = allDrafts,
+                    batchProgress = BatchImportProgress(),
+                    activeImportTab = if (allDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.PDF_UPLOAD
+                )
+                statusMsg.value = if (allDrafts.isNotEmpty()) {
+                    "${allDrafts.size} પ્રશ્નો PDF માંથી મળ્યા — Preview & Save માં ચકાસો."
                 } else {
-                    val ocrText = unifiedEngine.runMlKitOcrOnImagePath(draft.previewImagePath)
-                    if (ocrText.isBlank()) {
-                        emptyList()
-                    } else {
-                        val localFallback = UnifiedImportEngine.parsePyqsLocallyFromText(
-                            rawText = ocrText,
-                            pageNumber = draft.sourcePageNumber,
-                            sourceName = draft.sourcePdfName,
-                            mode = ExtractionMode.OCR,
-                            outputLang = outputLang,
-                            subjects = subjects,
-                            microthemes = microthemes,
-                            previewImagePath = draft.previewImagePath
-                        )
-                        runCatching {
-                            geminiService.extractPyqsFromOcrText(
-                                rawSourceText = ocrText,
-                                pageNumber = draft.sourcePageNumber,
-                                sourceName = draft.sourcePdfName,
-                                mode = ExtractionMode.OCR,
-                                inputLang = inputLang,
-                                outputLang = outputLang,
-                                subjects = subjects,
-                                microthemes = microthemes,
-                                previewImagePath = draft.previewImagePath
-                            ).ifEmpty { localFallback }
-                        }.getOrElse { localFallback }
-                    }
+                    combinedOutcome.statusMessage.ifBlank { "PDF માંથી પસંદ કરી શકાય તેવો ટેક્સ્ટ મળ્યો નથી." }
                 }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                statusMsg.value = "PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
             }
-        }.onSuccess { refreshed ->
-            if (refreshed.isNotEmpty()) {
-                val matched = refreshed.find {
-                    draft.questionNumber.isNotBlank() && it.questionNumber == draft.questionNumber
-                } ?: refreshed.first()
-                val best = matched.copy(
-                    tempId = draft.tempId,
-                    attachedImagePaths = draft.attachedImagePaths.ifEmpty { matched.attachedImagePaths }
-                )
-                updateUnifiedDraft(best)
-                statusMsg.value = "પૃષ્ઠ #${draft.sourcePageNumber} પુનઃચકાસાઈ ગયું!"
-            } else {
-                statusMsg.value = "પુનઃચકાસણીમાં નવો પ્રશ્ન મળ્યો નહીં."
-            }
-        }.onFailure { err ->
-            statusMsg.value = "પુનઃચકાસણી નિષ્ફળ: ${err.message}"
         }
     }
 
-    fun changeDraftLanguage(tempId: String, targetLang: OutputLanguage) = viewModelScope.launch {
-        val draft = unifiedDraftsFlow.value.find { it.tempId == tempId } ?: return@launch
-        if (targetLang == OutputLanguage.ORIGINAL) {
-            updateUnifiedDraft(
-                draft.copy(
-                    outputLanguage = OutputLanguage.ORIGINAL.code,
-                    questionText = draft.originalText.ifBlank { draft.questionText }
-                )
+    // --- Mode 2: Normal Bulk Text Paste ---
+    fun updateBulkInputs(
+        text: String,
+        cleanEnabled: Boolean,
+        examCategory: String,
+        defaultYear: String,
+        sourceLabel: String
+    ) {
+        offlineSlice.value = offlineSlice.value.copy(
+            bulkTextInput = text,
+            bulkCleanEnabled = cleanEnabled,
+            bulkExamCategory = examCategory,
+            bulkDefaultYear = defaultYear,
+            bulkSourceLabel = sourceLabel
+        )
+    }
+
+    fun cleanBulkTextInEditor() {
+        val raw = offlineSlice.value.bulkTextInput
+        if (raw.isBlank()) return
+        val cleaned = OfflineBulkTextCleaner.cleanBulkText(raw)
+        offlineSlice.value = offlineSlice.value.copy(bulkTextInput = cleaned)
+        statusMsg.value = "ટેક્સ્ટ સાફ કરવામાં આવ્યો (વધારાની જગ્યા, પૃષ્ઠ નંબર અને તૂટેલી લાઇનો સુધારી)."
+    }
+
+    fun parseBulkTextOffline() {
+        val slice = offlineSlice.value
+        if (slice.bulkTextInput.isBlank()) {
+            statusMsg.value = "કૃપા કરીને પ્રશ્નોનો ટેક્સ્ટ પેસ્ટ કરો."
+            return
+        }
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            lastReportState.value = null
+            val subjects = uiState.value.subjects
+            val microthemes = uiState.value.microthemes
+            val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
+
+            offlineSlice.value = offlineSlice.value.copy(
+                batchProgress = BatchImportProgress(isRunning = true, processed = 0, total = 1, phaseLabel = "બલ્ક ટેક્સ્ટ પાર્સિંગ ચાલુ છે...")
             )
-            return@launch
-        }
-        statusMsg.value = "${targetLang.label} માં ભાષાંતર થઈ રહ્યું છે..."
-        val srcText = draft.originalText.ifBlank {
-            "${draft.questionText}\n(A) ${draft.optionA}\n(B) ${draft.optionB}\n(C) ${draft.optionC}\n(D) ${draft.optionD}"
-        }
-        runCatching {
-            withContext(Dispatchers.IO) {
-                geminiService.extractPyqsFromOcrText(
-                    rawSourceText = srcText,
-                    pageNumber = draft.sourcePageNumber,
-                    sourceName = draft.sourcePdfName,
-                    mode = runCatching { ExtractionMode.valueOf(draft.extractionMode) }.getOrDefault(ExtractionMode.AUTO),
-                    inputLang = InputLanguage.entries.find { it.code == draft.originalLanguage } ?: InputLanguage.AUTO_DETECT,
-                    outputLang = targetLang,
-                    subjects = uiState.value.subjects,
-                    microthemes = uiState.value.microthemes,
-                    previewImagePath = draft.previewImagePath
-                )
-            }
-        }.onSuccess { list ->
-            val translated = list.firstOrNull()
-            if (translated != null) {
-                updateUnifiedDraft(
-                    draft.copy(
-                        questionText = translated.questionText,
-                        optionA = translated.optionA.ifBlank { draft.optionA },
-                        optionB = translated.optionB.ifBlank { draft.optionB },
-                        optionC = translated.optionC.ifBlank { draft.optionC },
-                        optionD = translated.optionD.ifBlank { draft.optionD },
-                        explanation = translated.explanation.ifBlank { draft.explanation },
-                        outputLanguage = targetLang.code,
-                        translatedText = translated.questionText
+            try {
+                val parsed = withContext(Dispatchers.Default) {
+                    OfflinePyqParsers.parseNormalBulkText(
+                        rawText = slice.bulkTextInput,
+                        applyTextCleaner = slice.bulkCleanEnabled,
+                        defaultExamCategory = slice.bulkExamCategory,
+                        defaultYear = slice.bulkDefaultYear.toIntOrNull() ?: 0,
+                        defaultSourceLabel = slice.bulkSourceLabel.ifBlank { "Bulk Text Paste" },
+                        subjects = subjects,
+                        microthemes = microthemes,
+                        existingQuestions = existing,
+                        importMode = "BULK_TEXT",
+                        onProgress = { cur, tot ->
+                            offlineSlice.value = offlineSlice.value.copy(
+                                batchProgress = BatchImportProgress(
+                                    isRunning = true,
+                                    processed = cur,
+                                    total = tot.coerceAtLeast(1),
+                                    phaseLabel = "પ્રશ્ન $cur / $tot પાર્સ થઈ રહ્યા છે..."
+                                )
+                            )
+                        }
                     )
+                }
+
+                persistOfflineCheckpoint(
+                    mode = "BULK_TEXT",
+                    summary = slice.bulkSourceLabel.ifBlank { "Bulk Text Paste" },
+                    drafts = parsed
                 )
+
+                offlineSlice.value = offlineSlice.value.copy(
+                    offlineDrafts = parsed,
+                    batchProgress = BatchImportProgress(),
+                    activeImportTab = if (parsed.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.BULK_TEXT
+                )
+                statusMsg.value = if (parsed.isNotEmpty()) {
+                    "${parsed.size} પ્રશ્નો બલ્ક ટેક્સ્ટમાંથી પાર્સ થયા."
+                } else {
+                    "પેસ્ટ કરેલા ટેક્સ્ટમાંથી કોઈ પ્રશ્ન માળખું મળ્યું નથી."
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                statusMsg.value = "બલ્ક ટેક્સ્ટ પાર્સિંગ નિષ્ફળ: ${e.message}"
             }
-        }.onFailure { err ->
-            statusMsg.value = "ભાષાંતર નિષ્ફળ: ${err.message}"
         }
     }
 
-    fun addAttachmentImagesToDraft(tempId: String, uris: List<Uri>) = viewModelScope.launch {
-        val draft = unifiedDraftsFlow.value.find { it.tempId == tempId } ?: return@launch
+    // --- Mode 3: Structured Bulk Text Import ---
+    fun updateStructuredInputs(text: String, examCategory: String, defaultSource: String) {
+        offlineSlice.value = offlineSlice.value.copy(
+            structuredTextInput = text,
+            structuredExamCategory = examCategory,
+            structuredDefaultSource = defaultSource
+        )
+    }
+
+    fun loadStructuredSample() {
+        val sample = """
+            YEAR: 2023
+            EXAM: UPSC
+            SUBJECT: Polity
+            TOPIC: Fundamental Rights
+            SOURCE: UPSC CSE Prelims 2023 Set A
+            PAGE: 4
+            QUESTION: Consider the following statements regarding Article 21 of the Constitution of India:
+            STATEMENTS:
+            1. Right to Privacy is protected as an intrinsic part of Right to Life and Personal Liberty.
+            2. It is available only to Indian citizens.
+            Which of the statements given above is/are correct?
+            OPTIONS:
+            A. 1 only
+            B. 2 only
+            C. Both 1 and 2
+            D. Neither 1 nor 2
+            ANSWER: A
+            EXPLANATION: In K.S. Puttaswamy v. Union of India (2017), the Supreme Court held that Right to Privacy is protected under Article 21. Article 21 applies to both citizens and non-citizens.
+            ADDITIONAL NOTES: Important landmark judgment for Prelims & Mains GS-II.
+            END QUESTION
+
+            YEAR: 2022
+            EXAM: GPSC
+            SUBJECT: Economics
+            TOPIC: Monetary Policy
+            SOURCE: GPSC Class 1-2 Prelims
+            QUESTION: નીચેનામાંથી કયું સાધન ભારતીય રિઝર્વ બેંક (RBI) દ્વારા ફુગાવાને નિયંત્રિત કરવા વપરાય છે?
+            OPTIONS:
+            A. રેપો રેટમાં વધારો
+            B. CRR માં વધારો
+            C. રિવર્સ રેપો રેટમાં ઘટાડો
+            D. માત્ર A અને B
+            E. ઉપરમાંથી એક પણ નહીં
+            ANSWER:
+            NOTES: જવાબ ખાલી રાખેલ છે જેથી Missing Answer બેજ અને Preview Edit ચકાસી શકાય.
+            END QUESTION
+        """.trimIndent()
+        offlineSlice.value = offlineSlice.value.copy(structuredTextInput = sample)
+    }
+
+    fun parseStructuredBulkOffline() {
+        val slice = offlineSlice.value
+        if (slice.structuredTextInput.isBlank()) {
+            statusMsg.value = "કૃપા કરીને Structured Bulk Text દાખલ કરો."
+            return
+        }
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            lastReportState.value = null
+            val subjects = uiState.value.subjects
+            val microthemes = uiState.value.microthemes
+            val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
+
+            offlineSlice.value = offlineSlice.value.copy(
+                batchProgress = BatchImportProgress(isRunning = true, processed = 0, total = 1, phaseLabel = "સ્ટ્રક્ચર્ડ બેચ પાર્સિંગ ચાલુ છે...")
+            )
+            try {
+                val parsed = withContext(Dispatchers.Default) {
+                    OfflinePyqParsers.parseStructuredBulkText(
+                        rawText = slice.structuredTextInput,
+                        defaultExamCategory = slice.structuredExamCategory,
+                        defaultSourceLabel = slice.structuredDefaultSource.ifBlank { "Structured Bulk Import" },
+                        subjects = subjects,
+                        microthemes = microthemes,
+                        existingQuestions = existing,
+                        onProgress = { cur, tot ->
+                            offlineSlice.value = offlineSlice.value.copy(
+                                batchProgress = BatchImportProgress(
+                                    isRunning = true,
+                                    processed = cur,
+                                    total = tot.coerceAtLeast(1),
+                                    phaseLabel = "બેચ પ્રગતિ: $cur / $tot પ્રશ્નો"
+                                )
+                            )
+                        }
+                    )
+                }
+
+                persistOfflineCheckpoint(
+                    mode = "STRUCTURED_TEXT",
+                    summary = slice.structuredDefaultSource.ifBlank { "Structured Bulk Import" },
+                    drafts = parsed
+                )
+
+                offlineSlice.value = offlineSlice.value.copy(
+                    offlineDrafts = parsed,
+                    batchProgress = BatchImportProgress(),
+                    activeImportTab = if (parsed.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.STRUCTURED_TEXT
+                )
+                statusMsg.value = if (parsed.isNotEmpty()) {
+                    "${parsed.size} પ્રશ્નો Structured Bulk માંથી સફળતાપૂર્વક પાર્સ થયા."
+                } else {
+                    "માન્ય QUESTION: / END QUESTION બ્લોક મળ્યો નથી."
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                statusMsg.value = "સ્ટ્રક્ચર્ડ પાર્સિંગ નિષ્ફળ: ${e.message}"
+            }
+        }
+    }
+
+    // --- Mode 4: Preview, Filter, Duplicate Handling, Edit & Save ---
+    fun updateOfflineDraft(updated: OfflinePyqDraft) {
+        val currentList = offlineSlice.value.offlineDrafts
+        val old = currentList.find { it.tempId == updated.tempId }
+        val existingQuestions = uiState.value.questions
+        val others = currentList.filter { it.tempId != updated.tempId }
+
+        val recomputed = if (old == null ||
+            old.questionText != updated.questionText ||
+            old.optionA != updated.optionA ||
+            old.optionB != updated.optionB
+        ) {
+            val dup = OfflineSubjectMapper.findDuplicateMatch(updated, existingQuestions, others)
+            if (dup != null) {
+                updated.copy(
+                    isDuplicate = true,
+                    duplicateMatchQuestionId = dup.first,
+                    duplicateMatchPreview = dup.second
+                )
+            } else {
+                updated.copy(
+                    isDuplicate = false,
+                    duplicateMatchQuestionId = null,
+                    duplicateMatchPreview = ""
+                )
+            }
+        } else {
+            updated
+        }
+
+        val finalized = OfflinePyqParsers.finalizeDraftStatus(recomputed)
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = currentList.map { if (it.tempId == finalized.tempId) finalized else it }
+        )
+    }
+
+    fun removeOfflineDraft(tempId: String) {
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = offlineSlice.value.offlineDrafts.filterNot { it.tempId == tempId }
+        )
+    }
+
+    fun setAllOfflineSelected(selected: Boolean) {
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = offlineSlice.value.offlineDrafts.map { d ->
+                val allowSelect = when {
+                    !selected -> false
+                    d.status == DraftStatus.INCOMPLETE_QUESTION -> false
+                    d.isDuplicate && d.duplicateResolution == DuplicateResolution.SKIP -> false
+                    else -> true
+                }
+                d.copy(selected = allowSelect)
+            }
+        )
+    }
+
+    fun setDuplicateResolution(tempId: String, resolution: DuplicateResolution) {
+        val target = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return
+        val updated = OfflinePyqParsers.finalizeDraftStatus(
+            target.copy(
+                duplicateResolution = resolution,
+                selected = resolution != DuplicateResolution.SKIP,
+                reviewedByUser = resolution == DuplicateResolution.REVIEW || target.reviewedByUser
+            )
+        )
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = offlineSlice.value.offlineDrafts.map { if (it.tempId == tempId) updated else it }
+        )
+    }
+
+    fun addAttachmentImagesToOfflineDraft(tempId: String, uris: List<Uri>) = viewModelScope.launch {
+        val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launch
         val savedPaths = uris.mapNotNull { MediaStorageAndBitmapUtils.copyImageUriToLocalFile(app, it, "pyq_att") }
         if (savedPaths.isNotEmpty()) {
-            updateUnifiedDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPaths))
+            updateOfflineDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPaths))
         }
     }
 
-    fun addCameraImageToDraft(tempId: String, file: File) = viewModelScope.launch {
-        val draft = unifiedDraftsFlow.value.find { it.tempId == tempId } ?: return@launch
+    fun addCameraImageToOfflineDraft(tempId: String, file: File) = viewModelScope.launch {
+        val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launch
         val savedPath = MediaStorageAndBitmapUtils.copyFileToLocalMedia(app, file, "pyq_cam") ?: return@launch
-        updateUnifiedDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPath))
+        updateOfflineDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPath))
     }
 
-    fun approveAndSaveUnifiedPyqs(selectedOnly: Boolean = true) = viewModelScope.launch {
-        val drafts = unifiedDraftsFlow.value
-        val toImport = if (selectedOnly) drafts.filter { it.selected && it.questionText.isNotBlank() } else drafts.filter { it.questionText.isNotBlank() }
-        if (toImport.isEmpty()) {
-            statusMsg.value = "સેવ કરવા માટે ઓછામાં ઓછો એક પ્રશ્ન પસંદ કરો."
+    fun saveSelectedOfflineDrafts() = viewModelScope.launch {
+        val allDrafts = offlineSlice.value.offlineDrafts
+        val selectedDrafts = allDrafts.filter { it.selected }
+        if (selectedDrafts.isEmpty()) {
+            statusMsg.value = "સેવ કરવા માટે ઓછામાં ઓછો એક માન્ય પ્રશ્ન પસંદ કરો."
             return@launch
         }
-        val mapped = toImport.map { d ->
-            val effectiveCorrect = d.officialAnswerOption.ifBlank { "" }
-            val status = when {
-                d.needsReview || d.verificationStatus == "NEEDS_REVIEW" -> "NEEDS_REVIEW"
-                effectiveCorrect.isBlank() -> "NOT_VERIFIED"
+        val incompleteSelected = selectedDrafts.count { it.status == DraftStatus.INCOMPLETE_QUESTION }
+        if (incompleteSelected > 0) {
+            statusMsg.value = "$incompleteSelected અધૂરા (Incomplete) પ્રશ્નો સેવ થઈ શકતા નથી — કૃપા કરીને Edit કરીને પૂર્ણ કરો અથવા પસંદગી દૂર કરો."
+            return@launch
+        }
+
+        val skippedDups = selectedDrafts.count { it.isDuplicate && it.duplicateResolution == DuplicateResolution.SKIP }
+        val toSave = selectedDrafts.filterNot { it.isDuplicate && it.duplicateResolution == DuplicateResolution.SKIP }
+        if (toSave.isEmpty()) {
+            statusMsg.value = "પસંદ કરેલા પ્રશ્નો ડુપ્લિકેટ હોવાથી અવગણ્યા (Save Separate પસંદ કરી શકો છો)."
+            return@launch
+        }
+
+        val items = toSave.map { d ->
+            val verification = when {
+                d.status == DraftStatus.NEEDS_REVIEW || d.status == DraftStatus.MISSING_OPTIONS -> "NEEDS_REVIEW"
+                d.correctOption.isBlank() -> "NOT_VERIFIED"
                 else -> "VERIFIED"
             }
             val entity = PyqQuestionEntity(
@@ -643,59 +634,128 @@ class PyqAndPracticeViewModel(
                 optionB = d.optionB.trim(),
                 optionC = d.optionC.trim(),
                 optionD = d.optionD.trim(),
-                correctOption = effectiveCorrect,
+                correctOption = d.correctOption.trim(),
                 explanation = d.explanation.trim(),
                 examYear = d.examYear,
                 subjectId = d.subjectId,
-                sourcePdfName = d.sourcePdfName,
-                sourcePageNumber = d.sourcePageNumber,
-                verificationStatus = status,
-                needsReview = status != "VERIFIED",
-                contentHash = repository.computeQuestionHash(d.questionText, d.optionA, d.optionB),
-                examName = d.examName,
+                sourcePdfName = d.sourceLabel.ifBlank { d.importMode },
+                sourcePageNumber = d.pageNumber,
+                verificationStatus = verification,
+                needsReview = verification != "VERIFIED",
+                contentHash = OfflineSubjectMapper.computeNormalizedHash(d.questionText, d.optionA, d.optionB),
+                examName = d.examName.ifBlank { d.examCategory },
                 paper = d.paper,
                 topicName = d.topicName,
                 questionType = d.questionType,
-                originalLanguage = d.originalLanguage,
-                originalText = d.originalText.ifBlank { d.questionText },
-                translatedText = d.translatedText,
-                aiSuggestedOption = d.aiSuggestedOption,
-                officialKeyReference = if (d.officialAnswerOption.isNotBlank()) "Verified in source (${d.sourcePdfName})" else "",
-                sourceBook = d.sourceBook,
-                sourceChapter = d.sourceChapter,
-                imagePathsJson = jsonCodec.encodeToString(d.attachedImagePaths)
+                originalLanguage = d.detectedLanguage,
+                originalText = d.questionText.trim(),
+                officialKeyReference = if (d.correctOption.isNotBlank() && d.sourceLabel.isNotBlank()) "Source: ${d.sourceLabel}" else "",
+                sourceBook = d.sourceLabel,
+                imagePathsJson = jsonCodec.encodeToString(d.attachedImagePaths),
+                examCategory = d.examCategory,
+                statementsJson = jsonCodec.encodeToString(d.statements),
+                extraOptionsJson = jsonCodec.encodeToString(d.extraOptions),
+                additionalNotes = d.additionalNotes.trim()
             )
-            entity to d.suggestedMicrothemeIds
+            val forceSeparate = d.isDuplicate && d.duplicateResolution == DuplicateResolution.SAVE_SEPARATE
+            Triple(entity, d.suggestedMicrothemeIds, forceSeparate)
         }
 
-        val sourceName = stagedSourcesFlow.value.joinToString(", ") { it.displayName }.ifBlank {
-            toImport.first().sourcePdfName
-        }
-        val report = repository.importValidatedPyqs(
-            questionsWithMicrothemes = mapped,
-            sourcePdfName = sourceName,
-            totalDetected = drafts.size,
-            requiringReview = drafts.count { it.needsReview },
-            failedPagesCsv = unifiedProgressFlow.value.failedPages.joinToString(", "),
-            extractionMode = importConfigFlow.value.mode.name
+        val sourceSummary = toSave.map { it.sourceLabel }.filter { it.isNotBlank() }.distinct().joinToString(", ").take(120)
+        val extractionMode = toSave.firstOrNull()?.importMode ?: "BULK_TEXT"
+
+        val report = repository.importOfflinePyqsBatch(
+            items = items,
+            sourceSummary = sourceSummary.ifBlank { "Offline PYQ Import" },
+            totalDetected = allDrafts.size,
+            requiringReview = allDrafts.count { it.status != DraftStatus.SUCCESSFULLY_PARSED },
+            skippedDuplicatesCount = skippedDups,
+            failedPagesCsv = offlineSlice.value.pdfOutcome?.scannedOrEmptyPages?.joinToString(",") ?: "",
+            extractionMode = extractionMode
         )
 
-        repository.getLatestRecoverableImportJob("PYQ")?.let { repository.deleteImportJob(it) }
-        recoverableJobFlow.value = null
+        repository.getLatestRecoverableImportJob("PYQ_OFFLINE")?.let { repository.deleteImportJob(it) }
         lastReportState.value = report
-        unifiedDraftsFlow.value = emptyList()
-        stagedSourcesFlow.value = emptyList()
-        unifiedProgressFlow.value = ImportProgressState()
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = emptyList(),
+            pdfSources = emptyList(),
+            pdfOutcome = null,
+            previewStatusFilter = null,
+            recoverableOfflineJob = null,
+            batchProgress = BatchImportProgress()
+        )
         statusMsg.value = "${report.importedCount} પ્રશ્નો PYQ બેંકમાં સફળતાપૂર્વક સેવ થયા!"
     }
 
-    fun discardUnifiedDrafts() {
-        unifiedDraftsFlow.value = emptyList()
-        unifiedProgressFlow.value = ImportProgressState()
+    fun discardOfflineDrafts() {
+        viewModelScope.launch {
+            repository.getLatestRecoverableImportJob("PYQ_OFFLINE")?.let { repository.deleteImportJob(it) }
+        }
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = emptyList(),
+            pdfOutcome = null,
+            previewStatusFilter = null,
+            recoverableOfflineJob = null,
+            batchProgress = BatchImportProgress()
+        )
     }
 
+    fun resumeRecoverableOfflineJob() {
+        val job = offlineSlice.value.recoverableOfflineJob ?: return
+        val restored = runCatching {
+            jsonCodec.decodeFromString<List<OfflinePyqDraft>>(job.stagedPreviewJson)
+        }.getOrDefault(emptyList())
+        if (restored.isEmpty()) {
+            discardRecoverableOfflineJob()
+            return
+        }
+        offlineSlice.value = offlineSlice.value.copy(
+            offlineDrafts = restored,
+            activeImportTab = OfflineImportTab.PREVIEW_EDIT,
+            recoverableOfflineJob = null
+        )
+        statusMsg.value = "${restored.size} અધૂરા ઇમ્પોર્ટ પ્રશ્નો પુનઃસ્થાપિત થયા."
+    }
+
+    fun discardRecoverableOfflineJob() = viewModelScope.launch {
+        offlineSlice.value.recoverableOfflineJob?.let { repository.deleteImportJob(it) }
+        offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = null)
+    }
+
+    private suspend fun persistOfflineCheckpoint(
+        mode: String,
+        summary: String,
+        drafts: List<OfflinePyqDraft>
+    ) {
+        if (drafts.isEmpty()) return
+        runCatching {
+            repository.getLatestRecoverableImportJob("PYQ_OFFLINE")?.let { repository.deleteImportJob(it) }
+            val job = ImportJobEntity(
+                importTarget = "PYQ_OFFLINE",
+                extractionMode = mode,
+                sourceSummary = summary,
+                totalPages = drafts.size,
+                completedPages = drafts.size,
+                status = "PAUSED",
+                stagedPreviewJson = jsonCodec.encodeToString(drafts)
+            )
+            repository.upsertImportJob(job)
+        }
+    }
+
+    private fun draftToStubEntity(d: OfflinePyqDraft): PyqQuestionEntity = PyqQuestionEntity(
+        id = 0L,
+        questionText = d.questionText,
+        optionA = d.optionA,
+        optionB = d.optionB,
+        optionC = d.optionC,
+        optionD = d.optionD,
+        examYear = d.examYear,
+        contentHash = OfflineSubjectMapper.computeNormalizedHash(d.questionText, d.optionA, d.optionB)
+    )
+
     // --- Legacy direct PDF importer preserved for compatibility ---
-    fun extractPdfForPreview(uri: Uri, startPage: Int, maxPages: Int, useOcrFallback: Boolean) = viewModelScope.launch {
+    fun extractPdfForPreview(uri: Uri, startPage: Int, maxPages: Int) = viewModelScope.launch {
         lastReportState.value = null
         importProgress.value = 0 to maxPages
         runCatching {
@@ -704,7 +764,6 @@ class PyqAndPracticeViewModel(
                 subjects = uiState.value.subjects,
                 startPage = startPage,
                 maxPages = maxPages,
-                preferOcrFallback = useOcrFallback,
                 onProgress = { cur, tot -> importProgress.value = cur to tot }
             )
         }.onSuccess { result ->

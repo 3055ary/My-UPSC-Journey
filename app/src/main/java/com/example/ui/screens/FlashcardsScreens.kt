@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -93,14 +92,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
-import com.example.data.importengine.FlashcardCardType
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
 import com.example.ui.components.ImageEditorAndPreviewDialog
-import com.example.ui.components.LavenderFeatureCard
 import com.example.ui.components.LeitnerBoxCanvas
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
@@ -108,6 +105,35 @@ import com.example.ui.viewmodel.FlashcardsUiState
 import org.json.JSONArray
 import java.io.File
 import java.util.Locale
+
+enum class FlashcardCardType(
+    val code: String,
+    val labelGu: String
+) {
+    QA("QA", "પ્રશ્ન-જવાબ"),
+    DEFINITION("DEFINITION", "વ્યાખ્યા"),
+    IMPORTANT_FACTS("IMPORTANT_FACTS", "મહત્વના તથ્યો"),
+    DATES_EVENTS("DATES_EVENTS", "તારીખ અને ઘટનાઓ"),
+    HISTORICAL_PERSONALITIES("HISTORICAL_PERSONALITIES", "ઐતિહાસિક વ્યક્તિત્વ"),
+    PLACES_LOCATIONS("PLACES_LOCATIONS", "સ્થળ અને લોકેશન"),
+    CONSTITUTIONAL_ARTICLES("CONSTITUTIONAL_ARTICLES", "બંધારણીય કલમો"),
+    ACTS_AMENDMENTS("ACTS_AMENDMENTS", "અધિનિયમો અને સુધારા"),
+    FEATURES("FEATURES", "લક્ષણો"),
+    DIFFERENCES("DIFFERENCES", "તફાવત અને તુલના"),
+    CAUSES_CONSEQUENCES("CAUSES_CONSEQUENCES", "કારણો અને પરિણામો"),
+    CHRONOLOGY("CHRONOLOGY", "કાળક્રમ"),
+    MATCH_FOLLOWING("MATCH_FOLLOWING", "જોડકાં જોડો"),
+    MAP_BASED("MAP_BASED", "નકશા આધારિત"),
+    DIAGRAM_BASED("DIAGRAM_BASED", "ડાયાગ્રામ આધારિત"),
+    ONE_LINE_REVISION("ONE_LINE_REVISION", "એક-લાઇન રિવિઝન"),
+    CONCEPT_BASED("CONCEPT_BASED", "કોન્સેપ્ટ આધારિત"),
+    TERMS_VOCABULARY("TERMS_VOCABULARY", "શબ્દાવલી");
+
+    companion object {
+        fun fromCode(code: String): FlashcardCardType =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: QA
+    }
+}
 
 private val deckColorPalette = listOf(
     "#7438D1", "#9255F5", "#10B981", "#F59E0B", "#EC4899", "#0EA5E9", "#EF4444", "#5F2E9E"
@@ -118,8 +144,6 @@ fun FlashcardsScreen(
     state: FlashcardsUiState,
     onBack: () -> Unit,
     onOpenDeckStudy: (Long) -> Unit,
-    onOpenSmartImport: () -> Unit = {},
-    onOpenAiGenerator: () -> Unit = {},
     onSaveDeck: (FlashcardDeckEntity) -> Unit,
     onDeleteDeck: (FlashcardDeckEntity) -> Unit,
     onSaveCard: (FlashcardEntity) -> Unit,
@@ -179,9 +203,6 @@ fun FlashcardsScreen(
                 subtitle = "${state.decks.size} ડેક • ${dueCards.size} બાકી (${overdueCards.size} ઓવરડ્યુ)",
                 onBack = onBack,
                 actions = {
-                    IconButton(onClick = onOpenSmartImport, modifier = Modifier.testTag("open_flashcards_import_btn")) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI સ્માર્ટ ઇમ્પોર્ટ", tint = ext.lavenderAccent)
-                    }
                     IconButton(onClick = { showImportDialog = true }) {
                         Icon(Icons.Default.FileDownload, contentDescription = "JSON ઇમ્પોર્ટ")
                     }
@@ -253,25 +274,6 @@ fun FlashcardsScreen(
             }
 
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LavenderFeatureCard(
-                        title = "AI Flashcard & MCQ Generator (ટેક્સ્ટ / PDF / ફોટા)",
-                        subtitle = "7 પ્રકારના ફ્લેશકાર્ડ્સ & MCQs બનાવો • Standard & Advanced ફ્રી",
-                        icon = Icons.Default.AutoAwesome,
-                        onClick = onOpenAiGenerator,
-                        modifier = Modifier.testTag("flashcards_ai_generator_card")
-                    )
-                    LavenderFeatureCard(
-                        title = "AI Smart Flash Cards Import (PDF / ફોટા)",
-                        subtitle = "18 પ્રકારનાં સ્માર્ટ કાર્ડ્સ • OCR & Direct AI Vision • ગુજરાતી/Hindi/English",
-                        icon = Icons.Default.Style,
-                        onClick = onOpenSmartImport,
-                        modifier = Modifier.testTag("flashcards_smart_import_card")
-                    )
-                }
-            }
-
-            item {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = {
@@ -326,7 +328,7 @@ fun FlashcardsScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Style,
                             title = "હજુ કોઈ ફ્લેશકાર્ડ ડેક નથી",
-                            subtitle = "વિષય અને માઇક્રોથીમ સાથે 3D લાઇટનર બોક્સ ડેક બનાવો અથવા PDF/ફોટામાંથી AI દ્વારા કાર્ડ્સ ઇમ્પોર્ટ કરો.",
+                            subtitle = "વિષય અને માઇક્રોથીમ સાથે 3D લાઇટનર બોક્સ ડેક બનાવો અને બલ્ક ટેક્સ્ટ અથવા JSON થી કાર્ડ્સ ઉમેરો.",
                             actionLabel = "+ નવો ડેક બનાવો",
                             onAction = { showCreateDeckDialog = true }
                         )
@@ -865,8 +867,7 @@ fun FlashcardStudyScreen(
                                     color = ext.gold
                                 )
                                 Text(
-                                    text = FlashcardCardType.fromCode(currentCard.cardType).labelGu +
-                                        if (!currentCard.isVerifiedBySource) " • AI (Unverified)" else "",
+                                    text = FlashcardCardType.fromCode(currentCard.cardType).labelGu,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.cyan
                                 )
@@ -933,14 +934,6 @@ fun FlashcardStudyScreen(
                                     text = "ઝડપી રિવિઝન: ${currentCard.shortRevisionText}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ext.lavenderAccent,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                            if (showingBack && currentCard.aiExplanation.isNotBlank()) {
-                                Text(
-                                    text = "AI સમજૂતી: ${currentCard.aiExplanation}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.gold,
                                     textAlign = TextAlign.Center
                                 )
                             }

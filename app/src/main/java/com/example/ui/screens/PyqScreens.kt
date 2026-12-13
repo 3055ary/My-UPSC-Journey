@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Delete
@@ -74,6 +73,17 @@ import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
 import org.json.JSONArray
 import java.io.File
+
+internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson: String): List<String> {
+    if (statementsJson.isBlank() || statementsJson == "[]") return emptyList()
+    return runCatching {
+        val arr = JSONArray(statementsJson)
+        (0 until arr.length()).mapNotNull { idx ->
+            val st = arr.optString(idx).trim()
+            if (st.isNotBlank() && !questionText.contains(st, ignoreCase = true)) st else null
+        }
+    }.getOrDefault(emptyList())
+}
 
 @Composable
 fun PyqHubScreen(
@@ -171,9 +181,9 @@ fun PyqHubScreen(
 
         item {
             LavenderFeatureCard(
-                title = "AI PYQ ઇમ્પોર્ટ (PDF / ફોટા / OCR / Vision)",
-                subtitle = "1/2-કોલમ PDF, Photos, Camera, ગુજરાતી/Hindi/English સાથે પ્રશ્નો કાઢી ચકાસીને સેવ કરો",
-                icon = Icons.Default.AutoAwesome,
+                title = "PYQ ઇમ્પોર્ટ સેન્ટર (100% Offline)",
+                subtitle = "PDF ટેક્સ્ટ, નોર્મલ બલ્ક ટેક્સ્ટ અને સ્ટ્રક્ચર્ડ બેચ દ્વારા UPSC/GPSC પ્રશ્નો ઉમેરો",
+                icon = Icons.Default.PictureAsPdf,
                 onClick = onOpenPdfImport,
                 modifier = Modifier.testTag("open_pyq_import_btn")
             )
@@ -398,7 +408,7 @@ fun PyqBankScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "UPSC ${if (q.examYear > 0) q.examYear else "N/A"} • $subjName • પૃ. ${q.sourcePageNumber}",
+                                    text = "${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else "N/A"} • $subjName • પૃ. ${q.sourcePageNumber}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.gold
                                 )
@@ -475,6 +485,31 @@ fun PyqDetailScreen(
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { h -> h.isNotBlank() } }
         }.getOrDefault(emptyList())
     }
+    val extraOptions = remember(question?.extraOptionsJson) {
+        runCatching {
+            val arr = JSONArray(question?.extraOptionsJson ?: "[]")
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val lbl = obj.optString("label").trim()
+                val txt = obj.optString("text").trim()
+                if (lbl.isNotBlank() && txt.isNotBlank()) lbl to txt else null
+            }
+        }.getOrDefault(emptyList())
+    }
+    val extraStatements = remember(question?.questionText, question?.statementsJson) {
+        if (question == null) emptyList()
+        else parseExtraStatementsToDisplay(question.questionText, question.statementsJson)
+    }
+    val allQuestionOptions = remember(question, extraOptions) {
+        if (question == null) emptyList()
+        else buildList {
+            if (question.optionA.isNotBlank()) add("A" to question.optionA)
+            if (question.optionB.isNotBlank()) add("B" to question.optionB)
+            if (question.optionC.isNotBlank()) add("C" to question.optionC)
+            if (question.optionD.isNotBlank()) add("D" to question.optionD)
+            addAll(extraOptions)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -516,13 +551,13 @@ fun PyqDetailScreen(
             item {
                 DarkCard(elevated = true) {
                     Text(
-                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.originalLanguage} • ${question.verificationStatus}",
+                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.examCategory} • ${question.originalLanguage} • ${question.verificationStatus}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.cyan
                     )
-                    if (question.sourceBook.isNotBlank() || question.paper.isNotBlank()) {
+                    if (question.sourceBook.isNotBlank() || question.paper.isNotBlank() || question.topicName.isNotBlank()) {
                         Text(
-                            "${question.paper} ${if (question.sourceBook.isNotBlank()) "• ${question.sourceBook}" else ""}".trim(),
+                            listOf(question.paper, question.topicName, question.sourceBook).filter { it.isNotBlank() }.joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.textMuted
                         )
@@ -530,7 +565,7 @@ fun PyqDetailScreen(
                     if (question.originalText.isNotBlank() && question.originalText != question.questionText) {
                         Spacer(Modifier.height(6.dp))
                         FilterPill(
-                            label = if (showOriginalLanguage) "મૂળ લખાણ બતાવેલ છે (અનુવાદિત જુઓ)" else "મૂળ સ્રોત લખાણ જુઓ (${question.originalLanguage})",
+                            label = if (showOriginalLanguage) "મૂળ લખાણ બતાવેલ છે (અન્ય જુઓ)" else "મૂળ સ્રોત લખાણ જુઓ (${question.originalLanguage})",
                             selected = showOriginalLanguage,
                             onClick = { showOriginalLanguage = !showOriginalLanguage }
                         )
@@ -540,6 +575,16 @@ fun PyqDetailScreen(
                         if (showOriginalLanguage && question.originalText.isNotBlank()) question.originalText else question.questionText,
                         style = MaterialTheme.typography.titleMedium
                     )
+                    if (extraStatements.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        extraStatements.forEach { st ->
+                            Text(
+                                text = st,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (imagePaths.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         Row(
@@ -562,7 +607,7 @@ fun PyqDetailScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    listOf("A" to question.optionA, "B" to question.optionB, "C" to question.optionC, "D" to question.optionD).forEach { (key, opt) ->
+                    allQuestionOptions.forEach { (key, opt) ->
                         val isAns = question.correctOption.equals(key, true)
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -584,17 +629,15 @@ fun PyqDetailScreen(
                     } else {
                         Text("સત્તાવાર જવાબ ઉપલબ્ધ નથી (Not Verified)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                     }
-                    if (question.aiSuggestedOption.isNotBlank()) {
-                        Text(
-                            "AI સૂચિત વિકલ્પ: (${question.aiSuggestedOption}) — માત્ર સંદર્ભ માટે",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.lavenderAccent
-                        )
-                    }
                     if (question.explanation.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text("સ્પષ્ટીકરણ:", style = MaterialTheme.typography.labelLarge, color = ext.gold)
                         Text(question.explanation, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (question.additionalNotes.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("વધારાની નોંધ:", style = MaterialTheme.typography.labelLarge, color = ext.cyan)
+                        Text(question.additionalNotes, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -640,7 +683,7 @@ fun PyqDetailScreen(
                                     onClick = { onOpenQuestion(otherQ.id) }
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("${link.relationshipType} • UPSC ${otherQ.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
+                                        Text("${link.relationshipType} • ${otherQ.examName.ifBlank { otherQ.examCategory }} ${otherQ.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
                                         Text(otherQ.questionText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         if (link.note.isNotBlank()) {
                                             Text("નોંધ: ${link.note}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
@@ -804,6 +847,7 @@ fun PyqDetailScreen(
         var editedQ by remember(question) { mutableStateOf(question.questionText) }
         var editedAns by remember(question) { mutableStateOf(question.correctOption) }
         var editedExp by remember(question) { mutableStateOf(question.explanation) }
+        var editedNotes by remember(question) { mutableStateOf(question.additionalNotes) }
         var editedSubjId by remember(question) { mutableStateOf(question.subjectId) }
         var markVerified by remember(question) { mutableStateOf(question.verificationStatus == "VERIFIED") }
 
@@ -812,14 +856,19 @@ fun PyqDetailScreen(
             containerColor = ext.cardElevated,
             title = { Text("PYQ ચકાસો & સંપાદિત કરો") },
             text = {
-                LazyColumn(modifier = Modifier.height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(modifier = Modifier.height(360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         OutlinedTextField(value = editedQ, onValueChange = { editedQ = it }, label = { Text("પ્રશ્ન") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                     }
                     item {
                         Text("સાચો જવાબ પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("A", "B", "C", "D").forEach { opt ->
+                            FilterPill("નથી", editedAns.isBlank(), { editedAns = "" })
+                            val answerKeys = buildList {
+                                addAll(listOf("A", "B", "C", "D"))
+                                extraOptions.forEach { if (it.first !in this) add(it.first) }
+                            }
+                            answerKeys.forEach { opt ->
                                 FilterPill(opt, editedAns.equals(opt, true), { editedAns = opt })
                             }
                         }
@@ -836,6 +885,9 @@ fun PyqDetailScreen(
                         OutlinedTextField(value = editedExp, onValueChange = { editedExp = it }, label = { Text("સ્પષ્ટીકરણ / સમજૂતી") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                     }
                     item {
+                        OutlinedTextField(value = editedNotes, onValueChange = { editedNotes = it }, label = { Text("વધારાની નોંધ") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    }
+                    item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = markVerified, onCheckedChange = { markVerified = it })
                             Text("ચકાસાયેલ (VERIFIED) તરીકે માર્ક કરો")
@@ -845,12 +897,13 @@ fun PyqDetailScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val status = if (markVerified && editedAns.isNotBlank()) "VERIFIED" else "UNVERIFIED"
+                    val status = if (markVerified && editedAns.isNotBlank()) "VERIFIED" else "NOT_VERIFIED"
                     onUpdateQuestion(
                         question.copy(
                             questionText = editedQ.trim(),
                             correctOption = editedAns.trim(),
                             explanation = editedExp.trim(),
+                            additionalNotes = editedNotes.trim(),
                             subjectId = editedSubjId,
                             verificationStatus = status,
                             needsReview = status != "VERIFIED"

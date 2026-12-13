@@ -47,6 +47,7 @@ import com.example.ui.components.FilterPill
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
+import org.json.JSONArray
 
 @Composable
 fun McqTestScreen(
@@ -318,6 +319,23 @@ fun McqTestScreen(
                 val q = activeQuestions[currentIndex.coerceIn(0, activeQuestions.lastIndex)]
                 val chosen = selectedOptions[q.id].orEmpty()
                 val isMarked = q.id in markedForReview
+                val mcqOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson) {
+                    buildList {
+                        if (q.optionA.isNotBlank()) add("A" to q.optionA)
+                        if (q.optionB.isNotBlank()) add("B" to q.optionB)
+                        if (q.optionC.isNotBlank()) add("C" to q.optionC)
+                        if (q.optionD.isNotBlank()) add("D" to q.optionD)
+                        runCatching {
+                            val arr = JSONArray(q.extraOptionsJson)
+                            (0 until arr.length()).forEach { idx ->
+                                val obj = arr.optJSONObject(idx)
+                                val lbl = obj?.optString("label")?.trim().orEmpty()
+                                val txt = obj?.optString("text")?.trim().orEmpty()
+                                if (lbl.isNotBlank() && txt.isNotBlank()) add(lbl to txt)
+                            }
+                        }
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentPadding = PaddingValues(16.dp),
@@ -325,16 +343,29 @@ fun McqTestScreen(
                 ) {
                     item {
                         Text(
-                            "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size} • UPSC ${q.examYear}",
+                            "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size} • ${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else ""}",
                             style = MaterialTheme.typography.labelLarge,
                             color = ext.cyan
                         )
                         Spacer(Modifier.height(4.dp))
                         DarkCard(elevated = true) {
                             Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                            val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
+                                parseExtraStatementsToDisplay(q.questionText, q.statementsJson)
+                            }
+                            if (extraStatements.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                extraStatements.forEach { st ->
+                                    Text(
+                                        text = st,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
-                    items(listOf("A" to q.optionA, "B" to q.optionB, "C" to q.optionC, "D" to q.optionD)) { (key, opt) ->
+                    items(mcqOptions) { (key, opt) ->
                         val sel = chosen == key
                         Surface(
                             modifier = Modifier.fillMaxWidth().clickable { selectedOptions[q.id] = key },
@@ -432,6 +463,9 @@ fun McqTestScreen(
                             Text("તમારો જવાબ: ${sel.ifBlank { "-" }} • સાચો: ${q.correctOption.ifBlank { "Unverified" }}", color = ext.gold)
                             if (q.explanation.isNotBlank()) {
                                 Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                            }
+                            if (q.additionalNotes.isNotBlank()) {
+                                Text("વધારાની નોંધ: ${q.additionalNotes}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
                             }
                         }
                     }

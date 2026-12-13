@@ -16,8 +16,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class FlashcardStudyRoute(val deckId: Long)
 
-@Serializable object FlashcardsImportRoute
-
 @Serializable object PyqHubRoute
 
 @Serializable object PyqBankRoute
@@ -56,9 +54,4 @@ import kotlinx.serialization.Serializable
 
 @Serializable object MoreHubRoute
 
-@Serializable object DocumentTranslatorRoute
-
-@Serializable data class TranslatedDocViewerRoute(val documentId: Long)
-
-@Serializable object AiGeneratorRoute
 @Serializable object PyqMicrothemeAnalysisRoute

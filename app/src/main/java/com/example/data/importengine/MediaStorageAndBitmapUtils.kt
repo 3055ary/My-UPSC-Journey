@@ -20,7 +20,6 @@ import java.util.UUID
 object MediaStorageAndBitmapUtils {
     private const val MEDIA_DIR = "imported_media"
     private const val CAMERA_DIR = "camera_captures"
-    private const val MAX_AI_DIMENSION_PX = 1600
     private const val MAX_LOCAL_DIMENSION_PX = 2048
 
     fun ensureMediaDir(context: Context): File {
@@ -166,16 +165,8 @@ object MediaStorageAndBitmapUtils {
         }.getOrNull()
     }
 
-    fun loadBitmapForAi(localPath: String): Bitmap? {
-        if (localPath.isBlank()) return null
-        val file = File(localPath)
-        if (!file.exists()) return null
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(localPath, opts)
-        val sample = calculateInSampleSize(opts.outWidth, opts.outHeight, MAX_AI_DIMENSION_PX, MAX_AI_DIMENSION_PX)
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(localPath, decodeOpts)
-    }
+    fun loadBitmapScaled(localPath: String, maxDim: Int = 1600): Bitmap? =
+        loadBitmapForPreview(localPath, maxDim)
 
     fun loadBitmapForPreview(localPath: String, maxDim: Int = 1400): Bitmap? {
         if (localPath.isBlank()) return null
