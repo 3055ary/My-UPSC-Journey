@@ -8,29 +8,40 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.example.BuildConfig
 import java.io.File
 
 object ApkInstallerUtils {
     fun getCurrentVersionCode(context: Context): Int {
         return try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val pkgCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pInfo.longVersionCode.toInt()
             } else {
                 @Suppress("DEPRECATION")
                 pInfo.versionCode
             }
-        } catch (e: Exception) {
-            1
+            if (pkgCode > 0) pkgCode else BuildConfig.VERSION_CODE
+        } catch (_: Exception) {
+            BuildConfig.VERSION_CODE
         }
     }
 
     fun getCurrentVersionName(context: Context): String {
         return try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: "1.0.0"
-        } catch (e: Exception) {
-            "1.0.0"
+            pInfo.versionName?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+        } catch (_: Exception) {
+            BuildConfig.VERSION_NAME
+        }
+    }
+
+    fun getArchiveVersionCode(pkgInfo: PackageInfo): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.versionCode
         }
     }
 
@@ -42,14 +53,18 @@ object ApkInstallerUtils {
         }
     }
 
-    fun openInstallPermissionSettings(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                data = Uri.parse("package:${context.packageName}")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
+    fun buildInstallPermissionSettingsIntent(context: Context): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        return Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+            data = Uri.parse("package:${context.packageName}")
         }
+    }
+
+    fun openInstallPermissionSettings(context: Context) {
+        val intent = buildInstallPermissionSettingsIntent(context)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } ?: return
+        context.startActivity(intent)
     }
 
     fun verifySignatureCompatibility(context: Context, archivePath: String): Boolean {
@@ -60,7 +75,7 @@ object ApkInstallerUtils {
                 val archivePkg = pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNING_CERTIFICATES) ?: return false
                 val currentSigning = currentPkg.signingInfo
                 val archiveSigning = archivePkg.signingInfo
-                if (currentSigning == null || archiveSigning == null) return true // fallback to system check
+                if (currentSigning == null || archiveSigning == null) return true
                 val curSigs = if (currentSigning.hasMultipleSigners()) currentSigning.apkContentsSigners else currentSigning.signingCertificateHistory
                 val arcSigs = if (archiveSigning.hasMultipleSigners()) archiveSigning.apkContentsSigners else archiveSigning.signingCertificateHistory
                 if (curSigs.isNullOrEmpty() || arcSigs.isNullOrEmpty()) return true
@@ -77,19 +92,29 @@ object ApkInstallerUtils {
                 if (curSigs.isNullOrEmpty() || arcSigs.isNullOrEmpty()) return true
                 curSigs.any { c -> arcSigs.any { a -> c == a } }
             }
-        } catch (e: Exception) {
-            true // Allow system package installer to make the final determination
+        } catch (_: Exception) {
+            true
         }
     }
 
-    fun verifyDownloadedApk(context: Context, apkFile: File): Result<PackageInfo> = runCatching {
+    fun verifyDownloadedApk(
+        context: Context,
+        apkFile: File,
+        expectedMinVersionCode: Int? = null
+    ): Result<PackageInfo> = runCatching {
         if (!apkFile.exists() || apkFile.length() < 1024L) {
             throw Exception("APK ફાઇલ અધૂરી અથવા કરપ્ટ થયેલ છે.")
+        }
+        if (!GitHubUpdateChecker.isValidApkMagicHeader(apkFile)) {
+            throw Exception("ડાઉનલોડ કરેલ ફાઇલ માન્ય APK નથી (HTML અથવા અમાન્ય ફાઇલ છે).")
         }
 
         val pm = context.packageManager
         val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+            pm.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
         } else {
             @Suppress("DEPRECATION")
             pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
@@ -97,6 +122,15 @@ object ApkInstallerUtils {
 
         if (pkgInfo.packageName != context.packageName) {
             throw Exception("એપ્લિકેશન ID અસંગત છે: અપેક્ષિત ${context.packageName}, મળેલ ${pkgInfo.packageName}")
+        }
+
+        val installedCode = getCurrentVersionCode(context)
+        val archiveCode = getArchiveVersionCode(pkgInfo)
+        if (archiveCode <= installedCode) {
+            throw Exception("જૂનું અથવા સમાન વર્ઝન (Code $archiveCode <= Installed $installedCode) ઇન્સ્ટોલ કરી શકાતું નથી.")
+        }
+        if (expectedMinVersionCode != null && archiveCode < expectedMinVersionCode) {
+            throw Exception("APK વર્ઝન કોડ ($archiveCode) અપેક્ષિત રિલીઝ ($expectedMinVersionCode) થી ઓછો છે.")
         }
 
         val isSigCompatible = verifySignatureCompatibility(context, apkFile.absolutePath)
@@ -107,28 +141,45 @@ object ApkInstallerUtils {
         pkgInfo
     }
 
-    fun launchPackageInstaller(context: Context, apkFile: File): Result<Boolean> = runCatching {
-        val verification = verifyDownloadedApk(context, apkFile)
+    fun buildInstallIntent(
+        context: Context,
+        apkFile: File,
+        forActivityResult: Boolean = false
+    ): Intent {
+        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            if (!forActivityResult) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+    }
+
+    fun launchPackageInstaller(
+        context: Context,
+        apkFile: File,
+        expectedMinVersionCode: Int? = null
+    ): Result<Boolean> = runCatching {
+        val verification = verifyDownloadedApk(context, apkFile, expectedMinVersionCode)
         if (verification.isFailure) {
             throw verification.exceptionOrNull() ?: Exception("APK ચકાસણી નિષ્ફળ થઈ.")
         }
-
-        val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        } else {
-            Uri.fromFile(apkFile)
-        }
-
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val intent = buildInstallIntent(context, apkFile, forActivityResult = false)
         context.startActivity(intent)
         true
     }
 
     fun verifyAndInstallApk(context: Context, apkFile: File): Result<Boolean> {
         return launchPackageInstaller(context, apkFile)
+    }
+
+    fun relaunchApp(context: Context): Boolean {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        context.startActivity(launchIntent)
+        return true
     }
 }

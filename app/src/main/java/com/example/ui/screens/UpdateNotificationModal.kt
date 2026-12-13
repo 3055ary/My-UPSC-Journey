@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -30,7 +33,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +56,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.update.ApkInstallerUtils
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.ReleaseCheckResult
@@ -63,30 +69,156 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private enum class UpdateModalPhase {
+    CHECKING,
+    UPDATE_AVAILABLE,
+    UP_TO_DATE,
+    NO_RELEASE,
+    NO_INTERNET,
+    DOWNLOADING,
+    DOWNLOAD_COMPLETE,
+    READY_TO_INSTALL,
+    INSTALLATION_CANCELLED,
+    CHECK_FAILED
+}
+
 @Composable
 fun UpdateNotificationModal(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
 
+    var phase by remember { mutableStateOf(UpdateModalPhase.CHECKING) }
     var checkResult by remember { mutableStateOf<ReleaseCheckResult?>(null) }
-    var isChecking by remember { mutableStateOf(true) }
-    var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableIntStateOf(0) }
     var downloadedApkFile by remember { mutableStateOf<File?>(null) }
-    var downloadErrorMessage by remember { mutableStateOf<String?>(null) }
-    var showPermissionHint by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var needsInstallPermission by remember { mutableStateOf(false) }
+
+    val installApkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val file = downloadedApkFile
+        val currentCode = ApkInstallerUtils.getCurrentVersionCode(context)
+        val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+        if (avail != null && currentCode >= avail.latestVersionCode) {
+            phase = UpdateModalPhase.UP_TO_DATE
+        } else if (result.resultCode == Activity.RESULT_CANCELED) {
+            phase = UpdateModalPhase.INSTALLATION_CANCELLED
+        } else if (file != null) {
+            // Installer returned without updating versionCode (user dismissed or cancelled)
+            phase = UpdateModalPhase.INSTALLATION_CANCELLED
+        }
+    }
+
+    fun launchSystemInstaller(apkFile: File, expectedVersionCode: Int?) {
+        if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
+            needsInstallPermission = true
+            phase = UpdateModalPhase.READY_TO_INSTALL
+            return
+        }
+        needsInstallPermission = false
+        val verification = ApkInstallerUtils.verifyDownloadedApk(context, apkFile, expectedVersionCode)
+        if (verification.isFailure) {
+            errorMessage = verification.exceptionOrNull()?.localizedMessage ?: "APK ચકાસણી નિષ્ફળ."
+            phase = UpdateModalPhase.CHECK_FAILED
+            return
+        }
+        runCatching {
+            val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
+            installApkLauncher.launch(intent)
+        }.onFailure { err ->
+            errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: ${err.localizedMessage ?: "Unknown error"}"
+            phase = UpdateModalPhase.CHECK_FAILED
+        }
+    }
+
+    val installPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val granted = ApkInstallerUtils.canRequestPackageInstalls(context)
+        needsInstallPermission = !granted
+        val file = downloadedApkFile
+        val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+        if (granted && file != null) {
+            phase = UpdateModalPhase.READY_TO_INSTALL
+            launchSystemInstaller(file, avail?.latestVersionCode)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && needsInstallPermission && downloadedApkFile != null) {
+                val granted = ApkInstallerUtils.canRequestPackageInstalls(context)
+                if (granted) {
+                    needsInstallPermission = false
+                    phase = UpdateModalPhase.READY_TO_INSTALL
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun performCheck() {
-        isChecking = true
-        downloadErrorMessage = null
+        if (phase == UpdateModalPhase.DOWNLOADING) return
+        phase = UpdateModalPhase.CHECKING
+        errorMessage = null
+        downloadedApkFile = null
+        needsInstallPermission = false
         scope.launch {
             val res = GitHubUpdateChecker.checkOfficialRelease(context)
             withContext(Dispatchers.Main) {
                 checkResult = res
-                isChecking = false
+                phase = when (res) {
+                    is ReleaseCheckResult.UpdateAvailable -> UpdateModalPhase.UPDATE_AVAILABLE
+                    is ReleaseCheckResult.AlreadyUpToDate -> UpdateModalPhase.UP_TO_DATE
+                    is ReleaseCheckResult.NoReleaseAvailable -> UpdateModalPhase.NO_RELEASE
+                    is ReleaseCheckResult.NoInternet -> UpdateModalPhase.NO_INTERNET
+                    is ReleaseCheckResult.Error -> {
+                        errorMessage = res.message
+                        UpdateModalPhase.CHECK_FAILED
+                    }
+                }
+            }
+        }
+    }
+
+    fun startDownloadAndInstall(avail: ReleaseCheckResult.UpdateAvailable) {
+        if (phase == UpdateModalPhase.DOWNLOADING || phase == UpdateModalPhase.CHECKING) return
+        phase = UpdateModalPhase.DOWNLOADING
+        downloadProgress = 0
+        errorMessage = null
+        downloadedApkFile = null
+
+        scope.launch(Dispatchers.IO) {
+            val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { p ->
+                scope.launch(Dispatchers.Main) { downloadProgress = p }
+            }
+            withContext(Dispatchers.Main) {
+                dlRes.onSuccess { apkFile ->
+                    phase = UpdateModalPhase.DOWNLOAD_COMPLETE
+                    val verRes = ApkInstallerUtils.verifyDownloadedApk(
+                        context = context,
+                        apkFile = apkFile,
+                        expectedMinVersionCode = avail.latestVersionCode
+                    )
+                    verRes.onSuccess {
+                        downloadedApkFile = apkFile
+                        phase = UpdateModalPhase.READY_TO_INSTALL
+                        launchSystemInstaller(apkFile, avail.latestVersionCode)
+                    }.onFailure { err ->
+                        apkFile.delete()
+                        errorMessage = err.localizedMessage ?: "APK સુરક્ષા ચકાસણી નિષ્ફળ."
+                        phase = UpdateModalPhase.CHECK_FAILED
+                    }
+                }.onFailure { err ->
+                    errorMessage = "ડાઉનલોડ નિષ્ફળ: ${err.localizedMessage ?: "નેટવર્ક અથવા સર્વર ભૂલ"}"
+                    phase = UpdateModalPhase.CHECK_FAILED
+                }
             }
         }
     }
@@ -95,9 +227,11 @@ fun UpdateNotificationModal(
         performCheck()
     }
 
+    val isBusy = phase == UpdateModalPhase.CHECKING || phase == UpdateModalPhase.DOWNLOADING
+
     AlertDialog(
         onDismissRequest = {
-            if (!isDownloading) onDismiss()
+            if (phase != UpdateModalPhase.DOWNLOADING) onDismiss()
         },
         containerColor = ext.cardElevated,
         shape = RoundedCornerShape(20.dp),
@@ -124,32 +258,39 @@ fun UpdateNotificationModal(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (isChecking) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "GitHub Releases API થી ચકાસી રહ્યા છીએ...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = ext.cyan
-                            )
+                when (phase) {
+                    UpdateModalPhase.CHECKING -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    "અપડેટ્સ તપાસી રહ્યા છીએ... (Checking for updates...)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.cyan
+                                )
+                            }
                         }
                     }
-                } else {
-                    when (val res = checkResult) {
-                        is ReleaseCheckResult.UpdateAvailable -> {
+
+                    UpdateModalPhase.UPDATE_AVAILABLE,
+                    UpdateModalPhase.DOWNLOADING,
+                    UpdateModalPhase.DOWNLOAD_COMPLETE,
+                    UpdateModalPhase.READY_TO_INSTALL,
+                    UpdateModalPhase.INSTALLATION_CANCELLED -> {
+                        val res = checkResult as? ReleaseCheckResult.UpdateAvailable
+                        if (res != null) {
                             DarkCard(accentBorder = ext.emerald) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.CloudDownload, contentDescription = null, tint = ext.emerald)
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        "નવું અપડેટ ઉપલબ્ધ છે!",
+                                        "નવું અપડેટ ઉપલબ્ધ છે (Update Available)",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = ext.emerald,
                                         fontWeight = FontWeight.Bold
@@ -157,12 +298,12 @@ fun UpdateNotificationModal(
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "ઉપલબ્ધ નવી આવૃત્તિ: v${res.latestVersionName} (Code ${res.latestVersionCode})",
+                                    "નવી આવૃત્તિ: v${res.latestVersionName} (Code ${res.latestVersionCode})",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    "વર્તમાન ઇન્સ્ટોલ થયેલ: v${res.installedVersionName} (Code ${res.installedVersionCode})",
+                                    "હાલ ઇન્સ્ટોલ થયેલ: v${res.installedVersionName} (Code ${res.installedVersionCode})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ext.textMuted
                                 )
@@ -173,7 +314,7 @@ fun UpdateNotificationModal(
                                 )
                                 if (res.releaseNotes.isNotBlank()) {
                                     Spacer(Modifier.height(6.dp))
-                                    Text("સુધારાઓ / What's New:", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                                    Text("Release Notes:", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                                     Text(
                                         res.releaseNotes,
                                         style = MaterialTheme.typography.bodySmall,
@@ -181,73 +322,110 @@ fun UpdateNotificationModal(
                                     )
                                 }
                             }
+                        }
 
-                            if (isDownloading) {
-                                Spacer(Modifier.height(4.dp))
+                        when (phase) {
+                            UpdateModalPhase.DOWNLOADING -> {
                                 Text(
-                                    "APK ડાઉનલોડ થઈ રહ્યું છે: $downloadProgress%",
+                                    "અપડેટ ડાઉનલોડ થઈ રહ્યું છે... $downloadProgress% (Downloading Update...)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ext.cyan
                                 )
-                                Spacer(Modifier.height(4.dp))
                                 LinearProgressIndicator(
                                     progress = { downloadProgress / 100f },
-                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50)),
                                     color = ext.emerald,
                                     trackColor = ext.cardBorder
                                 )
                             }
 
-                            if (downloadedApkFile != null) {
-                                Spacer(Modifier.height(4.dp))
+                            UpdateModalPhase.DOWNLOAD_COMPLETE -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        "APK સફળતાપૂર્વક ડાઉનલોડ અને વેરિફાઇ થયું!",
+                                        "ડાઉનલોડ પૂર્ણ (Download Complete) — APK ચકાસાઈ રહ્યું છે...",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = ext.emerald
                                     )
                                 }
                             }
 
-                            if (downloadErrorMessage != null) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    downloadErrorMessage!!,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.coral
-                                )
+                            UpdateModalPhase.READY_TO_INSTALL -> {
+                                DarkCard(accentBorder = ext.cyan) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.InstallMobile, contentDescription = null, tint = ext.cyan)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "ઇન્સ્ટોલ માટે તૈયાર (Ready to Install)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ext.cyan,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    if (needsInstallPermission) {
+                                        Text(
+                                            "એપ અપડેટ ઇન્સ્ટોલ કરવા માટે Android સેટિંગ્સમાં 'Allow from this source' પરવાનગી ચાલુ કરો, પછી પાછા આવી ઇન્સ્ટોલ કરો.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ext.gold
+                                        )
+                                    } else {
+                                        Text(
+                                            "ડાઉનલોડ પૂર્ણ અને APK વેરિફાઇ થઈ ગયું છે. Android સિસ્ટમ ઇન્સ્ટોલરથી પુષ્ટિ કરો.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
                             }
 
-                            if (showPermissionHint) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "Android સુરક્ષા નિયમ: એપ ઇન્સ્ટોલ કરવા માટે 'Unknown App Install' પરવાનગી આપવી પડશે.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.gold
-                                )
-                            }
-                        }
-
-                        is ReleaseCheckResult.AlreadyUpToDate -> {
-                            DarkCard(accentBorder = ext.cyan) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.emerald)
-                                    Spacer(Modifier.width(8.dp))
+                            UpdateModalPhase.INSTALLATION_CANCELLED -> {
+                                DarkCard(accentBorder = ext.gold) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Cancel, contentDescription = null, tint = ext.gold)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "ઇન્સ્ટોલેશન રદ થયું (Installation Cancelled)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ext.gold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "તમે My UPSC Journey ની નવીનતમ આવૃત્તિ વાપરી રહ્યા છો.",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        "ડાઉનલોડ કરેલ APK તૈયાર છે. તમે ફરીથી 'Install Update' દબાવીને ઇન્સ્ટોલ કરી શકો છો.",
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                                Spacer(Modifier.height(8.dp))
+                            }
+
+                            else -> Unit
+                        }
+                    }
+
+                    UpdateModalPhase.UP_TO_DATE -> {
+                        val res = checkResult as? ReleaseCheckResult.AlreadyUpToDate
+                        DarkCard(accentBorder = ext.cyan) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.emerald)
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "ઇન્સ્ટોલ કરેલ આવૃત્તિ: v${res.installedVersionName} (Code ${res.installedVersionCode})",
+                                    "એપ પહેલેથી જ અપ-ટુ-ડેટ છે (Already Up to Date)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (res != null) {
+                                Text(
+                                    "ઇન્સ્ટોલ થયેલ આવૃત્તિ: v${res.installedVersionName} (Code ${res.installedVersionCode})",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    "સત્તાવાર રિલીઝ: v${res.latestVersionName}",
+                                    "નવીનતમ Release: v${res.latestVersionName} (Code ${res.latestVersionCode})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ext.textMuted
                                 )
@@ -258,141 +436,153 @@ fun UpdateNotificationModal(
                                 )
                             }
                         }
+                    }
 
-                        is ReleaseCheckResult.NoInternet -> {
-                            DarkCard(accentBorder = ext.coral) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.WifiOff, contentDescription = null, tint = ext.coral)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "ઇન્ટરનેટ કનેક્શન નથી",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ext.coral,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(Modifier.height(6.dp))
+                    UpdateModalPhase.NO_INTERNET -> {
+                        DarkCard(accentBorder = ext.coral) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.WifiOff, contentDescription = null, tint = ext.coral)
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "Internet connection is required to check for updates.\nકૃપા કરીને ઇન્ટરનેટ કનેક્શન ચકાસો અને ફરી પ્રયાસ કરો.",
-                                    style = MaterialTheme.typography.bodySmall
+                                    "ઇન્ટરનેટ કનેક્શન નથી",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ext.coral,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "અપડેટ તપાસવા માટે ઇન્ટરનેટ કનેક્શન જરૂરી છે. કૃપા કરીને નેટવર્ક ચકાસો અને ફરી પ્રયાસ કરો.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
+                    }
 
-                        is ReleaseCheckResult.NoReleaseAvailable -> {
-                            DarkCard(accentBorder = ext.gold) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Info, contentDescription = null, tint = ext.gold)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "હજુ સુધી કોઈ સત્તાવાર રિલીઝ ઉપલબ્ધ નથી",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ext.gold,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(Modifier.height(6.dp))
+                    UpdateModalPhase.NO_RELEASE -> {
+                        val msg = (checkResult as? ReleaseCheckResult.NoReleaseAvailable)?.message
+                            ?: "GitHub Releases પર હજુ કોઈ પ્રકાશિત આવૃત્તિ ઉપલબ્ધ નથી."
+                        DarkCard(accentBorder = ext.gold) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Info, contentDescription = null, tint = ext.gold)
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "No official release is currently available on GitHub Releases.\nતમારી ઇન્સ્ટોલ કરેલ આવૃત્તિ v${ApkInstallerUtils.getCurrentVersionName(context)} સંપૂર્ણપણે અપ-ટુ-ડેટ છે.",
-                                    style = MaterialTheme.typography.bodySmall
+                                    "કોઈ સત્તાવાર રિલીઝ ઉપલબ્ધ નથી",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ext.gold,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "$msg\nહાલની આવૃત્તિ: v${ApkInstallerUtils.getCurrentVersionName(context)} (Code ${ApkInstallerUtils.getCurrentVersionCode(context)})",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
+                    }
 
-                        is ReleaseCheckResult.Error -> {
-                            DarkCard(accentBorder = ext.coral) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ext.coral)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "અપડેટ ચકાસણી નિષ્ફળ",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ext.coral,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(res.message, style = MaterialTheme.typography.bodySmall)
+                    UpdateModalPhase.CHECK_FAILED -> {
+                        DarkCard(accentBorder = ext.coral) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ext.coral)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "અપડેટ તપાસ નિષ્ફળ (Update Check Failed)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ext.coral,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                errorMessage ?: "GitHub Release સાથે સમસ્યા આવી.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
-
-                        null -> Unit
                     }
                 }
             }
         },
         confirmButton = {
-            val res = checkResult
-            if (res is ReleaseCheckResult.UpdateAvailable) {
-                if (downloadedApkFile != null) {
-                    Button(
-                        onClick = {
-                            val file = downloadedApkFile ?: return@Button
-                            if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
-                                showPermissionHint = true
-                                ApkInstallerUtils.openInstallPermissionSettings(context)
-                            } else {
-                                val installResult = ApkInstallerUtils.launchPackageInstaller(context, file)
-                                installResult.onFailure { err ->
-                                    downloadErrorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
-                        modifier = Modifier.testTag("install_update_action_btn")
-                    ) {
-                        Text("Install Update (ઇન્સ્ટોલ કરો)", color = Color.Black, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Button(
-                        onClick = {
-                            isDownloading = true
-                            downloadErrorMessage = null
-                            scope.launch(Dispatchers.IO) {
-                                val dlRes = GitHubUpdateChecker.downloadApk(context, res.apkDownloadUrl) { p ->
-                                    scope.launch(Dispatchers.Main) { downloadProgress = p }
-                                }
-                                withContext(Dispatchers.Main) {
-                                    isDownloading = false
-                                    dlRes.onSuccess { apkFile ->
-                                        // Verify APK
-                                        val verRes = ApkInstallerUtils.verifyDownloadedApk(context, apkFile)
-                                        verRes.onSuccess {
-                                            downloadedApkFile = apkFile
-                                        }.onFailure { err ->
-                                            downloadErrorMessage = "સુરક્ષા ચકાસણી નિષ્ફળ: ${err.localizedMessage}"
-                                        }
-                                    }.onFailure { err ->
-                                        downloadErrorMessage = "ડાઉનલોડ નિષ્ફળ: ${err.localizedMessage}"
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !isDownloading,
-                        colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
-                        modifier = Modifier.testTag("download_update_action_btn")
-                    ) {
-                        Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color.Black)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isDownloading) "ડાઉનલોડ ચાલુ..." else "Download Update", color = Color.Black, fontWeight = FontWeight.Bold)
+            val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+            when (phase) {
+                UpdateModalPhase.UPDATE_AVAILABLE -> {
+                    if (avail != null) {
+                        Button(
+                            onClick = { startDownloadAndInstall(avail) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                            modifier = Modifier.testTag("download_update_action_btn")
+                        ) {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color.Black)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Update Now", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-            } else if (res is ReleaseCheckResult.NoInternet || res is ReleaseCheckResult.Error) {
-                Button(onClick = { performCheck() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Retry (ફરી પ્રયાસ કરો)")
+
+                UpdateModalPhase.DOWNLOADING, UpdateModalPhase.DOWNLOAD_COMPLETE -> {
+                    Button(onClick = {}, enabled = false) {
+                        Text("ડાઉનલોડ ચાલુ ($downloadProgress%)")
+                    }
                 }
-            } else {
-                Button(onClick = onDismiss) {
-                    Text("ઠીક છે (Done)")
+
+                UpdateModalPhase.READY_TO_INSTALL, UpdateModalPhase.INSTALLATION_CANCELLED -> {
+                    val file = downloadedApkFile
+                    if (needsInstallPermission) {
+                        Button(
+                            onClick = {
+                                val settingsIntent = ApkInstallerUtils.buildInstallPermissionSettingsIntent(context)
+                                if (settingsIntent != null) {
+                                    installPermissionLauncher.launch(settingsIntent)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.gold),
+                            modifier = Modifier.testTag("grant_install_permission_btn")
+                        ) {
+                            Text("Allow Install Permission", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    } else if (file != null) {
+                        Button(
+                            onClick = { launchSystemInstaller(file, avail?.latestVersionCode) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                            modifier = Modifier.testTag("install_update_action_btn")
+                        ) {
+                            Text("Install Update (ઇન્સ્ટોલ કરો)", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
+
+                UpdateModalPhase.NO_INTERNET, UpdateModalPhase.CHECK_FAILED -> {
+                    Button(
+                        onClick = { performCheck() },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("retry_update_check_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Retry (ફરી Check કરો)")
+                    }
+                }
+
+                UpdateModalPhase.UP_TO_DATE, UpdateModalPhase.NO_RELEASE -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { performCheck() }, enabled = !isBusy) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Check")
+                        }
+                        Button(onClick = onDismiss) {
+                            Text("ઠીક છે (Done)")
+                        }
+                    }
+                }
+
+                UpdateModalPhase.CHECKING -> Unit
             }
         },
         dismissButton = {
             val res = checkResult
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (res is ReleaseCheckResult.UpdateAvailable) {
+                if (res is ReleaseCheckResult.UpdateAvailable && phase != UpdateModalPhase.DOWNLOADING) {
                     TextButton(
                         onClick = {
                             runCatching {
@@ -405,11 +595,18 @@ fun UpdateNotificationModal(
                     ) {
                         Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("View Release")
+                        Text("Release")
                     }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Later (પછીથી)")
+                if (phase == UpdateModalPhase.UP_TO_DATE || phase == UpdateModalPhase.READY_TO_INSTALL) {
+                    TextButton(onClick = { ApkInstallerUtils.relaunchApp(context) }) {
+                        Text("Reopen App")
+                    }
+                }
+                if (phase != UpdateModalPhase.DOWNLOADING) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Later (પછીથી)")
+                    }
                 }
             }
         }

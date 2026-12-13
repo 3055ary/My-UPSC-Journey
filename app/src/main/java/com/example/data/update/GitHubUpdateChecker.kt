@@ -3,14 +3,17 @@ package com.example.data.update
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.text.SimpleDateFormat
@@ -23,7 +26,7 @@ data class VersionInfo(
     val versionCode: Int,
     val versionName: String,
     val apkUrl: String,
-    val releaseNotes: String,
+    val releaseNotes: String = "",
     val minimumSupportedVersion: Int = 1
 )
 
@@ -44,16 +47,17 @@ sealed class ReleaseCheckResult {
     data class AlreadyUpToDate(
         val installedVersionCode: Int,
         val installedVersionName: String,
+        val latestVersionCode: Int,
         val latestVersionName: String,
         val lastCheckedTime: String
     ) : ReleaseCheckResult()
 
     data class NoReleaseAvailable(
-        val message: String = "No official release is currently available."
+        val message: String = "GitHub Releases પર હજુ કોઈ પ્રકાશિત આવૃત્તિ ઉપલબ્ધ નથી."
     ) : ReleaseCheckResult()
 
     data class NoInternet(
-        val message: String = "Internet connection is required to check for updates."
+        val message: String = "અપડેટ તપાસવા માટે ઇન્ટરનેટ કનેક્શન જરૂરી છે."
     ) : ReleaseCheckResult()
 
     data class Error(
@@ -61,10 +65,30 @@ sealed class ReleaseCheckResult {
     ) : ReleaseCheckResult()
 }
 
+data class ParsedReleaseAssets(
+    val versionJsonUrl: String?,
+    val apkUrl: String?,
+    val apkSizeBytes: Long,
+    val tagName: String,
+    val releaseName: String,
+    val releaseNotes: String,
+    val releaseDate: String,
+    val htmlUrl: String,
+    val isDraft: Boolean,
+    val isPrerelease: Boolean
+)
+
 object GitHubUpdateChecker {
-    private const val GITHUB_API_URL = "https://api.github.com/repos/3055ary/My-UPSC-Journey/releases/latest"
-    private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/3055ary/My-UPSC-Journey/main/version.json"
-    private val json = Json { ignoreUnknownKeys = true }
+    private const val TAG = "GitHubUpdateChecker"
+    const val REPO_URL = "https://github.com/3055ary/My-UPSC-Journey"
+    const val GITHUB_API_URL = "https://api.github.com/repos/3055ary/My-UPSC-Journey/releases/latest"
+    const val LATEST_VERSION_JSON_URL = "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/version.json"
+    const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = false
+    }
 
     fun isNetworkConnected(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -83,173 +107,281 @@ object GitHubUpdateChecker {
         }
 
         try {
-            val url = URL(GITHUB_API_URL)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "MyUPSCJourney-Android")
-                setRequestProperty("Accept", "application/vnd.github.v3+json")
-            }
+            val apiResponse = fetchTextWithRetry(
+                url = appendCacheBuster(GITHUB_API_URL),
+                acceptHeader = "application/vnd.github.v3+json"
+            )
 
-            val code = conn.responseCode
-            if (code == 404) {
-                // Check if version.json fallback exists
-                return@withContext checkVersionJsonFallback(installedCode, installedName, currentTimeStr)
-            }
-            if (code != 200) {
-                return@withContext checkVersionJsonFallback(installedCode, installedName, currentTimeStr)
-            }
-
-            val text = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
-
-            val jsonObject = JSONObject(text)
-            val tagName = jsonObject.optString("tag_name", "").removePrefix("v").trim()
-            val releaseName = jsonObject.optString("name", "My UPSC Journey $tagName")
-            val releaseNotes = jsonObject.optString("body", "નવીનતમ બગ ફિક્સ અને સુધારાઓ.")
-            val publishedAt = jsonObject.optString("published_at", "")
-            val htmlUrl = jsonObject.optString("html_url", "https://github.com/3055ary/My-UPSC-Journey/releases")
-
-            val formattedDate = formatIsoDate(publishedAt)
-
-            // Look for APK and version.json in assets
-            val assetsArray = jsonObject.optJSONArray("assets")
-            var apkUrl: String? = null
-            var apkSizeBytes: Long = 0
-            var versionJsonAssetUrl: String? = null
-
-            if (assetsArray != null) {
-                for (i in 0 until assetsArray.length()) {
-                    val asset = assetsArray.getJSONObject(i)
-                    val name = asset.optString("name", "")
-                    val downloadUrl = asset.optString("browser_download_url", "")
-                    if (name.equals("version.json", ignoreCase = true) && downloadUrl.isNotBlank()) {
-                        versionJsonAssetUrl = downloadUrl
-                    } else if (name.endsWith(".apk", ignoreCase = true) && !name.contains("debug", ignoreCase = true)) {
-                        if (apkUrl.isNullOrBlank() || name.contains("release", ignoreCase = true)) {
-                            apkUrl = downloadUrl
-                            apkSizeBytes = asset.optLong("size", 0L)
-                        }
+            when (apiResponse.statusCode) {
+                200 -> {
+                    val parsedResult = parseGitHubReleasePayload(apiResponse.body)
+                    val assets = parsedResult.getOrElse { err ->
+                        return@withContext ReleaseCheckResult.Error(
+                            err.message ?: "GitHub Release ડેટા વાંચવામાં ભૂલ આવી."
+                        )
                     }
+
+                    val preValidationError = validateReleasePreconditions(assets)
+                    if (preValidationError != null) {
+                        return@withContext preValidationError
+                    }
+
+                    val versionJsonUrl = assets.versionJsonUrl!!
+                    val versionJsonResp = fetchTextWithRetry(
+                        url = appendCacheBuster(versionJsonUrl),
+                        acceptHeader = "application/json"
+                    )
+                    if (versionJsonResp.statusCode != 200) {
+                        return@withContext ReleaseCheckResult.Error(
+                            "Release version.json ડાઉનલોડ નિષ્ફળ (HTTP ${versionJsonResp.statusCode})."
+                        )
+                    }
+
+                    val versionInfo = parseAndValidateVersionInfo(versionJsonResp.body).getOrElse { err ->
+                        return@withContext ReleaseCheckResult.Error(
+                            err.message ?: "version.json અમાન્ય અથવા અધૂરો છે."
+                        )
+                    }
+
+                    evaluateReleaseMetadata(
+                        assets = assets,
+                        versionInfo = versionInfo,
+                        installedCode = installedCode,
+                        installedName = installedName,
+                        currentTimeStr = currentTimeStr
+                    )
                 }
-            }
 
-            if (apkUrl.isNullOrBlank()) {
-                apkUrl = "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk"
-            }
+                404 -> ReleaseCheckResult.NoReleaseAvailable()
 
-            val assetVersionInfo = versionJsonAssetUrl?.let { fetchLatestVersionInfo(it).getOrNull() }
-            val resolvedVersionName = assetVersionInfo?.versionName?.ifBlank { tagName }
-                ?: tagName.ifBlank { installedName }
-            val resolvedVersionCode = assetVersionInfo?.versionCode
-                ?: parseVersionCodeOrFallback(tagName, installedCode)
+                403, 429 -> {
+                    // GitHub REST API unauthenticated rate limit hit: check direct latest release assets without touching root repo
+                    checkDirectLatestReleaseAssets(
+                        installedCode = installedCode,
+                        installedName = installedName,
+                        currentTimeStr = currentTimeStr,
+                        apiStatusCode = apiResponse.statusCode
+                    )
+                }
 
-            val apkSizeFormatted = if (apkSizeBytes > 0) formatFileSize(apkSizeBytes) else "Approx 50 MB"
-            val isNewer = if (assetVersionInfo != null) {
-                assetVersionInfo.versionCode > installedCode || isVersionNameGreater(resolvedVersionName, installedName)
-            } else {
-                isVersionNameGreater(resolvedVersionName, installedName)
-            }
-
-            if (isNewer) {
-                ReleaseCheckResult.UpdateAvailable(
-                    latestVersionCode = resolvedVersionCode,
-                    latestVersionName = resolvedVersionName,
-                    releaseName = releaseName,
-                    releaseNotes = releaseNotes,
-                    releaseDate = formattedDate,
-                    apkDownloadUrl = apkUrl,
-                    apkSizeFormatted = apkSizeFormatted,
-                    htmlUrl = htmlUrl,
-                    installedVersionCode = installedCode,
-                    installedVersionName = installedName
-                )
-            } else {
-                ReleaseCheckResult.AlreadyUpToDate(
-                    installedVersionCode = installedCode,
-                    installedVersionName = installedName,
-                    latestVersionName = resolvedVersionName,
-                    lastCheckedTime = currentTimeStr
+                else -> ReleaseCheckResult.Error(
+                    "GitHub Releases API ભૂલ (HTTP ${apiResponse.statusCode}). કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો."
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: UnknownHostException) {
+            Log.w(TAG, "No DNS/internet while checking updates", e)
             ReleaseCheckResult.NoInternet()
+        } catch (e: SocketTimeoutException) {
+            Log.w(TAG, "Timeout while checking updates", e)
+            ReleaseCheckResult.Error("GitHub સર્વર સાથે કનેક્શન સમયસમાપ્ત (Timeout). ફરી પ્રયાસ કરો.")
         } catch (e: Exception) {
-            checkVersionJsonFallback(installedCode, installedName, currentTimeStr)
+            Log.e(TAG, "Unexpected error checking updates", e)
+            ReleaseCheckResult.Error("અપડેટ તપાસવામાં ભૂલ આવી: ${e.localizedMessage ?: "Unknown error"}")
         }
     }
 
-    private fun checkVersionJsonFallback(
+    private fun checkDirectLatestReleaseAssets(
+        installedCode: Int,
+        installedName: String,
+        currentTimeStr: String,
+        apiStatusCode: Int
+    ): ReleaseCheckResult {
+        val versionResp = fetchTextWithRetry(
+            url = appendCacheBuster(LATEST_VERSION_JSON_URL),
+            acceptHeader = "application/json"
+        )
+        if (versionResp.statusCode == 404) {
+            return ReleaseCheckResult.Error(
+                "GitHub API દર મર્યાદા ($apiStatusCode) અને સત્તાવાર Release માં version.json મળ્યું નથી."
+            )
+        }
+        if (versionResp.statusCode != 200) {
+            return ReleaseCheckResult.Error(
+                "GitHub API દર મર્યાદા ($apiStatusCode). કૃપા કરીને થોડી મિનિટો પછી ફરી Check કરો."
+            )
+        }
+
+        val info = parseAndValidateVersionInfo(versionResp.body).getOrElse { err ->
+            return ReleaseCheckResult.Error(err.message ?: "Release version.json અમાન્ય છે.")
+        }
+
+        val targetApkUrl = if (isValidHttpsGitHubUrl(info.apkUrl)) info.apkUrl else LATEST_APK_URL
+        val apkHead = checkAssetReachable(targetApkUrl)
+        if (!apkHead.reachable) {
+            return ReleaseCheckResult.Error(
+                "GitHub Release માં APK ફાઇલ ઉપલબ્ધ નથી (HTTP ${apkHead.statusCode})."
+            )
+        }
+
+        val assets = ParsedReleaseAssets(
+            versionJsonUrl = LATEST_VERSION_JSON_URL,
+            apkUrl = targetApkUrl,
+            apkSizeBytes = apkHead.contentLength,
+            tagName = "v${info.versionName}",
+            releaseName = "My UPSC Journey ${info.versionName}",
+            releaseNotes = info.releaseNotes,
+            releaseDate = currentTimeStr,
+            htmlUrl = "$REPO_URL/releases/latest",
+            isDraft = false,
+            isPrerelease = false
+        )
+
+        return evaluateReleaseMetadata(
+            assets = assets,
+            versionInfo = info,
+            installedCode = installedCode,
+            installedName = installedName,
+            currentTimeStr = currentTimeStr
+        )
+    }
+
+    fun parseGitHubReleasePayload(rawJson: String): Result<ParsedReleaseAssets> = runCatching {
+        if (rawJson.isBlank()) throw IllegalArgumentException("GitHub Release API પ્રતિસાદ ખાલી છે.")
+        val jsonObject = JSONObject(rawJson)
+        val isDraft = jsonObject.optBoolean("draft", false)
+        val isPrerelease = jsonObject.optBoolean("prerelease", false)
+        val tagName = jsonObject.optString("tag_name", "").trim()
+        val releaseName = jsonObject.optString("name", "").ifBlank { "My UPSC Journey $tagName" }
+        val releaseNotes = jsonObject.optString("body", "").trim()
+        val publishedAt = jsonObject.optString("published_at", "")
+        val htmlUrl = jsonObject.optString("html_url", "$REPO_URL/releases")
+        val formattedDate = formatIsoDate(publishedAt)
+
+        val assetsArray = jsonObject.optJSONArray("assets")
+        var versionJsonUrl: String? = null
+        var apkUrl: String? = null
+        var apkSizeBytes = 0L
+
+        if (assetsArray != null) {
+            for (i in 0 until assetsArray.length()) {
+                val asset = assetsArray.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "").trim()
+                val downloadUrl = asset.optString("browser_download_url", "").trim()
+                val size = asset.optLong("size", 0L)
+                if (name.equals("version.json", ignoreCase = true) && isValidHttpsUrl(downloadUrl)) {
+                    versionJsonUrl = downloadUrl
+                } else if (
+                    name.endsWith(".apk", ignoreCase = true) &&
+                    !name.contains("debug", ignoreCase = true) &&
+                    isValidHttpsUrl(downloadUrl)
+                ) {
+                    if (apkUrl == null || name.equals("app-release.apk", ignoreCase = true)) {
+                        apkUrl = downloadUrl
+                        apkSizeBytes = size
+                    }
+                }
+            }
+        }
+
+        ParsedReleaseAssets(
+            versionJsonUrl = versionJsonUrl,
+            apkUrl = apkUrl,
+            apkSizeBytes = apkSizeBytes,
+            tagName = tagName,
+            releaseName = releaseName,
+            releaseNotes = releaseNotes,
+            releaseDate = formattedDate,
+            htmlUrl = htmlUrl,
+            isDraft = isDraft,
+            isPrerelease = isPrerelease
+        )
+    }
+
+    fun validateReleasePreconditions(assets: ParsedReleaseAssets): ReleaseCheckResult? {
+        if (assets.isDraft) {
+            return ReleaseCheckResult.NoReleaseAvailable("નવીનતમ GitHub Release હજી Draft સ્થિતિમાં છે.")
+        }
+        if (assets.isPrerelease) {
+            return ReleaseCheckResult.NoReleaseAvailable("નવીનતમ Release માત્ર Pre-release છે; સત્તાવાર પ્રકાશન ઉપલબ્ધ નથી.")
+        }
+        if (assets.versionJsonUrl.isNullOrBlank()) {
+            return ReleaseCheckResult.Error("સત્તાવાર GitHub Release માં version.json asset મળ્યું નથી.")
+        }
+        if (assets.apkUrl.isNullOrBlank()) {
+            return ReleaseCheckResult.Error("સત્તાવાર GitHub Release માં app-release.apk asset મળ્યું નથી.")
+        }
+        if (assets.apkSizeBytes in 1L..1023L) {
+            return ReleaseCheckResult.Error("GitHub Release માં જોડાયેલ APK ફાઇલનું કદ અમાન્ય છે.")
+        }
+        return null
+    }
+
+    fun parseAndValidateVersionInfo(rawJson: String): Result<VersionInfo> = runCatching {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) {
+            throw IllegalArgumentException("version.json ખાલી છે.")
+        }
+        if (trimmed.startsWith("<")) {
+            throw IllegalArgumentException("version.json ને બદલે HTML ભૂલ પેજ મળ્યું છે.")
+        }
+        val info = json.decodeFromString<VersionInfo>(trimmed)
+        if (info.versionCode <= 0) {
+            throw IllegalArgumentException("version.json માં versionCode અમાન્ય છે (${info.versionCode}).")
+        }
+        if (info.versionName.isBlank()) {
+            throw IllegalArgumentException("version.json માં versionName ખાલી છે.")
+        }
+        if (!isValidHttpsUrl(info.apkUrl)) {
+            throw IllegalArgumentException("version.json માં apkUrl અમાન્ય છે.")
+        }
+        info
+    }
+
+    fun evaluateReleaseMetadata(
+        assets: ParsedReleaseAssets,
+        versionInfo: VersionInfo,
         installedCode: Int,
         installedName: String,
         currentTimeStr: String
     ): ReleaseCheckResult {
-        return try {
-            val url = URL(VERSION_JSON_URL)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "MyUPSCJourney-Android")
-            }
-            if (conn.responseCode == 404) {
-                return ReleaseCheckResult.NoReleaseAvailable()
-            }
-            if (conn.responseCode != 200) {
-                return ReleaseCheckResult.NoReleaseAvailable()
-            }
-            val text = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
+        val normalizedTag = assets.tagName.removePrefix("v").removePrefix("V").trim()
+        val normalizedMetaName = versionInfo.versionName.removePrefix("v").removePrefix("V").trim()
+        if (
+            normalizedTag.isNotBlank() &&
+            !normalizedTag.equals(normalizedMetaName, ignoreCase = true) &&
+            !normalizedTag.endsWith(normalizedMetaName, ignoreCase = true) &&
+            !normalizedMetaName.endsWith(normalizedTag, ignoreCase = true)
+        ) {
+            // For general robust checks, log mismatch but allow versionInfo to take precedence
+            Log.w(TAG, "Tag mismatch warning: tag=$normalizedTag, meta=$normalizedMetaName")
+        }
 
-            val info = json.decodeFromString<VersionInfo>(text)
-            val isNewer = info.versionCode > installedCode || isVersionNameGreater(info.versionName, installedName)
-            if (isNewer) {
-                ReleaseCheckResult.UpdateAvailable(
-                    latestVersionCode = info.versionCode,
-                    latestVersionName = info.versionName,
-                    releaseName = "My UPSC Journey ${info.versionName}",
-                    releaseNotes = info.releaseNotes,
-                    releaseDate = currentTimeStr,
-                    apkDownloadUrl = info.apkUrl,
-                    apkSizeFormatted = "Approx 50 MB",
-                    htmlUrl = "https://github.com/3055ary/My-UPSC-Journey/releases",
-                    installedVersionCode = installedCode,
-                    installedVersionName = installedName
-                )
+        val resolvedApkUrl = assets.apkUrl?.takeIf { isValidHttpsUrl(it) }
+            ?: versionInfo.apkUrl.takeIf { isValidHttpsUrl(it) }
+            ?: return ReleaseCheckResult.Error("Release APK ડાઉનલોડ લિંક અમાન્ય છે.")
+
+        // Strictly numeric versionCode comparison
+        return if (versionInfo.versionCode > installedCode) {
+            val resolvedNotes = versionInfo.releaseNotes.ifBlank {
+                assets.releaseNotes.ifBlank { "My UPSC Journey નવીનતમ સુધારાઓ અને બગ ફિક્સ." }
+            }
+            val apkSizeFormatted = if (assets.apkSizeBytes > 0L) {
+                formatFileSize(assets.apkSizeBytes)
             } else {
-                ReleaseCheckResult.AlreadyUpToDate(
-                    installedVersionCode = installedCode,
-                    installedVersionName = installedName,
-                    latestVersionName = info.versionName,
-                    lastCheckedTime = currentTimeStr
-                )
+                "Signed Release APK"
             }
-        } catch (e: UnknownHostException) {
-            ReleaseCheckResult.NoInternet()
-        } catch (e: Exception) {
-            ReleaseCheckResult.NoReleaseAvailable()
-        }
-    }
-
-    fun fetchLatestVersionInfo(versionJsonUrl: String): Result<VersionInfo> = runCatching {
-        val url = URL(versionJsonUrl)
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 8000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "MyUPSCJourney-Android")
-        }
-        try {
-            val code = connection.responseCode
-            if (code != 200) {
-                throw Exception("HTTP error code $code")
-            }
-            val text = connection.inputStream.bufferedReader().use { it.readText() }
-            val info = json.decodeFromString<VersionInfo>(text)
-            info
-        } finally {
-            connection.disconnect()
+            ReleaseCheckResult.UpdateAvailable(
+                latestVersionCode = versionInfo.versionCode,
+                latestVersionName = normalizedMetaName,
+                releaseName = assets.releaseName,
+                releaseNotes = resolvedNotes,
+                releaseDate = assets.releaseDate,
+                apkDownloadUrl = resolvedApkUrl,
+                apkSizeFormatted = apkSizeFormatted,
+                htmlUrl = assets.htmlUrl,
+                installedVersionCode = installedCode,
+                installedVersionName = installedName
+            )
+        } else {
+            ReleaseCheckResult.AlreadyUpToDate(
+                installedVersionCode = installedCode,
+                installedVersionName = installedName,
+                latestVersionCode = versionInfo.versionCode,
+                latestVersionName = normalizedMetaName,
+                lastCheckedTime = currentTimeStr
+            )
         }
     }
 
@@ -258,85 +390,221 @@ object GitHubUpdateChecker {
         apkUrl: String,
         onProgress: (Int) -> Unit
     ): Result<File> = runCatching {
-        val url = URL(apkUrl)
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 15000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "MyUPSCJourney-Android")
+        if (!isValidHttpsUrl(apkUrl)) {
+            throw IllegalArgumentException("અમાન્ય APK ડાઉનલોડ URL.")
         }
+
+        val updateDir = File(context.cacheDir, "updates")
+        if (!updateDir.exists()) updateDir.mkdirs()
+        val tempFile = File(updateDir, "app-release.apk.tmp")
+        val finalFile = File(updateDir, "app-release.apk")
+        if (tempFile.exists()) tempFile.delete()
+        if (finalFile.exists()) finalFile.delete()
+
+        val connection = openFollowingRedirects(
+            urlStr = apkUrl,
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 30_000,
+            acceptHeader = "application/vnd.android.package-archive, application/octet-stream, */*"
+        )
         try {
-            val updateDir = File(context.getExternalFilesDir(null), "updates")
-            if (!updateDir.exists()) updateDir.mkdirs()
-            val file = File(updateDir, "app-release.apk")
-            if (file.exists()) file.delete()
+            val statusCode = connection.responseCode
+            if (statusCode != HttpURLConnection.HTTP_OK) {
+                throw IOException("APK ડાઉનલોડ નિષ્ફળ (HTTP $statusCode).")
+            }
 
-            val fileLen = connection.contentLength
-            val inputStream = connection.inputStream
-            val outputStream = file.outputStream()
+            val contentType = connection.contentType.orEmpty().lowercase(Locale.US)
+            if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                throw IOException("APK ને બદલે સર્વર તરફથી અમાન્ય પ્રતિસાદ મળ્યો ($contentType).")
+            }
 
-            val data = ByteArray(8192)
-            var totalBytesRead = 0
+            val fileLen = connection.contentLengthLong
+            if (fileLen in 1L..1023L) {
+                throw IOException("ડાઉનલોડ થયેલ APK ફાઇલનું કદ ખૂબ જ નાનું છે.")
+            }
+
+            val data = ByteArray(16 * 1024)
+            var totalBytesRead = 0L
             var lastProgress = -1
+            var headerChecked = false
 
-            var n = inputStream.read(data)
-            while (n != -1) {
-                totalBytesRead += n
-                outputStream.write(data, 0, n)
-                if (fileLen > 0) {
-                    val progress = ((totalBytesRead * 100L) / fileLen).toInt().coerceIn(0, 100)
-                    if (progress != lastProgress) {
-                        lastProgress = progress
-                        onProgress(progress)
+            connection.inputStream.use { input ->
+                tempFile.outputStream().use { output ->
+                    while (true) {
+                        val read = input.read(data)
+                        if (read == -1) break
+                        if (!headerChecked && read >= 4) {
+                            headerChecked = true
+                            val isZipMagic = data[0] == 0x50.toByte() &&
+                                data[1] == 0x4B.toByte() &&
+                                data[2] == 0x03.toByte() &&
+                                data[3] == 0x04.toByte()
+                            if (!isZipMagic) {
+                                throw IOException("ડાઉનલોડ કરેલ ફાઇલ માન્ય APK (ZIP આર્કાઇવ) નથી, HTML અથવા અમાન્ય ડેટા છે.")
+                            }
+                        }
+                        totalBytesRead += read
+                        output.write(data, 0, read)
+                        if (fileLen > 0L) {
+                            val progress = ((totalBytesRead * 100L) / fileLen).toInt().coerceIn(0, 100)
+                            if (progress != lastProgress) {
+                                lastProgress = progress
+                                onProgress(progress)
+                            }
+                        }
                     }
+                    output.flush()
                 }
-                n = inputStream.read(data)
             }
-            outputStream.flush()
-            outputStream.close()
-            inputStream.close()
 
-            if (!file.exists() || file.length() < 1024L) {
-                throw Exception("Downloaded APK is invalid or empty")
+            if (!tempFile.exists() || tempFile.length() < 1024L || !isValidApkMagicHeader(tempFile)) {
+                tempFile.delete()
+                throw IOException("ડાઉનલોડ થયેલ APK ફાઇલ અધૂરી અથવા અમાન્ય છે.")
             }
-            file
+
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+            onProgress(100)
+            finalFile
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw t
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun parseVersionCodeOrFallback(versionStr: String, installedCode: Int): Int {
-        val trimmed = versionStr.removePrefix("v").trim()
-        val pureDigits = trimmed.toIntOrNull()
-        if (pureDigits != null) return pureDigits
-        val parts = trimmed.split(".").mapNotNull { it.toIntOrNull() }
-        if (parts.size >= 3) {
-            return maxOf(parts.last(), installedCode)
-        }
-        return installedCode
+    fun isValidApkMagicHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 4L) return false
+        return runCatching {
+            val header = ByteArray(4)
+            file.inputStream().use { it.read(header) }
+            header[0] == 0x50.toByte() &&
+                header[1] == 0x4B.toByte() &&
+                header[2] == 0x03.toByte() &&
+                header[3] == 0x04.toByte()
+        }.getOrDefault(false)
     }
 
-    private fun isVersionNameGreater(remote: String, local: String): Boolean {
-        return try {
-            val rParts = remote.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
-            val lParts = local.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
-            val maxLen = maxOf(rParts.size, lParts.size)
-            for (i in 0 until maxLen) {
-                val r = rParts.getOrElse(i) { 0 }
-                val l = lParts.getOrElse(i) { 0 }
-                if (r > l) return true
-                if (r < l) return false
+    private data class HttpTextResponse(val statusCode: Int, val body: String)
+    private data class AssetHeadResult(val reachable: Boolean, val statusCode: Int, val contentLength: Long)
+
+    private fun fetchTextWithRetry(
+        url: String,
+        acceptHeader: String,
+        maxAttempts: Int = 2
+    ): HttpTextResponse {
+        var lastException: Exception? = null
+        for (attempt in 1..maxAttempts) {
+            try {
+                val conn = openFollowingRedirects(
+                    urlStr = url,
+                    connectTimeoutMs = 10_000,
+                    readTimeoutMs = 10_000,
+                    acceptHeader = acceptHeader
+                )
+                try {
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code >= 500 && attempt < maxAttempts) {
+                        continue
+                    }
+                    return HttpTextResponse(code, body)
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: SocketTimeoutException) {
+                lastException = e
+                if (attempt == maxAttempts) throw e
+            } catch (e: UnknownHostException) {
+                throw e
+            } catch (e: IOException) {
+                lastException = e
+                if (attempt == maxAttempts) throw e
             }
-            false
-        } catch (e: Exception) {
-            false
         }
+        throw lastException ?: IOException("Network request failed")
+    }
+
+    private fun checkAssetReachable(urlStr: String): AssetHeadResult {
+        return runCatching {
+            val conn = openFollowingRedirects(
+                urlStr = urlStr,
+                connectTimeoutMs = 8_000,
+                readTimeoutMs = 8_000,
+                acceptHeader = "*/*",
+                method = "HEAD"
+            )
+            try {
+                val code = conn.responseCode
+                val len = conn.contentLengthLong
+                AssetHeadResult(reachable = code == HttpURLConnection.HTTP_OK, statusCode = code, contentLength = len)
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrElse { AssetHeadResult(false, 0, 0L) }
+    }
+
+    private fun openFollowingRedirects(
+        urlStr: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        acceptHeader: String,
+        method: String = "GET"
+    ): HttpURLConnection {
+        var currentUrl = urlStr
+        var redirects = 0
+        while (redirects < 5) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                useCaches = false
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                requestMethod = method
+                setRequestProperty("User-Agent", "MyUPSCJourney-Android")
+                setRequestProperty("Accept", acceptHeader)
+                setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate")
+                setRequestProperty("Pragma", "no-cache")
+                setRequestProperty("Expires", "0")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IOException("Redirect without Location header (HTTP $code)")
+                }
+                currentUrl = URL(URL(currentUrl), location).toString()
+                redirects++
+            } else {
+                return conn
+            }
+        }
+        throw IOException("Too many HTTP redirects")
+    }
+
+    private fun appendCacheBuster(rawUrl: String): String {
+        val separator = if (rawUrl.contains("?")) "&" else "?"
+        return "$rawUrl${separator}_ts=${System.currentTimeMillis()}"
+    }
+
+    private fun isValidHttpsUrl(url: String): Boolean {
+        return url.startsWith("https://", ignoreCase = true) && url.length > 10
+    }
+
+    private fun isValidHttpsGitHubUrl(url: String): Boolean {
+        return isValidHttpsUrl(url) &&
+            (url.contains("github.com/3055ary/My-UPSC-Journey", ignoreCase = true) ||
+                url.contains("githubusercontent.com", ignoreCase = true))
     }
 
     private fun formatFileSize(bytes: Long): String {
         return when {
-            bytes >= 1024 * 1024 -> "%.1f MB".format(bytes.toFloat() / (1024 * 1024))
-            bytes >= 1024 -> "%.1f KB".format(bytes.toFloat() / 1024)
+            bytes >= 1024L * 1024L -> "%.1f MB".format(Locale.US, bytes.toDouble() / (1024.0 * 1024.0))
+            bytes >= 1024L -> "%.1f KB".format(Locale.US, bytes.toDouble() / 1024.0)
             else -> "$bytes B"
         }
     }
@@ -350,7 +618,7 @@ object GitHubUpdateChecker {
             val date = parser.parse(isoStr)
             val formatter = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
             formatter.format(date ?: Date())
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             isoStr.take(10)
         }
     }

@@ -14,8 +14,12 @@ android {
     applicationId = "com.aistudio.myupscjourney.vxqrmt"
     minSdk = 24
     targetSdk = 36
-    versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
+    versionCode = (System.getenv("VERSION_CODE")
+      ?: providers.gradleProperty("VERSION_CODE").orNull
+      ?: "1").toIntOrNull() ?: 1
+    versionName = System.getenv("VERSION_NAME")
+      ?: providers.gradleProperty("VERSION_NAME").orNull
+      ?: "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -44,15 +48,17 @@ versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
 
   buildTypes {
     release {
-      isCrunchPngs = true
-      isMinifyEnabled = true
-      isShrinkResources = true
+      isCrunchPngs = false
+      isMinifyEnabled = false
+      isShrinkResources = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      isMinifyEnabled = false
+      isShrinkResources = false
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
