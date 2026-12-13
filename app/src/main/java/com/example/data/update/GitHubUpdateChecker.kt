@@ -80,11 +80,10 @@ data class ParsedReleaseAssets(
 
 object GitHubUpdateChecker {
     private const val TAG = "GitHubUpdateChecker"
-    const val REPO_URL = "https://github.com/3055ary/My-UPSC-Journey"
-    const val GITHUB_API_URL = "https://api.github.com/repos/3055ary/My-UPSC-Journey/releases/latest"
-    const val LATEST_VERSION_JSON_URL = "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/version.json"
-    const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk"
-
+    const val REPO_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates"
+const val GITHUB_API_URL = "https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest"
+const val LATEST_VERSION_JSON_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json"
+const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk"
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = false
