@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -69,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.PyqRichMediaCodec
 import com.example.data.export.ExportedResultSummary
 import com.example.data.export.PyqResultExporter
 import com.example.ui.components.CircularProgressRing
@@ -76,6 +79,8 @@ import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
 import com.example.ui.components.ImageEditorAndPreviewDialog
+import com.example.ui.components.PyqEditorDialog
+import com.example.ui.components.ScaledMediaSlotImage
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
@@ -104,7 +109,8 @@ fun PyqPracticeScreen(
         startedAt: Long
     ) -> Unit,
     onExportResultPdf: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
-    onExportResultImage: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> }
+    onExportResultImage: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
+    onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -137,6 +143,7 @@ fun PyqPracticeScreen(
             }
         )
     }
+    var selectedExamId by remember { mutableStateOf<Long?>(null) }
     var selectedSubjectId by remember(initialSubjectId, initialMicro) {
         mutableLongStateOf(
             if (initialSubjectId != -1L) initialSubjectId
@@ -150,8 +157,12 @@ fun PyqPracticeScreen(
     var shuffleQuestions by remember { mutableStateOf(true) }
     var instantCheckEnabled by remember { mutableStateOf(true) }
 
+    val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
+
     val candidatePool = remember(
         state.questions,
+        selectedExamId,
+        selectedExamObj,
         practiceTab,
         selectedSubjectId,
         selectedMicrothemeId,
@@ -161,6 +172,11 @@ fun PyqPracticeScreen(
         qMicroMap
     ) {
         val filtered = state.questions.filter { q ->
+            val mExam = selectedExamObj == null ||
+                q.examId == selectedExamObj.id ||
+                q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
+                q.examCategory.equals(selectedExamObj.shortCode, ignoreCase = true) ||
+                q.examCategory.equals(selectedExamObj.name, ignoreCase = true)
             val mSubj = when (practiceTab) {
                 "SUBJECT" -> selectedSubjectId == -1L || q.subjectId == selectedSubjectId
                 else -> initialSubjectId == -1L || q.subjectId == initialSubjectId
@@ -178,7 +194,7 @@ fun PyqPracticeScreen(
                 "NEEDS_REVIEW" -> q.needsReview
                 else -> true
             }
-            mSubj && mMicro && mYear && mMode
+            mExam && mSubj && mMicro && mYear && mMode
         }
         if (filtered.isNotEmpty() || selectedMicrothemeId == -1L) {
             filtered
@@ -195,15 +211,21 @@ fun PyqPracticeScreen(
         }
     }
 
-    var activeQuestions by remember(state.questions, hasExplicitPreFilter) {
-        mutableStateOf(if (hasExplicitPreFilter) candidatePool else emptyList())
+    var activeQuestionIds by remember(hasExplicitPreFilter) {
+        mutableStateOf(if (hasExplicitPreFilter) candidatePool.map { it.id } else emptyList())
     }
 
     LaunchedEffect(candidatePool, hasExplicitPreFilter) {
-        if (hasExplicitPreFilter && activeQuestions.isEmpty() && candidatePool.isNotEmpty()) {
+        if (hasExplicitPreFilter && activeQuestionIds.isEmpty() && candidatePool.isNotEmpty()) {
             val ordered = if (shuffleQuestions) candidatePool.shuffled() else candidatePool
-            activeQuestions = if (questionCountLimit > 0) ordered.take(questionCountLimit) else ordered
+            val picked = if (questionCountLimit > 0) ordered.take(questionCountLimit) else ordered
+            activeQuestionIds = picked.map { it.id }
         }
+    }
+
+    val activeQuestions = remember(activeQuestionIds, state.questions) {
+        val byId = state.questions.associateBy { it.id }
+        activeQuestionIds.mapNotNull { byId[it] }
     }
 
     var currentIndex by remember { mutableIntStateOf(0) }
@@ -214,19 +236,21 @@ fun PyqPracticeScreen(
     var startedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var lastDurationSec by remember { mutableLongStateOf(0L) }
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
+    var editingPracticeQuestion by remember { mutableStateOf<PyqQuestionEntity?>(null) }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
     fun buildSessionTitle(): String {
         val targetMicro = state.microthemes.find { it.id == selectedMicrothemeId }
+        val examPrefix = selectedExamObj?.let { "${it.shortCode.ifBlank { it.name }} " } ?: ""
         return when {
-            targetMicro != null -> "${targetMicro.name} માઇક્રોથીમ પ્રેક્ટિસ"
-            practiceTab == "YEAR" -> if (selectedYear != -1) "UPSC $selectedYear વર્ષવાર પ્રેક્ટિસ" else "બધા વર્ષ PYQ પ્રેક્ટિસ"
+            targetMicro != null -> "$examPrefix${targetMicro.name} માઇક્રોથીમ પ્રેક્ટિસ"
+            practiceTab == "YEAR" -> if (selectedYear != -1) "${examPrefix.ifBlank { "PYQ " }}$selectedYear વર્ષવાર પ્રેક્ટિસ" else "${examPrefix}બધા વર્ષ PYQ પ્રેક્ટિસ"
             practiceTab == "SUBJECT" -> {
                 val sName = subjectMap[selectedSubjectId]?.name ?: "બધા વિષયો"
-                "$sName વિષયવાર પ્રેક્ટિસ"
+                "$examPrefix$sName વિષયવાર પ્રેક્ટિસ"
             }
-            else -> "બધા મિક્સ PYQ પ્રેક્ટિસ"
+            else -> "${examPrefix}બધા મિક્સ PYQ પ્રેક્ટિસ"
         }
     }
 
@@ -241,12 +265,24 @@ fun PyqPracticeScreen(
                 },
                 subtitle = when (phase) {
                     "SETUP" -> "વર્ષ મુજબ, વિષય મુજબ અથવા બધા મિક્સ પસંદ કરો"
-                    "PRACTICE" -> if (activeQuestions.isNotEmpty()) "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size}" else "0 પ્રશ્નો"
+                    "PRACTICE" -> if (activeQuestions.isNotEmpty()) {
+                        val safeIdx = currentIndex.coerceIn(0, activeQuestions.lastIndex)
+                        "પ્રશ્ન ${safeIdx + 1} / ${activeQuestions.size}"
+                    } else "0 પ્રશ્નો"
                     else -> buildSessionTitle()
                 },
                 onBack = onBack,
                 actions = {
                     if (phase == "PRACTICE") {
+                        val currentQ = activeQuestions.getOrNull(currentIndex)
+                        if (currentQ != null) {
+                            IconButton(
+                                onClick = { editingPracticeQuestion = currentQ },
+                                modifier = Modifier.testTag("practice_edit_pyq_btn")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = "પ્રશ્ન/ફોટો સંપાદિત કરો", tint = ext.gold)
+                            }
+                        }
                         IconButton(onClick = { phase = "SETUP" }) {
                             Icon(Icons.Default.Tune, contentDescription = "મોડ બદલો", tint = ext.cyan)
                         }
@@ -310,6 +346,31 @@ fun PyqPracticeScreen(
                                     modifier = Modifier.testTag("practice_mode_subject")
                                 )
                             }
+
+                            if (state.exams.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text("પરીક્ષા ફિલ્ટર:", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterPill("બધી પરીક્ષા (${state.questions.size})", selectedExamId == null, { selectedExamId = null })
+                                    state.exams.forEach { exam ->
+                                        val cnt = state.questions.count { q ->
+                                            q.examId == exam.id ||
+                                                q.examName.equals(exam.name, ignoreCase = true) ||
+                                                q.examCategory.equals(exam.shortCode, ignoreCase = true) ||
+                                                q.examCategory.equals(exam.name, ignoreCase = true)
+                                        }
+                                        FilterPill(
+                                            label = "${exam.shortCode.ifBlank { exam.name }} ($cnt)",
+                                            selected = selectedExamId == exam.id,
+                                            onClick = { selectedExamId = exam.id }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -327,8 +388,13 @@ fun PyqPracticeScreen(
                                     ) {
                                         FilterPill("બધા વર્ષ (${state.questions.size})", selectedYear == -1, { selectedYear = -1 })
                                         availableYears.forEach { yr ->
-                                            val yrCount = state.questions.count { it.examYear == yr }
-                                            FilterPill("UPSC $yr ($yrCount)", selectedYear == yr, { selectedYear = yr })
+                                            val yrCount = state.questions.count { q ->
+                                                q.examYear == yr && (selectedExamObj == null ||
+                                                    q.examId == selectedExamObj.id ||
+                                                    q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
+                                                    q.examCategory.equals(selectedExamObj.shortCode, ignoreCase = true))
+                                            }
+                                            FilterPill("$yr ($yrCount)", selectedYear == yr, { selectedYear = yr })
                                         }
                                     }
                                 }
@@ -437,7 +503,8 @@ fun PyqPracticeScreen(
                         Button(
                             onClick = {
                                 val ordered = if (shuffleQuestions) candidatePool.shuffled() else candidatePool
-                                activeQuestions = if (questionCountLimit > 0) ordered.take(questionCountLimit) else ordered
+                                val picked = if (questionCountLimit > 0) ordered.take(questionCountLimit) else ordered
+                                activeQuestionIds = picked.map { it.id }
                                 selectedOptions.clear()
                                 markedForReview = emptySet()
                                 revealedQuestions = emptySet()
@@ -474,20 +541,34 @@ fun PyqPracticeScreen(
                 val isMarked = q.id in markedForReview
                 val isRevealed = q.id in revealedQuestions
                 val subjName = subjectMap[q.subjectId]?.name ?: ""
-                val practiceOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson) {
+                val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
+                val practiceOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson, richMedia) {
                     buildList {
-                        if (q.optionA.isNotBlank()) add("A" to q.optionA)
-                        if (q.optionB.isNotBlank()) add("B" to q.optionB)
-                        if (q.optionC.isNotBlank()) add("C" to q.optionC)
-                        if (q.optionD.isNotBlank()) add("D" to q.optionD)
+                        if (q.optionA.isNotBlank() || richMedia.optionSlot("A").hasImage) add("A" to q.optionA)
+                        if (q.optionB.isNotBlank() || richMedia.optionSlot("B").hasImage) add("B" to q.optionB)
+                        if (q.optionC.isNotBlank() || richMedia.optionSlot("C").hasImage) add("C" to q.optionC)
+                        if (q.optionD.isNotBlank() || richMedia.optionSlot("D").hasImage) add("D" to q.optionD)
+                        val extraTextMap = mutableMapOf<String, String>()
                         runCatching {
                             val arr = JSONArray(q.extraOptionsJson)
                             (0 until arr.length()).forEach { idx ->
                                 val obj = arr.optJSONObject(idx)
-                                val lbl = obj?.optString("label")?.trim().orEmpty()
-                                val txt = obj?.optString("text")?.trim().orEmpty()
-                                if (lbl.isNotBlank() && txt.isNotBlank()) add(lbl to txt)
+                                if (obj != null) {
+                                    val lbl = obj.optString("label").trim().uppercase()
+                                    val txt = obj.optString("text").trim()
+                                    if (lbl.isNotBlank() && txt.isNotBlank()) extraTextMap[lbl] = txt
+                                } else {
+                                    val raw = arr.optString(idx).trim()
+                                    if (raw.isNotBlank()) extraTextMap["E"] = raw.removePrefix("E.").trim()
+                                }
                             }
+                        }
+                        val optEText = extraTextMap["E"].orEmpty()
+                        if (optEText.isNotBlank() || richMedia.optionSlot("E").hasImage) {
+                            add("E" to optEText)
+                        }
+                        extraTextMap.filterKeys { it !in setOf("A", "B", "C", "D", "E") }.forEach { (lbl, txt) ->
+                            add(lbl to txt)
                         }
                     }
                 }
@@ -498,39 +579,78 @@ fun PyqPracticeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        val imgPaths = remember(q.imagePathsJson) {
+                        val imgPaths = remember(q.imagePathsJson, richMedia.questionMedia.imagePath) {
                             runCatching {
                                 val arr = JSONArray(q.imagePathsJson)
-                                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
+                                (0 until arr.length())
+                                    .mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() && p != richMedia.questionMedia.imagePath } }
                             }.getOrDefault(emptyList())
                         }
                         DarkCard(elevated = true) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = "${q.examName} ${if (q.examYear > 0) q.examYear else ""}${if (subjName.isNotBlank()) " • $subjName" else ""} • પૃ. ${q.sourcePageNumber}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ext.gold
+                                    color = ext.gold,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = if (isMarked) "Marked ★" else q.verificationStatus,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isMarked) ext.gold else ext.cyan
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(q.questionText, style = MaterialTheme.typography.titleMedium)
-                            val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
-                                parseExtraStatementsToDisplay(q.questionText, q.statementsJson)
-                            }
-                            if (extraStatements.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                extraStatements.forEach { st ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { editingPracticeQuestion = q }
+                                            .testTag("practice_card_edit_btn"),
+                                        color = ext.lavenderAccent.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, ext.lavenderAccent.copy(alpha = 0.5f)),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "ફેરફાર / ફોટો", tint = ext.lavenderAccent, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("સુધારો / ફોટો", style = MaterialTheme.typography.labelSmall, color = ext.lavenderAccent)
+                                        }
+                                    }
                                     Text(
-                                        text = st,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(vertical = 2.dp)
+                                        text = if (isMarked) "★" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.gold
                                     )
                                 }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
+                            if (!hideQText && q.questionText.isNotBlank()) {
+                                Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                            }
+                            if (!hideQText) {
+                                val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
+                                    parseExtraStatementsToDisplay(q.questionText, q.statementsJson)
+                                }
+                                if (extraStatements.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    extraStatements.forEach { st ->
+                                        Text(
+                                            text = st,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (richMedia.questionMedia.hasImage) {
+                                if (!hideQText && q.questionText.isNotBlank()) Spacer(Modifier.height(8.dp))
+                                ScaledMediaSlotImage(
+                                    slot = richMedia.questionMedia,
+                                    contentDescription = "પ્રશ્ન ફોટો (ઝૂમ કરો)",
+                                    onImageClick = { zoomImagePath = it }
+                                )
                             }
                             if (imgPaths.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
@@ -560,6 +680,8 @@ fun PyqPracticeScreen(
                         val isSelected = chosen == key
                         val isRightOpt = isRevealed && q.correctOption.equals(key, true)
                         val isWrongSelected = isRevealed && isSelected && q.correctOption.isNotBlank() && !isRightOpt
+                        val optSlot = richMedia.optionSlot(key)
+                        val hideOptText = optSlot.hasImage && optSlot.replaceText
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -583,11 +705,38 @@ fun PyqPracticeScreen(
                                 }
                             )
                         ) {
-                            Text(
-                                text = "($key) $text",
+                            Column(
                                 modifier = Modifier.padding(14.dp),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (!hideOptText && text.isNotBlank()) "($key) $text" else "($key)",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (hideOptText) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (optSlot.hasImage) {
+                                        IconButton(
+                                            onClick = { zoomImagePath = optSlot.imagePath },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Default.ZoomIn, contentDescription = "વિકલ્પ $key ફોટો ઝૂમ કરો", tint = ext.cyan, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                                if (optSlot.hasImage) {
+                                    ScaledMediaSlotImage(
+                                        slot = optSlot,
+                                        contentDescription = "વિકલ્પ $key ફોટો",
+                                        onImageClick = null // Tapping anywhere on option selects it; zoom button above zooms!
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -603,15 +752,39 @@ fun PyqPracticeScreen(
                                     Text("જવાબ અને સમજૂતી જુઓ")
                                 }
                             } else {
+                                val expSlot = richMedia.explanationMedia
+                                val hideExpText = expSlot.hasImage && expSlot.replaceText
                                 DarkCard(accentBorder = ext.cyan) {
-                                    Text(
-                                        text = "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = ext.emerald
-                                    )
-                                    if (q.explanation.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ext.emerald
+                                        )
+                                        TextButton(
+                                            onClick = { editingPracticeQuestion = q },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("સુધારો / ફોટો", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    if (!hideExpText && q.explanation.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (expSlot.hasImage) {
+                                        Spacer(Modifier.height(6.dp))
+                                        ScaledMediaSlotImage(
+                                            slot = expSlot,
+                                            contentDescription = "સમજૂતી ફોટો",
+                                            onImageClick = { zoomImagePath = it }
+                                        )
                                     }
                                     if (q.additionalNotes.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
@@ -833,6 +1006,7 @@ fun PyqPracticeScreen(
                     items(activeQuestions, key = { it.id }) { q ->
                         val sel = selectedOptions[q.id].orEmpty()
                         val isRight = sel.isNotBlank() && q.correctOption.equals(sel, true)
+                        val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
                         DarkCard(
                             accentBorder = when {
                                 sel.isBlank() -> ext.cardBorder
@@ -840,16 +1014,33 @@ fun PyqPracticeScreen(
                                 else -> ext.coral
                             }
                         ) {
-                            Text(q.questionText, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            if (richMedia.questionMedia.hasImage) {
+                                Spacer(Modifier.height(6.dp))
+                                ScaledMediaSlotImage(
+                                    slot = richMedia.questionMedia,
+                                    onImageClick = { zoomImagePath = it }
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "તમારો જવાબ: ${sel.ifBlank { "છોડેલ" }} • સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (isRight) ext.emerald else ext.gold
                             )
-                            if (q.explanation.isNotBlank()) {
+                            if (q.explanation.isNotBlank() && !(richMedia.explanationMedia.hasImage && richMedia.explanationMedia.replaceText)) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                            }
+                            if (richMedia.explanationMedia.hasImage) {
+                                Spacer(Modifier.height(6.dp))
+                                ScaledMediaSlotImage(
+                                    slot = richMedia.explanationMedia,
+                                    onImageClick = { zoomImagePath = it }
+                                )
                             }
                         }
                     }
@@ -893,6 +1084,18 @@ fun PyqPracticeScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showPaletteDialog = false }) { Text("બંધ કરો") } }
+        )
+    }
+
+    editingPracticeQuestion?.let { editQ ->
+        PyqEditorDialog(
+            initial = editQ,
+            exams = state.exams,
+            subjects = state.subjects,
+            microthemes = state.microthemes,
+            initialLinkedMicroIds = qMicroMap[editQ.id].orEmpty(),
+            onDismiss = { editingPracticeQuestion = null },
+            onSave = onSaveFullPyq
         )
     }
 
@@ -971,7 +1174,7 @@ fun LinkedPyqsScreen(
                                 color = ext.cardElevated,
                                 onClick = { onOpenQuestion(it.id) }
                             ) {
-                                Text("1) (${it.examYear}) ${it.questionText}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Text("1) (${it.examYear}) ${it.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         q2?.let {
@@ -981,7 +1184,7 @@ fun LinkedPyqsScreen(
                                 color = ext.cardElevated,
                                 onClick = { onOpenQuestion(it.id) }
                             ) {
-                                Text("2) (${it.examYear}) ${it.questionText}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Text("2) (${it.examYear}) ${it.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (link.note.isNotBlank()) {
@@ -1019,7 +1222,7 @@ fun LinkedPyqsScreen(
                                 color = if (sourceId == q.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else ext.cardSurface,
                                 onClick = { sourceId = q.id }
                             ) {
-                                Text("(${q.examYear}) ${q.questionText.take(65)}", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.bodySmall)
+                                Text("(${q.examYear}) ${q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }.take(65)}", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -1031,7 +1234,7 @@ fun LinkedPyqsScreen(
                                 color = if (targetId == q.id) ext.cyan.copy(alpha = 0.28f) else ext.cardSurface,
                                 onClick = { targetId = q.id }
                             ) {
-                                Text("(${q.examYear}) ${q.questionText.take(65)}", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.bodySmall)
+                                Text("(${q.examYear}) ${q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }.take(65)}", modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

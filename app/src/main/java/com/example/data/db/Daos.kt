@@ -28,17 +28,41 @@ data class LatestQuestionAttemptRow(
 
 @Dao
 interface SyllabusDao {
+    @Query("SELECT * FROM exams ORDER BY sortOrder ASC, id ASC")
+    fun observeExams(): Flow<List<ExamEntity>>
+
+    @Query("SELECT * FROM exams ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllExamsSync(): List<ExamEntity>
+
+    @Query("SELECT * FROM exams WHERE id = :id LIMIT 1")
+    suspend fun getExamById(id: Long): ExamEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExamsIgnore(exams: List<ExamEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExam(exam: ExamEntity): Long
+
+    @Delete
+    suspend fun deleteExam(exam: ExamEntity)
+
     @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
     fun observeSubjects(): Flow<List<SubjectEntity>>
 
     @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
     suspend fun getAllSubjectsSync(): List<SubjectEntity>
 
+    @Query("SELECT * FROM subjects WHERE id = :id LIMIT 1")
+    suspend fun getSubjectById(id: Long): SubjectEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSubjectsIgnore(subjects: List<SubjectEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSubject(subject: SubjectEntity): Long
+
+    @Delete
+    suspend fun deleteSubject(subject: SubjectEntity)
 
     @Query("SELECT * FROM topics ORDER BY id ASC")
     fun observeAllTopics(): Flow<List<TopicEntity>>
@@ -85,6 +109,21 @@ interface SyllabusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMicrotheme(microtheme: MicrothemeEntity): Long
 
+    @Query("SELECT * FROM microthemes WHERE id = :id LIMIT 1")
+    suspend fun getMicrothemeById(id: Long): MicrothemeEntity?
+
+    @Delete
+    suspend fun deleteMicrotheme(microtheme: MicrothemeEntity)
+
+    @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId")
+    suspend fun reassignSubjectExam(fromExamId: Long, toExamId: Long?)
+
+    @Query("UPDATE topics SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignTopicsSubject(fromSubjectId: Long, toSubjectId: Long)
+
+    @Query("UPDATE microthemes SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignMicrothemesSubject(fromSubjectId: Long, toSubjectId: Long)
+
     @Query(
         """
         SELECT subjectId, COUNT(*) AS totalTopics,
@@ -121,17 +160,101 @@ interface PyqDao {
     @Delete
     suspend fun deleteQuestion(question: PyqQuestionEntity)
 
+    @Query("DELETE FROM pyq_questions WHERE id IN (:ids)")
+    suspend fun deleteQuestionsByIds(ids: List<Long>)
+
+    @Query(
+        """
+        UPDATE pyq_questions
+        SET examId = :newExamId, examName = :newExamName, examCategory = :newExamCategory
+        WHERE examId = :oldExamId OR UPPER(examName) = UPPER(:oldName) OR UPPER(examCategory) = UPPER(:oldName)
+        """
+    )
+    suspend fun propagateExamRenameOrMove(
+        oldExamId: Long,
+        oldName: String,
+        newExamId: Long?,
+        newExamName: String,
+        newExamCategory: String
+    )
+
+    @Query("UPDATE pyq_questions SET examId = NULL WHERE examId = :examId")
+    suspend fun clearExamIdOnQuestions(examId: Long)
+
+    @Query("UPDATE pyq_questions SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignQuestionsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE pyq_questions SET subjectId = :toSubjectId WHERE id IN (SELECT questionId FROM question_microtheme_links WHERE microthemeId = :microthemeId)")
+    suspend fun reassignSubjectForMicrothemeQuestions(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE pyq_questions SET examId = :examId, examName = :examName, examCategory = :examCategory WHERE subjectId = :subjectId")
+    suspend fun updateQuestionsExamBySubject(subjectId: Long, examId: Long?, examName: String, examCategory: String)
+
+    @Query("UPDATE flashcard_decks SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignDecksSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE flashcards SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignCardsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE study_tasks SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignTasksSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE mains_answers SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignMainsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE current_affairs SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignCurrentAffairsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE library_folders SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignLibraryFoldersSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE library_files SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignLibraryFilesSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE omr_sheets SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignOmrSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE study_time_logs SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignTimeLogsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE practice_sessions SET subjectFilterId = :toSubjectId WHERE subjectFilterId = :fromSubjectId")
+    suspend fun reassignPracticeSessionsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE flashcard_decks SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignDecksMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE flashcards SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignCardsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE study_tasks SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignTasksMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE current_affairs SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignCurrentAffairsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE library_files SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignLibraryFilesMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE practice_sessions SET microthemeFilterId = :toMicroId WHERE microthemeFilterId = :fromMicroId")
+    suspend fun reassignPracticeSessionsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
     @Query("SELECT * FROM question_microtheme_links")
     fun observeAllQuestionMicrothemeLinks(): Flow<List<QuestionMicrothemeCrossRef>>
 
     @Query("SELECT * FROM question_microtheme_links")
     suspend fun getAllQuestionMicrothemeLinksSync(): List<QuestionMicrothemeCrossRef>
 
+    @Query("SELECT * FROM question_microtheme_links WHERE microthemeId = :microthemeId")
+    suspend fun getLinksForMicrothemeSync(microthemeId: Long): List<QuestionMicrothemeCrossRef>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionMicrothemeLink(link: QuestionMicrothemeCrossRef)
 
     @Query("DELETE FROM question_microtheme_links WHERE questionId = :questionId AND microthemeId = :microthemeId")
     suspend fun deleteQuestionMicrothemeLink(questionId: Long, microthemeId: Long)
+
+    @Query("DELETE FROM question_microtheme_links WHERE microthemeId = :microthemeId")
+    suspend fun deleteAllLinksForMicrotheme(microthemeId: Long)
 
     @Query("SELECT * FROM pyq_links ORDER BY createdAt DESC")
     fun observeAllPyqLinks(): Flow<List<PyqLinkEntity>>

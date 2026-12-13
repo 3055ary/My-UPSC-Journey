@@ -3,11 +3,13 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.ExamEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.MicrothemeStatsRow
 import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.hasQuestionMediaOrText
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
@@ -27,6 +29,7 @@ import kotlinx.coroutines.launch
 
 data class HomeSyllabusUiState(
     val preferences: UserPreferences = UserPreferences(),
+    val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
     val topics: List<TopicEntity> = emptyList(),
     val subtopics: List<SubtopicEntity> = emptyList(),
@@ -80,10 +83,12 @@ class HomeAndSyllabusViewModel(
     val uiState: StateFlow<HomeSyllabusUiState> = combine(
         baseFlow,
         statsFlow,
-        activityFlow
-    ) { b, s, a ->
+        activityFlow,
+        repository.examsFlow
+    ) { b, s, a, examList ->
         HomeSyllabusUiState(
             preferences = b.first,
+            exams = examList,
             subjects = b.second,
             topics = b.third,
             subtopics = b.fourth,
@@ -113,10 +118,10 @@ class HomeAndSyllabusViewModel(
         repository.preferencesRepository.nextQuote(MicrothemeSeedData.motivationalQuotes.size)
     }
 
-    fun saveTargetExam(name: String, dateIso: String, notes: String) = viewModelScope.launch {
+    fun saveTargetExam(name: String, dateIso: String, notes: String, id: Long = 0L) = viewModelScope.launch {
         if (name.isNotBlank() && dateIso.isNotBlank()) {
             repository.upsertTargetExam(
-                TargetExamEntity(name = name.trim(), examDateIso = dateIso.trim(), targetNotes = notes.trim())
+                TargetExamEntity(id = id, name = name.trim(), examDateIso = dateIso.trim(), targetNotes = notes.trim())
             )
         }
     }
@@ -201,11 +206,44 @@ class HomeAndSyllabusViewModel(
         }
     }
 
+    // Exams & Subjects
+    fun saveExam(exam: ExamEntity) = viewModelScope.launch {
+        repository.saveOrRenameExam(exam)
+    }
+
+    fun moveExamOrder(exam: ExamEntity, delta: Int) = viewModelScope.launch {
+        repository.moveExamOrder(exam, delta)
+    }
+
+    fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = viewModelScope.launch {
+        repository.deleteExam(exam, moveContentToExamId)
+    }
+
+    fun saveSubject(subject: SubjectEntity) = viewModelScope.launch {
+        repository.addOrUpdateSubject(subject)
+    }
+
+    fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = viewModelScope.launch {
+        repository.moveSubjectOrder(subject, delta)
+    }
+
+    fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = viewModelScope.launch {
+        repository.moveSubjectToExam(subject, targetExamId, alsoMovePyqs)
+    }
+
+    fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) = viewModelScope.launch {
+        repository.deleteSubject(subject, moveContentToSubjectId)
+    }
+
     // Syllabus & Microthemes
     fun saveTopic(topic: TopicEntity, scheduleRevisions: Boolean = true) = viewModelScope.launch {
         if (topic.name.isNotBlank()) {
             repository.addOrUpdateTopic(topic, scheduleRevisions)
         }
+    }
+
+    fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) = viewModelScope.launch {
+        repository.moveTopicToSubject(topic, targetSubjectId)
     }
 
     fun deleteTopic(topic: TopicEntity) = viewModelScope.launch {
@@ -226,10 +264,26 @@ class HomeAndSyllabusViewModel(
         repository.updateMicrotheme(microtheme)
     }
 
-    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int) = viewModelScope.launch {
+    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = viewModelScope.launch {
         if (name.isNotBlank()) {
-            repository.addCustomMicrotheme(subjectId, name, historicalCount)
+            repository.addCustomMicrotheme(subjectId, name, historicalCount, notes)
         }
+    }
+
+    fun moveMicrothemeToSubject(
+        microtheme: MicrothemeEntity,
+        targetSubjectId: Long,
+        alsoMoveLinkedPyqs: Boolean = true
+    ) = viewModelScope.launch {
+        repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs)
+    }
+
+    fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = viewModelScope.launch {
+        repository.transferMicrothemeLinks(fromMicroId, toMicroId, removeFromSource)
+    }
+
+    fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) = viewModelScope.launch {
+        repository.deleteMicrotheme(microtheme, moveLinksToMicroId)
     }
 
     fun linkPyqToMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
@@ -238,6 +292,29 @@ class HomeAndSyllabusViewModel(
 
     fun unlinkPyqFromMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
         repository.unlinkQuestionFromMicrotheme(questionId, microthemeId)
+    }
+
+    fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = viewModelScope.launch {
+        if (question.hasQuestionMediaOrText()) {
+            repository.addManualPyq(question, microthemeIds)
+        }
+    }
+
+    fun updatePyq(question: PyqQuestionEntity) = viewModelScope.launch {
+        repository.updateQuestionPreservingHistory(question)
+    }
+
+    fun movePyq(
+        questionId: Long,
+        targetExamId: Long?,
+        targetSubjectId: Long?,
+        moveMicrothemePair: Pair<Long?, Long>? = null
+    ) = viewModelScope.launch {
+        repository.movePyq(questionId, targetExamId, targetSubjectId, moveMicrothemePair)
+    }
+
+    fun deletePyq(question: PyqQuestionEntity) = viewModelScope.launch {
+        repository.deletePyq(question)
     }
 }
 

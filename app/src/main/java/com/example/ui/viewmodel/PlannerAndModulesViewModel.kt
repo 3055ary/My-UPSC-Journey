@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.CurrentAffairsEntity
+import com.example.data.db.ExamEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.LibraryFileEntity
 import com.example.data.db.LibraryFolderEntity
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 
 data class ModulesUiState(
     val preferences: UserPreferences = UserPreferences(),
+    val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
     val topics: List<TopicEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
@@ -83,9 +85,15 @@ class PlannerAndModulesViewModel(
         M5(logs, sessions, responses, cards, msg)
     }
 
-    val uiState: StateFlow<ModulesUiState> = combine(partA, partB, partC) { a, b, c ->
+    val uiState: StateFlow<ModulesUiState> = combine(
+        partA,
+        partB,
+        partC,
+        repository.examsFlow
+    ) { a, b, c, examList ->
         ModulesUiState(
             preferences = a.a,
+            exams = examList,
             subjects = a.b,
             topics = a.c,
             microthemes = a.d,

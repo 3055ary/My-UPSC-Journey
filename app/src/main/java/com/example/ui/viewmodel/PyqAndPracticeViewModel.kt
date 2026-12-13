@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.db.ExamEntity
 import com.example.data.db.ImportJobEntity
 import com.example.data.db.LatestQuestionAttemptRow
 import com.example.data.db.MicrothemeEntity
@@ -12,6 +13,7 @@ import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.hasQuestionMediaOrText
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
 import com.example.data.db.UserQuestionResponseEntity
@@ -72,6 +74,7 @@ data class OfflineImportUiSlice(
 )
 
 data class PyqModuleUiState(
+    val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
     val questions: List<PyqQuestionEntity> = emptyList(),
@@ -138,8 +141,15 @@ class PyqAndPracticeViewModel(
         statusMsg
     ) { prog, prev, rep, msg -> P4(prog, prev, rep, msg) }
 
-    val uiState: StateFlow<PyqModuleUiState> = combine(dbFlowA, dbFlowB, localImportFlow, offlineSlice) { a, b, l, off ->
+    val uiState: StateFlow<PyqModuleUiState> = combine(
+        dbFlowA,
+        dbFlowB,
+        localImportFlow,
+        offlineSlice,
+        repository.examsFlow
+    ) { a, b, l, off, examList ->
         PyqModuleUiState(
+            exams = examList,
             subjects = a.a,
             microthemes = a.b,
             questions = a.c,
@@ -822,8 +832,113 @@ class PyqAndPracticeViewModel(
         previewState.value = null
     }
 
+    fun saveExam(exam: ExamEntity) = viewModelScope.launch {
+        repository.saveOrRenameExam(exam)
+        statusMsg.value = if (exam.id == 0L) "નવી પરીક્ષા ઉમેરાઈ!" else "પરીક્ષાનું નામ/માહિતી સમગ્ર એપમાં અપડેટ થઈ!"
+    }
+
+    fun moveExamOrder(exam: ExamEntity, delta: Int) = viewModelScope.launch {
+        repository.moveExamOrder(exam, delta)
+    }
+
+    fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = viewModelScope.launch {
+        repository.deleteExam(exam, moveContentToExamId)
+        statusMsg.value = if (moveContentToExamId != null) "પરીક્ષા ડિલીટ થઈ અને સામગ્રી ખસેડાઈ" else "પરીક્ષા ડિલીટ થઈ"
+    }
+
+    fun saveSubject(subject: SubjectEntity) = viewModelScope.launch {
+        repository.addOrUpdateSubject(subject)
+        statusMsg.value = if (subject.id == 0L) "નવો વિષય ઉમેરાયો!" else "વિષય સમગ્ર એપમાં અપડેટ થયો!"
+    }
+
+    fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = viewModelScope.launch {
+        repository.moveSubjectOrder(subject, delta)
+    }
+
+    fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = viewModelScope.launch {
+        repository.moveSubjectToExam(subject, targetExamId, alsoMovePyqs)
+        statusMsg.value = "વિષય પસંદ કરેલ પરીક્ષા સાથે લિંક/ખસેડાયો!"
+    }
+
+    fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) = viewModelScope.launch {
+        repository.deleteSubject(subject, moveContentToSubjectId)
+        statusMsg.value = if (moveContentToSubjectId != null) "વિષય ડિલીટ થયો અને બધો ડેટા ખસેડાયો" else "વિષય ડિલીટ થયો"
+    }
+
+    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = viewModelScope.launch {
+        if (name.isNotBlank()) {
+            repository.addCustomMicrotheme(subjectId, name, historicalCount, notes)
+            statusMsg.value = "નવી માઇક્રોથીમ ઉમેરાઈ!"
+        }
+    }
+
+    fun updateMicrotheme(microtheme: MicrothemeEntity) = viewModelScope.launch {
+        repository.updateMicrotheme(microtheme)
+        statusMsg.value = "માઇક્રોથીમ સમગ્ર એપમાં અપડેટ થઈ!"
+    }
+
+    fun moveMicrothemeToSubject(microtheme: MicrothemeEntity, targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean = true) = viewModelScope.launch {
+        repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs)
+        statusMsg.value = "માઇક્રોથીમ નવા વિષયમાં ખસેડાઈ!"
+    }
+
+    fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = viewModelScope.launch {
+        repository.transferMicrothemeLinks(fromMicroId, toMicroId, removeFromSource)
+        statusMsg.value = "માઇક્રોથીમ PYQ લિંક્સ ટ્રાન્સફર થયા!"
+    }
+
+    fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) = viewModelScope.launch {
+        repository.deleteMicrotheme(microtheme, moveLinksToMicroId)
+        statusMsg.value = "માઇક્રોથીમ ડિલીટ થઈ"
+    }
+
+    fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = viewModelScope.launch {
+        if (!question.hasQuestionMediaOrText()) return@launch
+        repository.addManualPyq(question, microthemeIds)
+        statusMsg.value = "નવો PYQ પ્રશ્ન ઉમેરાયો!"
+    }
+
     fun updateQuestion(question: PyqQuestionEntity) = viewModelScope.launch {
         repository.updateQuestionPreservingHistory(question)
+    }
+
+    fun saveFullPyqAndMicrothemes(question: PyqQuestionEntity, selectedMicrothemeIds: List<Long>) = viewModelScope.launch {
+        if (question.id == 0L) {
+            if (question.hasQuestionMediaOrText()) {
+                repository.addManualPyq(question, selectedMicrothemeIds)
+                statusMsg.value = "નવો PYQ પ્રશ્ન ઉમેરાયો!"
+            }
+        } else {
+            val existingLinks = uiState.value.questionMicrothemeLinks
+                .filter { it.questionId == question.id }
+                .map { it.microthemeId }
+                .toSet()
+            val desired = selectedMicrothemeIds.toSet()
+            repository.updateQuestionPreservingHistory(question)
+            (desired - existingLinks).forEach { mId -> repository.linkQuestionToMicrotheme(question.id, mId) }
+            (existingLinks - desired).forEach { mId -> repository.unlinkQuestionFromMicrotheme(question.id, mId) }
+            statusMsg.value = "PYQ પ્રશ્ન અને લિંક્સ અપડેટ થયા!"
+        }
+    }
+
+    fun movePyq(
+        questionId: Long,
+        targetExamId: Long?,
+        targetSubjectId: Long?,
+        moveMicrothemePair: Pair<Long?, Long>? = null
+    ) = viewModelScope.launch {
+        repository.movePyq(questionId, targetExamId, targetSubjectId, moveMicrothemePair)
+        statusMsg.value = "PYQ સફળતાપૂર્વક ખસેડાયો!"
+    }
+
+    fun deletePyq(question: PyqQuestionEntity) = viewModelScope.launch {
+        repository.deletePyq(question)
+        statusMsg.value = "PYQ ડિલીટ થયો"
+    }
+
+    fun deletePyqsByIds(ids: List<Long>) = viewModelScope.launch {
+        repository.deletePyqsByIds(ids)
+        statusMsg.value = "${ids.size} PYQ ડિલીટ થયા"
     }
 
     fun moveQuestionToMicrotheme(questionId: Long, fromMicrothemeId: Long?, toMicrothemeId: Long) = viewModelScope.launch {

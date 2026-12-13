@@ -8,7 +8,24 @@ import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 
 @Serializable
-@Entity(tableName = "subjects")
+@Entity(tableName = "exams")
+data class ExamEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val shortCode: String = "",
+    val description: String = "",
+    val examDateIso: String = "",
+    val colorHex: String = "#9255F5",
+    val sortOrder: Int = 0,
+    val isDefault: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "subjects",
+    indices = [Index("examId")]
+)
 data class SubjectEntity(
     @PrimaryKey val id: Long,
     val name: String,
@@ -18,7 +35,8 @@ data class SubjectEntity(
     val sortOrder: Int,
     val isCustom: Boolean = false,
     val expectedMicrothemesCount: Int = 0,
-    val expectedHistoricalQsCount: Int = 0
+    val expectedHistoricalQsCount: Int = 0,
+    val examId: Long? = null
 )
 
 @Serializable
@@ -105,6 +123,7 @@ data class MicrothemeEntity(
     indices = [
         Index("subjectId"),
         Index("examYear"),
+        Index("examId"),
         Index(value = ["contentHash"], unique = true)
     ]
 )
@@ -148,7 +167,11 @@ data class PyqQuestionEntity(
     val examCategory: String = "UPSC", // UPSC, GPSC, OTHER
     val statementsJson: String = "[]",
     val extraOptionsJson: String = "[]",
-    val additionalNotes: String = ""
+    val additionalNotes: String = "",
+    // v6 Unified Exam Relation
+    val examId: Long? = null,
+    // v7 Rich Media (Per-section Photo + Size + Replace-Text mode)
+    val richMediaJson: String = "{}"
 )
 
 @Serializable

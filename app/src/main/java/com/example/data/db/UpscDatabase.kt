@@ -211,11 +211,51 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `exams` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `shortCode` TEXT NOT NULL,
+                    `description` TEXT NOT NULL,
+                    `examDateIso` TEXT NOT NULL,
+                    `colorHex` TEXT NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `isDefault` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            val now = System.currentTimeMillis()
+            db.execSQL(
+                "INSERT OR IGNORE INTO `exams` (`id`, `name`, `shortCode`, `description`, `examDateIso`, `colorHex`, `sortOrder`, `isDefault`, `createdAt`) VALUES (1, 'UPSC', 'UPSC', 'Union Public Service Commission', '', '#9255F5', 1, 1, $now)"
+            )
+            db.execSQL(
+                "INSERT OR IGNORE INTO `exams` (`id`, `name`, `shortCode`, `description`, `examDateIso`, `colorHex`, `sortOrder`, `isDefault`, `createdAt`) VALUES (2, 'GPSC', 'GPSC', 'Gujarat Public Service Commission', '', '#38BDF8', 2, 1, $now)"
+            )
+            db.execSQL("ALTER TABLE `subjects` ADD COLUMN `examId` INTEGER")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_subjects_examId` ON `subjects` (`examId`)")
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `examId` INTEGER")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_pyq_questions_examId` ON `pyq_questions` (`examId`)")
+            db.execSQL("UPDATE `pyq_questions` SET `examId` = 1 WHERE UPPER(`examCategory`) = 'UPSC' OR UPPER(`examName`) LIKE '%UPSC%'")
+            db.execSQL("UPDATE `pyq_questions` SET `examId` = 2 WHERE UPPER(`examCategory`) = 'GPSC' OR UPPER(`examName`) LIKE '%GPSC%'")
+        }
+    }
+
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `richMediaJson` TEXT NOT NULL DEFAULT '{}'")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 }
 
 @Database(
     entities = [
+        ExamEntity::class,
         SubjectEntity::class,
         TopicEntity::class,
         SubtopicEntity::class,
@@ -240,7 +280,7 @@ object DatabaseMigrations {
         DashboardTileConfigEntity::class,
         OmrSheetEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

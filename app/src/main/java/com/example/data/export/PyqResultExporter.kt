@@ -88,7 +88,8 @@ object PyqResultExporter {
                 isRight -> "Correct ($sel)"
                 else -> "Wrong ($sel != ${q.correctOption})"
             }
-            lines.add("Q${idx + 1}: ${q.questionText.take(65).replace('\n', ' ')} -> $statusStr")
+            val previewText = q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }.take(65).replace('\n', ' ')
+            lines.add("Q${idx + 1}: $previewText -> $statusStr")
         }
 
         val breakdown = subjStats.map { (name, pair) -> Triple(name, pair.first, pair.second) }
