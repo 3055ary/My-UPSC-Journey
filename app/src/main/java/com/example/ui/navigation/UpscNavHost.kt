@@ -51,6 +51,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.UpscApplication
 import com.example.ui.screens.AnalyticsScreen
+import com.example.ui.screens.CatalogManagerScreen
 import com.example.ui.screens.CurrentAffairsScreen
 import com.example.ui.screens.FlashcardStudyScreen
 import com.example.ui.screens.FlashcardsScreen
@@ -178,6 +179,7 @@ fun UpscAppShell(app: UpscApplication) {
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
+            "catalog_manager" -> navController.navigate(CatalogManagerRoute(0))
             else -> navController.navigate(MoreHubRoute)
         }
     }
@@ -350,7 +352,10 @@ private fun UpscNavGraph(
                 state = homeState,
                 onOpenSubject = { subjId -> navController.navigate(SubjectDetailRoute(subjId)) },
                 onOpenAllMicrothemes = { navController.navigate(MicrothemeListRoute(-1L)) },
-                onSaveTopic = homeVm::saveTopic
+                onSaveTopic = homeVm::saveTopic,
+                onSaveSubject = homeVm::saveSubject,
+                onDeleteSubject = homeVm::deleteSubject,
+                onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) }
             )
         }
 
@@ -366,7 +371,14 @@ private fun UpscNavGraph(
                 onSaveTopic = homeVm::saveTopic,
                 onDeleteTopic = homeVm::deleteTopic,
                 onSaveSubtopic = homeVm::saveSubtopic,
-                onDeleteSubtopic = homeVm::deleteSubtopic
+                onDeleteSubtopic = homeVm::deleteSubtopic,
+                onSaveSubject = homeVm::saveSubject,
+                onDeleteSubject = homeVm::deleteSubject,
+                onMoveTopicToSubject = homeVm::moveTopicToSubject,
+                onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
+                onUpdateMicrotheme = homeVm::updateMicrotheme,
+                onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
+                onDeleteMicrotheme = homeVm::deleteMicrotheme
             )
         }
 
@@ -382,7 +394,9 @@ private fun UpscNavGraph(
                     navController.navigate(PyqPracticeRoute(subjectId = sId, microthemeId = mId))
                 },
                 onToggleBookmark = homeVm::updateMicrotheme,
-                onAddCustomMicrotheme = homeVm::addCustomMicrotheme
+                onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
+                onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
+                onDeleteMicrotheme = homeVm::deleteMicrotheme
             )
         }
 
@@ -399,7 +413,12 @@ private fun UpscNavGraph(
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
                 onUpdateMicrotheme = homeVm::updateMicrotheme,
                 onLinkPyq = homeVm::linkPyqToMicrotheme,
-                onUnlinkPyq = homeVm::unlinkPyqFromMicrotheme
+                onUnlinkPyq = homeVm::unlinkPyqFromMicrotheme,
+                onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
+                onDeleteMicrotheme = homeVm::deleteMicrotheme,
+                onAddManualPyq = homeVm::addManualPyq,
+                onMovePyq = homeVm::movePyq,
+                onDeletePyq = homeVm::deletePyq
             )
         }
 
@@ -441,7 +460,9 @@ private fun UpscNavGraph(
                 onOpenLinkedPyqs = { navController.navigate(LinkedPyqsRoute) },
                 onOpenMcqTest = { navController.navigate(McqTestRoute) },
                 onOpenOmrSheet = { navController.navigate(OmrSheetRoute()) },
-                onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) }
+                onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) },
+                onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) },
+                onAddManualPyq = pyqVm::addManualPyq
             )
         }
 
@@ -453,7 +474,10 @@ private fun UpscNavGraph(
                 onStartFilteredPractice = { sId, mId, yr, mode ->
                     navController.navigate(PyqPracticeRoute(sId, mId, yr, mode))
                 },
-                onToggleBookmark = pyqVm::updateQuestion
+                onToggleBookmark = pyqVm::updateQuestion,
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onMovePyq = pyqVm::movePyq,
+                onDeletePyq = pyqVm::deletePyq
             )
         }
 
@@ -468,7 +492,10 @@ private fun UpscNavGraph(
                 onLinkMicrotheme = pyqVm::linkQuestionToMicrotheme,
                 onUnlinkMicrotheme = pyqVm::unlinkQuestionFromMicrotheme,
                 onMoveToMicrotheme = pyqVm::moveQuestionToMicrotheme,
-                onCreatePyqLink = pyqVm::createPyqLink
+                onCreatePyqLink = pyqVm::createPyqLink,
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onMovePyq = pyqVm::movePyq,
+                onDeletePyq = pyqVm::deletePyq
             )
         }
 
@@ -486,7 +513,8 @@ private fun UpscNavGraph(
                     pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start) {}
                 },
                 onExportResultPdf = pyqVm::exportPracticeResultPdf,
-                onExportResultImage = pyqVm::exportPracticeResultImage
+                onExportResultImage = pyqVm::exportPracticeResultImage,
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes
             )
         }
 
@@ -536,7 +564,8 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start ->
                     pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start) {}
-                }
+                },
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes
             )
         }
 
@@ -642,6 +671,31 @@ private fun UpscNavGraph(
 
         composable<MoreHubRoute> {
             MoreHubScreen(onNavigateRoute = onNavigateKey)
+        }
+
+        composable<CatalogManagerRoute> { entry ->
+            val args = entry.toRoute<CatalogManagerRoute>()
+            CatalogManagerScreen(
+                initialTab = args.initialTab,
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenSubjectDetail = { sId -> navController.navigate(SubjectDetailRoute(sId)) },
+                onOpenMicrothemeDetail = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
+                onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
+                onSaveExam = pyqVm::saveExam,
+                onMoveExamOrder = pyqVm::moveExamOrder,
+                onDeleteExam = pyqVm::deleteExam,
+                onSaveSubject = pyqVm::saveSubject,
+                onMoveSubjectOrder = pyqVm::moveSubjectOrder,
+                onDeleteSubject = pyqVm::deleteSubject,
+                onAddMicrotheme = pyqVm::addCustomMicrotheme,
+                onUpdateMicrotheme = pyqVm::updateMicrotheme,
+                onMoveMicrotheme = pyqVm::moveMicrothemeToSubject,
+                onDeleteMicrotheme = pyqVm::deleteMicrotheme,
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onMovePyq = pyqVm::movePyq,
+                onDeletePyq = pyqVm::deletePyq
+            )
         }
     }
 }

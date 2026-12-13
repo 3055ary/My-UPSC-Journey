@@ -12,15 +12,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,8 +46,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.PyqRichMediaCodec
 import com.example.ui.components.DarkCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.ImageEditorAndPreviewDialog
+import com.example.ui.components.PyqEditorDialog
+import com.example.ui.components.ScaledMediaSlotImage
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
@@ -62,24 +70,33 @@ fun McqTestScreen(
         markedForReview: Set<Long>,
         durationSeconds: Long,
         startedAt: Long
-    ) -> Unit
+    ) -> Unit,
+    onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     var phase by remember { mutableStateOf("SETUP") } // SETUP, TEST, RESULT
     var testMode by remember { mutableStateOf("MIX") } // MIX, YEAR, SUBJECT
     var testTitle by remember { mutableStateOf("બધા મિક્સ PYQ ટેસ્ટ") }
+    var selectedExamId by remember { mutableStateOf<Long?>(null) }
     var selectedYear by remember { mutableIntStateOf(-1) }
     var selectedSubjectId by remember { mutableLongStateOf(-1L) }
     var selectedMicroId by remember { mutableLongStateOf(-1L) }
     var questionLimitText by remember { mutableStateOf("10") }
     var shuffleQuestions by remember { mutableStateOf(true) }
 
-    var activeQuestions by remember { mutableStateOf<List<PyqQuestionEntity>>(emptyList()) }
+    var activeQuestionIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    val activeQuestions = remember(activeQuestionIds, state.questions) {
+        val byId = state.questions.associateBy { it.id }
+        activeQuestionIds.mapNotNull { byId[it] }
+    }
     var currentIndex by remember { mutableIntStateOf(0) }
     val selectedOptions = remember { mutableStateMapOf<Long, String>() }
     var markedForReview by remember { mutableStateOf(setOf<Long>()) }
     var startedAt by remember { mutableLongStateOf(0L) }
+    var editingQuestion by remember { mutableStateOf<PyqQuestionEntity?>(null) }
+    var zoomImagePath by remember { mutableStateOf<String?>(null) }
 
+    val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
     val availableYears = remember(state.questions) {
         state.questions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
     }
@@ -89,14 +106,20 @@ fun McqTestScreen(
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
-    val candidatePool = remember(state.questions, testMode, selectedYear, selectedSubjectId, selectedMicroId, qMicroMap) {
+    val candidatePool = remember(state.questions, selectedExamId, selectedExamObj, testMode, selectedYear, selectedSubjectId, selectedMicroId, qMicroMap) {
         state.questions.filter { q ->
-            when (testMode) {
+            val mExam = selectedExamObj == null ||
+                q.examId == selectedExamObj.id ||
+                q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
+                q.examCategory.equals(selectedExamObj.shortCode, ignoreCase = true) ||
+                q.examCategory.equals(selectedExamObj.name, ignoreCase = true)
+            val mMode = when (testMode) {
                 "YEAR" -> selectedYear == -1 || q.examYear == selectedYear
                 "SUBJECT" -> (selectedSubjectId == -1L || q.subjectId == selectedSubjectId) &&
                     (selectedMicroId == -1L || (qMicroMap[q.id]?.contains(selectedMicroId) == true))
                 else -> true
             }
+            mExam && mMode
         }
     }
 
@@ -106,7 +129,16 @@ fun McqTestScreen(
             UpscTopBar(
                 title = "MCQ ટેસ્ટ અને આન્સર શીટ",
                 subtitle = "${state.practiceSessions.size} પૂર્ણ ટેસ્ટ",
-                onBack = onBack
+                onBack = onBack,
+                actions = {
+                    if (phase == "TEST") {
+                        activeQuestions.getOrNull(currentIndex)?.let { currentQ ->
+                            IconButton(onClick = { editingQuestion = currentQ }) {
+                                Icon(Icons.Default.Edit, contentDescription = "પ્રશ્ન/ફોટો સંપાદિત કરો", tint = ext.gold)
+                            }
+                        }
+                    }
+                }
             )
         }
     ) { padding ->
@@ -149,7 +181,7 @@ fun McqTestScreen(
                                         if (selectedYear == -1 && availableYears.isNotEmpty()) {
                                             selectedYear = availableYears.first()
                                         }
-                                        testTitle = if (selectedYear != -1) "UPSC $selectedYear વર્ષવાર ટેસ્ટ" else "વર્ષવાર PYQ ટેસ્ટ"
+                                        testTitle = if (selectedYear != -1) "${selectedExamObj?.shortCode?.ifBlank { selectedExamObj.name } ?: "PYQ"} $selectedYear વર્ષવાર ટેસ્ટ" else "વર્ષવાર PYQ ટેસ્ટ"
                                     },
                                     modifier = Modifier.testTag("test_mode_year")
                                 )
@@ -171,6 +203,26 @@ fun McqTestScreen(
                                 )
                             }
 
+                            if (state.exams.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text("પરીક્ષા:", style = MaterialTheme.typography.labelMedium)
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterPill("બધી (${state.questions.size})", selectedExamId == null, { selectedExamId = null })
+                                    state.exams.forEach { ex ->
+                                        val label = ex.shortCode.ifBlank { ex.name }
+                                        FilterPill(label, selectedExamId == ex.id, {
+                                            selectedExamId = ex.id
+                                            if (testMode == "YEAR" && selectedYear != -1) {
+                                                testTitle = "$label $selectedYear વર્ષવાર ટેસ્ટ"
+                                            }
+                                        })
+                                    }
+                                }
+                            }
+
                             if (testMode == "YEAR") {
                                 Spacer(Modifier.height(8.dp))
                                 Text("વર્ષ પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
@@ -186,7 +238,8 @@ fun McqTestScreen(
                                         val c = state.questions.count { it.examYear == yr }
                                         FilterPill("$yr ($c)", selectedYear == yr, {
                                             selectedYear = yr
-                                            testTitle = "UPSC $yr વર્ષવાર ટેસ્ટ"
+                                            val prefix = selectedExamObj?.shortCode?.ifBlank { selectedExamObj.name } ?: "PYQ"
+                                            testTitle = "$prefix $yr વર્ષવાર ટેસ્ટ"
                                         })
                                     }
                                 }
@@ -276,7 +329,7 @@ fun McqTestScreen(
                                 onClick = {
                                     val count = (questionLimitText.toIntOrNull() ?: 10).coerceIn(1, candidatePool.size.coerceAtLeast(1))
                                     val ordered = if (shuffleQuestions) candidatePool.shuffled() else candidatePool
-                                    activeQuestions = ordered.take(count)
+                                    activeQuestionIds = ordered.take(count).map { it.id }
                                     selectedOptions.clear()
                                     markedForReview = emptySet()
                                     currentIndex = 0
@@ -319,20 +372,34 @@ fun McqTestScreen(
                 val q = activeQuestions[currentIndex.coerceIn(0, activeQuestions.lastIndex)]
                 val chosen = selectedOptions[q.id].orEmpty()
                 val isMarked = q.id in markedForReview
-                val mcqOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson) {
+                val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
+                val mcqOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson, richMedia) {
                     buildList {
-                        if (q.optionA.isNotBlank()) add("A" to q.optionA)
-                        if (q.optionB.isNotBlank()) add("B" to q.optionB)
-                        if (q.optionC.isNotBlank()) add("C" to q.optionC)
-                        if (q.optionD.isNotBlank()) add("D" to q.optionD)
+                        if (q.optionA.isNotBlank() || richMedia.optionSlot("A").hasImage) add("A" to q.optionA)
+                        if (q.optionB.isNotBlank() || richMedia.optionSlot("B").hasImage) add("B" to q.optionB)
+                        if (q.optionC.isNotBlank() || richMedia.optionSlot("C").hasImage) add("C" to q.optionC)
+                        if (q.optionD.isNotBlank() || richMedia.optionSlot("D").hasImage) add("D" to q.optionD)
+                        val extraTextMap = mutableMapOf<String, String>()
                         runCatching {
                             val arr = JSONArray(q.extraOptionsJson)
                             (0 until arr.length()).forEach { idx ->
                                 val obj = arr.optJSONObject(idx)
-                                val lbl = obj?.optString("label")?.trim().orEmpty()
-                                val txt = obj?.optString("text")?.trim().orEmpty()
-                                if (lbl.isNotBlank() && txt.isNotBlank()) add(lbl to txt)
+                                if (obj != null) {
+                                    val lbl = obj.optString("label").trim().uppercase()
+                                    val txt = obj.optString("text").trim()
+                                    if (lbl.isNotBlank() && txt.isNotBlank()) extraTextMap[lbl] = txt
+                                } else {
+                                    val raw = arr.optString(idx).trim()
+                                    if (raw.isNotBlank()) extraTextMap["E"] = raw.removePrefix("E.").trim()
+                                }
                             }
+                        }
+                        val optEText = extraTextMap["E"].orEmpty()
+                        if (optEText.isNotBlank() || richMedia.optionSlot("E").hasImage) {
+                            add("E" to optEText)
+                        }
+                        extraTextMap.filterKeys { it !in setOf("A", "B", "C", "D", "E") }.forEach { (lbl, txt) ->
+                            add(lbl to txt)
                         }
                     }
                 }
@@ -349,31 +416,71 @@ fun McqTestScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         DarkCard(elevated = true) {
-                            Text(q.questionText, style = MaterialTheme.typography.titleMedium)
-                            val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
-                                parseExtraStatementsToDisplay(q.questionText, q.statementsJson)
+                            val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
+                            if (!hideQText && q.questionText.isNotBlank()) {
+                                Text(q.questionText, style = MaterialTheme.typography.titleMedium)
                             }
-                            if (extraStatements.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                extraStatements.forEach { st ->
-                                    Text(
-                                        text = st,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(vertical = 2.dp)
-                                    )
+                            if (!hideQText) {
+                                val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
+                                    parseExtraStatementsToDisplay(q.questionText, q.statementsJson)
                                 }
+                                if (extraStatements.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    extraStatements.forEach { st ->
+                                        Text(
+                                            text = st,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (richMedia.questionMedia.hasImage) {
+                                if (!hideQText && q.questionText.isNotBlank()) Spacer(Modifier.height(8.dp))
+                                ScaledMediaSlotImage(
+                                    slot = richMedia.questionMedia,
+                                    onImageClick = { zoomImagePath = it }
+                                )
                             }
                         }
                     }
                     items(mcqOptions) { (key, opt) ->
                         val sel = chosen == key
+                        val optSlot = richMedia.optionSlot(key)
+                        val hideOptText = optSlot.hasImage && optSlot.replaceText
                         Surface(
                             modifier = Modifier.fillMaxWidth().clickable { selectedOptions[q.id] = key },
                             shape = RoundedCornerShape(14.dp),
                             color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else ext.cardSurface,
                             border = BorderStroke(1.5.dp, if (sel) MaterialTheme.colorScheme.primary else ext.cardBorder)
                         ) {
-                            Text("($key) $opt", modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodyLarge)
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (optSlot.hasImage) {
+                                        IconButton(
+                                            onClick = { zoomImagePath = optSlot.imagePath },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Default.ZoomIn, contentDescription = "ઝૂમ", tint = ext.cyan, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                                if (optSlot.hasImage) {
+                                    ScaledMediaSlotImage(slot = optSlot, onImageClick = null)
+                                }
+                            }
                         }
                     }
                     item {
@@ -472,5 +579,21 @@ fun McqTestScreen(
                 }
             }
         }
+    }
+
+    editingQuestion?.let { editQ ->
+        PyqEditorDialog(
+            initial = editQ,
+            exams = state.exams,
+            subjects = state.subjects,
+            microthemes = state.microthemes,
+            initialLinkedMicroIds = state.questionMicrothemeLinks.filter { it.questionId == editQ.id }.map { it.microthemeId },
+            onDismiss = { editingQuestion = null },
+            onSave = onSaveFullPyq
+        )
+    }
+
+    zoomImagePath?.let { path ->
+        ImageEditorAndPreviewDialog(imagePath = path, onDismiss = { zoomImagePath = null })
     }
 }

@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.data.db.MediaSlot
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.PyqRichMediaCodec
+import com.example.data.db.PyqRichMediaConfig
 import com.example.data.db.SubjectEntity
+import com.example.data.db.hasQuestionMediaOrText
 import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.DuplicateResolution
 import com.example.data.pyqimport.OfflineBulkTextCleaner
@@ -276,5 +280,95 @@ class OfflinePyqImportCenterTest {
         assertEquals(listOf(1), scannedOutcome.scannedOrEmptyPages)
         assertTrue(scannedOutcome.drafts.isEmpty())
         assertTrue(scannedOutcome.statusMessage.contains("OCR"))
+    }
+
+    @Test
+    fun richMediaCodecRoundTripsQuestionOptionsExplanationSizingAndPhotoOnlyValidation() {
+        val config = PyqRichMediaConfig(
+            questionMedia = MediaSlot(
+                imagePath = "/data/user/0/app/files/q_map.png",
+                replaceText = true,
+                heightDp = 260,
+                widthPercent = 85,
+                fitMode = "CROP"
+            ),
+            explanationMedia = MediaSlot(
+                imagePath = "/data/user/0/app/files/exp_diagram.jpg",
+                replaceText = false,
+                heightDp = 140,
+                widthPercent = 65,
+                fitMode = "FIT"
+            )
+        ).withOptionSlot(
+            "a",
+            MediaSlot(
+                imagePath = "/data/user/0/app/files/opt_a.png",
+                replaceText = true,
+                heightDp = 96,
+                widthPercent = 50,
+                fitMode = "FIT"
+            )
+        ).withOptionSlot(
+            "E",
+            MediaSlot(
+                imagePath = "/data/user/0/app/files/opt_e.png",
+                replaceText = false,
+                heightDp = 120,
+                widthPercent = 100,
+                fitMode = "CROP"
+            )
+        )
+
+        val encoded = PyqRichMediaCodec.encode(config)
+        val decoded = PyqRichMediaCodec.parse(encoded)
+
+        assertEquals("/data/user/0/app/files/q_map.png", decoded.questionMedia.imagePath)
+        assertTrue(decoded.questionMedia.replaceText)
+        assertEquals(260, decoded.questionMedia.heightDp)
+        assertEquals(85, decoded.questionMedia.widthPercent)
+        assertEquals("CROP", decoded.questionMedia.fitMode)
+
+        assertEquals("/data/user/0/app/files/opt_a.png", decoded.optionSlot("A").imagePath)
+        assertTrue(decoded.optionSlot("A").replaceText)
+        assertEquals(96, decoded.optionSlot("A").heightDp)
+        assertEquals(50, decoded.optionSlot("A").widthPercent)
+
+        assertEquals("/data/user/0/app/files/opt_e.png", decoded.optionSlot("e").imagePath)
+        assertFalse(decoded.optionSlot("e").replaceText)
+
+        assertEquals("/data/user/0/app/files/exp_diagram.jpg", decoded.explanationMedia.imagePath)
+        assertEquals(140, decoded.explanationMedia.heightDp)
+        assertEquals(65, decoded.explanationMedia.widthPercent)
+
+        // Photo-only question (blank text) must pass hasQuestionMediaOrText
+        val photoOnlyQ = PyqQuestionEntity(
+            questionText = "",
+            optionA = "",
+            optionB = "",
+            optionC = "",
+            optionD = "",
+            correctOption = "A",
+            contentHash = "photo_hash_1",
+            richMediaJson = encoded
+        )
+        assertTrue(photoOnlyQ.hasQuestionMediaOrText())
+
+        // Empty question without text or media must fail
+        val emptyQ = PyqQuestionEntity(
+            questionText = "   ",
+            optionA = "",
+            optionB = "",
+            optionC = "",
+            optionD = "",
+            correctOption = "",
+            contentHash = "empty_hash_1",
+            richMediaJson = "{}"
+        )
+        assertFalse(emptyQ.hasQuestionMediaOrText())
+
+        // Clearing an option slot removes it and empty config encodes to "{}"
+        val cleared = decoded.withOptionSlot("A", MediaSlot())
+        assertFalse(cleared.optionSlot("A").hasImage)
+        assertEquals("{}", PyqRichMediaCodec.encode(PyqRichMediaConfig()))
     }
 }

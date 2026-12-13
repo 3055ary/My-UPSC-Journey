@@ -109,7 +109,7 @@ fun HomeDashboardScreen(
     onNavigateRoute: (String) -> Unit,
     onUpdateUserName: (String) -> Unit,
     onNextQuote: () -> Unit,
-    onSaveExam: (String, String, String) -> Unit,
+    onSaveExam: (String, String, String, Long) -> Unit,
     onDeleteExam: (TargetExamEntity) -> Unit,
     onToggleTask: (StudyTaskEntity) -> Unit,
     onAddQuickTask: (String, String, Int, Int, Long?, Boolean, Boolean) -> Unit,
@@ -127,6 +127,7 @@ fun HomeDashboardScreen(
     var taskFilter by remember { mutableStateOf("TODAY") }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showAddExamDialog by remember { mutableStateOf(false) }
+    var editingTargetExam by remember { mutableStateOf<TargetExamEntity?>(null) }
     var showQuickTaskDialog by remember { mutableStateOf(false) }
     var showLogTimeDialog by remember { mutableStateOf(false) }
     var selectedTileForAction by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
@@ -443,15 +444,23 @@ fun HomeDashboardScreen(
                                 color = Color.White
                             )
                         }
-                        TextButton(
-                            onClick = { showAddExamDialog = true },
-                            modifier = Modifier.testTag("add_exam_button")
-                        ) {
-                            Text("+ નવી પરીક્ષા", color = ext.lavenderAccent, fontWeight = FontWeight.SemiBold)
+                        Row {
+                            TextButton(
+                                onClick = { onNavigateRoute("catalog_manager") },
+                                modifier = Modifier.testTag("home_catalog_manager_btn")
+                            ) {
+                                Text("મેનેજર", color = ext.cyan)
+                            }
+                            TextButton(
+                                onClick = { editingTargetExam = null; showAddExamDialog = true },
+                                modifier = Modifier.testTag("add_exam_button")
+                            ) {
+                                Text("+ નવી પરીક્ષા", color = ext.lavenderAccent, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                     if (state.targetExams.isEmpty()) {
-                        DarkCard(onClick = { showAddExamDialog = true }) {
+                        DarkCard(onClick = { editingTargetExam = null; showAddExamDialog = true }) {
                             Text(
                                 text = "હજુ કોઈ લક્ષ્ય પરીક્ષા ઉમેરેલી નથી. '+ નવી પરીક્ષા' પર ક્લિક કરીને ઉમેરો.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -483,6 +492,12 @@ fun HomeDashboardScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        IconButton(
+                                            onClick = { editingTargetExam = exam; showAddExamDialog = true },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
+                                        }
                                         IconButton(
                                             onClick = { onDeleteExam(exam) },
                                             modifier = Modifier.size(28.dp)
@@ -900,13 +915,13 @@ fun HomeDashboardScreen(
     }
 
     if (showAddExamDialog) {
-        var examName by remember { mutableStateOf("UPSC Prelims 2027") }
-        var examDate by remember { mutableStateOf("2027-05-23") }
-        var examNotes by remember { mutableStateOf("") }
+        var examName by remember(editingTargetExam) { mutableStateOf(editingTargetExam?.name ?: "UPSC Prelims 2027") }
+        var examDate by remember(editingTargetExam) { mutableStateOf(editingTargetExam?.examDateIso ?: "2027-05-23") }
+        var examNotes by remember(editingTargetExam) { mutableStateOf(editingTargetExam?.targetNotes.orEmpty()) }
         AlertDialog(
-            onDismissRequest = { showAddExamDialog = false },
+            onDismissRequest = { showAddExamDialog = false; editingTargetExam = null },
             containerColor = ext.cardElevated,
-            title = { Text("નવી લક્ષ્ય પરીક્ષા ઉમેરો") },
+            title = { Text(if (editingTargetExam == null) "નવી લક્ષ્ય પરીક્ષા ઉમેરો" else "લક્ષ્ય પરીક્ષા સંપાદિત કરો") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = examName, onValueChange = { examName = it }, label = { Text("પરીક્ષાનું નામ") })
@@ -916,12 +931,13 @@ fun HomeDashboardScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    onSaveExam(examName, examDate, examNotes)
+                    onSaveExam(examName, examDate, examNotes, editingTargetExam?.id ?: 0L)
                     showAddExamDialog = false
-                }) { Text("ઉમેરો") }
+                    editingTargetExam = null
+                }) { Text(if (editingTargetExam == null) "ઉમેરો" else "સાચવો") }
             },
             dismissButton = {
-                TextButton(onClick = { showAddExamDialog = false }) { Text("રદ કરો") }
+                TextButton(onClick = { showAddExamDialog = false; editingTargetExam = null }) { Text("રદ કરો") }
             }
         )
     }

@@ -2,6 +2,7 @@ package com.example.data.backup
 
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.ExamEntity
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.FlashcardReviewHistoryEntity
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.Json
 data class UpscFullBackup(
     val backupVersion: Int = 1,
     val exportedAt: Long = System.currentTimeMillis(),
+    val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
     val topics: List<TopicEntity> = emptyList(),
     val subtopics: List<SubtopicEntity> = emptyList(),

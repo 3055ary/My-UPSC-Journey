@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -670,6 +671,7 @@ fun MoreHubScreen(
 ) {
     val ext = LocalUpscColors.current
     val itemsList = listOf(
+        Triple("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager" to Icons.Default.Tune),
         Triple("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import" to Icons.Default.PictureAsPdf),
         Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
         Triple("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner" to Icons.Default.CalendarMonth),
@@ -679,7 +681,7 @@ fun MoreHubScreen(
         Triple("માય સ્ટડી લાઇબ્રેરી", "NCERT, Standard Books, PDF & Notes", "library" to Icons.Default.Folder),
         Triple("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet" to Icons.Default.GridView),
         Triple("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq" to Icons.Default.Link),
-        Triple("બધી 225 માઇક્રોથીમ્સ", "Civilsdaily 2008–26 સંપૂર્ણ સૂચિ", "microthemes" to Icons.Default.School),
+        Triple("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes" to Icons.Default.School),
         Triple("સેટિંગ્સ & બેકઅપ", "થીમ, ટાર્ગેટ, નોટિફિકેશન, JSON બેકઅપ", "settings" to Icons.Default.Settings)
     )
 

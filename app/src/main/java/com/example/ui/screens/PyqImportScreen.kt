@@ -273,12 +273,20 @@ fun PyqImportScreen(
                             Spacer(Modifier.height(10.dp))
                             Text("પરીક્ષા શ્રેણી:", style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OfflineExamCategory.entries.forEach { cat ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val examOpts = if (state.exams.isNotEmpty()) {
+                                    state.exams.map { it.shortCode.ifBlank { it.name } to it.name }
+                                } else {
+                                    OfflineExamCategory.entries.map { it.code to it.label }
+                                }
+                                examOpts.forEach { (code, label) ->
                                     FilterPill(
-                                        label = cat.label,
-                                        selected = off.pdfExamCategory == cat.code,
-                                        onClick = { onUpdatePdfConfig(off.pdfFullMode, off.pdfStartPage, off.pdfEndPage, cat.code) }
+                                        label = label,
+                                        selected = off.pdfExamCategory.equals(code, ignoreCase = true) || off.pdfExamCategory.equals(label, ignoreCase = true),
+                                        onClick = { onUpdatePdfConfig(off.pdfFullMode, off.pdfStartPage, off.pdfEndPage, code) }
                                     )
                                 }
                             }
@@ -413,13 +421,21 @@ fun PyqImportScreen(
                                     }
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OfflineExamCategory.entries.forEach { cat ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val examOpts = if (state.exams.isNotEmpty()) {
+                                    state.exams.map { it.shortCode.ifBlank { it.name } to it.name }
+                                } else {
+                                    OfflineExamCategory.entries.map { it.code to it.label }
+                                }
+                                examOpts.forEach { (code, label) ->
                                     FilterPill(
-                                        label = cat.label,
-                                        selected = off.bulkExamCategory == cat.code,
+                                        label = label,
+                                        selected = off.bulkExamCategory.equals(code, ignoreCase = true) || off.bulkExamCategory.equals(label, ignoreCase = true),
                                         onClick = {
-                                            onUpdateBulkInputs(off.bulkTextInput, off.bulkCleanEnabled, cat.code, off.bulkDefaultYear, off.bulkSourceLabel)
+                                            onUpdateBulkInputs(off.bulkTextInput, off.bulkCleanEnabled, code, off.bulkDefaultYear, off.bulkSourceLabel)
                                         }
                                     )
                                 }
@@ -500,12 +516,20 @@ fun PyqImportScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("structured_text_input_field")
                             )
                             Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OfflineExamCategory.entries.forEach { cat ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val examOpts = if (state.exams.isNotEmpty()) {
+                                    state.exams.map { it.shortCode.ifBlank { it.name } to it.name }
+                                } else {
+                                    OfflineExamCategory.entries.map { it.code to it.label }
+                                }
+                                examOpts.forEach { (code, label) ->
                                     FilterPill(
-                                        label = cat.label,
-                                        selected = off.structuredExamCategory == cat.code,
-                                        onClick = { onUpdateStructuredInputs(off.structuredTextInput, cat.code, off.structuredDefaultSource) }
+                                        label = label,
+                                        selected = off.structuredExamCategory.equals(code, ignoreCase = true) || off.structuredExamCategory.equals(label, ignoreCase = true),
+                                        onClick = { onUpdateStructuredInputs(off.structuredTextInput, code, off.structuredDefaultSource) }
                                     )
                                 }
                             }
@@ -842,9 +866,21 @@ private fun OfflineDraftEditDialog(
             LazyColumn(modifier = Modifier.height(440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Text("પરીક્ષા શ્રેણી:", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OfflineExamCategory.entries.forEach { cat ->
-                            FilterPill(cat.label, examCategory == cat.code, { examCategory = cat.code })
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val examOpts = if (state.exams.isNotEmpty()) {
+                            state.exams.map { it.shortCode.ifBlank { it.name } to it.name }
+                        } else {
+                            OfflineExamCategory.entries.map { it.code to it.label }
+                        }
+                        examOpts.forEach { (code, label) ->
+                            FilterPill(
+                                label = label,
+                                selected = examCategory.equals(code, ignoreCase = true) || examCategory.equals(label, ignoreCase = true),
+                                onClick = { examCategory = code }
+                            )
                         }
                     }
                 }
@@ -927,11 +963,14 @@ private fun OfflineDraftEditDialog(
                     if (optE.isNotBlank()) add(ExtraOptionItem("E", optE.trim()))
                     draft.extraOptions.filter { it.label != "E" }.forEach { add(it) }
                 }
+                val matchedExam = state.exams.find {
+                    it.shortCode.equals(examCategory, ignoreCase = true) || it.name.equals(examCategory, ignoreCase = true)
+                }
                 val parsedStatements = statementsText.lines().map { it.trim() }.filter { it.isNotBlank() }
                 onUpdateDraft(
                     draft.copy(
-                        examCategory = examCategory,
-                        examName = examCategory,
+                        examCategory = matchedExam?.shortCode?.ifBlank { matchedExam.name } ?: examCategory,
+                        examName = matchedExam?.name ?: examCategory,
                         examYear = yearText.toIntOrNull() ?: draft.examYear,
                         paper = paper.trim(),
                         sourceLabel = sourceLabel.trim(),

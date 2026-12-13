@@ -1,0 +1,688 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.db.ExamEntity
+import com.example.data.db.MicrothemeEntity
+import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.PyqRichMediaCodec
+import com.example.data.db.SubjectEntity
+import com.example.ui.theme.LocalUpscColors
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val pyqDialogJson = Json { ignoreUnknownKeys = true }
+
+private fun parseExtraOptionE(rawJson: String): String {
+    if (rawJson.isBlank() || rawJson == "[]") return ""
+    return runCatching {
+        val arr = JSONArray(rawJson)
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i)
+            if (obj != null) {
+                val lbl = obj.optString("label").trim()
+                val txt = obj.optString("text").trim()
+                if (lbl.equals("E", true)) return@runCatching txt
+            } else {
+                val str = arr.optString(i).trim()
+                if (str.isNotBlank()) {
+                    return@runCatching str.removePrefix("E.").removePrefix("E)").trim()
+                }
+            }
+        }
+        ""
+    }.getOrDefault("")
+}
+
+private fun encodeExtraOptionE(optEText: String): String {
+    val trimmed = optEText.trim().removePrefix("E.").trim()
+    if (trimmed.isBlank()) return "[]"
+    val arr = JSONArray()
+    arr.put(JSONObject().apply {
+        put("label", "E")
+        put("text", trimmed)
+    })
+    return arr.toString()
+}
+
+@Composable
+fun PyqEditorDialog(
+    initial: PyqQuestionEntity?,
+    exams: List<ExamEntity>,
+    subjects: List<SubjectEntity>,
+    microthemes: List<MicrothemeEntity>,
+    initialLinkedMicroIds: List<Long>,
+    defaultSubjectId: Long? = null,
+    defaultExamId: Long? = null,
+    initialTab: Int = 0, // 0 = Content & Photos, 1 = Exam/Subject/Links
+    onDismiss: () -> Unit,
+    onSave: (PyqQuestionEntity, List<Long>) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var editorTab by remember(initial, initialTab) { mutableIntStateOf(initialTab) }
+
+    val initialSelectedExam = remember(initial, exams, defaultExamId) {
+        initial?.examId?.let { id -> exams.find { it.id == id } }
+            ?: initial?.let { q ->
+                exams.find { it.name.equals(q.examName, true) || it.shortCode.equals(q.examCategory, true) }
+            }
+            ?: defaultExamId?.let { id -> exams.find { it.id == id } }
+            ?: exams.firstOrNull()
+    }
+    var selectedExamId by remember(initial) { mutableStateOf(initialSelectedExam?.id) }
+    var customExamName by remember(initial) { mutableStateOf(initial?.examName ?: initialSelectedExam?.name ?: "UPSC") }
+    var examYearText by remember(initial) { mutableStateOf(if ((initial?.examYear ?: 0) > 0) initial!!.examYear.toString() else "2024") }
+    var paper by remember(initial) { mutableStateOf(initial?.paper ?: "Prelims") }
+    var topicName by remember(initial) { mutableStateOf(initial?.topicName.orEmpty()) }
+    var sourceName by remember(initial) { mutableStateOf(initial?.sourcePdfName ?: "Manual Entry") }
+    var selectedSubjectId by remember(initial) { mutableStateOf(initial?.subjectId ?: defaultSubjectId) }
+    var selectedMicroIds by remember(initial, initialLinkedMicroIds) { mutableStateOf(initialLinkedMicroIds.toSet()) }
+    var microSearch by remember { mutableStateOf("") }
+
+    var questionText by remember(initial) { mutableStateOf(initial?.questionText.orEmpty()) }
+    val initialStatements = remember(initial) {
+        if (initial == null) "" else runCatching {
+            pyqDialogJson.decodeFromString<List<String>>(initial.statementsJson)
+        }.getOrDefault(emptyList()).joinToString("\n")
+    }
+    var statementsText by remember(initial) { mutableStateOf(initialStatements) }
+    var optA by remember(initial) { mutableStateOf(initial?.optionA.orEmpty()) }
+    var optB by remember(initial) { mutableStateOf(initial?.optionB.orEmpty()) }
+    var optC by remember(initial) { mutableStateOf(initial?.optionC.orEmpty()) }
+    var optD by remember(initial) { mutableStateOf(initial?.optionD.orEmpty()) }
+    var optE by remember(initial) { mutableStateOf(initial?.let { parseExtraOptionE(it.extraOptionsJson) }.orEmpty()) }
+    var correctOption by remember(initial) { mutableStateOf(initial?.correctOption.orEmpty()) }
+    var explanation by remember(initial) { mutableStateOf(initial?.explanation.orEmpty()) }
+    var notes by remember(initial) { mutableStateOf(initial?.personalNotes?.ifBlank { initial.additionalNotes } ?: initial?.additionalNotes.orEmpty()) }
+    var verified by remember(initial) { mutableStateOf(initial?.verificationStatus == "VERIFIED" || initial == null) }
+
+    var richMedia by remember(initial) {
+        mutableStateOf(PyqRichMediaCodec.parse(initial?.richMediaJson))
+    }
+    var expandedQuestionPhoto by remember(initial) {
+        mutableStateOf(richMedia.questionMedia.hasImage)
+    }
+    var expandedOptionPhotoKey by remember { mutableStateOf<String?>(null) }
+    var expandedExplanationPhoto by remember(initial) {
+        mutableStateOf(richMedia.explanationMedia.hasImage)
+    }
+
+    val availableMicros = remember(microthemes, selectedSubjectId, microSearch) {
+        microthemes.filter { m ->
+            (selectedSubjectId == null || m.subjectId == selectedSubjectId) &&
+                (microSearch.isBlank() || m.name.contains(microSearch, true))
+        }.take(60)
+    }
+
+    val canSave = questionText.isNotBlank() || richMedia.questionMedia.hasImage
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = {
+            Text(
+                if (initial == null) "નવો PYQ પ્રશ્ન ઉમેરો" else "PYQ સંપાદન • ફોટો & સાઇઝ",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 520.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill(
+                        label = "પ્રશ્ન • વિકલ્પ • જવાબ • ફોટો",
+                        selected = editorTab == 0,
+                        onClick = { editorTab = 0 }
+                    )
+                    FilterPill(
+                        label = "પરીક્ષા • વિષય • માઇક્રોથીમ",
+                        selected = editorTab == 1,
+                        onClick = { editorTab = 1 }
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (editorTab == 0) {
+                        // --- QUESTION ---
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("૧. પ્રશ્ન (Question)", style = MaterialTheme.typography.labelLarge, color = ext.lavenderAccent)
+                            FilterPill(
+                                label = if (richMedia.questionMedia.hasImage) "ફોટો (${richMedia.questionMedia.heightDp}dp)" else "+ પ્રશ્ન ફોટો",
+                                selected = expandedQuestionPhoto || richMedia.questionMedia.hasImage,
+                                onClick = { expandedQuestionPhoto = !expandedQuestionPhoto }
+                            )
+                        }
+                        OutlinedTextField(
+                            value = questionText,
+                            onValueChange = { questionText = it },
+                            label = {
+                                Text(
+                                    if (richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText) {
+                                        "પ્રશ્ન ટેક્સ્ટ (ફોટો મોડ ચાલુ — વૈકલ્પિક)"
+                                    } else {
+                                        "પ્રશ્નનું લખાણ *"
+                                    }
+                                )
+                            },
+                            minLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (expandedQuestionPhoto) {
+                            MediaSlotEditorBlock(
+                                title = "પ્રશ્ન માટે ફોટો અને સાઇઝ",
+                                slot = richMedia.questionMedia,
+                                onSlotChange = { updated ->
+                                    richMedia = richMedia.copy(questionMedia = updated)
+                                }
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = statementsText,
+                            onValueChange = { statementsText = it },
+                            label = { Text("વિધાનો (Statements - દરેક અલગ લાઇનમાં)") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // --- OPTIONS A..E ---
+                        Text("૨. વિકલ્પો (ટેક્સ્ટ અથવા ફોટો + સાઇઝ)", style = MaterialTheme.typography.labelLarge, color = ext.lavenderAccent)
+
+                        val optionBindings = listOf(
+                            Triple("A", optA) { v: String -> optA = v },
+                            Triple("B", optB) { v: String -> optB = v },
+                            Triple("C", optC) { v: String -> optC = v },
+                            Triple("D", optD) { v: String -> optD = v },
+                            Triple("E", optE) { v: String -> optE = v }
+                        )
+
+                        optionBindings.forEach { (key, value, setter) ->
+                            val optSlot = richMedia.optionSlot(key)
+                            val isOptPhotoExpanded = expandedOptionPhotoKey == key
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = value,
+                                    onValueChange = setter,
+                                    label = {
+                                        val suffix = if (optSlot.hasImage && optSlot.replaceText) " (ફોટો મોડ)" else if (key == "E") " (વૈકલ્પિક)" else ""
+                                        Text("વિકલ્પ $key$suffix")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            expandedOptionPhotoKey = if (isOptPhotoExpanded) null else key
+                                        },
+                                    color = if (optSlot.hasImage) ext.cyan.copy(alpha = 0.2f) else ext.cardSurface,
+                                    border = BorderStroke(1.dp, if (optSlot.hasImage || isOptPhotoExpanded) ext.cyan else ext.cardBorder)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AddPhotoAlternate,
+                                            contentDescription = "વિકલ્પ $key ફોટો",
+                                            tint = if (optSlot.hasImage) ext.cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (optSlot.hasImage) "${optSlot.heightDp}dp" else "ફોટો",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (optSlot.hasImage) ext.cyan else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            if (isOptPhotoExpanded) {
+                                MediaSlotEditorBlock(
+                                    title = "વિકલ્પ ($key) માટે ફોટો & સાઇઝ",
+                                    slot = optSlot,
+                                    onSlotChange = { updated ->
+                                        richMedia = richMedia.withOptionSlot(key, updated)
+                                    }
+                                )
+                            }
+                        }
+
+                        // --- ANSWER & EXPLANATION ---
+                        Text("૩. સાચો જવાબ અને સમજૂતી:", style = MaterialTheme.typography.labelLarge, color = ext.lavenderAccent)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("A", "B", "C", "D", "E", "").forEach { opt ->
+                                FilterPill(
+                                    label = opt.ifBlank { "ખાલી" },
+                                    selected = correctOption.equals(opt, true),
+                                    onClick = { correctOption = opt }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("સમજૂતી (Explanation)", style = MaterialTheme.typography.labelMedium)
+                            FilterPill(
+                                label = if (richMedia.explanationMedia.hasImage) "ફોટો (${richMedia.explanationMedia.heightDp}dp)" else "+ સમજૂતી ફોટો",
+                                selected = expandedExplanationPhoto || richMedia.explanationMedia.hasImage,
+                                onClick = { expandedExplanationPhoto = !expandedExplanationPhoto }
+                            )
+                        }
+                        OutlinedTextField(
+                            value = explanation,
+                            onValueChange = { explanation = it },
+                            label = {
+                                Text(
+                                    if (richMedia.explanationMedia.hasImage && richMedia.explanationMedia.replaceText) {
+                                        "સમજૂતી ટેક્સ્ટ (ફોટો મોડ ચાલુ)"
+                                    } else {
+                                        "સમજૂતી / સ્પષ્ટીકરણ"
+                                    }
+                                )
+                            },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (expandedExplanationPhoto) {
+                            MediaSlotEditorBlock(
+                                title = "સમજૂતી માટે ફોટો & સાઇઝ",
+                                slot = richMedia.explanationMedia,
+                                onSlotChange = { updated ->
+                                    richMedia = richMedia.copy(explanationMedia = updated)
+                                }
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("વધારાની / વ્યક્તિગત નોંધ") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        // --- METADATA & LINKS TAB ---
+                        Text("પરીક્ષા પસંદ કરો:", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            exams.forEach { exam ->
+                                FilterPill(
+                                    label = exam.name,
+                                    selected = selectedExamId == exam.id,
+                                    onClick = {
+                                        selectedExamId = exam.id
+                                        customExamName = exam.name
+                                    }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = examYearText,
+                                onValueChange = { examYearText = it.filter(Char::isDigit).take(4) },
+                                label = { Text("વર્ષ") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = paper,
+                                onValueChange = { paper = it },
+                                label = { Text("પેપર") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Text("વિષય:", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterPill(
+                                label = "કોઈ નહીં",
+                                selected = selectedSubjectId == null,
+                                onClick = { selectedSubjectId = null }
+                            )
+                            subjects.forEach { subj ->
+                                FilterPill(
+                                    label = subj.gujaratiName,
+                                    selected = selectedSubjectId == subj.id,
+                                    onClick = { selectedSubjectId = subj.id }
+                                )
+                            }
+                        }
+
+                        Text("માઇક્રોથીમ લિંક (${selectedMicroIds.size} પસંદ):", style = MaterialTheme.typography.labelLarge)
+                        OutlinedTextField(
+                            value = microSearch,
+                            onValueChange = { microSearch = it },
+                            label = { Text("માઇક્રોથીમ શોધો...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 140.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(availableMicros, key = { it.id }) { m ->
+                                val checked = m.id in selectedMicroIds
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            selectedMicroIds = if (checked) selectedMicroIds - m.id else selectedMicroIds + m.id
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { c ->
+                                            selectedMicroIds = if (c) selectedMicroIds + m.id else selectedMicroIds - m.id
+                                        }
+                                    )
+                                    Text(m.name, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = topicName,
+                                onValueChange = { topicName = it },
+                                label = { Text("ટોપિક") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = sourceName,
+                                onValueChange = { sourceName = it },
+                                label = { Text("સોર્સ / PDF") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { verified = !verified },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = verified, onCheckedChange = { verified = it })
+                            Text("ચકાસાયેલ પ્રશ્ન (Verified)")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = canSave,
+                onClick = {
+                    val chosenExam = exams.find { it.id == selectedExamId }
+                    val resolvedName = chosenExam?.name ?: customExamName.ifBlank { "UPSC" }
+                    val resolvedCategory = chosenExam?.shortCode?.ifBlank { resolvedName } ?: resolvedName
+                    val stmtsList = statementsText.lines().map { it.trim() }.filter { it.isNotBlank() }
+                    val extraOptsJson = encodeExtraOptionE(optE)
+                    val status = when {
+                        correctOption.isBlank() -> "NOT_VERIFIED"
+                        verified -> "VERIFIED"
+                        else -> "NEEDS_REVIEW"
+                    }
+                    val base = initial ?: PyqQuestionEntity(
+                        questionText = questionText.trim(),
+                        optionA = optA.trim(),
+                        optionB = optB.trim(),
+                        optionC = optC.trim(),
+                        optionD = optD.trim(),
+                        contentHash = ""
+                    )
+                    val encodedMedia = PyqRichMediaCodec.encode(richMedia)
+                    val entity = base.copy(
+                        questionText = questionText.trim(),
+                        optionA = optA.trim(),
+                        optionB = optB.trim(),
+                        optionC = optC.trim(),
+                        optionD = optD.trim(),
+                        correctOption = correctOption.trim(),
+                        explanation = explanation.trim(),
+                        examYear = examYearText.toIntOrNull() ?: 0,
+                        subjectId = selectedSubjectId,
+                        sourcePdfName = sourceName.trim(),
+                        verificationStatus = status,
+                        needsReview = status != "VERIFIED",
+                        personalNotes = notes.trim(),
+                        additionalNotes = notes.trim(),
+                        examId = selectedExamId,
+                        examName = resolvedName,
+                        examCategory = resolvedCategory,
+                        paper = paper.trim(),
+                        topicName = topicName.trim(),
+                        statementsJson = pyqDialogJson.encodeToString(stmtsList),
+                        extraOptionsJson = extraOptsJson,
+                        richMediaJson = encodedMedia
+                    )
+                    onSave(entity, selectedMicroIds.toList())
+                    onDismiss()
+                }
+            ) { Text("સાચવો") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("રદ કરો") }
+        }
+    )
+}
+
+@Composable
+fun PyqMoveDialog(
+    question: PyqQuestionEntity,
+    exams: List<ExamEntity>,
+    subjects: List<SubjectEntity>,
+    microthemes: List<MicrothemeEntity>,
+    linkedMicroIds: List<Long>,
+    onDismiss: () -> Unit,
+    onConfirmMove: (targetExamId: Long?, targetSubjectId: Long?, moveMicroPair: Pair<Long?, Long>?) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var targetExamId by remember(question) {
+        mutableStateOf(
+            question.examId ?: exams.find {
+                it.name.equals(question.examName, true) || it.shortCode.equals(question.examCategory, true)
+            }?.id
+        )
+    }
+    var targetSubjectId by remember(question) { mutableStateOf(question.subjectId) }
+    var targetMicroId by remember(question) { mutableStateOf<Long?>(null) }
+    var removeOldMicroLink by remember { mutableStateOf(true) }
+    var microQuery by remember { mutableStateOf("") }
+
+    val microCandidates = remember(microthemes, targetSubjectId, microQuery) {
+        microthemes.filter { m ->
+            (targetSubjectId == null || m.subjectId == targetSubjectId) &&
+                (microQuery.isBlank() || m.name.contains(microQuery, true))
+        }.take(40)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text("PYQ ખસેડો / લિંક બદલો", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    question.questionText.take(100),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("૧. પરીક્ષા:", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    exams.forEach { exam ->
+                        FilterPill(
+                            label = exam.name,
+                            selected = targetExamId == exam.id,
+                            onClick = { targetExamId = exam.id }
+                        )
+                    }
+                }
+                Text("૨. વિષય:", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill(
+                        label = "કોઈ નહીં",
+                        selected = targetSubjectId == null,
+                        onClick = { targetSubjectId = null }
+                    )
+                    subjects.forEach { subj ->
+                        FilterPill(
+                            label = subj.gujaratiName,
+                            selected = targetSubjectId == subj.id,
+                            onClick = { targetSubjectId = subj.id }
+                        )
+                    }
+                }
+                Text("૩. નવી માઇક્રોથીમ (વૈકલ્પિક):", style = MaterialTheme.typography.labelLarge)
+                OutlinedTextField(
+                    value = microQuery,
+                    onValueChange = { microQuery = it },
+                    label = { Text("માઇક્રોથીમ શોધો") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 150.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(microCandidates, key = { it.id }) { m ->
+                        val selected = targetMicroId == m.id
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { targetMicroId = if (selected) null else m.id },
+                            color = if (selected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
+                            border = BorderStroke(1.dp, if (selected) ext.primaryPurple else ext.cardBorder)
+                        ) {
+                            Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(m.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                if (selected) Icon(Icons.Default.Check, null, tint = ext.emerald)
+                            }
+                        }
+                    }
+                }
+                if (targetMicroId != null && linkedMicroIds.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { removeOldMicroLink = !removeOldMicroLink },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = removeOldMicroLink, onCheckedChange = { removeOldMicroLink = it })
+                        Text("જૂની માઇક્રોથીમમાંથી હટાવીને ખસેડો", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val pair = targetMicroId?.let { toId ->
+                        val fromId = if (removeOldMicroLink) linkedMicroIds.firstOrNull() else null
+                        fromId to toId
+                    }
+                    onConfirmMove(targetExamId, targetSubjectId, pair)
+                    onDismiss()
+                }
+            ) { Text("ખસેડો") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("રદ કરો") }
+        }
+    )
+}

@@ -6,6 +6,7 @@ import com.example.data.backup.BackupJsonCodec
 import com.example.data.backup.UpscFullBackup
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.ExamEntity
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.FlashcardReviewHistoryEntity
@@ -60,6 +61,7 @@ class AppRepository(
     val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow
 
     // Flows
+    val examsFlow: Flow<List<ExamEntity>> = syllabusDao.observeExams()
     val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects()
     val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeAllTopics()
     val subtopicsFlow: Flow<List<SubtopicEntity>> = syllabusDao.observeAllSubtopics()
@@ -96,6 +98,9 @@ class AppRepository(
 
     suspend fun ensureInitialSeedData() {
         db.withTransaction {
+            if (syllabusDao.getAllExamsSync().isEmpty()) {
+                syllabusDao.insertExamsIgnore(MicrothemeSeedData.defaultExams)
+            }
             syllabusDao.insertSubjectsIgnore(MicrothemeSeedData.subjects)
             syllabusDao.insertMicrothemesIgnore(MicrothemeSeedData.microthemes)
             if (libraryDao.getFolderCount() == 0) {
@@ -122,7 +127,166 @@ class AppRepository(
         }
     }
 
-    // --- Syllabus & Microthemes ---
+    // --- Exams, Subjects, Topics & Microthemes (App-Wide Reactive Mutations) ---
+    suspend fun saveOrRenameExam(exam: ExamEntity): Long {
+        val cleanName = exam.name.trim()
+        if (cleanName.isBlank()) return 0L
+        val cleanShort = exam.shortCode.trim().ifBlank { cleanName.take(12).uppercase() }
+        return db.withTransaction {
+            val allExams = syllabusDao.getAllExamsSync()
+            val oldExam = if (exam.id > 0L) allExams.find { it.id == exam.id } else null
+            val nextOrder = if (exam.sortOrder > 0) exam.sortOrder else (allExams.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            val toSave = exam.copy(
+                name = cleanName,
+                shortCode = cleanShort,
+                description = exam.description.trim(),
+                examDateIso = exam.examDateIso.trim(),
+                sortOrder = nextOrder
+            )
+            val savedId = syllabusDao.upsertExam(toSave)
+            val finalId = if (exam.id > 0L) exam.id else savedId
+            if (oldExam != null && !oldExam.name.equals(cleanName, ignoreCase = false)) {
+                pyqDao.propagateExamRenameOrMove(
+                    oldExamId = oldExam.id,
+                    oldName = oldExam.name,
+                    newExamId = finalId,
+                    newExamName = cleanName,
+                    newExamCategory = cleanShort
+                )
+                plannerDao.getAllTargetExamsSync()
+                    .filter { it.name.equals(oldExam.name, ignoreCase = true) }
+                    .forEach { t -> plannerDao.upsertTargetExam(t.copy(name = cleanName)) }
+            }
+            finalId
+        }
+    }
+
+    suspend fun moveExamOrder(exam: ExamEntity, delta: Int) {
+        val list = syllabusDao.getAllExamsSync().sortedWith(compareBy({ it.sortOrder }, { it.id })).toMutableList()
+        val idx = list.indexOfFirst { it.id == exam.id }
+        val target = idx + delta
+        if (idx in list.indices && target in list.indices) {
+            val tmp = list[target]
+            list[target] = list[idx]
+            list[idx] = tmp
+            db.withTransaction {
+                list.forEachIndexed { order, item ->
+                    syllabusDao.upsertExam(item.copy(sortOrder = order + 1))
+                }
+            }
+        }
+    }
+
+    suspend fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) {
+        db.withTransaction {
+            val target = moveContentToExamId?.takeIf { it != exam.id }?.let { syllabusDao.getExamById(it) }
+            if (target != null) {
+                syllabusDao.reassignSubjectExam(exam.id, target.id)
+                pyqDao.propagateExamRenameOrMove(
+                    oldExamId = exam.id,
+                    oldName = exam.name,
+                    newExamId = target.id,
+                    newExamName = target.name,
+                    newExamCategory = target.shortCode.ifBlank { target.name }
+                )
+            } else {
+                syllabusDao.reassignSubjectExam(exam.id, null)
+                pyqDao.clearExamIdOnQuestions(exam.id)
+            }
+            syllabusDao.deleteExam(exam)
+        }
+    }
+
+    suspend fun addOrUpdateSubject(subject: SubjectEntity): Long {
+        val cleanName = subject.name.trim()
+        if (cleanName.isBlank()) return 0L
+        return db.withTransaction {
+            val all = syllabusDao.getAllSubjectsSync()
+            val resolvedId = if (subject.id > 0L) {
+                subject.id
+            } else {
+                (all.maxOfOrNull { it.id } ?: 100L) + 1L
+            }
+            val nextOrder = if (subject.sortOrder > 0) subject.sortOrder else (all.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            val finalSubject = subject.copy(
+                id = resolvedId,
+                name = cleanName,
+                gujaratiName = subject.gujaratiName.trim().ifBlank { cleanName },
+                paperTag = subject.paperTag.trim().ifBlank { "General" },
+                sortOrder = nextOrder,
+                isCustom = if (subject.id == 0L) true else subject.isCustom
+            )
+            syllabusDao.upsertSubject(finalSubject)
+            resolvedId
+        }
+    }
+
+    suspend fun moveSubjectOrder(subject: SubjectEntity, delta: Int) {
+        val list = syllabusDao.getAllSubjectsSync().sortedWith(compareBy({ it.sortOrder }, { it.id })).toMutableList()
+        val idx = list.indexOfFirst { it.id == subject.id }
+        val target = idx + delta
+        if (idx in list.indices && target in list.indices) {
+            val tmp = list[target]
+            list[target] = list[idx]
+            list[idx] = tmp
+            db.withTransaction {
+                list.forEachIndexed { order, item ->
+                    syllabusDao.upsertSubject(item.copy(sortOrder = order + 1))
+                }
+            }
+        }
+    }
+
+    suspend fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) {
+        db.withTransaction {
+            syllabusDao.upsertSubject(subject.copy(examId = targetExamId))
+            if (alsoMovePyqs && targetExamId != null) {
+                val targetExam = syllabusDao.getExamById(targetExamId)
+                if (targetExam != null) {
+                    pyqDao.updateQuestionsExamBySubject(
+                        subjectId = subject.id,
+                        examId = targetExam.id,
+                        examName = targetExam.name,
+                        examCategory = targetExam.shortCode.ifBlank { targetExam.name }
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) {
+        db.withTransaction {
+            val targetId = moveContentToSubjectId?.takeIf { it != subject.id }
+            if (targetId != null) {
+                syllabusDao.reassignTopicsSubject(subject.id, targetId)
+                syllabusDao.reassignMicrothemesSubject(subject.id, targetId)
+                pyqDao.reassignQuestionsSubject(subject.id, targetId)
+                pyqDao.reassignDecksSubject(subject.id, targetId)
+                pyqDao.reassignCardsSubject(subject.id, targetId)
+                pyqDao.reassignTasksSubject(subject.id, targetId)
+                pyqDao.reassignMainsSubject(subject.id, targetId)
+                pyqDao.reassignCurrentAffairsSubject(subject.id, targetId)
+                pyqDao.reassignLibraryFoldersSubject(subject.id, targetId)
+                pyqDao.reassignLibraryFilesSubject(subject.id, targetId)
+                pyqDao.reassignOmrSubject(subject.id, targetId)
+                pyqDao.reassignTimeLogsSubject(subject.id, targetId)
+                pyqDao.reassignPracticeSessionsSubject(subject.id, targetId)
+            } else {
+                pyqDao.reassignDecksSubject(subject.id, null)
+                pyqDao.reassignCardsSubject(subject.id, null)
+                pyqDao.reassignTasksSubject(subject.id, null)
+                pyqDao.reassignMainsSubject(subject.id, null)
+                pyqDao.reassignCurrentAffairsSubject(subject.id, null)
+                pyqDao.reassignLibraryFoldersSubject(subject.id, null)
+                pyqDao.reassignLibraryFilesSubject(subject.id, null)
+                pyqDao.reassignOmrSubject(subject.id, null)
+                pyqDao.reassignTimeLogsSubject(subject.id, null)
+                pyqDao.reassignPracticeSessionsSubject(subject.id, null)
+            }
+            syllabusDao.deleteSubject(subject)
+        }
+    }
+
     suspend fun addOrUpdateTopic(topic: TopicEntity, scheduleRevisions: Boolean = true): Long {
         val isNew = topic.id == 0L
         val id = syllabusDao.upsertTopic(topic)
@@ -138,6 +302,12 @@ class AppRepository(
         return id
     }
 
+    suspend fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) {
+        if (topic.subjectId != targetSubjectId) {
+            syllabusDao.upsertTopic(topic.copy(subjectId = targetSubjectId))
+        }
+    }
+
     suspend fun deleteTopic(topic: TopicEntity) = syllabusDao.deleteTopic(topic)
 
     suspend fun addOrUpdateSubtopic(subtopic: SubtopicEntity): Long = syllabusDao.upsertSubtopic(subtopic)
@@ -146,20 +316,93 @@ class AppRepository(
 
     suspend fun updateMicrotheme(microtheme: MicrothemeEntity) = syllabusDao.upsertMicrotheme(microtheme)
 
-    suspend fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int = 0): Long {
-        val existing = syllabusDao.getAllMicrothemesSync().filter { it.subjectId == subjectId }
+    suspend fun addCustomMicrotheme(
+        subjectId: Long,
+        name: String,
+        historicalCount: Int = 0,
+        notes: String = ""
+    ): Long {
+        val all = syllabusDao.getAllMicrothemesSync()
+        val existing = all.filter { it.subjectId == subjectId }
         val nextSr = (existing.maxOfOrNull { it.srNo } ?: 0) + 1
-        val nextId = (syllabusDao.getAllMicrothemesSync().maxOfOrNull { it.id } ?: 2000L) + 1L
+        val nextId = (all.maxOfOrNull { it.id } ?: 2000L) + 1L
         return syllabusDao.upsertMicrotheme(
             MicrothemeEntity(
                 id = nextId,
                 subjectId = subjectId,
                 srNo = nextSr,
                 name = name.trim(),
-                historicalQuestionCount = historicalCount,
+                historicalQuestionCount = historicalCount.coerceAtLeast(0),
+                notes = notes.trim(),
                 isCustom = true
             )
         )
+    }
+
+    suspend fun moveMicrothemeToSubject(
+        microtheme: MicrothemeEntity,
+        targetSubjectId: Long,
+        alsoMoveLinkedPyqs: Boolean = true
+    ) {
+        if (microtheme.subjectId == targetSubjectId) return
+        db.withTransaction {
+            val targetSr = (syllabusDao.getAllMicrothemesSync()
+                .filter { it.subjectId == targetSubjectId }
+                .maxOfOrNull { it.srNo } ?: 0) + 1
+            syllabusDao.upsertMicrotheme(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr))
+            if (alsoMoveLinkedPyqs) {
+                pyqDao.reassignSubjectForMicrothemeQuestions(microtheme.id, targetSubjectId)
+            }
+        }
+    }
+
+    suspend fun transferMicrothemeLinks(
+        fromMicroId: Long,
+        toMicroId: Long,
+        removeFromSource: Boolean
+    ) {
+        if (fromMicroId == toMicroId) return
+        db.withTransaction {
+            val links = pyqDao.getLinksForMicrothemeSync(fromMicroId)
+            links.forEach { link ->
+                pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(link.questionId, toMicroId))
+            }
+            if (removeFromSource) {
+                pyqDao.deleteAllLinksForMicrotheme(fromMicroId)
+                pyqDao.reassignDecksMicrotheme(fromMicroId, toMicroId)
+                pyqDao.reassignCardsMicrotheme(fromMicroId, toMicroId)
+                pyqDao.reassignTasksMicrotheme(fromMicroId, toMicroId)
+                pyqDao.reassignCurrentAffairsMicrotheme(fromMicroId, toMicroId)
+                pyqDao.reassignLibraryFilesMicrotheme(fromMicroId, toMicroId)
+                pyqDao.reassignPracticeSessionsMicrotheme(fromMicroId, toMicroId)
+            }
+        }
+    }
+
+    suspend fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) {
+        db.withTransaction {
+            val targetId = moveLinksToMicroId?.takeIf { it != microtheme.id }
+            if (targetId != null) {
+                val links = pyqDao.getLinksForMicrothemeSync(microtheme.id)
+                links.forEach { link ->
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(link.questionId, targetId))
+                }
+                pyqDao.reassignDecksMicrotheme(microtheme.id, targetId)
+                pyqDao.reassignCardsMicrotheme(microtheme.id, targetId)
+                pyqDao.reassignTasksMicrotheme(microtheme.id, targetId)
+                pyqDao.reassignCurrentAffairsMicrotheme(microtheme.id, targetId)
+                pyqDao.reassignLibraryFilesMicrotheme(microtheme.id, targetId)
+                pyqDao.reassignPracticeSessionsMicrotheme(microtheme.id, targetId)
+            } else {
+                pyqDao.reassignDecksMicrotheme(microtheme.id, null)
+                pyqDao.reassignCardsMicrotheme(microtheme.id, null)
+                pyqDao.reassignTasksMicrotheme(microtheme.id, null)
+                pyqDao.reassignCurrentAffairsMicrotheme(microtheme.id, null)
+                pyqDao.reassignLibraryFilesMicrotheme(microtheme.id, null)
+                pyqDao.reassignPracticeSessionsMicrotheme(microtheme.id, null)
+            }
+            syllabusDao.deleteMicrotheme(microtheme)
+        }
     }
 
     // --- Flashcards & Leitner Spaced Repetition ---
@@ -410,6 +653,7 @@ class AppRepository(
         failedPagesCsv: String,
         extractionMode: String = "AUTO"
     ): PyqImportReportEntity {
+        val allExams = syllabusDao.getAllExamsSync()
         val existingQuestions = pyqDao.getAllQuestionsSync()
         val existingMap = existingQuestions.associateBy { it.contentHash }
         val existingHashes = existingMap.keys.toMutableSet()
@@ -427,7 +671,11 @@ class AppRepository(
                     }
                     continue
                 }
-                val enriched = if (q.originalText.isBlank()) q.copy(originalText = q.questionText, contentHash = hash) else q.copy(contentHash = hash)
+                val resolvedExamId = q.examId ?: allExams.find {
+                    it.name.equals(q.examName, true) || it.shortCode.equals(q.examCategory, true)
+                }?.id
+                val base = if (q.originalText.isBlank()) q.copy(originalText = q.questionText, contentHash = hash) else q.copy(contentHash = hash)
+                val enriched = base.copy(examId = resolvedExamId)
                 val insertedId = pyqDao.insertQuestionIgnore(enriched)
                 if (insertedId > 0L) {
                     existingHashes.add(hash)
@@ -467,6 +715,7 @@ class AppRepository(
         failedPagesCsv: String,
         extractionMode: String
     ): PyqImportReportEntity {
+        val allExams = syllabusDao.getAllExamsSync()
         val existingQuestions = pyqDao.getAllQuestionsSync()
         val existingMap = existingQuestions.associateBy { it.contentHash }
         val existingHashes = existingMap.keys.toMutableSet()
@@ -489,11 +738,15 @@ class AppRepository(
                         continue
                     }
                 }
-                val enriched = if (q.originalText.isBlank()) {
+                val resolvedExamId = q.examId ?: allExams.find {
+                    it.name.equals(q.examName, true) || it.shortCode.equals(q.examCategory, true)
+                }?.id
+                val base = if (q.originalText.isBlank()) {
                     q.copy(originalText = q.questionText, contentHash = hash)
                 } else {
                     q.copy(contentHash = hash)
                 }
+                val enriched = base.copy(examId = resolvedExamId)
                 val insertedId = pyqDao.insertQuestionIgnore(enriched)
                 if (insertedId > 0L) {
                     existingHashes.add(hash)
@@ -522,6 +775,71 @@ class AppRepository(
         return report.copy(id = reportId)
     }
 
+    suspend fun addManualPyq(
+        question: PyqQuestionEntity,
+        microthemeIds: List<Long>
+    ): Long {
+        return db.withTransaction {
+            var hash = question.contentHash.ifBlank {
+                computeQuestionHash(question.questionText, question.optionA, question.optionB)
+            }
+            val existingHashes = pyqDao.getAllContentHashes().toSet()
+            if (hash in existingHashes) {
+                hash = "${hash.take(15)}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+            }
+            val allExams = syllabusDao.getAllExamsSync()
+            val resolvedExam = question.examId?.let { id -> allExams.find { it.id == id } }
+                ?: allExams.find { it.name.equals(question.examName, true) || it.shortCode.equals(question.examCategory, true) }
+            val toInsert = question.copy(
+                id = 0L,
+                contentHash = hash,
+                originalText = question.originalText.ifBlank { question.questionText },
+                examId = resolvedExam?.id ?: question.examId,
+                examName = resolvedExam?.name ?: question.examName.ifBlank { "UPSC" },
+                examCategory = resolvedExam?.shortCode?.ifBlank { resolvedExam.name } ?: question.examCategory.ifBlank { "UPSC" }
+            )
+            val newId = pyqDao.insertQuestionIgnore(toInsert)
+            if (newId > 0L) {
+                microthemeIds.distinct().forEach { mId ->
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(newId, mId))
+                }
+            }
+            newId
+        }
+    }
+
+    suspend fun movePyq(
+        questionId: Long,
+        targetExamId: Long?,
+        targetSubjectId: Long?,
+        moveMicrothemePair: Pair<Long?, Long>? = null
+    ) {
+        db.withTransaction {
+            val q = pyqDao.getQuestionById(questionId) ?: return@withTransaction
+            val targetExam = targetExamId?.let { syllabusDao.getExamById(it) }
+            val updated = q.copy(
+                examId = targetExam?.id ?: q.examId,
+                examName = targetExam?.name ?: q.examName,
+                examCategory = targetExam?.shortCode?.ifBlank { targetExam.name } ?: q.examCategory,
+                subjectId = targetSubjectId
+            )
+            pyqDao.updateQuestion(updated)
+            if (moveMicrothemePair != null) {
+                val (fromMicroId, toMicroId) = moveMicrothemePair
+                pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, toMicroId))
+                if (fromMicroId != null && fromMicroId != toMicroId) {
+                    pyqDao.deleteQuestionMicrothemeLink(questionId, fromMicroId)
+                }
+            }
+        }
+    }
+
+    suspend fun deletePyq(question: PyqQuestionEntity) = pyqDao.deleteQuestion(question)
+
+    suspend fun deletePyqsByIds(ids: List<Long>) {
+        if (ids.isNotEmpty()) pyqDao.deleteQuestionsByIds(ids)
+    }
+
     suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
 
     suspend fun updateQuestionPreservingHistory(updated: PyqQuestionEntity) {
@@ -530,8 +848,9 @@ class AppRepository(
             pyqDao.updateQuestion(updated)
             return
         }
-        val original = old.originalText.ifBlank { old.questionText }
-        val historyEntry = "${DateTimeUtils.todayIso()}: Edited (${old.questionText.take(60).replace("\"", "'")})"
+        val original = old.originalText.ifBlank { old.questionText.ifBlank { "[Photo PYQ]" } }
+        val preview = old.questionText.ifBlank { "[Photo PYQ]" }.take(60).replace("\"", "'")
+        val historyEntry = "${DateTimeUtils.todayIso()}: Edited ($preview)"
         val existingHist = old.editHistoryJson.trim()
         val appendedHist = if (existingHist.startsWith("[") && existingHist.endsWith("]")) {
             val inner = existingHist.removePrefix("[").removeSuffix("]").trim()
@@ -740,6 +1059,7 @@ class AppRepository(
     // --- Backup & Restore ---
     suspend fun exportBackupJson(): String {
         val backup = UpscFullBackup(
+            exams = syllabusDao.getAllExamsSync(),
             subjects = syllabusDao.getAllSubjectsSync(),
             topics = syllabusDao.getAllTopicsSync(),
             subtopics = syllabusDao.getAllSubtopicsSync(),
@@ -772,6 +1092,7 @@ class AppRepository(
         var restoredRecords = 0
         db.withTransaction {
             db.clearAllTables()
+            syllabusDao.insertExamsIgnore(backup.exams.ifEmpty { MicrothemeSeedData.defaultExams })
             syllabusDao.insertSubjectsIgnore(backup.subjects.ifEmpty { MicrothemeSeedData.subjects })
             syllabusDao.insertMicrothemesIgnore(backup.microthemes.ifEmpty { MicrothemeSeedData.microthemes })
             backup.topics.forEach { syllabusDao.upsertTopic(it); restoredRecords++ }

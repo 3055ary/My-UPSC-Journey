@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -58,12 +60,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.MicrothemeEntity
+import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.SubjectEntity
 import com.example.data.db.SubtopicEntity
 import com.example.data.db.TopicEntity
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.MicrothemeDeleteDialog
+import com.example.ui.components.MicrothemeEditorDialog
+import com.example.ui.components.MicrothemeMoveDialog
+import com.example.ui.components.PyqEditorDialog
+import com.example.ui.components.PyqMoveDialog
+import com.example.ui.components.SubjectDeleteDialog
+import com.example.ui.components.SubjectEditorDialog
+import com.example.ui.components.TopicMoveDialog
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.HomeSyllabusUiState
@@ -73,13 +86,20 @@ fun SyllabusScreen(
     state: HomeSyllabusUiState,
     onOpenSubject: (Long) -> Unit,
     onOpenAllMicrothemes: () -> Unit,
-    onSaveTopic: (TopicEntity, Boolean) -> Unit
+    onSaveTopic: (TopicEntity, Boolean) -> Unit,
+    onSaveSubject: (SubjectEntity) -> Unit = {},
+    onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
+    onOpenCatalogManager: (Int) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var showAddTopicDialog by remember { mutableStateOf(false) }
+    var showSubjectEditor by remember { mutableStateOf(false) }
+    var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var deletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
 
     val totalMicrothemes = state.microthemes.size
     val totalHistorical = state.microthemes.sumOf { it.historicalQuestionCount }
+    val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
 
     LazyColumn(
         modifier = Modifier
@@ -96,15 +116,18 @@ fun SyllabusScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("UPSC સિલેબસ & માઇક્રોથીમ્સ", style = MaterialTheme.typography.titleLarge)
+                        Text("સિલેબસ & માઇક્રોથીમ્સ", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "${state.subjects.size} વિષયો • $totalMicrothemes માઇક્રોથીમ્સ • $totalHistorical ઐતિહાસિક પ્રશ્નો (PDF)",
+                            text = "${state.subjects.size} વિષયો • $totalMicrothemes માઇક્રોથીમ્સ • $totalHistorical ઐતિહાસિક પ્રશ્નો",
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.cyan
                         )
                     }
-                    IconButton(onClick = { showAddTopicDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "નવો ટોપિક ઉમેરો", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = { onOpenCatalogManager(1) }, modifier = Modifier.testTag("syllabus_catalog_mgr_btn")) {
+                        Icon(Icons.Default.Tune, contentDescription = "કેટલોગ મેનેજર", tint = ext.lavenderAccent)
+                    }
+                    IconButton(onClick = { editingSubject = null; showSubjectEditor = true }, modifier = Modifier.testTag("syllabus_add_subject_btn")) {
+                        Icon(Icons.Default.Add, contentDescription = "નવો વિષય ઉમેરો", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -113,7 +136,7 @@ fun SyllabusScreen(
                         onClick = onOpenAllMicrothemes,
                         modifier = Modifier.weight(1f).testTag("open_all_microthemes_btn")
                     ) {
-                        Text("બધી 225 માઇક્રોથીમ્સ જુઓ")
+                        Text("બધી $totalMicrothemes માઇક્રોથીમ્સ")
                     }
                     OutlinedButton(
                         onClick = { showAddTopicDialog = true },
@@ -138,6 +161,7 @@ fun SyllabusScreen(
                 (mRatio + tRatio) / 2f
             } else 0f
             val accent = DateTimeUtils.parseColorHex(subject.colorHex)
+            val linkedExamName = subject.examId?.let { examMap[it]?.name }
 
             DarkCard(
                 onClick = { onOpenSubject(subject.id) },
@@ -151,9 +175,25 @@ fun SyllabusScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(subject.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("${subject.gujaratiName} • ${subject.paperTag}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text(
+                            buildString {
+                                append(subject.gujaratiName)
+                                if (subject.paperTag.isNotBlank()) append(" • ${subject.paperTag}")
+                                if (!linkedExamName.isNullOrBlank()) append(" • $linkedExamName")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
                     }
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = accent)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { editingSubject = subject; showSubjectEditor = true }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "વિષય સંપાદિત", tint = ext.lavenderAccent, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { deletingSubject = subject }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = "વિષય ડિલીટ", tint = ext.coral, modifier = Modifier.size(18.dp))
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = accent)
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -173,6 +213,24 @@ fun SyllabusScreen(
                 )
             }
         }
+    }
+
+    if (showSubjectEditor) {
+        SubjectEditorDialog(
+            initial = editingSubject,
+            exams = state.exams,
+            onDismiss = { showSubjectEditor = false },
+            onSave = onSaveSubject
+        )
+    }
+
+    deletingSubject?.let { subj ->
+        SubjectDeleteDialog(
+            subject = subj,
+            otherSubjects = state.subjects.filter { it.id != subj.id },
+            onDismiss = { deletingSubject = null },
+            onConfirmDelete = { moveTo -> onDeleteSubject(subj, moveTo) }
+        )
     }
 
     if (showAddTopicDialog && state.subjects.isNotEmpty()) {
@@ -226,7 +284,14 @@ fun SubjectDetailScreen(
     onSaveTopic: (TopicEntity, Boolean) -> Unit,
     onDeleteTopic: (TopicEntity) -> Unit,
     onSaveSubtopic: (SubtopicEntity) -> Unit,
-    onDeleteSubtopic: (SubtopicEntity) -> Unit
+    onDeleteSubtopic: (SubtopicEntity) -> Unit,
+    onSaveSubject: (SubjectEntity) -> Unit = {},
+    onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
+    onMoveTopicToSubject: (TopicEntity, Long) -> Unit = { _, _ -> },
+    onAddCustomMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
+    onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     val subject = state.subjects.find { it.id == subjectId }
@@ -236,7 +301,14 @@ fun SubjectDetailScreen(
 
     var showAddTopicDialog by remember { mutableStateOf(false) }
     var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
+    var movingTopic by remember { mutableStateOf<TopicEntity?>(null) }
     var addingSubtopicForTopicId by remember { mutableStateOf<Long?>(null) }
+    var showSubjectEditor by remember { mutableStateOf(false) }
+    var showSubjectDelete by remember { mutableStateOf(false) }
+    var showMicroEditor by remember { mutableStateOf(false) }
+    var editingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var movingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var deletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -244,7 +316,17 @@ fun SubjectDetailScreen(
             UpscTopBar(
                 title = subject?.name ?: "વિષય વિગત",
                 subtitle = "${microthemes.size} માઇક્રોથીમ્સ • ${linkedPyqs.size} આયાત કરેલ PYQs",
-                onBack = onBack
+                onBack = onBack,
+                actions = {
+                    if (subject != null) {
+                        IconButton(onClick = { showSubjectEditor = true }) {
+                            Icon(Icons.Default.Edit, contentDescription = "વિષય સંપાદિત કરો", tint = ext.lavenderAccent)
+                        }
+                        IconButton(onClick = { showSubjectDelete = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "વિષય ડિલીટ કરો", tint = ext.coral)
+                        }
+                    }
+                }
             )
         }
     ) { padding ->
@@ -326,6 +408,9 @@ fun SubjectDetailScreen(
                                 IconButton(onClick = { addingSubtopicForTopicId = topic.id }) {
                                     Icon(Icons.Default.Add, contentDescription = "સબ-ટોપિક ઉમેરો", tint = ext.cyan)
                                 }
+                                IconButton(onClick = { movingTopic = topic }) {
+                                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "વિષય બદલો", tint = ext.gold)
+                                }
                                 IconButton(onClick = { editingTopic = topic }) {
                                     Icon(Icons.Default.Edit, contentDescription = "સંપાદિત કરો", tint = MaterialTheme.colorScheme.primary)
                                 }
@@ -359,10 +444,19 @@ fun SubjectDetailScreen(
             }
 
             item {
-                Text("આ વિષયની ટોચની માઇક્રોથીમ્સ", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("આ વિષયની માઇક્રોથીમ્સ (${microthemes.size})", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { editingMicro = null; showMicroEditor = true }) {
+                        Text("+ માઇક્રોથીમ ઉમેરો")
+                    }
+                }
             }
 
-            items(microthemes.take(8), key = { it.id }) { micro ->
+            items(microthemes, key = { it.id }) { micro ->
                 val stats = state.microthemeStats[micro.id]
                 DarkCard(onClick = { onOpenMicrotheme(micro.id) }) {
                     Row(
@@ -378,11 +472,84 @@ fun SubjectDetailScreen(
                                 color = ext.textMuted
                             )
                         }
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        IconButton(onClick = { editingMicro = micro; showMicroEditor = true }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = { movingMicro = micro }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = { deletingMicro = micro }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showSubjectEditor && subject != null) {
+        SubjectEditorDialog(
+            initial = subject,
+            exams = state.exams,
+            onDismiss = { showSubjectEditor = false },
+            onSave = onSaveSubject
+        )
+    }
+
+    if (showSubjectDelete && subject != null) {
+        SubjectDeleteDialog(
+            subject = subject,
+            otherSubjects = state.subjects.filter { it.id != subject.id },
+            onDismiss = { showSubjectDelete = false },
+            onConfirmDelete = { moveTo ->
+                onDeleteSubject(subject, moveTo)
+                onBack()
+            }
+        )
+    }
+
+    movingTopic?.let { t ->
+        TopicMoveDialog(
+            topic = t,
+            subjects = state.subjects,
+            onDismiss = { movingTopic = null },
+            onConfirmMove = { toSubj -> onMoveTopicToSubject(t, toSubj) }
+        )
+    }
+
+    if (showMicroEditor) {
+        MicrothemeEditorDialog(
+            initial = editingMicro,
+            subjects = state.subjects,
+            defaultSubjectId = subjectId,
+            onDismiss = { showMicroEditor = false },
+            onSave = { sId, name, hist, notes, existing ->
+                if (existing == null) {
+                    onAddCustomMicrotheme(sId, name, hist, notes)
+                } else {
+                    onUpdateMicrotheme(existing.copy(subjectId = sId, name = name, historicalQuestionCount = hist, notes = notes))
+                }
+            }
+        )
+    }
+
+    movingMicro?.let { m ->
+        MicrothemeMoveDialog(
+            microtheme = m,
+            subjects = state.subjects,
+            onDismiss = { movingMicro = null },
+            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
+        )
+    }
+
+    deletingMicro?.let { m ->
+        MicrothemeDeleteDialog(
+            microtheme = m,
+            otherMicrothemes = state.microthemes.filter { it.id != m.id },
+            subjects = state.subjects,
+            onDismiss = { deletingMicro = null },
+            onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(m, moveLinksTo) }
+        )
     }
 
     if (showAddTopicDialog || editingTopic != null) {
@@ -453,13 +620,18 @@ fun MicrothemeListScreen(
     onOpenMicrotheme: (Long) -> Unit,
     onPracticeMicrotheme: (Long) -> Unit,
     onToggleBookmark: (MicrothemeEntity) -> Unit,
-    onAddCustomMicrotheme: (Long, String, Int) -> Unit
+    onAddCustomMicrotheme: (Long, String, Int, String) -> Unit,
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     var selectedSubjectId by remember(initialSubjectId) { mutableStateOf(initialSubjectId) }
     var searchQuery by remember { mutableStateOf("") }
     var onlyLinkedOrBookmarked by remember { mutableStateOf("ALL") } // ALL, BOOKMARKED, HAS_PYQ
-    var showAddMicroDialog by remember { mutableStateOf(false) }
+    var showMicroEditor by remember { mutableStateOf(false) }
+    var editingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var movingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var deletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
@@ -482,10 +654,10 @@ fun MicrothemeListScreen(
         topBar = {
             UpscTopBar(
                 title = "વિષયવાર માઇક્રોથીમ્સ",
-                subtitle = "${filtered.size} / ${state.microthemes.size} માઇક્રોથીમ્સ • Civilsdaily 2008–26",
+                subtitle = "${filtered.size} / ${state.microthemes.size} માઇક્રોથીમ્સ",
                 onBack = onBack,
                 actions = {
-                    IconButton(onClick = { showAddMicroDialog = true }) {
+                    IconButton(onClick = { editingMicro = null; showMicroEditor = true }) {
                         Icon(Icons.Default.Add, contentDescription = "માઇક્રોથીમ ઉમેરો")
                     }
                 }
@@ -512,7 +684,7 @@ fun MicrothemeListScreen(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterPill("બધા (225)", selectedSubjectId == -1L, { selectedSubjectId = -1L })
+                FilterPill("બધા (${state.microthemes.size})", selectedSubjectId == -1L, { selectedSubjectId = -1L })
                 state.subjects.forEach { subj ->
                     val count = state.microthemes.count { it.subjectId == subj.id }
                     FilterPill("${subj.name} ($count)", selectedSubjectId == subj.id, { selectedSubjectId = subj.id })
@@ -560,12 +732,24 @@ fun MicrothemeListScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            IconButton(onClick = { onToggleBookmark(micro.copy(isBookmarked = !micro.isBookmarked)) }) {
-                                Icon(
-                                    if (micro.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                    contentDescription = "બુકમાર્ક",
-                                    tint = if (micro.isBookmarked) ext.gold else ext.textMuted
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { editingMicro = micro; showMicroEditor = true }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.lavenderAccent, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { movingMicro = micro }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "વિષય બદલો", tint = ext.cyan, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { deletingMicro = micro }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onToggleBookmark(micro.copy(isBookmarked = !micro.isBookmarked)) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(
+                                        if (micro.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        contentDescription = "બુકમાર્ક",
+                                        tint = if (micro.isBookmarked) ext.gold else ext.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                         val subjCount = state.pyqQuestions.count { it.subjectId == micro.subjectId }
@@ -609,34 +793,36 @@ fun MicrothemeListScreen(
         }
     }
 
-    if (showAddMicroDialog && state.subjects.isNotEmpty()) {
-        var subjId by remember { mutableStateOf(if (selectedSubjectId != -1L) selectedSubjectId else state.subjects.first().id) }
-        var name by remember { mutableStateOf("") }
-        var histCount by remember { mutableStateOf("0") }
-        AlertDialog(
-            onDismissRequest = { showAddMicroDialog = false },
-            containerColor = ext.cardElevated,
-            title = { Text("કસ્ટમ માઇક્રોથીમ ઉમેરો") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.subjects.forEach { s ->
-                            FilterPill(s.name, subjId == s.id, { subjId = s.id })
-                        }
-                    }
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("માઇક્રોથીમનું નામ") })
-                    OutlinedTextField(value = histCount, onValueChange = { histCount = it }, label = { Text("ઐતિહાસિક પ્રશ્નો") })
+    if (showMicroEditor && state.subjects.isNotEmpty()) {
+        MicrothemeEditorDialog(
+            initial = editingMicro,
+            subjects = state.subjects,
+            defaultSubjectId = if (selectedSubjectId != -1L) selectedSubjectId else state.subjects.first().id,
+            onDismiss = { showMicroEditor = false },
+            onSave = { sId, name, hist, notes, existing ->
+                if (existing == null) {
+                    onAddCustomMicrotheme(sId, name, hist, notes)
+                } else {
+                    onToggleBookmark(existing.copy(subjectId = sId, name = name, historicalQuestionCount = hist, notes = notes))
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onAddCustomMicrotheme(subjId, name, histCount.toIntOrNull() ?: 0)
-                    showAddMicroDialog = false
-                }) { Text("ઉમેરો") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddMicroDialog = false }) { Text("રદ કરો") }
             }
+        )
+    }
+    movingMicro?.let { m ->
+        MicrothemeMoveDialog(
+            microtheme = m,
+            subjects = state.subjects,
+            onDismiss = { movingMicro = null },
+            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
+        )
+    }
+    deletingMicro?.let { m ->
+        MicrothemeDeleteDialog(
+            microtheme = m,
+            otherMicrothemes = state.microthemes.filter { it.id != m.id },
+            subjects = state.subjects,
+            onDismiss = { deletingMicro = null },
+            onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(m, moveLinksTo) }
         )
     }
 }
@@ -650,7 +836,12 @@ fun MicrothemeDetailScreen(
     onOpenPyqDetail: (Long) -> Unit,
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit,
     onLinkPyq: (Long, Long) -> Unit,
-    onUnlinkPyq: (Long, Long) -> Unit
+    onUnlinkPyq: (Long, Long) -> Unit,
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
+    onAddManualPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
+    onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit = { _, _, _, _ -> },
+    onDeletePyq: (PyqQuestionEntity) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val micro = state.microthemes.find { it.id == microthemeId }
@@ -658,9 +849,18 @@ fun MicrothemeDetailScreen(
     val stats = state.microthemeStats[microthemeId]
     val linkedQuestionIds = state.questionMicrothemeLinks.filter { it.microthemeId == microthemeId }.map { it.questionId }.toSet()
     val linkedQuestions = state.pyqQuestions.filter { it.id in linkedQuestionIds }
+    val linksByQuestion = remember(state.questionMicrothemeLinks) {
+        state.questionMicrothemeLinks.groupBy { it.questionId }.mapValues { e -> e.value.map { it.microthemeId } }
+    }
 
     var notesText by remember(micro?.notes) { mutableStateOf(micro?.notes.orEmpty()) }
     var showLinkPicker by remember { mutableStateOf(false) }
+    var showMicroEditor by remember { mutableStateOf(false) }
+    var showMicroMove by remember { mutableStateOf(false) }
+    var showMicroDelete by remember { mutableStateOf(false) }
+    var showAddPyqDialog by remember { mutableStateOf(false) }
+    var movingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
+    var deletingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -671,6 +871,15 @@ fun MicrothemeDetailScreen(
                 onBack = onBack,
                 actions = {
                     if (micro != null) {
+                        IconButton(onClick = { showMicroEditor = true }) {
+                            Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.lavenderAccent)
+                        }
+                        IconButton(onClick = { showMicroMove = true }) {
+                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "વિષય બદલો", tint = ext.cyan)
+                        }
+                        IconButton(onClick = { showMicroDelete = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral)
+                        }
                         IconButton(onClick = { onUpdateMicrotheme(micro.copy(isBookmarked = !micro.isBookmarked)) }) {
                             Icon(
                                 if (micro.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
@@ -760,8 +969,13 @@ fun MicrothemeDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("લિંક્ડ PYQs (${linkedQuestions.size})", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { showLinkPicker = true }) {
-                        Text("+ PYQ લિંક કરો")
+                    Row {
+                        TextButton(onClick = { showAddPyqDialog = true }) {
+                            Text("+ નવો PYQ")
+                        }
+                        TextButton(onClick = { showLinkPicker = true }) {
+                            Text("+ લિંક કરો")
+                        }
                     }
                 }
             }
@@ -771,29 +985,112 @@ fun MicrothemeDetailScreen(
                     EmptyStateCard(
                         icon = Icons.Default.Link,
                         title = "આ માઇક્રોથીમ સાથે કોઈ PYQ લિંક નથી",
-                        subtitle = "PYQ બેંકમાંથી આ માઇક્રોથીમ સાથે પ્રશ્ન જોડો અથવા PYQ PDF ઇમ્પોર્ટ કરો.",
-                        actionLabel = "+ PYQ લિંક કરો",
-                        onAction = { showLinkPicker = true }
+                        subtitle = "PYQ બેંકમાંથી આ માઇક્રોથીમ સાથે પ્રશ્ન જોડો અથવા નવો PYQ ઉમેરો.",
+                        actionLabel = "+ નવો PYQ ઉમેરો",
+                        onAction = { showAddPyqDialog = true }
                     )
                 }
             } else {
                 items(linkedQuestions, key = { it.id }) { q ->
+                    val exLabel = q.examName.ifBlank { q.examCategory }
                     DarkCard(onClick = { onOpenPyqDetail(q.id) }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("UPSC ${q.examYear} • પૃષ્ઠ ${q.sourcePageNumber}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
+                            Text(
+                                "$exLabel ${if (q.examYear > 0) q.examYear else ""} • પૃષ્ઠ ${q.sourcePageNumber}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.gold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { movingPyq = q }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
+                            }
                             IconButton(onClick = { onUnlinkPyq(q.id, micro.id) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "અનલિંક કરો", tint = ext.coral, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Link, contentDescription = "અનલિંક કરો", tint = ext.gold, modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = { deletingPyq = q }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Text(q.questionText, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
+    }
+
+    if (showMicroEditor && micro != null) {
+        MicrothemeEditorDialog(
+            initial = micro,
+            subjects = state.subjects,
+            defaultSubjectId = micro.subjectId,
+            onDismiss = { showMicroEditor = false },
+            onSave = { sId, name, hist, notes, existing ->
+                existing?.let {
+                    onUpdateMicrotheme(it.copy(subjectId = sId, name = name, historicalQuestionCount = hist, notes = notes))
+                }
+            }
+        )
+    }
+
+    if (showMicroMove && micro != null) {
+        MicrothemeMoveDialog(
+            microtheme = micro,
+            subjects = state.subjects,
+            onDismiss = { showMicroMove = false },
+            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(micro, toSubj, alsoPyq) }
+        )
+    }
+
+    if (showMicroDelete && micro != null) {
+        MicrothemeDeleteDialog(
+            microtheme = micro,
+            otherMicrothemes = state.microthemes.filter { it.id != micro.id },
+            subjects = state.subjects,
+            onDismiss = { showMicroDelete = false },
+            onConfirmDelete = { moveLinksTo ->
+                onDeleteMicrotheme(micro, moveLinksTo)
+                onBack()
+            }
+        )
+    }
+
+    if (showAddPyqDialog && micro != null) {
+        PyqEditorDialog(
+            initial = null,
+            exams = state.exams,
+            subjects = state.subjects,
+            microthemes = state.microthemes,
+            initialLinkedMicroIds = listOf(micro.id),
+            defaultSubjectId = micro.subjectId,
+            defaultExamId = subject?.examId,
+            onDismiss = { showAddPyqDialog = false },
+            onSave = { q, microIds -> onAddManualPyq(q, microIds) }
+        )
+    }
+
+    movingPyq?.let { q ->
+        PyqMoveDialog(
+            question = q,
+            exams = state.exams,
+            subjects = state.subjects,
+            microthemes = state.microthemes,
+            linkedMicroIds = linksByQuestion[q.id].orEmpty(),
+            onDismiss = { movingPyq = null },
+            onConfirmMove = { exId, subId, pair -> onMovePyq(q.id, exId, subId, pair) }
+        )
+    }
+
+    deletingPyq?.let { q ->
+        ConfirmDeleteDialog(
+            title = "PYQ પ્રશ્ન ડિલીટ કરો?",
+            message = "શું તમે આ PYQ પ્રશ્ન કાયમી રીતે ડિલીટ કરવા માંગો છો?",
+            onDismiss = { deletingPyq = null },
+            onConfirm = { onDeletePyq(q) }
+        )
     }
 
     if (showLinkPicker) {
@@ -816,8 +1113,8 @@ fun MicrothemeDetailScreen(
                             }
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("UPSC ${q.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
-                                Text(q.questionText, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Text("${q.examName.ifBlank { q.examCategory }} ${q.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
+                                Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

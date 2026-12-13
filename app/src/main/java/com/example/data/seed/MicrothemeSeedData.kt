@@ -1,6 +1,7 @@
 package com.example.data.seed
 
 import com.example.data.db.DashboardTileConfigEntity
+import com.example.data.db.ExamEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
@@ -10,6 +11,11 @@ import com.example.data.db.SubjectEntity
  * extracted verbatim from Prelims_Microthemes (2008-26) Civilsdaily PDF.
  */
 object MicrothemeSeedData {
+
+    val defaultExams: List<ExamEntity> = listOf(
+        ExamEntity(1L, "UPSC", "UPSC", "Union Public Service Commission", "", "#9255F5", 1, true),
+        ExamEntity(2L, "GPSC", "GPSC", "Gujarat Public Service Commission", "", "#38BDF8", 2, true)
+    )
 
     val subjects: List<SubjectEntity> = listOf(
         SubjectEntity(1L, "Polity", "ભારતીય રાજવ્યવસ્થા", "GS-II • Prelims", "#38BDF8", 1, false, 33, 226),
