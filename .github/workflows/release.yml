@@ -33,14 +33,13 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64 GitHub Secret."
+            echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64"
             exit 1
           fi
           mkdir -p app
           printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d ' \t\r\n' | base64 --decode > app/google-services.json
           test -s app/google-services.json
           python3 -m json.tool app/google-services.json > /dev/null
-          echo "Google Services JSON restored successfully."
 
       - name: Prepare Permanent Keystore
         env:
@@ -48,19 +47,10 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Missing KEYSTORE_BASE64 GitHub Secret."
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing signing secrets"
             exit 1
           fi
-          if [ -z "$STORE_PASSWORD" ]; then
-            echo "::error::Missing STORE_PASSWORD GitHub Secret."
-            exit 1
-          fi
-          if [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Missing KEY_PASSWORD GitHub Secret."
-            exit 1
-          fi
-
           printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 --decode > my-upload-key.jks
           test -s my-upload-key.jks
           keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null
@@ -77,10 +67,7 @@ jobs:
       - name: Verify Signed Release APK
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            echo "::error::Signed release APK not found at $APK_PATH"
-            exit 1
-          fi
+          test -f "$APK_PATH"
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
@@ -100,6 +87,8 @@ jobs:
           }
           EOF
 
+          cat version.json
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -107,6 +96,8 @@ jobs:
           name: My UPSC Journey ${{ env.VERSION_NAME }}
           body: Automatic APK release
           generate_release_notes: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
           files: |
             app/build/outputs/apk/release/app-release.apk
             version.json
