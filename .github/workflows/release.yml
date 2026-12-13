@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: my-upsc-journey-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -24,8 +28,8 @@ jobs:
         run: |
           MAX_EXISTING=20
 
-          # Inspect latest release version.json if present
           LATEST_VJSON=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/latest/download/version.json" 2>/dev/null || true)
+
           if [ -n "$LATEST_VJSON" ]; then
             LATEST_CODE=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(int(d.get("versionCode",0)))' "$LATEST_VJSON" 2>/dev/null || echo 0)
             if [ "$LATEST_CODE" -gt "$MAX_EXISTING" ]; then
@@ -33,24 +37,27 @@ jobs:
             fi
           fi
 
-          # Also inspect existing release tags (e.g. v1.0.25 -> 25)
           TAG_MAX=$(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '.[].tag_name' 2>/dev/null \
             | sed -E 's/^[vV]?([0-9]+\.)*([0-9]+)$/\2/' \
             | grep -E '^[0-9]+$' \
             | sort -n \
             | tail -n 1 || echo 0)
+
           if [ -n "$TAG_MAX" ] && [ "$TAG_MAX" -gt "$MAX_EXISTING" ]; then
             MAX_EXISTING=$TAG_MAX
           fi
 
           NEXT_CODE=$((MAX_EXISTING + 1))
+
           if [ "$RUN_NUMBER" -ge "$NEXT_CODE" ]; then
             NEXT_CODE=$RUN_NUMBER
           fi
 
           echo "VERSION_CODE=${NEXT_CODE}" >> "$GITHUB_ENV"
           echo "VERSION_NAME=1.0.${NEXT_CODE}" >> "$GITHUB_ENV"
-          echo "Resolved release versionCode=${NEXT_CODE}, versionName=1.0.${NEXT_CODE}"
+
+          echo "Resolved versionCode=${NEXT_CODE}"
+          echo "Resolved versionName=1.0.${NEXT_CODE}"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -66,8 +73,11 @@ jobs:
             echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64"
             exit 1
           fi
+
           mkdir -p app
+
           printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d ' \t\r\n' | base64 --decode > app/google-services.json
+
           test -s app/google-services.json
           python3 -m json.tool app/google-services.json > /dev/null
 
@@ -81,7 +91,9 @@ jobs:
             echo "::error::Missing signing secrets"
             exit 1
           fi
+
           printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 --decode > my-upload-key.jks
+
           test -s my-upload-key.jks
           keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null
 
@@ -90,15 +102,28 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ env.VERSION_CODE }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+
+          echo "Building APK with versionCode=${VERSION_CODE}"
+          echo "Building APK with versionName=${VERSION_NAME}"
+
+          ./gradlew assembleRelease \
+            -PVERSION_CODE="${VERSION_CODE}" \
+            -PVERSION_NAME="${VERSION_NAME}" \
+            --no-daemon \
+            --stacktrace
 
       - name: Verify Signed Release APK & Extract Version Metadata
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
+
           test -f "$APK_PATH"
+
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
           else
@@ -106,55 +131,76 @@ jobs:
           fi
 
           AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)
+
           if [ -z "$AAPT2" ]; then
             echo "::error::aapt2 not found in Android SDK build-tools"
             exit 1
           fi
+
           BADGING=$("$AAPT2" dump badging "$APK_PATH")
+
           ACTUAL_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
           ACTUAL_NAME=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
-          echo "Built APK actual versionCode=${ACTUAL_CODE}, versionName=${ACTUAL_NAME}"
+
+          echo "Built APK versionCode=${ACTUAL_CODE}"
+          echo "Built APK versionName=${ACTUAL_NAME}"
+
           if [ "$ACTUAL_CODE" != "$VERSION_CODE" ] || [ "$ACTUAL_NAME" != "$VERSION_NAME" ]; then
-            echo "::error::APK version mismatch (expected ${VERSION_CODE}/${VERSION_NAME}, got ${ACTUAL_CODE}/${ACTUAL_NAME})"
+            echo "::error::APK version mismatch"
+            echo "Expected: ${VERSION_CODE} / ${VERSION_NAME}"
+            echo "Actual: ${ACTUAL_CODE} / ${ACTUAL_NAME}"
             exit 1
           fi
+
           echo "ACTUAL_VERSION_CODE=${ACTUAL_CODE}" >> "$GITHUB_ENV"
           echo "ACTUAL_VERSION_NAME=${ACTUAL_NAME}" >> "$GITHUB_ENV"
 
       - name: Create Update Metadata from Built APK
         run: |
           python3 - <<'PY'
-          import json, os
+          import json
+          import os
+
           payload = {
               "versionCode": int(os.environ["ACTUAL_VERSION_CODE"]),
               "versionName": os.environ["ACTUAL_VERSION_NAME"],
               "apkUrl": "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk",
               "releaseNotes": f"My UPSC Journey v{os.environ['ACTUAL_VERSION_NAME']} improvements and bug fixes",
-              "minimumSupportedVersion": 1,
+              "minimumSupportedVersion": 1
           }
+
           with open("version.json", "w", encoding="utf-8") as f:
               json.dump(payload, f, indent=2)
+
           print(json.dumps(payload, indent=2))
           PY
+
           python3 -m json.tool version.json > /dev/null
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.ACTUAL_VERSION_NAME }}
-          name: My UPSC Journey ${{ env.ACTUAL_VERSION_NAME }}
-          body: Official signed APK release v${{ env.ACTUAL_VERSION_NAME }} (versionCode ${{ env.ACTUAL_VERSION_CODE }})
-          draft: false
-          prerelease: false
-          make_latest: true
-          generate_release_notes: true
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          files: |
-            app/build/outputs/apk/release/app-release.apk
-            version.json
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${ACTUAL_VERSION_NAME}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
+              --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
+              --latest
+          else
+            gh release create "$TAG" \
+              --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
+              --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
+              --latest
+          fi
+
+          gh release upload "$TAG" \
+            app/build/outputs/apk/release/app-release.apk \
+            version.json \
+            --clobber
+
+          echo "Release published: ${TAG}"
 
       - name: Remove Temporary Keystore
         if: always()
