@@ -31,11 +31,22 @@ class MainsEvaluationWorker(
     override suspend fun doWork(): Result {
         val evalId = inputData.getString(KEY_EVAL_ID).orEmpty()
         val uid = inputData.getString(KEY_UID).orEmpty()
-        if (evalId.isBlank() || uid.isBlank()) return Result.failure()
 
+        if (evalId.isBlank() || uid.isBlank()) {
+            Log.e(TAG, "Missing evaluation ID or user ID")
+            return Result.failure()
+        }
+
+        // Firebase Auth may need time to restore the saved session.
         val currentUid = Firebase.auth.currentUser?.uid
+
+        if (currentUid == null) {
+            Log.w(TAG, "Firebase user not restored yet. Retrying evaluation.")
+            return retryOrFail("Firebase Sign-In ઉપલબ્ધ નથી.")
+        }
+
         if (currentUid != uid) {
-            Log.w(TAG, "Auth user changed or signed out; skipping background evaluation $evalId")
+            Log.e(TAG, "Firebase user mismatch for evaluation $evalId")
             return Result.failure()
         }
 
@@ -43,23 +54,66 @@ class MainsEvaluationWorker(
         val aiService = MainsAiService()
         val startMs = System.currentTimeMillis()
 
-        val record = firestoreRepo.getMainsEvaluation(uid, evalId)
-            ?: return Result.failure()
+        val record = try {
+            firestoreRepo.getMainsEvaluation(uid, evalId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to read evaluation record", e)
+            return retryOrFail(e.localizedMessage ?: "મૂલ્યાંકન રેકોર્ડ વાંચી શકાયો નથી.")
+        }
+
+        if (record == null) {
+            Log.w(TAG, "Evaluation record unavailable: $evalId")
+            return retryOrFail("મૂલ્યાંકન રેકોર્ડ હજી ઉપલબ્ધ નથી.")
+        }
 
         if (record.workStatus == EvaluationWorkStatus.COMPLETED.code) {
             return Result.success()
         }
 
-        val quotaCheck = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = true)
+        val quotaCheck = firestoreRepo.checkAndConsumeDailyAiQuota(
+            incrementEvalCounter = true
+        )
+
         if (quotaCheck.isFailure) {
-            val msg = quotaCheck.exceptionOrNull()?.message ?: "દૈનિક મર્યાદા પૂરી થઈ."
-            firestoreRepo.updateEvaluationStatus(uid, evalId, EvaluationWorkStatus.FAILED, msg)
+            val msg = quotaCheck.exceptionOrNull()?.localizedMessage
+                ?: "દૈનિક AI મર્યાદા પૂરી થઈ."
+
+            val statusResult = firestoreRepo.updateEvaluationStatus(
+                uid,
+                evalId,
+                EvaluationWorkStatus.FAILED,
+                msg
+            )
+
+            if (statusResult.isFailure) {
+                Log.e(TAG, "Could not save quota failure status")
+                return Result.retry()
+            }
+
             return Result.failure()
         }
 
-        firestoreRepo.updateEvaluationStatus(uid, evalId, EvaluationWorkStatus.EVALUATING)
+        val evaluatingResult = firestoreRepo.updateEvaluationStatus(
+            uid,
+            evalId,
+            EvaluationWorkStatus.EVALUATING
+        )
 
-        val paper = MainsPaperType.entries.find { it.code.equals(record.paperType, true) } ?: MainsPaperType.GS2
+        if (evaluatingResult.isFailure) {
+            Log.e(
+                TAG,
+                "Could not update evaluation status",
+                evaluatingResult.exceptionOrNull()
+            )
+            return Result.retry()
+        }
+
+        val paper = MainsPaperType.entries.find {
+            it.code.equals(record.paperType, true)
+        } ?: MainsPaperType.GS2
+
         val targetLang = AnswerLanguage.fromCode(record.language)
 
         return try {
@@ -73,41 +127,111 @@ class MainsEvaluationWorker(
             )
 
             val latency = System.currentTimeMillis() - startMs
+
             if (evalResult.isSuccess) {
-                val res = evalResult.getOrThrow()
-                firestoreRepo.updateEvaluationCompleted(uid, evalId, res)
+                val result = evalResult.getOrThrow()
+
+                val saveResult = firestoreRepo.updateEvaluationCompleted(
+                    uid,
+                    evalId,
+                    result
+                )
+
+                if (saveResult.isFailure) {
+                    Log.e(
+                        TAG,
+                        "Could not save completed evaluation",
+                        saveResult.exceptionOrNull()
+                    )
+                    return Result.retry()
+                }
+
                 firestoreRepo.logAiUsage(
-                    featureType = if (record.mockSessionId.isNotBlank()) "MOCK_BATCH" else "EVALUATE",
-                    modelUsed = res.modelUsed,
-                    promptTokens = res.promptTokens,
-                    outputTokens = res.outputTokens,
+                    featureType = if (record.mockSessionId.isNotBlank()) {
+                        "MOCK_BATCH"
+                    } else {
+                        "EVALUATE"
+                    },
+                    modelUsed = result.modelUsed,
+                    promptTokens = result.promptTokens,
+                    outputTokens = result.outputTokens,
                     success = true,
                     latencyMs = latency
                 )
+
                 if (record.mockSessionId.isNotBlank()) {
-                    recomputeMockSessionSummary(firestoreRepo, uid, record.mockSessionId)
+                    recomputeMockSessionSummary(
+                        firestoreRepo,
+                        uid,
+                        record.mockSessionId
+                    )
                 }
+
+                Log.i(TAG, "Evaluation completed successfully: $evalId")
                 Result.success()
+
             } else {
-                val err = evalResult.exceptionOrNull()?.localizedMessage ?: "AI મૂલ્યાંકન નિષ્ફળ ગયું."
-                firestoreRepo.updateEvaluationStatus(uid, evalId, EvaluationWorkStatus.FAILED, err)
+                val error = evalResult.exceptionOrNull()?.localizedMessage
+                    ?: "AI મૂલ્યાંકન નિષ્ફળ ગયું."
+
+                val statusResult = firestoreRepo.updateEvaluationStatus(
+                    uid,
+                    evalId,
+                    EvaluationWorkStatus.FAILED,
+                    error
+                )
+
                 firestoreRepo.logAiUsage(
-                    featureType = if (record.mockSessionId.isNotBlank()) "MOCK_BATCH" else "EVALUATE",
+                    featureType = if (record.mockSessionId.isNotBlank()) {
+                        "MOCK_BATCH"
+                    } else {
+                        "EVALUATE"
+                    },
                     modelUsed = "gemini-4-hydrogen",
                     promptTokens = 0,
                     outputTokens = 0,
                     success = false,
-                    errorMessage = err,
+                    errorMessage = error,
                     latencyMs = latency
                 )
-                Result.failure()
+
+                if (statusResult.isFailure) {
+                    Log.e(TAG, "Could not save AI failure status")
+                    Result.retry()
+                } else {
+                    Result.failure()
+                }
             }
+
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Worker failure for evalId=$evalId", e)
-            val err = e.localizedMessage ?: "અણધારી ભૂલ આવી."
-            firestoreRepo.updateEvaluationStatus(uid, evalId, EvaluationWorkStatus.FAILED, err)
+
+            val error = e.localizedMessage ?: "અણધારી ભૂલ આવી."
+
+            val statusResult = firestoreRepo.updateEvaluationStatus(
+                uid,
+                evalId,
+                EvaluationWorkStatus.FAILED,
+                error
+            )
+
+            if (statusResult.isFailure) {
+                Result.retry()
+            } else {
+                Result.failure()
+            }
+        }
+    }
+
+    private fun retryOrFail(message: String): Result {
+        Log.w(TAG, "Retry attempt ${runAttemptCount + 1}: $message")
+
+        return if (runAttemptCount < MAX_RETRIES) {
+            Result.retry()
+        } else {
+            Log.e(TAG, "Maximum retry attempts reached: $message")
             Result.failure()
         }
     }
@@ -118,55 +242,106 @@ class MainsEvaluationWorker(
         mockId: String
     ) {
         val session = repo.getMockSession(uid, mockId) ?: return
+
         val questions = runCatching {
-            MainsScoringMath.json.decodeFromString<List<MainsMockQuestionItem>>(session.questionsJson)
+            MainsScoringMath.json.decodeFromString<List<MainsMockQuestionItem>>(
+                session.questionsJson
+            )
         }.getOrDefault(emptyList())
+
         val evalIds = runCatching {
-            MainsScoringMath.json.decodeFromString<Map<String, String>>(session.evaluationIdsJson)
+            MainsScoringMath.json.decodeFromString<Map<String, String>>(
+                session.evaluationIdsJson
+            )
         }.getOrDefault(emptyMap())
+
         if (evalIds.isEmpty()) return
 
-        val evalRecords = evalIds.values.distinct().mapNotNull { repo.getMainsEvaluation(uid, it) }
-        val allDone = evalRecords.size == evalIds.size && evalRecords.all {
-            it.workStatus == EvaluationWorkStatus.COMPLETED.code || it.workStatus == EvaluationWorkStatus.FAILED.code
+        val evalRecords = evalIds.values.distinct().mapNotNull {
+            repo.getMainsEvaluation(uid, it)
         }
-        val completed = evalRecords.filter { it.workStatus == EvaluationWorkStatus.COMPLETED.code }
-        val avg100 = if (completed.isNotEmpty()) completed.map { it.scoreOutOf100 }.average() else 0.0
+
+        val allDone = evalRecords.size == evalIds.size &&
+            evalRecords.all {
+                it.workStatus == EvaluationWorkStatus.COMPLETED.code ||
+                    it.workStatus == EvaluationWorkStatus.FAILED.code
+            }
+
+        val completed = evalRecords.filter {
+            it.workStatus == EvaluationWorkStatus.COMPLETED.code
+        }
+
+        val averageScore = if (completed.isNotEmpty()) {
+            completed.map { it.scoreOutOf100 }.average()
+        } else {
+            0.0
+        }
+
         val totalScaled = completed.sumOf { it.scaledMarks }
         val totalMax = questions.sumOf { it.maxMarks }
+
         val weakTopics = completed
             .filter { it.scoreOutOf100 < 45.0 }
-            .mapNotNull { rec -> questions.find { it.questionText == rec.questionText }?.topic?.ifBlank { rec.topicTag } }
+            .mapNotNull { record ->
+                questions.find {
+                    it.questionText == record.questionText
+                }?.topic?.ifBlank { record.topicTag }
+            }
             .distinct()
 
-        repo.saveMockSession(
+        val saveResult = repo.saveMockSession(
             session.copy(
                 status = if (allDone) "EVALUATED" else "SUBMITTED",
-                averageScoreOutOf100 = avg100,
+                averageScoreOutOf100 = averageScore,
                 totalScaledMarks = totalScaled,
                 totalMaxMarks = totalMax,
                 weakTopics = weakTopics
             )
         )
+
+        if (saveResult.isFailure) {
+            Log.e(TAG, "Could not save mock session summary", saveResult.exceptionOrNull())
+        }
     }
 
     companion object {
         private const val TAG = "MainsEvalWorker"
+
+        private const val MAX_RETRIES = 5
+
         const val KEY_EVAL_ID = "evalId"
         const val KEY_UID = "uid"
 
-        fun enqueue(context: Context, uid: String, evalId: String) {
+        fun enqueue(
+            context: Context,
+            uid: String,
+            evalId: String
+        ) {
             val request = OneTimeWorkRequestBuilder<MainsEvaluationWorker>()
-                .setInputData(workDataOf(KEY_UID to uid, KEY_EVAL_ID to evalId))
+                .setInputData(
+                    workDataOf(
+                        KEY_UID to uid,
+                        KEY_EVAL_ID to evalId
+                    )
+                )
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build()
                 )
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+                .setBackoffCriteria(
+                    BackoffPolicy.EXPONENTIAL,
+                    15,
+                    TimeUnit.SECONDS
+                )
                 .build()
+
             WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork("mains_eval_$evalId", ExistingWorkPolicy.REPLACE, request)
+                .enqueueUniqueWork(
+                    "mains_eval_$evalId",
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
         }
     }
 }
