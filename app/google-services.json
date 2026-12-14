@@ -12,7 +12,20 @@
           "package_name": "com.aistudio.myupscjourney.vxqrmt"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "265385433320-4f8ussj2d3ikeorl5dj6jfov3aoukri0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.myupscjourney.vxqrmt",
+            "certificate_hash": "8a161241907297c83470f6c854ae560260db48e4"
+          }
+        },
+        {
+          "client_id": "265385433320-iti539f6e856cebv9eqnqg2r4os7ejg8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyA7JmGZoeeykHjnlVsFiiYTiis865yu1Kw"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "265385433320-iti539f6e856cebv9eqnqg2r4os7ejg8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
