@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +38,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.update.ApkInstallerUtils
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.ReleaseCheckResult
@@ -45,12 +49,14 @@ import com.example.ui.theme.LocalUpscColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun AppUpdateSectionCard(
     onStatusMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
 
@@ -61,37 +67,75 @@ fun AppUpdateSectionCard(
     var isChecking by remember { mutableStateOf(false) }
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableIntStateOf(0) }
+    var verifiedApkFile by remember { mutableStateOf<File?>(null) }
+    var waitingInstallPermission by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    fun launchVerifiedApk(apkFile: File) {
+        if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
+            waitingInstallPermission = true
+            ApkInstallerUtils.openInstallPermissionSettings(context)
+            errorMessage = "'Install unknown apps' પરવાનગી આપ્યા પછી 'Install Update' દબાવો."
+            return
+        }
+        waitingInstallPermission = false
+        errorMessage = null
+        runCatching {
+            val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = false)
+            context.startActivity(intent)
+        }.onFailure { err ->
+            errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            val readyFile = verifiedApkFile
+            if (event == Lifecycle.Event.ON_RESUME && waitingInstallPermission && readyFile != null && readyFile.exists()) {
+                if (ApkInstallerUtils.canRequestPackageInstalls(context)) {
+                    waitingInstallPermission = false
+                    launchVerifiedApk(readyFile)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun checkUpdates() {
         if (isChecking || isDownloading) return
         isChecking = true
         errorMessage = null
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             val res = GitHubUpdateChecker.checkOfficialRelease(context)
-            withContext(Dispatchers.Main) {
-                isChecking = false
-                releaseState = res
-                when (res) {
-                    is ReleaseCheckResult.UpdateAvailable -> {
-                        onStatusMessage("નવું અપડેટ ઉપલબ્ધ છે: v${res.latestVersionName}")
-                    }
-                    is ReleaseCheckResult.AlreadyUpToDate -> {
-                        onStatusMessage("એપ પહેલેથી જ અપ-ટુ-ડેટ છે!")
-                    }
-                    is ReleaseCheckResult.NoReleaseAvailable -> {
-                        errorMessage = res.message
-                    }
-                    is ReleaseCheckResult.NoInternet -> {
-                        errorMessage = res.message
-                    }
-                    is ReleaseCheckResult.Error -> {
-                        errorMessage = res.message
-                    }
+            val cached = if (res is ReleaseCheckResult.UpdateAvailable) {
+                withContext(Dispatchers.IO) {
+                    GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, res.latestVersionCode)
+                }
+            } else null
+
+            isChecking = false
+            releaseState = res
+            verifiedApkFile = cached
+            when (res) {
+                is ReleaseCheckResult.UpdateAvailable -> {
+                    onStatusMessage("નવું અપડેટ ઉપલબ્ધ છે: v${res.latestVersionName}")
+                }
+                is ReleaseCheckResult.AlreadyUpToDate -> {
+                    onStatusMessage("એપ પહેલેથી જ અપ-ટુ-ડેટ છે!")
+                }
+                is ReleaseCheckResult.NoReleaseAvailable -> {
+                    errorMessage = res.message
+                }
+                is ReleaseCheckResult.NoInternet -> {
+                    errorMessage = res.message
+                }
+                is ReleaseCheckResult.Error -> {
+                    errorMessage = res.message
                 }
             }
         }
@@ -196,33 +240,39 @@ fun AppUpdateSectionCard(
             }
 
             if (avail != null && !isDownloading) {
+                val readyApk = verifiedApkFile?.takeIf { it.exists() }
                 Button(
                     onClick = {
+                        if (readyApk != null) {
+                            launchVerifiedApk(readyApk)
+                            return@Button
+                        }
                         isDownloading = true
+                        downloadProgress = 0
                         errorMessage = null
-                        scope.launch(Dispatchers.IO) {
-                            val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { progress ->
-                                scope.launch(Dispatchers.Main) { downloadProgress = progress }
-                            }
-                            withContext(Dispatchers.Main) {
-                                isDownloading = false
-                                dlRes.onSuccess { apkFile ->
-                                    if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
-                                        ApkInstallerUtils.openInstallPermissionSettings(context)
-                                        errorMessage = "'Install unknown apps' પરવાનગી આપ્યા પછી ફરી ઇન્સ્ટોલ કરો."
-                                    } else {
-                                        val instRes = ApkInstallerUtils.launchPackageInstaller(
-                                            context = context,
-                                            apkFile = apkFile,
-                                            expectedMinVersionCode = avail.latestVersionCode
-                                        )
-                                        instRes.onFailure { err ->
-                                            errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
-                                        }
-                                    }
-                                }.onFailure { err ->
-                                    errorMessage = "ડાઉનલોડ નિષ્ફળ: ${err.localizedMessage}"
+                        scope.launch {
+                            val verifiedRes = withContext(Dispatchers.IO) {
+                                val cached = GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, avail.latestVersionCode)
+                                if (cached != null) return@withContext Result.success(cached)
+
+                                val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { progress ->
+                                    downloadProgress = progress
                                 }
+                                dlRes.mapCatching { apkFile ->
+                                    ApkInstallerUtils.verifyDownloadedApk(
+                                        context = context,
+                                        apkFile = apkFile,
+                                        expectedMinVersionCode = avail.latestVersionCode
+                                    ).onFailure { apkFile.delete() }.getOrThrow()
+                                    apkFile
+                                }
+                            }
+                            isDownloading = false
+                            verifiedRes.onSuccess { apkFile ->
+                                verifiedApkFile = apkFile
+                                launchVerifiedApk(apkFile)
+                            }.onFailure { err ->
+                                errorMessage = "ડાઉનલોડ અથવા ચકાસણી નિષ્ફળ: ${err.localizedMessage}"
                             }
                         }
                     },
@@ -233,7 +283,11 @@ fun AppUpdateSectionCard(
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Update Now", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (readyApk != null) "Install Update" else "Update Now",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

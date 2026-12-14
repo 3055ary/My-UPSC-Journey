@@ -384,6 +384,20 @@ object GitHubUpdateChecker {
         }
     }
 
+    fun getCachedVerifiedApkIfReady(
+        context: Context,
+        expectedMinVersionCode: Int
+    ): File? {
+        val cachedFile = File(File(context.cacheDir, "updates"), "app-release.apk")
+        if (!cachedFile.exists() || cachedFile.length() < 1024L) return null
+        val check = ApkInstallerUtils.verifyDownloadedApk(
+            context = context,
+            apkFile = cachedFile,
+            expectedMinVersionCode = expectedMinVersionCode
+        )
+        return if (check.isSuccess) cachedFile else null
+    }
+
     fun downloadApk(
         context: Context,
         apkUrl: String,
@@ -422,13 +436,14 @@ object GitHubUpdateChecker {
                 throw IOException("ડાઉનલોડ થયેલ APK ફાઇલનું કદ ખૂબ જ નાનું છે.")
             }
 
-            val data = ByteArray(16 * 1024)
+            val bufferSize = 64 * 1024
+            val data = ByteArray(bufferSize)
             var totalBytesRead = 0L
             var lastProgress = -1
             var headerChecked = false
 
-            connection.inputStream.use { input ->
-                tempFile.outputStream().use { output ->
+            connection.inputStream.buffered(bufferSize).use { input ->
+                tempFile.outputStream().buffered(bufferSize).use { output ->
                     while (true) {
                         val read = input.read(data)
                         if (read == -1) break
@@ -446,7 +461,7 @@ object GitHubUpdateChecker {
                         output.write(data, 0, read)
                         if (fileLen > 0L) {
                             val progress = ((totalBytesRead * 100L) / fileLen).toInt().coerceIn(0, 100)
-                            if (progress != lastProgress) {
+                            if (progress == 100 || progress - lastProgress >= 2 || lastProgress < 0) {
                                 lastProgress = progress
                                 onProgress(progress)
                             }

@@ -35,8 +35,7 @@
 -keep class com.tom_roush.pdfbox.filter.Filter { *; }
 -keep class * extends com.tom_roush.pdfbox.filter.Filter { *; }
 
-# Kotlinx Serialization runtime support
--keepattributes *Annotation*, InnerClasses
+-keepattributes *Annotation*, InnerClasses, Signature
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
@@ -45,10 +44,22 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.example.**$$serializer { *; }
+-keep @kotlinx.serialization.Serializable class com.example.** { *; }
+-keepclassmembers class com.example.ui.navigation.** { *; }
 -keepclassmembers class com.example.** {
     *** Companion;
 }
 -keepclasseswithmembers class com.example.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Preserve Firestore POJOs & Keep-annotated data models
+-keep @androidx.annotation.Keep class com.example.** { *; }
+-keepclassmembers @androidx.annotation.Keep class com.example.** { *; }
+
+# Preserve WorkManager CoroutineWorker classes instantiated via reflection
+-keep class * extends androidx.work.CoroutineWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
 

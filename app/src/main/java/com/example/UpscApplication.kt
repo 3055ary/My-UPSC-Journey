@@ -8,7 +8,6 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
 import com.example.worker.AppUpdateWorker
 import com.example.worker.RevisionNotificationScheduler
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +25,6 @@ class UpscApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         applicationScope.launch {
-            runCatching { PDFBoxResourceLoader.init(applicationContext) }
             repository.ensureInitialSeedData()
             repository.rolloverMissedRevisions()
         }

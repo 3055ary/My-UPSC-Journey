@@ -77,17 +77,56 @@ object ApkInstallerUtils {
     ): Boolean {
         return try {
             val pm = context.packageManager
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val currentPkg = pm.getPackageInfo(
-                    context.packageName,
-                    PackageManager.GET_SIGNING_CERTIFICATES
+            val archivePkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    archivePath,
+                    PackageManager.PackageInfoFlags.of(
+                        PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                    )
                 )
-
-                val archivePkg = pm.getPackageArchiveInfo(
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(
                     archivePath,
                     PackageManager.GET_SIGNING_CERTIFICATES
-                ) ?: return false
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(
+                    archivePath,
+                    PackageManager.GET_SIGNATURES
+                )
+            } ?: return false
+
+            verifySignatureCompatibility(context, archivePkg)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun verifySignatureCompatibility(
+        context: Context,
+        archivePkg: PackageInfo?
+    ): Boolean {
+        if (archivePkg == null) return false
+        return try {
+            val pm = context.packageManager
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val currentPkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        context.packageName,
+                        PackageManager.PackageInfoFlags.of(
+                            PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                        )
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(
+                        context.packageName,
+                        PackageManager.GET_SIGNING_CERTIFICATES
+                    )
+                }
 
                 val currentSigning = currentPkg.signingInfo ?: return false
                 val archiveSigning = archivePkg.signingInfo ?: return false
@@ -95,13 +134,13 @@ object ApkInstallerUtils {
                 val currentSigners = if (currentSigning.hasMultipleSigners()) {
                     currentSigning.apkContentsSigners
                 } else {
-                    currentSigning.signingCertificateHistory
+                    currentSigning.signingCertificateHistory ?: currentSigning.apkContentsSigners
                 }
 
                 val archiveSigners = if (archiveSigning.hasMultipleSigners()) {
                     archiveSigning.apkContentsSigners
                 } else {
-                    archiveSigning.signingCertificateHistory
+                    archiveSigning.signingCertificateHistory ?: archiveSigning.apkContentsSigners
                 }
 
                 if (currentSigners.isNullOrEmpty() ||
@@ -129,12 +168,6 @@ object ApkInstallerUtils {
                     context.packageName,
                     PackageManager.GET_SIGNATURES
                 )
-
-                @Suppress("DEPRECATION")
-                val archivePkg = pm.getPackageArchiveInfo(
-                    archivePath,
-                    PackageManager.GET_SIGNATURES
-                ) ?: return false
 
                 @Suppress("DEPRECATION")
                 val currentSignatures = currentPkg.signatures
@@ -171,12 +204,18 @@ object ApkInstallerUtils {
 
         val pm = context.packageManager
 
-        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val rawPkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getPackageArchiveInfo(
                 apkFile.absolutePath,
                 PackageManager.PackageInfoFlags.of(
                     PackageManager.GET_SIGNING_CERTIFICATES.toLong()
                 )
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.GET_SIGNING_CERTIFICATES
             )
         } else {
             @Suppress("DEPRECATION")
@@ -185,6 +224,8 @@ object ApkInstallerUtils {
                 PackageManager.GET_SIGNATURES
             )
         } ?: throw Exception("APK પેકેજ સ્ટ્રક્ચર અમાન્ય છે.")
+
+        val pkgInfo: PackageInfo = rawPkgInfo!!
 
         if (pkgInfo.packageName != context.packageName) {
             throw Exception(
@@ -211,7 +252,7 @@ object ApkInstallerUtils {
 
         val isSigCompatible = verifySignatureCompatibility(
             context,
-            apkFile.absolutePath
+            pkgInfo
         )
 
         if (!isSigCompatible) {
