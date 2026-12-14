@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "265385433320-u9hodb1hs7abcs2tq8dsmm4n5a0ht12n.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.myupscjourney.vxqrmt",
+            "certificate_hash": "4640342061b9ac5aa74a39bd7e4e42152665b1a2"
+          }
+        },
+        {
           "client_id": "265385433320-iti539f6e856cebv9eqnqg2r4os7ejg8.apps.googleusercontent.com",
           "client_type": 3
         }
