@@ -1,4 +1,3 @@
-
 name: My UPSC Journey - Automatic Release
 
 on:
@@ -21,6 +20,49 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Verify Google Services JSON
+        run: |
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing or empty"
+            exit 1
+          fi
+
+          python3 -m json.tool app/google-services.json > /dev/null
+
+          echo "Google Services JSON found in repository."
+
+          python3 - <<'PY'
+          import json
+
+          with open("app/google-services.json", encoding="utf-8") as f:
+              data = json.load(f)
+
+          project = data.get("project_info", {}).get("project_id", "")
+          clients = data.get("client", [])
+
+          package = ""
+          web_client_found = False
+
+          for client in clients:
+              package = client.get("client_info", {}).get(
+                  "android_client_info", {}
+              ).get("package_name", package)
+
+              for oauth in client.get("oauth_client", []):
+                  if oauth.get("client_type") == 3:
+                      web_client_found = True
+
+          print("Firebase project:", project)
+          print("Android package:", package)
+          print("Web OAuth client configured:", web_client_found)
+
+          if package != "com.aistudio.myupscjourney.vxqrmt":
+              raise SystemExit("ERROR: Android package name mismatch")
+
+          if not web_client_found:
+              raise SystemExit("ERROR: Firebase Web Client ID missing")
+          PY
 
       - name: Compute Monotonic Version Code & Name
         env:
@@ -66,22 +108,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Restore Google Services JSON
-        env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64"
-            exit 1
-          fi
-
-          mkdir -p app
-
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d ' \t\r\n' | base64 --decode > app/google-services.json
-
-          test -s app/google-services.json
-          python3 -m json.tool app/google-services.json > /dev/null
-
       - name: Prepare Permanent Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -118,7 +144,12 @@ jobs:
             --stacktrace
 
       - name: Verify Signed Release APK & Extract Version Metadata
+        env:
+          VERSION_CODE: ${{ env.VERSION_CODE }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
         run: |
+          set -e
+
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
 
           test -f "$APK_PATH"
@@ -247,4 +278,3 @@ jobs:
       - name: Remove Temporary Keystore
         if: always()
         run: rm -f my-upload-key.jks
-        
