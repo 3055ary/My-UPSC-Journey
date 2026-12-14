@@ -1,3 +1,4 @@
+
 package com.example.data.firebase
 
 import android.app.Activity
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +40,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -59,10 +58,36 @@ import kotlinx.coroutines.withContext
 
 private const val AUTH_TAG = "GoogleAuthHelper"
 
+/**
+ * Finds the Activity from a Context or ContextWrapper.
+ */
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/**
+ * Reads the Firebase-generated Google Web Client ID safely.
+ */
+private fun getDefaultWebClientId(context: Context): String? {
+    return try {
+        val resourceId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+
+        if (resourceId == 0) {
+            Log.e(AUTH_TAG, "default_web_client_id resource not found.")
+            null
+        } else {
+            context.getString(resourceId).takeIf { it.isNotBlank() }
+        }
+    } catch (e: Exception) {
+        Log.e(AUTH_TAG, "Unable to read Google Web Client ID.", e)
+        null
+    }
 }
 
 fun attemptAutoSignIn(
@@ -76,37 +101,53 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
+
     val activity = context.findActivity() ?: run {
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+
+    val clientId = getDefaultWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
+
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
         .setAutoSelectEnabled(true)
         .build()
+
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
         .build()
+
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val credential = credentialManager
+                .getCredential(activity, request)
+                .credential
+
+            if (
+                credential is CustomCredential &&
+                credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val token = GoogleIdTokenCredential
+                    .createFrom(credential.data)
+                    .idToken
+
+                Firebase.auth.signInWithCredential(
+                    GoogleAuthProvider.getCredential(token, null)
+                ).await()
+
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(AUTH_TAG, "Automatic Google Sign-In failed.", e)
             onUnauthenticated()
         }
     }
@@ -124,34 +165,58 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In માટે Activity ઉપલબ્ધ નથી.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In રૂપરેખાંકન ખૂટે છે (default_web_client_id).")
+
+    val clientId = getDefaultWebClientId(context) ?: run {
+        onAuthError(
+            "Google Sign-In રૂપરેખાંકન ખૂટે છે. Firebase Web Client ID તપાસો."
+        )
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+
+    val signInOption = GetSignInWithGoogleOption.Builder(
+        serverClientId = clientId
+    ).build()
+
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
+
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val credential = credentialManager
+                .getCredential(activity, request)
+                .credential
+
+            if (
+                credential is CustomCredential &&
+                credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val token = GoogleIdTokenCredential
+                    .createFrom(credential.data)
+                    .idToken
+
+                Firebase.auth.signInWithCredential(
+                    GoogleAuthProvider.getCredential(token, null)
+                ).await()
+
                 onAuthSuccess()
             } else {
                 onAuthError("અણધાર્યો લૉગિન પ્રકાર પ્રાપ્ત થયો.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Log.w(
+                AUTH_TAG,
+                "Google Sign-In cancelled or dismissed.",
+                e
+            )
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google Sign-In નિષ્ફળ ગયું.")
+            Log.e(AUTH_TAG, "Google Sign-In failed.", e)
+            onAuthError(
+                e.localizedMessage ?: "Google Sign-In નિષ્ફળ ગયું."
+            )
         }
     }
 }
@@ -164,9 +229,14 @@ fun signOutUser(
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager.clearCredentialState(
+                    ClearCredentialStateRequest()
+                )
             } catch (e: Exception) {
-                Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
+                Log.w(
+                    AUTH_TAG,
+                    "Failed to clear credential state: ${e.message}"
+                )
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()
@@ -184,12 +254,19 @@ fun GoogleSignInButton(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    var isLoading by remember { mutableStateOf(false) }
+
+    val credentialManager = remember(context) {
+        CredentialManager.create(context)
+    }
+
+    var isLoading by remember {
+        mutableStateOf(false)
+    }
 
     Button(
         onClick = {
             isLoading = true
+
             onGoogleSignInClicked(
                 context = context,
                 credentialManager = credentialManager,
@@ -197,12 +274,14 @@ fun GoogleSignInButton(
                     isLoading = false
                     onAuthSuccess()
                 },
-                onAuthError = { msg ->
+                onAuthError = { message ->
                     isLoading = false
-                    onAuthError(msg)
+                    onAuthError(message)
                 },
                 scope = scope,
-                onAuthCancelled = { isLoading = false }
+                onAuthCancelled = {
+                    isLoading = false
+                }
             )
         },
         enabled = !isLoading,
@@ -214,10 +293,16 @@ fun GoogleSignInButton(
                 color = MaterialTheme.colorScheme.onPrimary,
                 strokeWidth = 2.dp
             )
+
             Spacer(Modifier.width(8.dp))
             Text("સાઇન ઇન થઈ રહ્યું છે...")
         } else {
-            Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(
+                imageVector = Icons.Default.AccountCircle,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+
             Spacer(Modifier.width(8.dp))
             Text(label)
         }
@@ -232,7 +317,10 @@ fun CloudAuthGateCard(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    var errorMsg by remember {
+        mutableStateOf<String?>(null)
+    }
 
     DarkCard(
         elevated = true,
@@ -254,29 +342,39 @@ fun CloudAuthGateCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(44.dp)
             )
+
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
+
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = ext.textMuted,
                 textAlign = TextAlign.Center
             )
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.CloudDone, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(16.dp))
+                Icon(
+                    imageVector = Icons.Default.CloudDone,
+                    contentDescription = null,
+                    tint = ext.emerald,
+                    modifier = Modifier.size(16.dp)
+                )
+
                 Text(
-                    "ખાનગી ડેટા સુરક્ષા • ગમે ત્યારે ડેટા ડિલીટ કરવાની સુવિધા",
+                    text = "ખાનગી ડેટા સુરક્ષા • ગમે ત્યારે ડેટા ડિલીટ કરવાની સુવિધા",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.emerald
                 )
             }
+
             if (!errorMsg.isNullOrBlank()) {
                 Text(
                     text = errorMsg.orEmpty(),
@@ -285,12 +383,15 @@ fun CloudAuthGateCard(
                     textAlign = TextAlign.Center
                 )
             }
+
             GoogleSignInButton(
                 onAuthSuccess = {
                     errorMsg = null
                     onAuthSuccess()
                 },
-                onAuthError = { errorMsg = it },
+                onAuthError = {
+                    errorMsg = it
+                },
                 modifier = Modifier.fillMaxWidth()
             )
         }
