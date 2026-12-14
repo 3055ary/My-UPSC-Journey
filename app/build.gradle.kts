@@ -49,9 +49,9 @@ android {
 
   buildTypes {
     release {
-      isCrunchPngs = false
-      isMinifyEnabled = false
-      isShrinkResources = false
+      isCrunchPngs = true
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -76,7 +76,10 @@ android {
         "META-INF/NOTICE.txt",
         "META-INF/notice.txt",
         "META-INF/ASL2.0",
-        "META-INF/*.kotlin_module"
+        "META-INF/*.kotlin_module",
+        "META-INF/INDEX.LIST",
+        "META-INF/*.version",
+        "org/bouncycastle/pqc/**"
       )
     }
   }

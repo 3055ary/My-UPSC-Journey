@@ -95,6 +95,7 @@ fun UpdateNotificationModal(
     var checkResult by remember { mutableStateOf<ReleaseCheckResult?>(null) }
     var downloadProgress by remember { mutableIntStateOf(0) }
     var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+    var verifiedApkPath by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var needsInstallPermission by remember { mutableStateOf(false) }
 
@@ -121,18 +122,35 @@ fun UpdateNotificationModal(
             return
         }
         needsInstallPermission = false
-        val verification = ApkInstallerUtils.verifyDownloadedApk(context, apkFile, expectedVersionCode)
-        if (verification.isFailure) {
-            errorMessage = verification.exceptionOrNull()?.localizedMessage ?: "APK ચકાસણી નિષ્ફળ."
-            phase = UpdateModalPhase.CHECK_FAILED
+        val alreadyVerified = verifiedApkPath == apkFile.absolutePath && apkFile.exists()
+        if (alreadyVerified) {
+            runCatching {
+                val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
+                installApkLauncher.launch(intent)
+            }.onFailure { err ->
+                errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: ${err.localizedMessage ?: "Unknown error"}"
+                phase = UpdateModalPhase.CHECK_FAILED
+            }
             return
         }
-        runCatching {
-            val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
-            installApkLauncher.launch(intent)
-        }.onFailure { err ->
-            errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: ${err.localizedMessage ?: "Unknown error"}"
-            phase = UpdateModalPhase.CHECK_FAILED
+        scope.launch {
+            val verification = withContext(Dispatchers.IO) {
+                ApkInstallerUtils.verifyDownloadedApk(context, apkFile, expectedVersionCode)
+            }
+            if (verification.isFailure) {
+                verifiedApkPath = null
+                errorMessage = verification.exceptionOrNull()?.localizedMessage ?: "APK ચકાસણી નિષ્ફળ."
+                phase = UpdateModalPhase.CHECK_FAILED
+                return@launch
+            }
+            verifiedApkPath = apkFile.absolutePath
+            runCatching {
+                val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
+                installApkLauncher.launch(intent)
+            }.onFailure { err ->
+                errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: ${err.localizedMessage ?: "Unknown error"}"
+                phase = UpdateModalPhase.CHECK_FAILED
+            }
         }
     }
 
@@ -151,11 +169,14 @@ fun UpdateNotificationModal(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && needsInstallPermission && downloadedApkFile != null) {
+            val file = downloadedApkFile
+            if (event == Lifecycle.Event.ON_RESUME && needsInstallPermission && file != null) {
                 val granted = ApkInstallerUtils.canRequestPackageInstalls(context)
                 if (granted) {
                     needsInstallPermission = false
                     phase = UpdateModalPhase.READY_TO_INSTALL
+                    val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+                    launchSystemInstaller(file, avail?.latestVersionCode)
                 }
             }
         }
@@ -168,11 +189,23 @@ fun UpdateNotificationModal(
         phase = UpdateModalPhase.CHECKING
         errorMessage = null
         downloadedApkFile = null
+        verifiedApkPath = null
         needsInstallPermission = false
         scope.launch {
             val res = GitHubUpdateChecker.checkOfficialRelease(context)
-            withContext(Dispatchers.Main) {
-                checkResult = res
+            val cachedApk = if (res is ReleaseCheckResult.UpdateAvailable) {
+                withContext(Dispatchers.IO) {
+                    GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, res.latestVersionCode)
+                }
+            } else null
+
+            checkResult = res
+            if (res is ReleaseCheckResult.UpdateAvailable && cachedApk != null) {
+                downloadedApkFile = cachedApk
+                verifiedApkPath = cachedApk.absolutePath
+                needsInstallPermission = !ApkInstallerUtils.canRequestPackageInstalls(context)
+                phase = UpdateModalPhase.READY_TO_INSTALL
+            } else {
                 phase = when (res) {
                     is ReleaseCheckResult.UpdateAvailable -> UpdateModalPhase.UPDATE_AVAILABLE
                     is ReleaseCheckResult.AlreadyUpToDate -> UpdateModalPhase.UP_TO_DATE
@@ -193,32 +226,36 @@ fun UpdateNotificationModal(
         downloadProgress = 0
         errorMessage = null
         downloadedApkFile = null
+        verifiedApkPath = null
 
-        scope.launch(Dispatchers.IO) {
-            val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { p ->
-                scope.launch(Dispatchers.Main) { downloadProgress = p }
-            }
-            withContext(Dispatchers.Main) {
-                dlRes.onSuccess { apkFile ->
-                    phase = UpdateModalPhase.DOWNLOAD_COMPLETE
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val cached = GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, avail.latestVersionCode)
+                if (cached != null) {
+                    return@withContext Result.success(cached)
+                }
+                val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { p ->
+                    downloadProgress = p
+                }
+                dlRes.mapCatching { apkFile ->
                     val verRes = ApkInstallerUtils.verifyDownloadedApk(
                         context = context,
                         apkFile = apkFile,
                         expectedMinVersionCode = avail.latestVersionCode
                     )
-                    verRes.onSuccess {
-                        downloadedApkFile = apkFile
-                        phase = UpdateModalPhase.READY_TO_INSTALL
-                        launchSystemInstaller(apkFile, avail.latestVersionCode)
-                    }.onFailure { err ->
-                        apkFile.delete()
-                        errorMessage = err.localizedMessage ?: "APK સુરક્ષા ચકાસણી નિષ્ફળ."
-                        phase = UpdateModalPhase.CHECK_FAILED
-                    }
-                }.onFailure { err ->
-                    errorMessage = "ડાઉનલોડ નિષ્ફળ: ${err.localizedMessage ?: "નેટવર્ક અથવા સર્વર ભૂલ"}"
-                    phase = UpdateModalPhase.CHECK_FAILED
+                    verRes.onFailure { apkFile.delete() }.getOrThrow()
+                    apkFile
                 }
+            }
+
+            outcome.onSuccess { apkFile ->
+                downloadedApkFile = apkFile
+                verifiedApkPath = apkFile.absolutePath
+                phase = UpdateModalPhase.READY_TO_INSTALL
+                launchSystemInstaller(apkFile, avail.latestVersionCode)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "ડાઉનલોડ અથવા APK ચકાસણી નિષ્ફળ."
+                phase = UpdateModalPhase.CHECK_FAILED
             }
         }
     }

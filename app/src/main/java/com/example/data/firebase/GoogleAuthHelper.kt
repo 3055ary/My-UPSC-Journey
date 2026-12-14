@@ -40,6 +40,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -210,7 +211,11 @@ fun onGoogleSignInClicked(
                 e
             )
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w(AUTH_TAG, "No Google credential available on device.", e)
+            onAuthError("આ ડિવાઇસમાં Google એકાઉન્ટ ઉમેરેલું નથી. Android Settings > Accounts માં Google એકાઉન્ટ ઉમેરી ફરી પ્રયાસ કરો.")
         } catch (e: CancellationException) {
+            onAuthCancelled()
             throw e
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed.", e)
