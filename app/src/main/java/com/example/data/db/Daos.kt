@@ -115,6 +115,12 @@ interface SyllabusDao {
     @Delete
     suspend fun deleteMicrotheme(microtheme: MicrothemeEntity)
 
+    @Query("UPDATE subjects SET name = :name, gujaratiName = :gujaratiName, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0")
+    suspend fun syncBuiltInSubjectLocalization(id: Long, name: String, gujaratiName: String, englishAlias: String)
+
+    @Query("UPDATE microthemes SET name = :name, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0")
+    suspend fun syncBuiltInMicrothemeLocalization(id: Long, name: String, englishAlias: String)
+
     @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId")
     suspend fun reassignSubjectExam(fromExamId: Long, toExamId: Long?)
 

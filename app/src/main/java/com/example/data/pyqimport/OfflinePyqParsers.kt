@@ -52,7 +52,7 @@ object OfflinePyqParsers {
         // Carefully avoid confusing numbered statements inside a question ("1. Statement...") by requiring either
         // Q/Question/પ્રશ્ન/प्रश्न prefix OR preceded by blank line / answer line / start of text AND having options later.
         val qStartRegex = Regex(
-            "(?m)^(?:\\s*)(?:(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)([\\d૦-૯०-९]{1,4})[.)\\]:-]?|([\\d૦-૯०-९]{1,4})[.)]\\s+(?=\\S))"
+            "(?m)^(?:[ \\t]*)(?:(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)([\\d૦-૯०-९]{1,4})[.)\\]:-]?|([\\d૦-૯०-९]{1,4})[.)]\\s+(?=\\S))"
         )
 
         val candidateStarts = qStartRegex.findAll(bodyText).toList()
@@ -79,6 +79,7 @@ object OfflinePyqParsers {
                     val hasOptionMarkers = Regex("(?m)^\\s*(?:\\([a-fA-Fકખગઘ]\\)|[A-Fa-fકખગઘ][.)]\\s+)").containsMatchIn(lookAhead)
                     val prevEndsQuestionBlock = startIdx == 0 ||
                         prevChunk.trimEnd().isEmpty() ||
+                        Regex("\\n[ \\t]*\\n$").containsMatchIn(prevChunk) ||
                         Regex("(?m)^\\s*(?:\\([dDeEઘ]\\)|[D-Ed-eઘ][.)]|Ans|Answer|જવાબ|उत्तर|Exp|Explanation|સમજૂતી|व्याख्या).*$")
                             .containsMatchIn(prevChunk.trimEnd().lines().lastOrNull().orEmpty())
                     if (!isAfterStatementHeader && hasOptionMarkers && prevEndsQuestionBlock) {

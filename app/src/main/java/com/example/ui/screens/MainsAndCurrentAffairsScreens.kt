@@ -21,13 +21,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -54,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CurrentAffairsEntity
@@ -76,7 +82,12 @@ fun MainsScreen(
     state: ModulesUiState,
     onBack: () -> Unit,
     onSaveAnswer: (MainsAnswerEntity) -> Unit,
-    onDeleteAnswer: (MainsAnswerEntity) -> Unit
+    onDeleteAnswer: (MainsAnswerEntity) -> Unit,
+    onOpenAiEvaluator: () -> Unit = {},
+    onOpenMainsPyq: () -> Unit = {},
+    onOpenMainsMockTest: () -> Unit = {},
+    onOpenSmartNotes: () -> Unit = {},
+    onOpenAiHistory: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var selectedPaper by remember { mutableStateOf("GS1") }
@@ -120,6 +131,65 @@ fun MainsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            DarkCard(
+                elevated = true,
+                accentBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Mains AI Suite (GS 1–4 & Essay)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            "ફોટો OCR • UPSC રુબ્રિક સ્કોરિંગ • PYQ • મોક ટેસ્ટ • સ્માર્ટ નોટ્સ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    Button(
+                        onClick = onOpenAiEvaluator,
+                        modifier = Modifier.testTag("mains_hub_open_ai_eval_btn")
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("AI તપાસ")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onOpenMainsPyq, modifier = Modifier.testTag("mains_hub_open_pyq_btn")) {
+                        Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Mains PYQ")
+                    }
+                    OutlinedButton(onClick = onOpenMainsMockTest, modifier = Modifier.testTag("mains_hub_open_mock_btn")) {
+                        Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Mock ટેસ્ટ")
+                    }
+                    OutlinedButton(onClick = onOpenSmartNotes, modifier = Modifier.testTag("mains_hub_open_notes_btn")) {
+                        Icon(Icons.Default.NoteAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Smart નોટ્સ")
+                    }
+                    OutlinedButton(onClick = onOpenAiHistory, modifier = Modifier.testTag("mains_hub_open_history_btn")) {
+                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("AI ઇતિહાસ")
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

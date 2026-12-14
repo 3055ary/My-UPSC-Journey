@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -13,9 +14,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
+enum class AppThemeMode {
+    LIGHT,
+    DARK,
+    SYSTEM,
+    SEPIA
+}
+
 enum class DarkThemeStyle {
+    MODERN_GRADIENT,
+    GREEN_MINT,
+    OFFWHITE_LAVENDER,
     INDIGO_NIGHT,
-    OBSIDIAN_AMOLED
+    OBSIDIAN_AMOLED,
+    SEPIA_READING
 }
 
 @Immutable
@@ -34,141 +46,308 @@ data class UpscExtendedColors(
     val coral: Color,
     val cyan: Color,
     val pink: Color,
-    val textMuted: Color
+    val textMuted: Color,
+    val heroGradientStart: Color,
+    val heroGradientEnd: Color
 )
 
 val LocalUpscColors = staticCompositionLocalOf {
     UpscExtendedColors(
-        cardSurface = CardDarkViolet,
-        cardElevated = CardDarkVioletElevated,
-        cardBorder = BorderViolet,
-        primaryPurple = PrimaryPurple,
-        brightViolet = AccentViolet,
-        lavenderAccent = AccentLavender,
-        lavenderCardBg = LavenderCardBg,
-        lavenderCardHeading = LavenderCardHeading,
-        lavenderCardSubtitle = LavenderCardSubtitle,
-        gold = AccentGold,
-        emerald = AccentEmerald,
-        coral = AccentCoral,
-        cyan = AccentCyan,
-        pink = AccentPink,
-        textMuted = TextMuted
+        cardSurface = LightCard,
+        cardElevated = LightCardTint,
+        cardBorder = LightBorder,
+        primaryPurple = PrimaryBlue,
+        brightViolet = PrimaryBlue,
+        lavenderAccent = PrimaryBlue,
+        lavenderCardBg = LightCardTint,
+        lavenderCardHeading = PrimaryBlue,
+        lavenderCardSubtitle = LightTextSecondary,
+        gold = StreakAmber,
+        emerald = SuccessCyan,
+        coral = ErrorRed,
+        cyan = PrimaryBlue,
+        pink = IconPink,
+        textMuted = LightTextSecondary,
+        heroGradientStart = Color(0xFF122E70),
+        heroGradientEnd = Color(0xFF0A45C9)
     )
 }
 
-private val IndigoNightColorScheme = darkColorScheme(
-    primary = AccentViolet,
-    onPrimary = TextPrimary,
-    primaryContainer = PrimaryPurple,
-    onPrimaryContainer = TextPrimary,
-    secondary = AccentLavender,
-    onSecondary = BgDeepNight,
-    secondaryContainer = CardDarkVioletElevated,
-    onSecondaryContainer = TextSecondary,
-    tertiary = AccentEmerald,
-    onTertiary = BgDeepNight,
-    tertiaryContainer = TileGreenDark,
-    onTertiaryContainer = AccentEmerald,
-    background = BgDeepNight,
-    onBackground = TextPrimary,
-    surface = CardDarkViolet,
-    onSurface = TextPrimary,
-    surfaceVariant = CardDarkVioletElevated,
-    onSurfaceVariant = TextSecondary,
-    outline = BorderViolet,
-    outlineVariant = BorderSubtle,
-    error = AccentCoral,
-    onError = TextPrimary,
-    errorContainer = Color(0xFF4A192C),
-    onErrorContainer = Color(0xFFFFB4AB)
+// 1. Modern Gradient Light (Reference Screenshot Style)
+private val ModernGradientColorScheme = lightColorScheme(
+    primary = PrimaryBlue,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFC7F1FF),
+    onPrimaryContainer = PrimaryBlue,
+    secondary = SuccessCyan,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEBF8FF),
+    onSecondaryContainer = Color(0xFF0369A1),
+    background = Color(0xFFF1F6FD),
+    onBackground = LightTextPrimary,
+    surface = LightCard,
+    onSurface = LightTextPrimary,
+    surfaceVariant = LightCardTint,
+    onSurfaceVariant = LightTextSecondary,
+    outline = LightBorder,
+    outlineVariant = Color(0xFFE2EBF5),
+    error = ErrorRed,
+    onError = Color.White
 )
 
+// 2. Green & Mint (Fresh Academic Light)
+private val GreenMintColorScheme = lightColorScheme(
+    primary = Color(0xFF078A5B),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD8F3E5),
+    onPrimaryContainer = Color(0xFF0D2E21),
+    secondary = Color(0xFFD8F3E5),
+    onSecondary = Color(0xFF0D2E21),
+    secondaryContainer = Color(0xFFE8F8F0),
+    onSecondaryContainer = Color(0xFF0D2E21),
+    background = Color(0xFFEDF7F2),
+    onBackground = Color(0xFF0D2E21),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0D2E21),
+    surfaceVariant = Color(0xFFF5FBF7),
+    onSurfaceVariant = Color(0xFF4A6B5D),
+    outline = Color(0xFFC5DFD0),
+    outlineVariant = Color(0xFFD8E9DF),
+    error = Color(0xFFEF4444),
+    onError = Color.White
+)
+
+// 3. Off-White Lavender (Pastel Minimal Light)
+private val OffWhiteLavenderColorScheme = lightColorScheme(
+    primary = Color(0xFF7438D1),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFEDE8FA),
+    onPrimaryContainer = Color(0xFF1F1A3A),
+    secondary = Color(0xFF8B5CF6),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF4EFFC),
+    onSecondaryContainer = Color(0xFF1F1A3A),
+    background = Color(0xFFF5F6FA),
+    onBackground = Color(0xFF1F1A3A),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF1F1A3A),
+    surfaceVariant = Color(0xFFFAFAFD),
+    onSurfaceVariant = Color(0xFF6B638A),
+    outline = Color(0xFFE2DCF2),
+    outlineVariant = Color(0xFFEBE6F7),
+    error = Color(0xFFEF4444),
+    onError = Color.White
+)
+
+// 4. Indigo Night (Royal Deep Purple Dark)
+private val IndigoNightColorScheme = darkColorScheme(
+    primary = Color(0xFF9255F5),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF7438D1),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFFB58AFF),
+    onSecondary = Color(0xFF271746),
+    secondaryContainer = Color(0xFF43266F),
+    onSecondaryContainer = Color(0xFFD5C6EE),
+    background = Color(0xFF271746),
+    onBackground = Color.White,
+    surface = Color(0xFF38245F),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF43266F),
+    onSurfaceVariant = Color(0xFFD5C6EE),
+    outline = Color(0xFF7043A5),
+    outlineVariant = Color(0xFF563284),
+    error = Color(0xFFEF4444),
+    onError = Color.White
+)
+
+// 5. Obsidian AMOLED (Deep True Black Dark)
 private val ObsidianColorScheme = darkColorScheme(
-    primary = AccentViolet,
-    onPrimary = TextPrimary,
-    primaryContainer = PrimaryPurple,
-    onPrimaryContainer = TextPrimary,
-    secondary = AccentLavender,
-    onSecondary = BgObsidian,
-    secondaryContainer = CardObsidianElevated,
-    onSecondaryContainer = TextSecondary,
-    tertiary = AccentEmerald,
-    onTertiary = BgObsidian,
-    tertiaryContainer = TileGreenDark,
-    onTertiaryContainer = AccentEmerald,
-    background = BgObsidian,
-    onBackground = TextPrimary,
-    surface = CardObsidian,
-    onSurface = TextPrimary,
-    surfaceVariant = CardObsidianElevated,
-    onSurfaceVariant = TextSecondary,
-    outline = BorderViolet,
-    outlineVariant = BorderSubtle,
-    error = AccentCoral,
-    onError = TextPrimary,
-    errorContainer = Color(0xFF431727),
-    onErrorContainer = Color(0xFFFFB4AB)
+    primary = Color(0xFF9255F5),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF7438D1),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFFB58AFF),
+    onSecondary = Color(0xFF140B26),
+    secondaryContainer = Color(0xFF33205C),
+    onSecondaryContainer = Color(0xFFD5C6EE),
+    background = Color(0xFF140B26),
+    onBackground = Color.White,
+    surface = Color(0xFF271847),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF33205C),
+    onSurfaceVariant = Color(0xFFD5C6EE),
+    outline = Color(0xFF7043A5),
+    outlineVariant = Color(0xFF563284),
+    error = Color(0xFFEF4444),
+    onError = Color.White
+)
+
+// 6. Sepia Reading (Comfortable Warm Paper)
+private val SepiaColorScheme = lightColorScheme(
+    primary = Color(0xFF9C4221),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFF6E0B5),
+    onPrimaryContainer = Color(0xFF5C4033),
+    secondary = Color(0xFF7A5C4A),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEAD8B1),
+    onSecondaryContainer = Color(0xFF422F24),
+    background = SepiaBg,
+    onBackground = SepiaTextPrimary,
+    surface = SepiaCard,
+    onSurface = SepiaTextPrimary,
+    surfaceVariant = SepiaCardElevated,
+    onSurfaceVariant = SepiaTextSecondary,
+    outline = SepiaBorder,
+    outlineVariant = Color(0xFFDDD0B5),
+    error = Color(0xFFB91C1C),
+    onError = Color.White
 )
 
 private val AppShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun MyUpscJourneyTheme(
-    themeStyle: DarkThemeStyle = DarkThemeStyle.INDIGO_NIGHT,
+    themeStyle: DarkThemeStyle = DarkThemeStyle.MODERN_GRADIENT,
     fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeStyle) {
+        DarkThemeStyle.MODERN_GRADIENT -> ModernGradientColorScheme
+        DarkThemeStyle.GREEN_MINT -> GreenMintColorScheme
+        DarkThemeStyle.OFFWHITE_LAVENDER -> OffWhiteLavenderColorScheme
         DarkThemeStyle.INDIGO_NIGHT -> IndigoNightColorScheme
         DarkThemeStyle.OBSIDIAN_AMOLED -> ObsidianColorScheme
+        DarkThemeStyle.SEPIA_READING -> SepiaColorScheme
     }
+
     val extended = when (themeStyle) {
+        DarkThemeStyle.MODERN_GRADIENT -> UpscExtendedColors(
+            cardSurface = LightCard,
+            cardElevated = LightCardTint,
+            cardBorder = LightBorder,
+            primaryPurple = PrimaryBlue,
+            brightViolet = PrimaryBlue,
+            lavenderAccent = PrimaryBlue,
+            lavenderCardBg = LightCardTint,
+            lavenderCardHeading = PrimaryBlue,
+            lavenderCardSubtitle = LightTextSecondary,
+            gold = StreakAmber,
+            emerald = SuccessCyan,
+            coral = ErrorRed,
+            cyan = PrimaryBlue,
+            pink = IconPink,
+            textMuted = LightTextSecondary,
+            heroGradientStart = Color(0xFF122E70),
+            heroGradientEnd = Color(0xFF0A45C9)
+        )
+        DarkThemeStyle.GREEN_MINT -> UpscExtendedColors(
+            cardSurface = Color(0xFFFFFFFF),
+            cardElevated = Color(0xFFF5FBF7),
+            cardBorder = Color(0xFFC5DFD0),
+            primaryPurple = Color(0xFF078A5B),
+            brightViolet = Color(0xFF078A5B),
+            lavenderAccent = Color(0xFF078A5B),
+            lavenderCardBg = Color(0xFFD8F3E5),
+            lavenderCardHeading = Color(0xFF0D2E21),
+            lavenderCardSubtitle = Color(0xFF4A6B5D),
+            gold = Color(0xFFF5D85B),
+            emerald = Color(0xFF078A5B),
+            coral = Color(0xFFEF4444),
+            cyan = Color(0xFF078A5B),
+            pink = Color(0xFF078A5B),
+            textMuted = Color(0xFF4A6B5D),
+            heroGradientStart = Color(0xFF0B4633),
+            heroGradientEnd = Color(0xFF078A5B)
+        )
+        DarkThemeStyle.OFFWHITE_LAVENDER -> UpscExtendedColors(
+            cardSurface = Color(0xFFFFFFFF),
+            cardElevated = Color(0xFFFAFAFD),
+            cardBorder = Color(0xFFE2DCF2),
+            primaryPurple = Color(0xFF7438D1),
+            brightViolet = Color(0xFF8B5CF6),
+            lavenderAccent = Color(0xFF7438D1),
+            lavenderCardBg = Color(0xFFF4EFFC),
+            lavenderCardHeading = Color(0xFF1F1A3A),
+            lavenderCardSubtitle = Color(0xFF6B638A),
+            gold = Color(0xFFD97706),
+            emerald = Color(0xFF10B981),
+            coral = Color(0xFFEF4444),
+            cyan = Color(0xFF0284C7),
+            pink = Color(0xFFE11D48),
+            textMuted = Color(0xFF9A91BA),
+            heroGradientStart = Color(0xFF5B3BA1),
+            heroGradientEnd = Color(0xFF381F6D)
+        )
         DarkThemeStyle.INDIGO_NIGHT -> UpscExtendedColors(
-            cardSurface = CardDarkViolet,
-            cardElevated = CardDarkVioletElevated,
-            cardBorder = BorderViolet,
-            primaryPurple = PrimaryPurple,
-            brightViolet = AccentViolet,
-            lavenderAccent = AccentLavender,
-            lavenderCardBg = LavenderCardBg,
-            lavenderCardHeading = LavenderCardHeading,
-            lavenderCardSubtitle = LavenderCardSubtitle,
-            gold = AccentGold,
-            emerald = AccentEmerald,
-            coral = AccentCoral,
-            cyan = AccentCyan,
-            pink = AccentPink,
-            textMuted = TextMuted
+            cardSurface = Color(0xFF38245F),
+            cardElevated = Color(0xFF43266F),
+            cardBorder = Color(0xFF7043A5),
+            primaryPurple = Color(0xFF7438D1),
+            brightViolet = Color(0xFF9255F5),
+            lavenderAccent = Color(0xFFB58AFF),
+            lavenderCardBg = Color(0xFF3D256B),
+            lavenderCardHeading = Color.White,
+            lavenderCardSubtitle = Color(0xFFD5C6EE),
+            gold = Color(0xFFF5A623),
+            emerald = Color(0xFF10B981),
+            coral = Color(0xFFEF4444),
+            cyan = Color(0xFF38BDF8),
+            pink = Color(0xFFE84B70),
+            textMuted = Color(0xFFA994C8),
+            heroGradientStart = Color(0xFF4F2B8C),
+            heroGradientEnd = Color(0xFF301B57)
         )
         DarkThemeStyle.OBSIDIAN_AMOLED -> UpscExtendedColors(
-            cardSurface = CardObsidian,
-            cardElevated = CardObsidianElevated,
-            cardBorder = BorderViolet,
-            primaryPurple = PrimaryPurple,
-            brightViolet = AccentViolet,
-            lavenderAccent = AccentLavender,
-            lavenderCardBg = LavenderCardBg,
-            lavenderCardHeading = LavenderCardHeading,
-            lavenderCardSubtitle = LavenderCardSubtitle,
-            gold = AccentGold,
-            emerald = AccentEmerald,
-            coral = AccentCoral,
-            cyan = AccentCyan,
-            pink = AccentPink,
-            textMuted = TextMuted
+            cardSurface = Color(0xFF271847),
+            cardElevated = Color(0xFF33205C),
+            cardBorder = Color(0xFF7043A5),
+            primaryPurple = Color(0xFF7438D1),
+            brightViolet = Color(0xFF9255F5),
+            lavenderAccent = Color(0xFFB58AFF),
+            lavenderCardBg = Color(0xFF33205C),
+            lavenderCardHeading = Color.White,
+            lavenderCardSubtitle = Color(0xFFD5C6EE),
+            gold = Color(0xFFF5A623),
+            emerald = Color(0xFF10B981),
+            coral = Color(0xFFEF4444),
+            cyan = Color(0xFF38BDF8),
+            pink = Color(0xFFE84B70),
+            textMuted = Color(0xFFA994C8),
+            heroGradientStart = Color(0xFF3D1F6E),
+            heroGradientEnd = Color(0xFF1B0E33)
+        )
+        DarkThemeStyle.SEPIA_READING -> UpscExtendedColors(
+            cardSurface = SepiaCard,
+            cardElevated = SepiaCardElevated,
+            cardBorder = SepiaBorder,
+            primaryPurple = Color(0xFF9C4221),
+            brightViolet = Color(0xFF9C4221),
+            lavenderAccent = Color(0xFF9C4221),
+            lavenderCardBg = Color(0xFFEAD8B1),
+            lavenderCardHeading = SepiaTextPrimary,
+            lavenderCardSubtitle = SepiaTextSecondary,
+            gold = Color(0xFFB45309),
+            emerald = Color(0xFF2B7A4B),
+            coral = Color(0xFFB91C1C),
+            cyan = Color(0xFF0E7490),
+            pink = Color(0xFFBE185D),
+            textMuted = SepiaTextSecondary,
+            heroGradientStart = Color(0xFF5C2D12),
+            heroGradientEnd = Color(0xFF8B4513)
         )
     }
 
     val currentDensity = LocalDensity.current
     val scaledDensity = Density(
         density = currentDensity.density,
-        fontScale = (currentDensity.fontScale * fontScale.coerceIn(0.85f, 1.3f))
+        fontScale = (currentDensity.fontScale * fontScale.coerceIn(0.85f, 1.4f))
     )
 
     CompositionLocalProvider(

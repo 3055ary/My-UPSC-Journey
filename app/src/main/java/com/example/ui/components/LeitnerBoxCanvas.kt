@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.LocalUpscColors
 
 /**
  * Custom 3D-style Isometric Leitner Box visualization inspired by the Flash Cards reference screenshots,
@@ -29,6 +30,7 @@ fun LeitnerBoxCanvas(
     deckTitle: String,
     modifier: Modifier = Modifier
 ) {
+    val ext = LocalUpscColors.current
     val textMeasurer = rememberTextMeasurer()
     val roman = listOf("I", "II", "III", "IV", "V")
 
@@ -48,8 +50,8 @@ fun LeitnerBoxCanvas(
             lineTo(w * 0.44f, h * 0.86f)
             close()
         }
-        drawPath(trayPath, color = Color(0xFF271746))
-        drawPath(trayPath, color = Color(0xFF7043A5), style = Stroke(width = 2f))
+        drawPath(trayPath, color = ext.cardSurface)
+        drawPath(trayPath, color = ext.cardBorder, style = Stroke(width = 2f))
 
         // 5 receding Leitner divider cards from Box V (back) to Box I (front)
         for (idx in 4 downTo 0) {
@@ -63,7 +65,7 @@ fun LeitnerBoxCanvas(
             val cardColor = if (count > 0) {
                 accentColor.copy(alpha = (0.94f - t * 0.32f).coerceIn(0.45f, 0.95f))
             } else {
-                Color(0xFF43266F).copy(alpha = 0.65f)
+                ext.cardElevated.copy(alpha = 0.85f)
             }
 
             drawRoundRect(
@@ -73,7 +75,7 @@ fun LeitnerBoxCanvas(
                 cornerRadius = CornerRadius(12f, 12f)
             )
             drawRoundRect(
-                color = Color(0xFFB58AFF).copy(alpha = 0.35f),
+                color = ext.cardBorder.copy(alpha = 0.75f),
                 topLeft = Offset(leftX, topY),
                 size = Size(cardW, cardH),
                 cornerRadius = CornerRadius(12f, 12f),
@@ -96,7 +98,7 @@ fun LeitnerBoxCanvas(
             val tabY = topY - tabH * 0.55f
 
             drawRoundRect(
-                color = Color(0xFF38245F),
+                color = ext.primaryPurple,
                 topLeft = Offset(tabX, tabY),
                 size = Size(tabW, tabH),
                 cornerRadius = CornerRadius(8f, 8f)
@@ -124,10 +126,11 @@ fun LeitnerBoxCanvas(
             lineTo(w * 0.10f, h * 0.52f)
             close()
         }
-        drawPath(frontRim, color = Color(0xFF38245F))
+        drawPath(frontRim, color = ext.cardSurface)
+        drawPath(frontRim, color = ext.cardBorder, style = Stroke(width = 1.5f))
         val titleMeasured = textMeasurer.measure(
             text = deckTitle.take(22),
-            style = TextStyle(color = Color(0xFFD5C6EE), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            style = TextStyle(color = ext.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
         )
         drawText(
             textLayoutResult = titleMeasured,

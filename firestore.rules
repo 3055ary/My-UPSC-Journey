@@ -1,0 +1,225 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'vairuajaykumar@gmail.com' &&
+          request.auth.token.email_verified == true)
+      );
+    }
+
+    function validPaperType(p) {
+      return p in ['GS1', 'GS2', 'GS3', 'GS4', 'ESSAY'];
+    }
+
+    function validLanguage(lang) {
+      return lang in ['GU', 'HI', 'EN'];
+    }
+
+    // User profile & daily AI quota tracking (PII strictly private to owner)
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        request.resource.data.keys().hasAll([
+          'uid', 'dailyAiLimit', 'dailyAiUsedCount', 'dailyUsageDate', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.dailyAiLimit is int &&
+        request.resource.data.dailyAiLimit >= 1 &&
+        request.resource.data.dailyAiLimit <= 50 &&
+        request.resource.data.dailyAiUsedCount is int &&
+        request.resource.data.dailyAiUsedCount >= 0 &&
+        request.resource.data.dailyAiUsedCount <= request.resource.data.dailyAiLimit &&
+        request.resource.data.dailyUsageDate is string;
+
+      allow update: if isOwner(userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.dailyAiLimit == resource.data.dailyAiLimit &&
+        request.resource.data.dailyAiUsedCount is int &&
+        request.resource.data.dailyAiUsedCount >= 0 &&
+        request.resource.data.dailyAiUsedCount <= resource.data.dailyAiLimit;
+
+      allow delete: if isOwner(userId);
+
+      // Private Mains AI Evaluations
+      match /mains_evaluations/{evalId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          request.resource.data.keys().hasAll([
+            'id', 'userId', 'paperType', 'questionText', 'maxMarks', 'wordLimit',
+            'language', 'scoreOutOf100', 'scaledMarks', 'workStatus', 'createdAt', 'updatedAt'
+          ]) &&
+          request.resource.data.userId == userId &&
+          request.resource.data.id == evalId &&
+          validPaperType(request.resource.data.paperType) &&
+          validLanguage(request.resource.data.language) &&
+          request.resource.data.questionText is string &&
+          request.resource.data.maxMarks is number &&
+          request.resource.data.maxMarks > 0 &&
+          request.resource.data.maxMarks <= 250 &&
+          request.resource.data.wordLimit is int &&
+          request.resource.data.wordLimit > 0 &&
+          request.resource.data.wordLimit <= 2500 &&
+          request.resource.data.scoreOutOf100 is number &&
+          request.resource.data.scoreOutOf100 >= 0 &&
+          request.resource.data.scoreOutOf100 <= 100 &&
+          request.resource.data.scaledMarks is number &&
+          request.resource.data.scaledMarks >= 0 &&
+          request.resource.data.scaledMarks <= request.resource.data.maxMarks;
+
+        allow update: if isOwner(userId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.id == resource.data.id &&
+          validPaperType(request.resource.data.paperType) &&
+          validLanguage(request.resource.data.language) &&
+          request.resource.data.maxMarks is number &&
+          request.resource.data.maxMarks > 0 &&
+          request.resource.data.maxMarks <= 250 &&
+          request.resource.data.scoreOutOf100 is number &&
+          request.resource.data.scoreOutOf100 >= 0 &&
+          request.resource.data.scoreOutOf100 <= 100 &&
+          request.resource.data.scaledMarks is number &&
+          request.resource.data.scaledMarks >= 0 &&
+          request.resource.data.scaledMarks <= request.resource.data.maxMarks;
+
+        allow delete: if isOwner(userId);
+      }
+
+      // Private Mains Mock Test Sessions
+      match /mains_mock_sessions/{mockId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          request.resource.data.keys().hasAll([
+            'id', 'userId', 'title', 'paperType', 'totalQuestions', 'durationMinutes',
+            'status', 'createdAt', 'updatedAt'
+          ]) &&
+          request.resource.data.userId == userId &&
+          request.resource.data.id == mockId &&
+          request.resource.data.totalQuestions is int &&
+          request.resource.data.totalQuestions > 0 &&
+          request.resource.data.totalQuestions <= 25 &&
+          request.resource.data.durationMinutes is int &&
+          request.resource.data.durationMinutes > 0 &&
+          request.resource.data.durationMinutes <= 360;
+
+        allow update: if isOwner(userId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.id == resource.data.id;
+
+        allow delete: if isOwner(userId);
+      }
+
+      // Private Smart Notes
+      match /smart_notes/{noteId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          request.resource.data.keys().hasAll([
+            'id', 'userId', 'title', 'topic', 'language', 'contentMarkdown', 'createdAt', 'updatedAt'
+          ]) &&
+          request.resource.data.userId == userId &&
+          request.resource.data.id == noteId &&
+          validLanguage(request.resource.data.language) &&
+          request.resource.data.title is string &&
+          request.resource.data.contentMarkdown is string;
+
+        allow update: if isOwner(userId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.id == resource.data.id &&
+          validLanguage(request.resource.data.language);
+
+        allow delete: if isOwner(userId);
+      }
+
+      // Per-user AI model answers for Mains PYQs
+      match /pyq_model_answers/{pyqId} {
+        allow get, list: if isOwner(userId);
+
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasAll([
+            'pyqId', 'userId', 'language', 'answerText', 'isAiGenerated', 'createdAt', 'updatedAt'
+          ]) &&
+          request.resource.data.userId == userId &&
+          request.resource.data.pyqId == pyqId &&
+          validLanguage(request.resource.data.language) &&
+          request.resource.data.isAiGenerated == true &&
+          request.resource.data.answerText is string;
+
+        allow delete: if isOwner(userId);
+      }
+
+      // Private AI token & error telemetry logs
+      match /ai_usage_logs/{logId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          request.resource.data.keys().hasAll([
+            'id', 'userId', 'dateIso', 'featureType', 'promptTokens', 'outputTokens', 'success', 'createdAt'
+          ]) &&
+          request.resource.data.userId == userId &&
+          request.resource.data.id == logId &&
+          request.resource.data.promptTokens is int &&
+          request.resource.data.promptTokens >= 0 &&
+          request.resource.data.outputTokens is int &&
+          request.resource.data.outputTokens >= 0 &&
+          request.resource.data.success is bool;
+
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Shared Official Mains PYQ Bank (no PII; authenticated read, admin write)
+    match /mains_pyqs/{pyqId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isAdmin() &&
+        request.resource.data.keys().hasAll([
+          'id', 'year', 'paperType', 'topic', 'questionText', 'maxMarks', 'wordLimit', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.id == pyqId &&
+        validPaperType(request.resource.data.paperType) &&
+        request.resource.data.year is int &&
+        request.resource.data.year >= 1990 &&
+        request.resource.data.year <= 2100 &&
+        request.resource.data.maxMarks is number &&
+        request.resource.data.maxMarks > 0 &&
+        request.resource.data.maxMarks <= 250 &&
+        request.resource.data.wordLimit is int &&
+        request.resource.data.wordLimit > 0 &&
+        request.resource.data.source is string &&
+        request.resource.data.source.size() > 0;
+
+      allow update: if isAdmin() &&
+        request.resource.data.id == resource.data.id &&
+        validPaperType(request.resource.data.paperType);
+
+      allow delete: if isAdmin();
+    }
+
+    // Server/console-managed admin registry (never client-writable)
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

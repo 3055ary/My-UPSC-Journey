@@ -62,12 +62,14 @@ object OfflineSubjectMapper {
             val lowerExp = cleanedExplicit.lowercase()
             val direct = subjects.find {
                 it.name.equals(cleanedExplicit, true) ||
-                    it.gujaratiName.equals(cleanedExplicit, true)
+                    it.gujaratiName.equals(cleanedExplicit, true) ||
+                    it.englishAlias.split(",").any { alias -> alias.trim().equals(cleanedExplicit, true) }
             }
             if (direct != null) return direct.id to direct.name
 
-            val aliasName = when {
-                lowerExp.contains("modern") || lowerExp.contains("freedom") || lowerExp.contains("આધુનિક") -> "Modern History"
+            val targetTokens: List<String>? = when {
+                lowerExp.contains("modern") || lowerExp.contains("freedom") || lowerExp.contains("આધુનિક") ->
+                    listOf("modern", "આધુનિક")
                 lowerExp.contains("ancient") || lowerExp.contains("medieval") || lowerExp.contains("culture") ||
                     lowerExp.contains("heritage") || lowerExp.contains("કલા") || lowerExp.contains("સંસ્કૃતિ") ||
                     lowerExp.contains("इतिहास") || lowerExp.contains("history") -> {
@@ -76,58 +78,62 @@ object OfflineSubjectMapper {
                         qLower.contains("congress") || qLower.contains("act of") || qLower.contains("british") ||
                         qLower.contains("ગાંધી") || qLower.contains("गाँधी") || qLower.contains("आन्दोलन")
                     ) {
-                        "Modern History"
+                        listOf("modern", "આધુનિક")
                     } else {
-                        "Art & Culture"
+                        listOf("art", "culture", "કલા", "સંસ્કૃતિ")
                     }
                 }
                 lowerExp.contains("polity") || lowerExp.contains("constitution") || lowerExp.contains("રાજવ્યવસ્થા") ||
-                    lowerExp.contains("બંધારણ") || lowerExp.contains("राजव्यवस्था") -> "Polity"
-                lowerExp.contains("econ") || lowerExp.contains("અર્થ") || lowerExp.contains("अर्थ") -> "Economics"
-                lowerExp.contains("geo") || lowerExp.contains("ભૂગોળ") || lowerExp.contains("भूगोल") -> "Geography"
+                    lowerExp.contains("બંધારણ") || lowerExp.contains("राजव्यवस्था") -> listOf("polity", "રાજવ્યવસ્થા")
+                lowerExp.contains("econ") || lowerExp.contains("અર્થ") || lowerExp.contains("अर्थ") -> listOf("econ", "અર્થ")
+                lowerExp.contains("geo") || lowerExp.contains("ભૂગોળ") || lowerExp.contains("भूगोल") -> listOf("geo", "ભૂગોળ")
                 lowerExp.contains("env") || lowerExp.contains("ecol") || lowerExp.contains("પર્યાવરણ") ||
-                    lowerExp.contains("पर्यावरण") -> "Environment"
+                    lowerExp.contains("पर्यावरण") -> listOf("env", "પર્યાવરણ")
                 lowerExp.contains("sci") || lowerExp.contains("tech") || lowerExp.contains("વિજ્ઞાન") ||
-                    lowerExp.contains("विज्ञान") -> "Science & Technology"
-                lowerExp.contains("agri") || lowerExp.contains("કૃષિ") || lowerExp.contains("कृषि") -> "Agriculture"
-                lowerExp.contains("ir") || lowerExp.contains("international") || lowerExp.contains("આંતરરાષ્ટ્રીય") -> "International Relations"
-                lowerExp.contains("gov") || lowerExp.contains("શાસન") -> "Governance"
-                lowerExp.contains("ethic") || lowerExp.contains("નીતિ") -> "Ethics"
-                lowerExp.contains("misc") || lowerExp.contains("current") || lowerExp.contains("off") -> "Off Topics"
+                    lowerExp.contains("विज्ञान") -> listOf("sci", "tech", "વિજ્ઞાન")
+                lowerExp.contains("agri") || lowerExp.contains("કૃષિ") || lowerExp.contains("कृषि") -> listOf("agri", "કૃષિ")
+                lowerExp.contains("ir") || lowerExp.contains("international") || lowerExp.contains("આંતરરાષ્ટ્રીય") -> listOf("international", "આંતરરાષ્ટ્રીય")
+                lowerExp.contains("gov") || lowerExp.contains("શાસન") -> listOf("governance", "શાસન")
+                lowerExp.contains("ethic") || lowerExp.contains("નીતિ") || lowerExp.contains("નૈતિક") -> listOf("ethic", "નૈતિક")
+                lowerExp.contains("misc") || lowerExp.contains("current") || lowerExp.contains("off") || lowerExp.contains("અન્ય") -> listOf("off topic", "અન્ય")
                 else -> null
             }
-            if (aliasName != null) {
-                subjects.find { it.name.equals(aliasName, true) }?.let { return it.id to it.name }
+            if (targetTokens != null) {
+                subjects.find { subj ->
+                    targetTokens.any { tok -> subj.matchesSearch(tok) }
+                }?.let { return it.id to it.name }
             }
-            subjects.find { it.name.contains(cleanedExplicit, true) || cleanedExplicit.contains(it.name, true) }
+            subjects.find { it.matchesSearch(cleanedExplicit) }
                 ?.let { return it.id to it.name }
         }
 
         val combined = "$cleanedExplicit $questionAndContext".lowercase()
-        val keywordScores = mapOf(
-            "Polity" to listOf("constitution", "article ", "parliament", "fundamental right", "dpsp", "president", "governor", "panchayat", "supreme court", "writ", "amendment", "lok sabha", "rajya sabha", "schedule", "કલમ", "બંધારણ", "સંસદ", "સર્વોચ્ચ", "મૂળભૂત", "संविधान", "अनुच्छेद", "संसद", "राज्यपाल", "न्यायालय"),
-            "Economics" to listOf("rbi", "inflation", "gdp", "fiscal", "monetary", "repo", "gst", "bond", "sebi", "fdi", "bop", "currency", "banking", "budget", "ફુગાવો", "બેંક", "નાણાકીય", "અર્થતંત્ર", "મુદ્રા", "मुद्रास्फीति", "बैंक", "राजकोषीय", "जीडीपी", "आरबीआई"),
-            "Geography" to listOf("river", "monsoon", "mountain", "plateau", "latitude", "ocean", "current", "strait", "lake", "delta", "glacier", "cyclone", "tropic", "નદી", "પર્વત", "ચોમાસું", "સમુદ્ર", "મહાસાગર", "नदी", "पर्वत", "मानसून", "महासागर", "भूगोल"),
-            "Environment" to listOf("biodiversity", "national park", "biosphere", "wildlife", "ramsar", "iucn", "wetland", "climate change", "pollution", "species", "carbon", "tiger reserve", "જૈવવિવિધતા", "રાષ્ટ્રીય ઉદ્યાન", "પર્યાવરણ", "જળવાયુ", "पर्यावरण", "जैव विविधता", "राष्ट्रीय उद्यान", "प्रदूषण"),
-            "Modern History" to listOf("gandhi", "congress", "1857", "1905", "1919", "1930", "1942", "quit india", "swadeshi", "viceroy", "governor-general", "simon commission", "cabinet mission", "ગાંધી", "કોંગ્રેસ", "સ્વતંત્રતા", "સત્યાગ્રહ", "गाँधी", "कांग्रेस", "आन्दोलन", "अधिनियम"),
-            "Art & Culture" to listOf("temple", "buddhist", "jain", "harappan", "indus valley", "stupa", "bhakti", "sufi", "sculpture", "dance", "painting", "vedic", "maurya", "gupta", "મંદિર", "બૌદ્ધ", "જૈન", "હડપ્પા", "શિલ્પ", "मंदिर", "बौद्ध", "जैन", "स्तूप", "हड़प्पा"),
-            "Science & Technology" to listOf("dna", "rna", "crispr", "isro", "satellite", "quantum", "vaccine", "nanotechnology", "blockchain", "semiconductor", "nuclear", "laser", "virus", "ડીએનએ", "ઉપગ્રહ", "ઇસરો", "રસી", "उपग्रह", "इसरो", "टीका", "प्रौद्योगिकी"),
-            "Agriculture" to listOf("crop", "msp", "kharif", "rabi", "soil", "irrigation", "fertilizer", "horticulture", "seed", "પાક", "સિંચાઈ", "જમીન", "ખેતી", "ફસલ", "सिंचाई", "मृदा", "फसल", "कृषि"),
-            "International Relations" to listOf("united nations", "unsc", "brics", "g20", "asean", "wto", "imf", "nato", "quad", "bilateral", "treaty", "સંયુક્ત રાષ્ટ્ર", "આંતરરાષ્ટ્રીય", "संयुक्त राष्ट्र", "अंतरराष्ट्रीय"),
-            "Governance" to listOf("e-governance", "rti", "citizen charter", "niti aayog", "self-help group", "panchayati", "scheme", "yojana", "યોજના", "સુશાસન", "योजना", "सुशासन"),
-            "Ethics" to listOf("integrity", "aptitude", "emotional intelligence", "probity", "conflict of interest", "ethical", "નૈતિકતા", "प्रामाणिकता")
+        val keywordRules = listOf(
+            listOf("polity", "રાજવ્યવસ્થા") to listOf("constitution", "article ", "parliament", "fundamental right", "dpsp", "president", "governor", "panchayat", "supreme court", "writ", "amendment", "lok sabha", "rajya sabha", "schedule", "કલમ", "બંધારણ", "સંસદ", "સર્વોચ્ચ", "મૂળભૂત", "संविधान", "अनुच्छेद", "संसद", "राज्यपाल", "न्यायालय"),
+            listOf("econ", "અર્થ") to listOf("rbi", "inflation", "gdp", "fiscal", "monetary", "repo", "gst", "bond", "sebi", "fdi", "bop", "currency", "banking", "budget", "ફુગાવો", "બેંક", "નાણાકીય", "અર્થતંત્ર", "મુદ્રા", "मुद्रास्फीति", "बैंक", "राजकोषीय", "जीडीपी", "आरबीआई"),
+            listOf("geo", "ભૂગોળ") to listOf("river", "monsoon", "mountain", "plateau", "latitude", "ocean", "current", "strait", "lake", "delta", "glacier", "cyclone", "tropic", "નદી", "પર્વત", "ચોમાસું", "સમુદ્ર", "મહાસાગર", "नदी", "पर्वत", "मानसून", "महासागर", "भूगोल"),
+            listOf("env", "પર્યાવરણ") to listOf("biodiversity", "national park", "biosphere", "wildlife", "ramsar", "iucn", "wetland", "climate change", "pollution", "species", "carbon", "tiger reserve", "જૈવવિવિધતા", "રાષ્ટ્રીય ઉદ્યાન", "પર્યાવરણ", "જળવાયુ", "पर्यावरण", "जैव विविधता", "राष्ट्रीय उद्यान", "प्रदूषण"),
+            listOf("modern", "આધુનિક") to listOf("gandhi", "congress", "1857", "1905", "1919", "1930", "1942", "quit india", "swadeshi", "viceroy", "governor-general", "simon commission", "cabinet mission", "ગાંધી", "કોંગ્રેસ", "સ્વતંત્રતા", "સત્યાગ્રહ", "गाँधी", "कांग्रेस", "आन्दोलन", "अधिनियम"),
+            listOf("art", "culture", "કલા", "સંસ્કૃતિ") to listOf("temple", "buddhist", "jain", "harappan", "indus valley", "stupa", "bhakti", "sufi", "sculpture", "dance", "painting", "vedic", "maurya", "gupta", "મંદિર", "બૌદ્ધ", "જૈન", "હડપ્પા", "શિલ્પ", "मंदिर", "बौद्ध", "जैन", "स्तूप", "हड़प्पा"),
+            listOf("sci", "tech", "વિજ્ઞાન") to listOf("dna", "rna", "crispr", "isro", "satellite", "quantum", "vaccine", "nanotechnology", "blockchain", "semiconductor", "nuclear", "laser", "virus", "ડીએનએ", "ઉપગ્રહ", "ઇસરો", "રસી", "उपग्रह", "इसरो", "टीका", "प्रौद्योगिकी"),
+            listOf("agri", "કૃષિ") to listOf("crop", "msp", "kharif", "rabi", "soil", "irrigation", "fertilizer", "horticulture", "seed", "પાક", "સિંચાઈ", "જમીન", "ખેતી", "ફસલ", "सिंचाई", "मृदा", "फसल", "कृषि"),
+            listOf("international", "આંતરરાષ્ટ્રીય") to listOf("united nations", "unsc", "brics", "g20", "asean", "wto", "imf", "nato", "quad", "bilateral", "treaty", "સંયુક્ત રાષ્ટ્ર", "આંતરરાષ્ટ્રીય", "संयुक्त राष्ट्र", "अंतरराष्ट्रीय"),
+            listOf("governance", "શાસન") to listOf("e-governance", "rti", "citizen charter", "niti aayog", "self-help group", "panchayati", "scheme", "yojana", "યોજના", "સુશાસન", "योजना", "सुशासन"),
+            listOf("ethic", "નૈતિક") to listOf("integrity", "aptitude", "emotional intelligence", "probity", "conflict of interest", "ethical", "નૈતિકતા", "प्रामाणिकता")
         )
 
-        var bestName: String? = null
+        var bestSubjectTokens: List<String>? = null
         var bestScore = 0
-        keywordScores.forEach { (subjName, keywords) ->
+        keywordRules.forEach { (subjTokens, keywords) ->
             val score = keywords.count { combined.contains(it) }
             if (score > bestScore) {
                 bestScore = score
-                bestName = subjName
+                bestSubjectTokens = subjTokens
             }
         }
-        val matched = bestName?.let { name -> subjects.find { it.name.equals(name, true) } }
+        val matched = bestSubjectTokens?.let { toks ->
+            subjects.find { subj -> toks.any { tok -> subj.matchesSearch(tok) } }
+        }
         return matched?.id to (matched?.name ?: cleanedExplicit)
     }
 
@@ -145,12 +151,12 @@ object OfflineSubjectMapper {
             microthemes
         }
         val matchedIds = scoped.mapNotNull { m ->
-            val cleanName = m.name.replace("\"", "").replace("x", " ").replace("X", " ")
-            val tokens = cleanName.lowercase()
+            val combinedName = "${m.name} ${m.englishAlias}".replace("\"", "")
+            val tokens = combinedName.lowercase()
                 .split(Regex("[^a-z0-9\\u0900-\\u097F\\u0A80-\\u0AFF]+"))
-                .filter { it.length >= 3 && it !in setOf("and", "the", "other", "misc", "miscellaneous", "various") }
+                .filter { it.length >= 3 && it !in setOf("and", "the", "other", "misc", "miscellaneous", "various", "અને", "વિવિધ") }
             val hits = tokens.count { tok -> text.contains(tok) }
-            if (hits > 0 || (explicitTopic.isNotBlank() && cleanName.contains(explicitTopic, true))) {
+            if (hits > 0 || (explicitTopic.isNotBlank() && m.matchesSearch(explicitTopic))) {
                 m.id to hits
             } else null
         }.sortedByDescending { it.second }.take(3).map { it.first }

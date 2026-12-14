@@ -36,8 +36,18 @@ data class SubjectEntity(
     val isCustom: Boolean = false,
     val expectedMicrothemesCount: Int = 0,
     val expectedHistoricalQsCount: Int = 0,
-    val examId: Long? = null
-)
+    val examId: Long? = null,
+    val englishAlias: String = ""
+) {
+    fun matchesSearch(query: String): Boolean {
+        val q = query.trim()
+        if (q.isBlank()) return true
+        return name.contains(q, ignoreCase = true) ||
+            gujaratiName.contains(q, ignoreCase = true) ||
+            englishAlias.contains(q, ignoreCase = true) ||
+            paperTag.contains(q, ignoreCase = true)
+    }
+}
 
 @Serializable
 @Entity(
@@ -106,8 +116,17 @@ data class MicrothemeEntity(
     val notes: String = "",
     val isBookmarked: Boolean = false,
     val isMastered: Boolean = false,
-    val isCustom: Boolean = false
-)
+    val isCustom: Boolean = false,
+    val englishAlias: String = ""
+) {
+    fun matchesSearch(query: String): Boolean {
+        val q = query.trim()
+        if (q.isBlank()) return true
+        return name.contains(q, ignoreCase = true) ||
+            englishAlias.contains(q, ignoreCase = true) ||
+            notes.contains(q, ignoreCase = true)
+    }
+}
 
 @Serializable
 @Entity(

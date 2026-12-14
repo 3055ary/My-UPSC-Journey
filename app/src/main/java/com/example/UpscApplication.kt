@@ -2,6 +2,8 @@ package com.example
 
 import android.app.Application
 import com.example.data.db.UpscDatabase
+import com.example.data.mains.MainsAiService
+import com.example.data.mains.MainsFirestoreRepository
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
 import com.example.worker.AppUpdateWorker
@@ -18,6 +20,8 @@ class UpscApplication : Application() {
     val database: UpscDatabase by lazy { UpscDatabase.getInstance(this) }
     val preferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepository(this) }
     val repository: AppRepository by lazy { AppRepository(this, database, preferencesRepository) }
+    val mainsFirestoreRepository: MainsFirestoreRepository by lazy { MainsFirestoreRepository(this) }
+    val mainsAiService: MainsAiService by lazy { MainsAiService() }
 
     override fun onCreate() {
         super.onCreate()

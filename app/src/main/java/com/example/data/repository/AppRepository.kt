@@ -103,6 +103,7 @@ class AppRepository(
             }
             syllabusDao.insertSubjectsIgnore(MicrothemeSeedData.subjects)
             syllabusDao.insertMicrothemesIgnore(MicrothemeSeedData.microthemes)
+            syncBuiltInGujaratiLabels()
             if (libraryDao.getFolderCount() == 0) {
                 libraryDao.insertFoldersIgnore(MicrothemeSeedData.defaultLibraryFolders)
             }
@@ -116,6 +117,36 @@ class AppRepository(
         if (currentSeedVer < PyqSeedLoader.CURRENT_SEED_VERSION || existingQuestions.isEmpty()) {
             PyqSeedLoader.seedVerifiedPyqsIfPresent(context, this)
             preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
+        }
+    }
+
+    private suspend fun syncBuiltInGujaratiLabels() {
+        val existingSubjects = syllabusDao.getAllSubjectsSync().associateBy { it.id }
+        MicrothemeSeedData.subjects.forEach { seed ->
+            val current = existingSubjects[seed.id]
+            if (current != null && !current.isCustom &&
+                (current.name != seed.name || current.gujaratiName != seed.gujaratiName || current.englishAlias.isBlank())
+            ) {
+                syllabusDao.syncBuiltInSubjectLocalization(
+                    id = seed.id,
+                    name = seed.name,
+                    gujaratiName = seed.gujaratiName,
+                    englishAlias = seed.englishAlias
+                )
+            }
+        }
+        val existingMicros = syllabusDao.getAllMicrothemesSync().associateBy { it.id }
+        MicrothemeSeedData.microthemes.forEach { seed ->
+            val current = existingMicros[seed.id]
+            if (current != null && !current.isCustom &&
+                (current.name != seed.name || current.englishAlias.isBlank())
+            ) {
+                syllabusDao.syncBuiltInMicrothemeLocalization(
+                    id = seed.id,
+                    name = seed.name,
+                    englishAlias = seed.englishAlias
+                )
+            }
         }
     }
 
@@ -1117,6 +1148,7 @@ class AppRepository(
             backup.importJobs.forEach { importJobDao.upsertJob(it) }
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
+            syncBuiltInGujaratiLabels()
         }
         restoredRecords
     }

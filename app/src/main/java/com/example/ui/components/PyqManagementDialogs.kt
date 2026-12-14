@@ -153,7 +153,7 @@ fun PyqEditorDialog(
     val availableMicros = remember(microthemes, selectedSubjectId, microSearch) {
         microthemes.filter { m ->
             (selectedSubjectId == null || m.subjectId == selectedSubjectId) &&
-                (microSearch.isBlank() || m.name.contains(microSearch, true))
+                m.matchesSearch(microSearch)
         }.take(60)
     }
 
@@ -576,7 +576,7 @@ fun PyqMoveDialog(
     val microCandidates = remember(microthemes, targetSubjectId, microQuery) {
         microthemes.filter { m ->
             (targetSubjectId == null || m.subjectId == targetSubjectId) &&
-                (microQuery.isBlank() || m.name.contains(microQuery, true))
+                m.matchesSearch(microQuery)
         }.take(40)
     }
 

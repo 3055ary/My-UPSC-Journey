@@ -617,7 +617,7 @@ fun MicrothemeDeleteDialog(
     var targetMicroId by remember { mutableStateOf(sameSubjectFirst.firstOrNull()?.id) }
     var query by remember { mutableStateOf("") }
     val filtered = sameSubjectFirst.filter {
-        query.isBlank() || it.name.contains(query, true)
+        it.matchesSearch(query)
     }.take(40)
 
     AlertDialog(

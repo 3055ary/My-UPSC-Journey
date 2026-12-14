@@ -25,16 +25,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
@@ -76,7 +82,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.data.firebase.GoogleSignInButton
+import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.ui.components.CircularProgressRing
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.EmptyStateCard
@@ -85,6 +94,7 @@ import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.DarkThemeStyle
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.ModulesUiState
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
 
 @Composable
@@ -333,7 +343,13 @@ fun SettingsScreen(
     onRestoreFromJson: (String) -> Unit,
     onResetDaily: () -> Unit,
     onResetPlans: () -> Unit,
-    onFactoryReset: () -> Unit
+    onFactoryReset: () -> Unit,
+    currentUser: FirebaseUser? = null,
+    dailyAiCallsUsed: Int = 0,
+    dailyAiLimit: Int = DEFAULT_DAILY_AI_LIMIT,
+    onSignInSuccess: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onDeleteAllCloudAiData: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -358,6 +374,8 @@ fun SettingsScreen(
 
     var showPasteRestoreDialog by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
+    var showDeleteCloudConfirm by remember { mutableStateOf(false) }
+    var authErrorText by remember { mutableStateOf<String?>(null) }
     var showUpdateModal by remember { mutableStateOf(false) }
 
     val createBackupDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -375,7 +393,7 @@ fun SettingsScreen(
         topBar = {
             UpscTopBar(
                 title = "સેટિંગ્સ & ડેટા બેકઅપ",
-                subtitle = "ઓફલાઇન સ્ટોરેજ • JSON બેકઅપ અને રીસ્ટોર",
+                subtitle = "ઓફલાઇન સ્ટોરેજ • Google Cloud AI સિંક",
                 onBack = onBack
             )
         }
@@ -394,17 +412,131 @@ fun SettingsScreen(
             }
 
             item {
-                DarkCard {
-                    Text("ભાષા અને ડાર્ક થીમ", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterPill("ગુજરાતી (પ્રાથમિક)", state.preferences.languageMode == "GU", { onUpdateLanguage("GU") })
-                        FilterPill("ગુજરાતી + English", state.preferences.languageMode == "GU_EN", { onUpdateLanguage("GU_EN") })
+                DarkCard(
+                    elevated = true,
+                    accentBorder = if (currentUser != null) ext.emerald.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                    modifier = Modifier.testTag("settings_cloud_account_card")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.CloudDone,
+                            contentDescription = null,
+                            tint = if (currentUser != null) ext.emerald else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Google એકાઉન્ટ & Mains AI સિંક", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
+                    Spacer(Modifier.height(8.dp))
+                    if (currentUser != null) {
+                        Text(
+                            text = "${currentUser.displayName ?: "UPSC Aspirant"} (${currentUser.email ?: currentUser.uid})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "આજનો AI ઉપયોગ: $dailyAiCallsUsed / $dailyAiLimit કૉલ્સ",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.cyan
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onSignOut,
+                                modifier = Modifier.weight(1f).testTag("settings_sign_out_btn")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("સાઇન આઉટ")
+                            }
+                            OutlinedButton(
+                                onClick = { showDeleteCloudConfirm = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.coral),
+                                modifier = Modifier.weight(1f).testTag("settings_delete_cloud_btn")
+                            ) {
+                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Cloud AI ડિલીટ")
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Mains AI મૂલ્યાંકન, મોક ટેસ્ટ અને સ્માર્ટ નોટ્સ માટે Google વડે સાઇન ઇન કરો. ઓફલાઇન Prelims ડેટા પર કોઈ અસર નહીં થાય.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted
+                        )
+                        if (!authErrorText.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(authErrorText.orEmpty(), style = MaterialTheme.typography.labelSmall, color = ext.coral)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        GoogleSignInButton(
+                            onAuthSuccess = {
+                                authErrorText = null
+                                onSignInSuccess()
+                            },
+                            onAuthError = { authErrorText = it },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            item {
+                DarkCard {
+                    Text("ભાષા અને થીમ (Theme & Language)", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterPill("Indigo Night", state.preferences.darkThemeStyle == DarkThemeStyle.INDIGO_NIGHT, { onUpdateTheme(DarkThemeStyle.INDIGO_NIGHT) })
-                        FilterPill("Obsidian AMOLED", state.preferences.darkThemeStyle == DarkThemeStyle.OBSIDIAN_AMOLED, { onUpdateTheme(DarkThemeStyle.OBSIDIAN_AMOLED) })
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill("ગુજરાતી (પ્રાથમિક)", state.preferences.languageMode == "GU", { onUpdateLanguage("GU") }, Modifier.weight(1f))
+                        FilterPill("ગુજરાતી + English", state.preferences.languageMode == "GU_EN", { onUpdateLanguage("GU_EN") }, Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("થીમ પસંદ કરો (Select Theme):", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
+                                label = "Modern Gradient",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.MODERN_GRADIENT,
+                                onClick = { onUpdateTheme(DarkThemeStyle.MODERN_GRADIENT) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterPill(
+                                label = "Green & Mint",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.GREEN_MINT,
+                                onClick = { onUpdateTheme(DarkThemeStyle.GREEN_MINT) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
+                                label = "Off-White Lavender",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.OFFWHITE_LAVENDER,
+                                onClick = { onUpdateTheme(DarkThemeStyle.OFFWHITE_LAVENDER) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterPill(
+                                label = "Indigo Night",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.INDIGO_NIGHT,
+                                onClick = { onUpdateTheme(DarkThemeStyle.INDIGO_NIGHT) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
+                                label = "Obsidian AMOLED",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.OBSIDIAN_AMOLED,
+                                onClick = { onUpdateTheme(DarkThemeStyle.OBSIDIAN_AMOLED) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterPill(
+                                label = "Sepia Reading",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.SEPIA_READING,
+                                onClick = { onUpdateTheme(DarkThemeStyle.SEPIA_READING) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -660,6 +792,18 @@ fun SettingsScreen(
         )
     }
 
+    if (showDeleteCloudConfirm) {
+        ConfirmDeleteDialog(
+            title = "બધો Cloud AI ડેટા ડિલીટ કરો?",
+            message = "તમારા બધા Mains AI મૂલ્યાંકન, મોક ટેસ્ટ, સ્માર્ટ નોટ્સ અને વપરાશ લોગ ક્લાઉડમાંથી કાયમી ડિલીટ થશે. ઓફલાઇન Prelims ડેટા સુરક્ષિત રહેશે.",
+            onDismiss = { showDeleteCloudConfirm = false },
+            onConfirm = {
+                onDeleteAllCloudAiData()
+                showDeleteCloudConfirm = false
+            }
+        )
+    }
+
     if (showUpdateModal) {
         UpdateNotificationModal(onDismiss = { showUpdateModal = false })
     }
@@ -671,24 +815,30 @@ fun MoreHubScreen(
 ) {
     val ext = LocalUpscColors.current
     val itemsList = listOf(
+        Triple("Mains AI મૂલ્યાંકન (GS 1–4 & Essay)", "ફોટો OCR + ટાઇપ્ડ + UPSC રુબ્રિક સ્કોરિંગ", "mains_ai_evaluator" to Icons.Default.AutoAwesome),
+        Triple("Mains PYQ બેંક (2019–2024+)", "પેપર/વર્ષ ફિલ્ટર + AI મોડેલ જવાબ + Attempt", "mains_pyq" to Icons.Default.Quiz),
+        Triple("Mains મોક ટેસ્ટ સિમ્યુલેટર", "ટાઇમર + ઓટો-સેવ + બેચ AI મૂલ્યાંકન", "mains_mock_test" to Icons.Default.EditNote),
+        Triple("AI સ્માર્ટ નોટ્સ & PDF", "Google Search Grounding + GU/HI/EN + A4 PDF", "smart_notes" to Icons.Default.NoteAlt),
+        Triple("Mains AI મૂલ્યાંકન ઇતિહાસ", "અગાઉના સ્કોર અને ફરી પ્રયાસ તુલના", "mains_ai_history" to Icons.Default.History),
         Triple("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager" to Icons.Default.Tune),
         Triple("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import" to Icons.Default.PictureAsPdf),
         Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
         Triple("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner" to Icons.Default.CalendarMonth),
         Triple("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions" to Icons.Default.Schedule),
-        Triple("મેઇન્સ જવાબ લેખન", "GS 1–4, Essay, Optional & Fatal5", "mains" to Icons.Default.Book),
+        Triple("મેઇન્સ જવાબ લેખન (Offline Log)", "GS 1–4, Essay, Optional & Fatal5", "mains" to Icons.Default.Book),
         Triple("કરંટ અફેર્સ", "ઓફલાઇન નોંધ, સ્રોત & માઇક્રોથીમ લિંક", "current_affairs" to Icons.Default.Newspaper),
         Triple("માય સ્ટડી લાઇબ્રેરી", "NCERT, Standard Books, PDF & Notes", "library" to Icons.Default.Folder),
         Triple("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet" to Icons.Default.GridView),
         Triple("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq" to Icons.Default.Link),
         Triple("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes" to Icons.Default.School),
-        Triple("સેટિંગ્સ & બેકઅપ", "થીમ, ટાર્ગેટ, નોટિફિકેશન, JSON બેકઅપ", "settings" to Icons.Default.Settings)
+        Triple("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings" to Icons.Default.Settings)
     )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .testTag("more_hub_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

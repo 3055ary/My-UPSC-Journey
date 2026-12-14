@@ -8,33 +8,52 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val OutfitFontFamily = FontFamily(
-    Font(R.font.outfit, FontWeight.Normal),
-    Font(R.font.outfit, FontWeight.SemiBold),
-    Font(R.font.outfit, FontWeight.Bold)
-)
-
-val PlusJakartaFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold)
+val InterFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
+    Font(R.font.inter, FontWeight.Bold)
 )
 
 val GujaratiBodyFontFamily = FontFamily(
     Font(R.font.noto_sans_gujarati, FontWeight.Normal),
     Font(R.font.noto_sans_gujarati, FontWeight.Medium),
+    Font(R.font.noto_sans_gujarati, FontWeight.SemiBold),
     Font(R.font.noto_sans_gujarati, FontWeight.Bold)
 )
 
+val DevanagariFontFamily = FontFamily(
+    Font(R.font.noto_sans_devanagari, FontWeight.Normal),
+    Font(R.font.noto_sans_devanagari, FontWeight.Medium),
+    Font(R.font.noto_sans_devanagari, FontWeight.SemiBold),
+    Font(R.font.noto_sans_devanagari, FontWeight.Bold)
+)
+
+fun fontFamilyForScript(text: String): FontFamily {
+    var gu = 0
+    var hi = 0
+    for (ch in text) {
+        when (ch.code) {
+            in 0x0A80..0x0AFF -> gu++
+            in 0x0900..0x097F -> hi++
+        }
+    }
+    return when {
+        gu > 0 && gu >= hi -> GujaratiBodyFontFamily
+        hi > 0 -> DevanagariFontFamily
+        else -> InterFontFamily
+    }
+}
+
 val AppTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = OutfitFontFamily,
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 30.sp,
         lineHeight = 36.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = OutfitFontFamily,
+        fontFamily = GujaratiBodyFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp
@@ -76,7 +95,7 @@ val AppTypography = Typography(
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp
@@ -94,7 +113,7 @@ val AppTypography = Typography(
         lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = InterFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp
