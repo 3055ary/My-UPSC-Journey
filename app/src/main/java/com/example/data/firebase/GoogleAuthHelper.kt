@@ -1,4 +1,3 @@
-
 package com.example.data.firebase
 
 import android.app.Activity
@@ -41,6 +40,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -69,24 +69,14 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Reads the Firebase-generated Google Web Client ID safely.
+ * Reads the manually configured Firebase Google Web Client ID.
  */
 private fun getDefaultWebClientId(context: Context): String? {
     return try {
-        val resourceId = context.resources.getIdentifier(
-            "default_web_client_id",
-            "string",
-            context.packageName
-        )
-
-        if (resourceId == 0) {
-            Log.e(AUTH_TAG, "default_web_client_id resource not found.")
-            null
-        } else {
-            context.getString(resourceId).takeIf { it.isNotBlank() }
-        }
+        context.getString(R.string.default_web_client_id)
+            .takeIf { it.isNotBlank() }
     } catch (e: Exception) {
-        Log.e(AUTH_TAG, "Unable to read Google Web Client ID.", e)
+        Log.e(AUTH_TAG, "Unable to read Firebase Web Client ID.", e)
         null
     }
 }
@@ -213,7 +203,9 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w(AUTH_TAG, "No Google credential available on device.", e)
-            onAuthError("આ ડિવાઇસમાં Google એકાઉન્ટ ઉમેરેલું નથી. Android Settings > Accounts માં Google એકાઉન્ટ ઉમેરી ફરી પ્રયાસ કરો.")
+            onAuthError(
+                "આ ડિવાઇસમાં Google એકાઉન્ટ ઉમેરેલું નથી. Android Settings > Accounts માં Google એકાઉન્ટ ઉમેરી ફરી પ્રયાસ કરો."
+            )
         } catch (e: CancellationException) {
             onAuthCancelled()
             throw e
