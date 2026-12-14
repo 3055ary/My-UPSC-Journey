@@ -134,15 +134,14 @@ fun PyqMicrothemeAnalysisScreen(
         }
     }
 
-    // Filter by search query
-    val searchFilteredList = remember(subjectFilteredList, searchQuery) {
+    // Filter by search query (supports both Gujarati & English alias)
+    val searchFilteredList = remember(subjectFilteredList, searchQuery, subjectMap) {
         if (searchQuery.isBlank()) {
             subjectFilteredList
         } else {
-            val q = searchQuery.trim().lowercase()
-            subjectFilteredList.filter {
-                it.microtheme.name.lowercase().contains(q) ||
-                    it.subjectName.lowercase().contains(q)
+            subjectFilteredList.filter { item ->
+                item.microtheme.matchesSearch(searchQuery) ||
+                    (subjectMap[item.microtheme.subjectId]?.matchesSearch(searchQuery) == true)
             }
         }
     }

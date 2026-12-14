@@ -90,11 +90,14 @@ class UpscComprehensiveRobolectricTest {
         composeRule.onNodeWithTag("open_all_microthemes_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("open_pyq_bank_btn"))
         composeRule.onNodeWithTag("open_pyq_bank_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_analytics").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_tab_more").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_item_mains_ai_evaluator").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_hub_list").performScrollToNode(hasTestTag("more_item_flashcards"))
         composeRule.onNodeWithTag("more_item_flashcards").assertIsDisplayed()
     }
 
@@ -110,18 +113,18 @@ class UpscComprehensiveRobolectricTest {
         assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
 
         val expected = mapOf(
-            "Polity" to (33 to 226),
-            "Economics" to (28 to 273),
-            "Geography" to (23 to 204),
-            "Agriculture" to (9 to 83),
-            "Modern History" to (16 to 153),
-            "Environment" to (20 to 314),
-            "International Relations" to (13 to 152),
-            "Governance" to (15 to 115),
-            "Art & Culture" to (34 to 179),
-            "Science & Technology" to (23 to 231),
-            "Off Topics" to (8 to 61),
-            "Ethics" to (3 to 3)
+            "ભારતીય રાજવ્યવસ્થા" to (33 to 226),
+            "ભારતીય અર્થતંત્ર" to (28 to 273),
+            "ભૂગોળ" to (23 to 204),
+            "કૃષિ" to (9 to 83),
+            "આધુનિક ભારતનો ઇતિહાસ" to (16 to 153),
+            "પર્યાવરણ અને પરિસ્થિતિકી" to (20 to 314),
+            "આંતરરાષ્ટ્રીય સંબંધો" to (13 to 152),
+            "શાસન વ્યવસ્થા" to (15 to 115),
+            "કલા અને સંસ્કૃતિ" to (34 to 179),
+            "વિજ્ઞાન અને ટેક્નોલોજી" to (23 to 231),
+            "અન્ય વિષયો" to (8 to 61),
+            "નૈતિકતા" to (3 to 3)
         )
 
         subjects.forEach { subj ->
@@ -427,6 +430,7 @@ class UpscComprehensiveRobolectricTest {
         composeRule.waitForIdle()
 
         // Launch Year-wise mode directly from PYQ Hub chip
+        composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("hub_practice_year_chip"))
         composeRule.onNodeWithTag("hub_practice_year_chip").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 

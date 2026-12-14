@@ -333,7 +333,7 @@ fun HomeDashboardScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
-                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                         }
@@ -350,9 +350,9 @@ fun HomeDashboardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         TextButton(onClick = { showLogTimeDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.lavenderAccent)
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                             Spacer(Modifier.width(4.dp))
-                            Text("સમય ઉમેરો", color = ext.lavenderAccent)
+                            Text("સમય ઉમેરો", color = Color.White)
                         }
                     }
                 }
@@ -398,12 +398,12 @@ fun HomeDashboardScreen(
                                 text = "Update Notification",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "GitHub Releases API થી નવી આવૃત્તિ તપાસો",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ext.lavenderAccent
+                                color = ext.textMuted
                             )
                         }
                     }
@@ -441,7 +441,7 @@ fun HomeDashboardScreen(
                                 text = "લક્ષ્ય પરીક્ષાઓ કાઉન્ટડાઉન",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                         }
                         Row {
@@ -455,7 +455,7 @@ fun HomeDashboardScreen(
                                 onClick = { editingTargetExam = null; showAddExamDialog = true },
                                 modifier = Modifier.testTag("add_exam_button")
                             ) {
-                                Text("+ નવી પરીક્ષા", color = ext.lavenderAccent, fontWeight = FontWeight.SemiBold)
+                                Text("+ નવી પરીક્ષા", color = ext.primaryPurple, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -536,7 +536,7 @@ fun HomeDashboardScreen(
                             text = "આજના કાર્યો (Tasks & Revisions)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = "$completedToday of ${todayTasks.size} પૂર્ણ (આજે) • ${pendingAll.size} બાકી",
@@ -614,7 +614,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = task.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -653,10 +653,10 @@ fun HomeDashboardScreen(
                     Text(
                         text = "લાઇબ્રેરી & અભ્યાસ ફોલ્ડર્સ",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ext.lavenderAccent
+                        color = ext.primaryPurple
                     )
                     TextButton(onClick = { onNavigateRoute("planner") }) {
-                        Text("બધા ટાસ્ક જુઓ →", color = ext.lavenderAccent)
+                        Text("બધા ટાસ્ક જુઓ →", color = ext.primaryPurple)
                     }
                 }
                 Row(
@@ -754,9 +754,9 @@ fun HomeDashboardScreen(
                         text = "વિષયવાર પ્રગતિ ($masteredMicrothemes/${state.microthemes.size} માઇક્રોથીમ્સ)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.lavenderAccent, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.primaryPurple, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.height(10.dp))
                 state.subjects.take(4).forEach { subject ->
@@ -792,7 +792,7 @@ fun HomeDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("કસ્ટમ શોર્ટકટ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text("કસ્ટમ શોર્ટકટ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                         Text(
                             text = "ખસેડવા કે દૂર કરવા ટાઇલ પર લાંબો સમય દબાવો",
                             style = MaterialTheme.typography.labelSmall,
@@ -801,7 +801,7 @@ fun HomeDashboardScreen(
                     }
                     Row {
                         IconButton(onClick = { showAddTileDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = ext.lavenderAccent)
+                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = ext.primaryPurple)
                         }
                         IconButton(onClick = onRestoreTiles) {
                             Icon(Icons.Default.Tune, contentDescription = "ટાઇલ્સ રીસેટ કરો", tint = ext.textMuted)
@@ -851,7 +851,7 @@ fun HomeDashboardScreen(
                                 Text(
                                     text = tile.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -875,7 +875,7 @@ fun HomeDashboardScreen(
             item {
                 val latest = state.practiceSessions.first()
                 DarkCard(onClick = { onNavigateRoute("analytics") }) {
-                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "${latest.title} • ${latest.correctCount}/${latest.totalQuestions} સાચા (${"%.1f".format(latest.accuracyPercent)}%)",

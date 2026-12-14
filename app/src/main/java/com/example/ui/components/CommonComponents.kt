@@ -44,11 +44,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalUpscColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -72,6 +78,7 @@ fun DarkCard(
             .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = bg,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, border),
         tonalElevation = if (elevated) 4.dp else 1.dp
     ) {
@@ -96,9 +103,8 @@ fun GradientHeroCard(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF4F2B8C),
-                        Color(0xFF3D226E),
-                        Color(0xFF301B57)
+                        ext.heroGradientStart,
+                        ext.heroGradientEnd
                     )
                 )
             )
@@ -322,7 +328,7 @@ fun UpscTopBar(
 ) {
     CenterAlignedTopAppBar(
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             titleContentColor = MaterialTheme.colorScheme.onBackground,
             navigationIconContentColor = MaterialTheme.colorScheme.onBackground
         ),
@@ -376,14 +382,19 @@ fun FilterPill(
         color = if (selected) accentColor else ext.cardElevated,
         border = BorderStroke(1.dp, if (selected) accentColor else ext.cardBorder)
     ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -573,7 +584,93 @@ object DateTimeUtils {
         }.getOrNull()
     }
 
-    fun parseColorHex(hex: String, fallback: Color = Color(0xFF9255F5)): Color {
+    fun parseColorHex(hex: String, fallback: Color = Color(0xFF0066F5)): Color {
         return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
     }
 }
+
+fun parseMarkdownAnnotatedString(
+    markdown: String,
+    headingColor: Color = Color.Unspecified
+): AnnotatedString = buildAnnotatedString {
+    val lines = markdown.replace("\r\n", "\n").lines()
+    lines.forEachIndexed { idx, rawLine ->
+        val trimmed = rawLine.trimEnd()
+        val headingLevel = when {
+            trimmed.startsWith("### ") -> 3
+            trimmed.startsWith("## ") -> 2
+            trimmed.startsWith("# ") -> 1
+            else -> 0
+        }
+        val cleanLine = when (headingLevel) {
+            1 -> trimmed.removePrefix("# ").trim()
+            2 -> trimmed.removePrefix("## ").trim()
+            3 -> trimmed.removePrefix("### ").trim()
+            else -> {
+                val bullet = trimmed.trimStart()
+                if (bullet.startsWith("- ") || bullet.startsWith("* ")) {
+                    "• " + bullet.drop(2).trimStart()
+                } else {
+                    trimmed
+                }
+            }
+        }
+
+        if (headingLevel > 0) {
+            val style = SpanStyle(
+                fontWeight = FontWeight.Bold,
+                fontSize = if (headingLevel == 1) 15.sp else 14.sp,
+                color = headingColor
+            )
+            pushStyle(style)
+            append(cleanLine.replace("**", ""))
+            pop()
+        } else {
+            var cursor = 0
+            while (cursor < cleanLine.length) {
+                val openIdx = cleanLine.indexOf("**", cursor)
+                if (openIdx == -1) {
+                    append(cleanLine.substring(cursor))
+                    break
+                }
+                val closeIdx = cleanLine.indexOf("**", openIdx + 2)
+                if (closeIdx == -1) {
+                    append(cleanLine.substring(cursor))
+                    break
+                }
+                if (openIdx > cursor) {
+                    append(cleanLine.substring(cursor, openIdx))
+                }
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                append(cleanLine.substring(openIdx + 2, closeIdx))
+                pop()
+                cursor = closeIdx + 2
+            }
+        }
+        if (idx < lines.lastIndex) append("\n")
+    }
+}
+
+@Composable
+fun FormattedMarkdownText(
+    markdown: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip
+) {
+    val headingColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(markdown, headingColor) {
+        parseMarkdownAnnotatedString(markdown, headingColor = headingColor)
+    }
+    Text(
+        text = annotated,
+        modifier = modifier,
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow
+    )
+}
+

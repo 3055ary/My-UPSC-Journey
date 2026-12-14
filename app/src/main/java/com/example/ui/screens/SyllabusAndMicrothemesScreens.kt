@@ -174,16 +174,18 @@ fun SyllabusScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(subject.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            buildString {
-                                append(subject.gujaratiName)
-                                if (subject.paperTag.isNotBlank()) append(" • ${subject.paperTag}")
-                                if (!linkedExamName.isNullOrBlank()) append(" • $linkedExamName")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted
-                        )
+                        Text(subject.gujaratiName.ifBlank { subject.name }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        val metaLine = listOfNotNull(
+                            subject.paperTag.takeIf { it.isNotBlank() },
+                            linkedExamName?.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                        if (metaLine.isNotBlank()) {
+                            Text(
+                                metaLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { editingSubject = subject; showSubjectEditor = true }, modifier = Modifier.size(32.dp)) {
@@ -339,7 +341,10 @@ fun SubjectDetailScreen(
         ) {
             item {
                 DarkCard(elevated = true) {
-                    Text(subject?.gujaratiName ?: "", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        subject?.paperTag?.ifBlank { subject.gujaratiName } ?: "",
+                        style = MaterialTheme.typography.titleMedium
+                    )
                     Text(
                         text = "PDF ઐતિહાસિક પ્રશ્નો: ${microthemes.sumOf { it.historicalQuestionCount }} | વાસ્તવિક આયાત કરેલ PYQs: ${linkedPyqs.size}",
                         style = MaterialTheme.typography.labelMedium,
@@ -638,7 +643,7 @@ fun MicrothemeListScreen(
     val filtered = remember(state.microthemes, selectedSubjectId, searchQuery, onlyLinkedOrBookmarked, state.microthemeStats) {
         state.microthemes.filter { m ->
             val matchSubject = selectedSubjectId == -1L || m.subjectId == selectedSubjectId
-            val matchQuery = searchQuery.isBlank() || m.name.contains(searchQuery, ignoreCase = true)
+            val matchQuery = m.matchesSearch(searchQuery)
             val stats = state.microthemeStats[m.id]
             val matchExtra = when (onlyLinkedOrBookmarked) {
                 "BOOKMARKED" -> m.isBookmarked

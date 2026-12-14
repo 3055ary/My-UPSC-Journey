@@ -81,9 +81,9 @@ data class ParsedReleaseAssets(
 object GitHubUpdateChecker {
     private const val TAG = "GitHubUpdateChecker"
     const val REPO_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates"
-const val GITHUB_API_URL = "https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest"
-const val LATEST_VERSION_JSON_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json"
-const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk"
+    const val GITHUB_API_URL = "https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest"
+    const val LATEST_VERSION_JSON_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json"
+    const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk"
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = false
@@ -577,6 +577,9 @@ const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/r
                     throw IOException("Redirect without Location header (HTTP $code)")
                 }
                 currentUrl = URL(URL(currentUrl), location).toString()
+                if (!isValidHttpsUrl(currentUrl)) {
+                    throw IOException("અસુરક્ષિત HTTP રીડાયરેક્ટ અવરોધિત: $currentUrl")
+                }
                 redirects++
             } else {
                 return conn
@@ -595,12 +598,12 @@ const val LATEST_APK_URL = "https://github.com/3055ary/My-UPSC-Journey-Updates/r
     }
 
     private fun isValidHttpsGitHubUrl(url: String): Boolean {
-    return isValidHttpsUrl(url) &&
-        (
-            url.contains("github.com/3055ary/My-UPSC-Journey", ignoreCase = true) ||
-            url.contains("github.com/3055ary/My-UPSC-Journey-Updates", ignoreCase = true) ||
-            url.contains("githubusercontent.com", ignoreCase = true)
-        )
+        return isValidHttpsUrl(url) &&
+            (
+                url.contains("github.com/3055ary/My-UPSC-Journey", ignoreCase = true) ||
+                url.contains("github.com/3055ary/My-UPSC-Journey-Updates", ignoreCase = true) ||
+                url.contains("githubusercontent.com", ignoreCase = true)
+            )
     }
 
     private fun formatFileSize(bytes: Long): String {

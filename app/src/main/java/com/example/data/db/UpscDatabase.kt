@@ -250,7 +250,35 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `subjects` ADD COLUMN `englishAlias` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `microthemes` ADD COLUMN `englishAlias` TEXT NOT NULL DEFAULT ''")
+
+            for (subj in com.example.data.seed.MicrothemeSeedData.subjects) {
+                db.execSQL(
+                    "UPDATE `subjects` SET `name` = ?, `gujaratiName` = ?, `englishAlias` = ? WHERE `id` = ? AND `isCustom` = 0",
+                    arrayOf<Any>(subj.name, subj.gujaratiName, subj.englishAlias, subj.id)
+                )
+            }
+            for (micro in com.example.data.seed.MicrothemeSeedData.microthemes) {
+                db.execSQL(
+                    "UPDATE `microthemes` SET `name` = ?, `englishAlias` = ? WHERE `id` = ? AND `isCustom` = 0",
+                    arrayOf<Any>(micro.name, micro.englishAlias, micro.id)
+                )
+            }
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+        MIGRATION_7_8
+    )
 }
 
 @Database(
@@ -280,7 +308,7 @@ object DatabaseMigrations {
         DashboardTileConfigEntity::class,
         OmrSheetEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, quota state, and preferences summary (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "photoUrl": { "type": "string" },
+        "dailyAiLimit": { "type": "integer" },
+        "dailyAiUsedCount": { "type": "integer" },
+        "dailyUsageDate": { "type": "string" },
+        "totalEvaluations": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dailyAiLimit", "dailyAiUsedCount", "dailyUsageDate", "createdAt", "updatedAt"]
+    },
+    "MainsEvaluation": {
+      "title": "MainsEvaluation",
+      "description": "Structured AI Mains evaluation record scoped to a single user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "paperType": { "type": "string", "enum": ["GS1", "GS2", "GS3", "GS4", "ESSAY"] },
+        "questionText": { "type": "string" },
+        "topicTag": { "type": "string" },
+        "maxMarks": { "type": "number" },
+        "wordLimit": { "type": "integer" },
+        "language": { "type": "string", "enum": ["GU", "HI", "EN"] },
+        "answerText": { "type": "string" },
+        "inputMode": { "type": "string", "enum": ["TYPED", "IMAGE_OCR", "PDF_OCR"] },
+        "ocrConfidenceNote": { "type": "string" },
+        "scoreOutOf100": { "type": "number" },
+        "scaledMarks": { "type": "number" },
+        "rubricJson": { "type": "string" },
+        "demandAnswered": { "type": "array", "items": { "type": "string" } },
+        "demandMissed": { "type": "array", "items": { "type": "string" } },
+        "introJson": { "type": "string" },
+        "bodyJson": { "type": "string" },
+        "conclusionJson": { "type": "string" },
+        "annotationsJson": { "type": "string" },
+        "strengths": { "type": "array", "items": { "type": "string" } },
+        "gaps": { "type": "array", "items": { "type": "string" } },
+        "topImprovements": { "type": "array", "items": { "type": "string" } },
+        "doubtfulClaims": { "type": "array", "items": { "type": "string" } },
+        "modelAnswer": { "type": "string" },
+        "promptVersion": { "type": "string" },
+        "modelUsed": { "type": "string" },
+        "promptTokens": { "type": "integer" },
+        "outputTokens": { "type": "integer" },
+        "workStatus": { "type": "string", "enum": ["QUEUED", "EXTRACTING", "EVALUATING", "COMPLETED", "FAILED"] },
+        "errorMessage": { "type": "string" },
+        "parentEvalId": { "type": "string" },
+        "mockSessionId": { "type": "string" },
+        "pyqId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "paperType", "questionText", "maxMarks", "wordLimit", "language", "scoreOutOf100", "scaledMarks", "workStatus", "createdAt", "updatedAt"]
+    },
+    "MainsMockSession": {
+      "title": "MainsMockSession",
+      "description": "User's UPSC Mains mock test session with autosave and batch evaluation tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "paperType": { "type": "string" },
+        "mode": { "type": "string", "enum": ["FULL", "TOPIC"] },
+        "totalQuestions": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "remainingSeconds": { "type": "integer" },
+        "status": { "type": "string", "enum": ["IN_PROGRESS", "SUBMITTED", "EVALUATED"] },
+        "questionsJson": { "type": "string" },
+        "answersJson": { "type": "string" },
+        "evaluationIdsJson": { "type": "string" },
+        "averageScoreOutOf100": { "type": "number" },
+        "totalScaledMarks": { "type": "number" },
+        "totalMaxMarks": { "type": "number" },
+        "weakTopics": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "paperType", "totalQuestions", "durationMinutes", "status", "createdAt", "updatedAt"]
+    },
+    "SmartNote": {
+      "title": "SmartNote",
+      "description": "AI-grounded or user-edited study note with source links and PDF export support.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "topic": { "type": "string" },
+        "language": { "type": "string", "enum": ["GU", "HI", "EN"] },
+        "contentMarkdown": { "type": "string" },
+        "sourcesJson": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "isAiGenerated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "topic", "language", "contentMarkdown", "createdAt", "updatedAt"]
+    },
+    "PyqModelAnswer": {
+      "title": "PyqModelAnswer",
+      "description": "Per-user AI-generated model answer for a shared Mains PYQ (explicitly flagged as AI-generated).",
+      "type": "object",
+      "properties": {
+        "pyqId": { "type": "string" },
+        "userId": { "type": "string" },
+        "language": { "type": "string" },
+        "answerText": { "type": "string" },
+        "isAiGenerated": { "type": "boolean" },
+        "modelUsed": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pyqId", "userId", "language", "answerText", "isAiGenerated", "createdAt", "updatedAt"]
+    },
+    "AiUsageLog": {
+      "title": "AiUsageLog",
+      "description": "Token usage, latency, and error telemetry per user AI operation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "dateIso": { "type": "string" },
+        "featureType": { "type": "string", "enum": ["EVALUATE", "OCR", "MODEL_ANSWER", "SMART_NOTES", "MOCK_BATCH"] },
+        "modelUsed": { "type": "string" },
+        "promptTokens": { "type": "integer" },
+        "outputTokens": { "type": "integer" },
+        "success": { "type": "boolean" },
+        "errorMessage": { "type": "string" },
+        "latencyMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "dateIso", "featureType", "promptTokens", "outputTokens", "success", "createdAt"]
+    },
+    "MainsPyq": {
+      "title": "MainsPyq",
+      "description": "Official UPSC Mains PYQ shared across authenticated learners; admin-managed writes only.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "year": { "type": "integer" },
+        "paperType": { "type": "string", "enum": ["GS1", "GS2", "GS3", "GS4", "ESSAY"] },
+        "topic": { "type": "string" },
+        "microthemeHint": { "type": "string" },
+        "questionText": { "type": "string" },
+        "maxMarks": { "type": "number" },
+        "wordLimit": { "type": "integer" },
+        "source": { "type": "string" },
+        "isOfficial": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "year", "paperType", "topic", "questionText", "maxMarks", "wordLimit", "source", "createdAt", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and daily AI quota state"
+    },
+    "/users/{userId}/mains_evaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/MainsEvaluation" },
+      "description": "Private AI Mains answer evaluations"
+    },
+    "/users/{userId}/mains_mock_sessions/{mockId}": {
+      "schema": { "$ref": "#/entities/MainsMockSession" },
+      "description": "Private Mains mock test sessions and autosaved answers"
+    },
+    "/users/{userId}/smart_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SmartNote" },
+      "description": "Private AI-grounded Smart Notes"
+    },
+    "/users/{userId}/pyq_model_answers/{pyqId}": {
+      "schema": { "$ref": "#/entities/PyqModelAnswer" },
+      "description": "Per-user cached AI model answers for Mains PYQs"
+    },
+    "/users/{userId}/ai_usage_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AiUsageLog" },
+      "description": "Private token/error telemetry logs"
+    },
+    "/mains_pyqs/{pyqId}": {
+      "schema": { "$ref": "#/entities/MainsPyq" },
+      "description": "Shared official UPSC Mains PYQ bank (signed-in read, admin-only write)"
+    },
+    "/admins/{uid}": {
+      "schema": { "type": "object" },
+      "description": "Admin role allowlist (server/console-managed only)"
+    }
+  }
+}

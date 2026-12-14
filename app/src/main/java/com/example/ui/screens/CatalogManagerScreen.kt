@@ -307,7 +307,7 @@ fun CatalogManagerScreen(
                     1 -> {
                         val filteredSubjects = state.subjects.filter { s ->
                             (filterExamId == null || s.examId == filterExamId) &&
-                                (searchQuery.isBlank() || s.name.contains(searchQuery, true) || s.gujaratiName.contains(searchQuery, true))
+                                s.matchesSearch(searchQuery)
                         }
                         if (filteredSubjects.isEmpty()) {
                             item {
@@ -337,7 +337,7 @@ fun CatalogManagerScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(subject.gujaratiName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                             Text(
-                                                "${subject.name} • $linkedExam • $mCount માઇક્રોથીમ • $qCount PYQs",
+                                                "${subject.paperTag.ifBlank { linkedExam }} • $linkedExam • $mCount માઇક્રોથીમ • $qCount PYQs",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = ext.textMuted
                                             )
@@ -363,7 +363,7 @@ fun CatalogManagerScreen(
                     2 -> {
                         val filteredMicros = state.microthemes.filter { m ->
                             (filterSubjectId == null || m.subjectId == filterSubjectId) &&
-                                (searchQuery.isBlank() || m.name.contains(searchQuery, true))
+                                m.matchesSearch(searchQuery)
                         }
                         if (filteredMicros.isEmpty()) {
                             item {

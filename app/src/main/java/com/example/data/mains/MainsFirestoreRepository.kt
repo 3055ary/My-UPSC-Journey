@@ -1,0 +1,718 @@
+package com.example.data.mains
+
+import android.content.Context
+import com.example.R
+import com.example.data.firebase.OperationType
+import com.example.data.firebase.handleFirestoreError
+import com.example.ui.components.DateTimeUtils
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class DailyQuotaExceededException(val used: Int, val limit: Int) :
+    IllegalStateException("દૈનિક AI મર્યાદા પૂરી થઈ ગઈ છે ($used/$limit). આવતીકાલે ફરી પ્રયાસ કરો.")
+
+class MainsFirestoreRepository(private val db: FirebaseFirestore) {
+
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("કૃપા કરીને પહેલા Google વડે સાઇન ઇન કરો.")
+
+    fun isSignedInAsAdmin(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.email.equals(ADMIN_PRIMARY_EMAIL, ignoreCase = true) && user.isEmailVerified
+    }
+
+    suspend fun checkAdminRole(uid: String): Boolean {
+        if (isSignedInAsAdmin()) return true
+        val path = "admins/$uid"
+        return try {
+            val snap = db.collection("admins").document(uid).get().await()
+            snap.exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            false
+        }
+    }
+
+    suspend fun ensureUserProfile(): Result<UserQuotaProfile> {
+        val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = user.uid
+        val docRef = db.collection("users").document(uid)
+        val today = DateTimeUtils.todayIso()
+        return try {
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                val payload = mapOf(
+                    "uid" to uid,
+                    "displayName" to (user.displayName ?: "UPSC વિદ્યાર્થી"),
+                    "email" to (user.email ?: ""),
+                    "photoUrl" to (user.photoUrl?.toString() ?: ""),
+                    "dailyAiLimit" to DEFAULT_DAILY_AI_LIMIT,
+                    "dailyAiUsedCount" to 0,
+                    "dailyUsageDate" to today,
+                    "totalEvaluations" to 0,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+                Result.success(
+                    UserQuotaProfile(
+                        uid = uid,
+                        displayName = user.displayName ?: "UPSC વિદ્યાર્થી",
+                        email = user.email ?: "",
+                        photoUrl = user.photoUrl?.toString() ?: "",
+                        dailyAiLimit = DEFAULT_DAILY_AI_LIMIT,
+                        dailyAiUsedCount = 0,
+                        dailyUsageDate = today,
+                        totalEvaluations = 0
+                    )
+                )
+            } else {
+                val existing = snap.toObject(UserQuotaProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: UserQuotaProfile(uid = uid, dailyAiLimit = DEFAULT_DAILY_AI_LIMIT, dailyUsageDate = today)
+                if (existing.dailyUsageDate != today) {
+                    docRef.update(
+                        mapOf(
+                            "dailyUsageDate" to today,
+                            "dailyAiUsedCount" to 0,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    Result.success(existing.copy(dailyUsageDate = today, dailyAiUsedCount = 0))
+                } else {
+                    Result.success(existing)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun checkAndConsumeDailyAiQuota(incrementEvalCounter: Boolean = false): Result<UserQuotaProfile> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val profile = ensureUserProfile().getOrElse { return Result.failure(it) }
+        val today = DateTimeUtils.todayIso()
+        val used = if (profile.dailyUsageDate == today) profile.dailyAiUsedCount else 0
+        val limit = profile.dailyAiLimit.coerceIn(1, 50)
+        if (used >= limit) {
+            return Result.failure(DailyQuotaExceededException(used, limit))
+        }
+        val docRef = db.collection("users").document(uid)
+        return try {
+            val updates = mutableMapOf<String, Any>(
+                "dailyUsageDate" to today,
+                "dailyAiUsedCount" to (used + 1),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (incrementEvalCounter) {
+                updates["totalEvaluations"] = profile.totalEvaluations + 1
+            }
+            docRef.update(updates).await()
+            Result.success(
+                profile.copy(
+                    dailyUsageDate = today,
+                    dailyAiUsedCount = used + 1,
+                    totalEvaluations = if (incrementEvalCounter) profile.totalEvaluations + 1 else profile.totalEvaluations
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeUserProfile(uid: String): Flow<UserQuotaProfile?> = flow {
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { it.toObject(UserQuotaProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    }
+                    emit(null)
+                }
+        )
+    }
+
+    // --- Mains Evaluations ---
+    fun observeMainsEvaluations(uid: String): Flow<List<MainsEvaluationRecord>> = flow {
+        val path = "users/$uid/mains_evaluations"
+        emitAll(
+            db.collection("users").document(uid).collection("mains_evaluations")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snap -> snap.toObjects(MainsEvaluationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun getMainsEvaluation(uid: String, evalId: String): MainsEvaluationRecord? {
+        val path = "users/$uid/mains_evaluations/$evalId"
+        return try {
+            db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+                .get().await()
+                .toObject(MainsEvaluationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            null
+        }
+    }
+
+    suspend fun createOrReplaceEvaluation(record: MainsEvaluationRecord): Result<Unit> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val evalId = record.id.ifBlank { db.collection("users").document(uid).collection("mains_evaluations").document().id }
+        val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+        return try {
+            val safeMax = record.maxMarks.coerceIn(1.0, 250.0)
+            val safe100 = record.scoreOutOf100.coerceIn(0.0, 100.0)
+            val safeScaled = record.scaledMarks.coerceIn(0.0, safeMax)
+            val payload = hashMapOf<String, Any>(
+                "id" to evalId,
+                "userId" to uid,
+                "paperType" to record.paperType.ifBlank { "GS2" },
+                "questionText" to record.questionText,
+                "topicTag" to record.topicTag,
+                "maxMarks" to safeMax,
+                "wordLimit" to record.wordLimit.coerceIn(50, 2500),
+                "language" to AnswerLanguage.fromCode(record.language).code,
+                "answerText" to record.answerText,
+                "inputMode" to record.inputMode.ifBlank { "TYPED" },
+                "ocrConfidenceNote" to record.ocrConfidenceNote,
+                "scoreOutOf100" to safe100,
+                "scaledMarks" to safeScaled,
+                "rubricJson" to record.rubricJson,
+                "demandAnswered" to record.demandAnswered,
+                "demandMissed" to record.demandMissed,
+                "introJson" to record.introJson,
+                "bodyJson" to record.bodyJson,
+                "conclusionJson" to record.conclusionJson,
+                "annotationsJson" to record.annotationsJson,
+                "strengths" to record.strengths,
+                "gaps" to record.gaps,
+                "topImprovements" to record.topImprovements,
+                "doubtfulClaims" to record.doubtfulClaims,
+                "modelAnswer" to record.modelAnswer,
+                "summaryVerdict" to record.summaryVerdict,
+                "promptVersion" to record.promptVersion.ifBlank { MAINS_EVAL_PROMPT_VERSION },
+                "modelUsed" to record.modelUsed,
+                "promptTokens" to record.promptTokens.coerceAtLeast(0),
+                "outputTokens" to record.outputTokens.coerceAtLeast(0),
+                "workStatus" to record.workStatus.ifBlank { EvaluationWorkStatus.QUEUED.code },
+                "errorMessage" to record.errorMessage,
+                "parentEvalId" to record.parentEvalId,
+                "mockSessionId" to record.mockSessionId,
+                "pyqId" to record.pyqId,
+                "createdAt" to (record.createdAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateEvaluationStatus(uid: String, evalId: String, status: EvaluationWorkStatus, errorMessage: String = ""): Result<Unit> {
+        val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+        return try {
+            docRef.update(
+                mapOf(
+                    "workStatus" to status.code,
+                    "errorMessage" to errorMessage,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateEvaluationCompleted(uid: String, evalId: String, result: MainsEvaluationResult): Result<Unit> {
+        val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+        return try {
+            docRef.update(
+                mapOf(
+                    "language" to result.detectedLanguage,
+                    "scoreOutOf100" to result.scoreOutOf100,
+                    "scaledMarks" to result.scaledMarks,
+                    "rubricJson" to MainsScoringMath.encodeRubric(result.rubricItems),
+                    "demandAnswered" to result.demandAnswered,
+                    "demandMissed" to result.demandMissed,
+                    "introJson" to MainsScoringMath.encodeSection(result.intro),
+                    "bodyJson" to MainsScoringMath.encodeSection(result.body),
+                    "conclusionJson" to MainsScoringMath.encodeSection(result.conclusion),
+                    "annotationsJson" to MainsScoringMath.encodeAnnotations(result.annotations),
+                    "strengths" to result.strengths,
+                    "gaps" to result.gaps,
+                    "topImprovements" to result.topImprovements,
+                    "doubtfulClaims" to result.doubtfulClaims,
+                    "modelAnswer" to result.modelAnswer,
+                    "summaryVerdict" to result.summaryVerdict,
+                    "promptVersion" to result.promptVersion,
+                    "modelUsed" to result.modelUsed,
+                    "promptTokens" to result.promptTokens.coerceAtLeast(0),
+                    "outputTokens" to result.outputTokens.coerceAtLeast(0),
+                    "workStatus" to EvaluationWorkStatus.COMPLETED.code,
+                    "errorMessage" to "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMainsEvaluation(evalId: String): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Mains Mock Sessions ---
+    fun observeMockSessions(uid: String): Flow<List<MainsMockSessionRecord>> = flow {
+        val path = "users/$uid/mains_mock_sessions"
+        emitAll(
+            db.collection("users").document(uid).collection("mains_mock_sessions")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snap -> snap.toObjects(MainsMockSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun saveMockSession(session: MainsMockSessionRecord): Result<String> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val mockId = session.id.ifBlank { db.collection("users").document(uid).collection("mains_mock_sessions").document().id }
+        val docRef = db.collection("users").document(uid).collection("mains_mock_sessions").document(mockId)
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "id" to mockId,
+                "userId" to uid,
+                "title" to session.title.ifBlank { "${session.paperType} Mock Test" },
+                "paperType" to session.paperType,
+                "mode" to session.mode.ifBlank { "TOPIC" },
+                "totalQuestions" to session.totalQuestions.coerceIn(1, 25),
+                "durationMinutes" to session.durationMinutes.coerceIn(10, 360),
+                "remainingSeconds" to session.remainingSeconds.coerceAtLeast(0),
+                "status" to session.status.ifBlank { "IN_PROGRESS" },
+                "questionsJson" to session.questionsJson,
+                "answersJson" to session.answersJson,
+                "evaluationIdsJson" to session.evaluationIdsJson,
+                "averageScoreOutOf100" to session.averageScoreOutOf100,
+                "totalScaledMarks" to session.totalScaledMarks,
+                "totalMaxMarks" to session.totalMaxMarks,
+                "weakTopics" to session.weakTopics,
+                "createdAt" to (session.createdAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(mockId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getMockSession(uid: String, mockId: String): MainsMockSessionRecord? {
+        val path = "users/$uid/mains_mock_sessions/$mockId"
+        return try {
+            db.collection("users").document(uid).collection("mains_mock_sessions").document(mockId)
+                .get().await()
+                .toObject(MainsMockSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            null
+        }
+    }
+
+    suspend fun deleteMockSession(mockId: String): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("users").document(uid).collection("mains_mock_sessions").document(mockId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Smart Notes ---
+    fun observeSmartNotes(uid: String): Flow<List<SmartNoteRecord>> = flow {
+        val path = "users/$uid/smart_notes"
+        emitAll(
+            db.collection("users").document(uid).collection("smart_notes")
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snap -> snap.toObjects(SmartNoteRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun saveSmartNote(note: SmartNoteRecord): Result<String> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val noteId = note.id.ifBlank { db.collection("users").document(uid).collection("smart_notes").document().id }
+        val docRef = db.collection("users").document(uid).collection("smart_notes").document(noteId)
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "id" to noteId,
+                "userId" to uid,
+                "title" to note.title.ifBlank { note.topic },
+                "topic" to note.topic,
+                "language" to AnswerLanguage.fromCode(note.language).code,
+                "contentMarkdown" to note.contentMarkdown,
+                "sourcesJson" to note.sourcesJson,
+                "tags" to note.tags,
+                "isAiGenerated" to note.isAiGenerated,
+                "createdAt" to (note.createdAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(noteId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSmartNote(noteId: String): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("users").document(uid).collection("smart_notes").document(noteId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Mains PYQs (shared signed-in read, admin-only write) & Per-User AI Model Answers ---
+    fun observeMainsPyqs(uid: String): Flow<List<MainsPyqRecord>> = flow {
+        val path = "mains_pyqs"
+        emitAll(
+            db.collection("mains_pyqs")
+                .orderBy("year", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snap ->
+                    val cloud = snap.toObjects(MainsPyqRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    val cloudIds = cloud.map { it.id }.toSet()
+                    val merged = cloud + MainsPyqSeedBank.officialQuestions.filter { it.id !in cloudIds }
+                    merged.sortedByDescending { it.year }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(MainsPyqSeedBank.officialQuestions)
+                }
+        )
+    }
+
+    suspend fun saveAdminMainsPyq(pyq: MainsPyqRecord): Result<String> {
+        requireUserId()
+        val pyqId = pyq.id.ifBlank { db.collection("mains_pyqs").document().id }
+        val docRef = db.collection("mains_pyqs").document(pyqId)
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "id" to pyqId,
+                "year" to pyq.year.coerceIn(1990, 2100),
+                "paperType" to pyq.paperType.ifBlank { "GS2" },
+                "topic" to pyq.topic.trim(),
+                "microthemeHint" to pyq.microthemeHint.trim(),
+                "questionText" to pyq.questionText.trim(),
+                "maxMarks" to pyq.maxMarks.coerceIn(1.0, 250.0),
+                "wordLimit" to pyq.wordLimit.coerceIn(50, 2500),
+                "source" to pyq.source.trim().ifBlank { "UPSC CSE Mains ${pyq.year}" },
+                "isOfficial" to pyq.isOfficial,
+                "createdAt" to (pyq.createdAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(pyqId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun seedOfficialPyqsAsAdmin(): Result<Int> {
+        if (!checkAdminRole(requireUserId())) {
+            return Result.failure(SecurityException("માત્ર Admin સત્તાવાર Mains PYQs ક્લાઉડમાં ઉમેરી શકે છે."))
+        }
+        return try {
+            var count = 0
+            val batch = db.batch()
+            MainsPyqSeedBank.officialQuestions.forEach { pyq ->
+                val ref = db.collection("mains_pyqs").document(pyq.id)
+                batch.set(
+                    ref,
+                    hashMapOf<String, Any>(
+                        "id" to pyq.id,
+                        "year" to pyq.year,
+                        "paperType" to pyq.paperType,
+                        "topic" to pyq.topic,
+                        "microthemeHint" to pyq.microthemeHint,
+                        "questionText" to pyq.questionText,
+                        "maxMarks" to pyq.maxMarks,
+                        "wordLimit" to pyq.wordLimit,
+                        "source" to pyq.source,
+                        "isOfficial" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                count++
+            }
+            batch.commit().await()
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "mains_pyqs")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAdminMainsPyq(pyqId: String): Result<Unit> {
+        val docRef = db.collection("mains_pyqs").document(pyqId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    fun observePyqModelAnswers(uid: String): Flow<Map<String, PyqModelAnswerRecord>> = flow {
+        val path = "users/$uid/pyq_model_answers"
+        emitAll(
+            db.collection("users").document(uid).collection("pyq_model_answers")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PyqModelAnswerRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .associateBy { it.pyqId }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(emptyMap())
+                }
+        )
+    }
+
+    suspend fun savePyqModelAnswer(pyqId: String, language: AnswerLanguage, answerText: String, modelUsed: String): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("users").document(uid).collection("pyq_model_answers").document(pyqId)
+        return try {
+            val payload = hashMapOf<String, Any>(
+                "pyqId" to pyqId,
+                "userId" to uid,
+                "language" to language.code,
+                "answerText" to answerText,
+                "isAiGenerated" to true,
+                "modelUsed" to modelUsed,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- AI Usage & Error Telemetry Logs ---
+    fun observeAiUsageLogs(uid: String): Flow<List<AiUsageLogRecord>> = flow {
+        val path = "users/$uid/ai_usage_logs"
+        emitAll(
+            db.collection("users").document(uid).collection("ai_usage_logs")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { snap -> snap.toObjects(AiUsageLogRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun logAiUsage(
+        featureType: String,
+        modelUsed: String,
+        promptTokens: Int,
+        outputTokens: Int,
+        success: Boolean,
+        errorMessage: String = "",
+        latencyMs: Long = 0L
+    ) {
+        val uid = auth.currentUser?.uid ?: return
+        val logRef = db.collection("users").document(uid).collection("ai_usage_logs").document()
+        try {
+            logRef.set(
+                hashMapOf<String, Any>(
+                    "id" to logRef.id,
+                    "userId" to uid,
+                    "dateIso" to DateTimeUtils.todayIso(),
+                    "featureType" to featureType,
+                    "modelUsed" to modelUsed,
+                    "promptTokens" to promptTokens.coerceAtLeast(0),
+                    "outputTokens" to outputTokens.coerceAtLeast(0),
+                    "success" to success,
+                    "errorMessage" to errorMessage.take(300),
+                    "latencyMs" to latencyMs.coerceAtLeast(0L),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, logRef.path)
+        }
+    }
+
+    suspend fun deleteAllUserCloudData(): Result<Int> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        return try {
+            var deletedCount = 0
+            val subCollections = listOf(
+                "mains_evaluations",
+                "mains_mock_sessions",
+                "smart_notes",
+                "pyq_model_answers",
+                "ai_usage_logs"
+            )
+            for (col in subCollections) {
+                val snap = db.collection("users").document(uid).collection(col).get().await()
+                if (!snap.isEmpty) {
+                    val chunks = snap.documents.chunked(400)
+                    for (chunk in chunks) {
+                        val batch = db.batch()
+                        chunk.forEach {
+                            batch.delete(it.reference)
+                            deletedCount++
+                        }
+                        batch.commit().await()
+                    }
+                }
+            }
+            db.collection("users").document(uid).delete().await()
+            Result.success(deletedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$uid")
+            Result.failure(e)
+        }
+    }
+}

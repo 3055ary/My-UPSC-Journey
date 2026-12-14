@@ -58,3 +58,23 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class CatalogManagerRoute(val initialTab: Int = 0)
 
+@Serializable data class MainsEvaluatorRoute(
+    val paper: String = "GS2",
+    val question: String = "",
+    val topic: String = "",
+    val maxMarks: Double = 15.0,
+    val wordLimit: Int = 250,
+    val parentEvalId: String = "",
+    val pyqId: String = ""
+)
+
+@Serializable data class MainsResultRoute(val evalId: String)
+
+@Serializable object MainsHistoryRoute
+
+@Serializable object MainsPyqRoute
+
+@Serializable object MainsMockTestRoute
+
+@Serializable object SmartNotesRoute
+

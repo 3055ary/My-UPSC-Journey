@@ -71,7 +71,7 @@ object OfflineBulkTextCleaner {
                     prev.endsWith("।") || prev.endsWith(":") || prev.endsWith(";") ||
                     structuralBoundaryRegex.containsMatchIn(prev)
 
-                if (!isBoundary && !prevEndsComplete && prev != null && prev.isNotEmpty()) {
+                if (!isBoundary && !prevEndsComplete) {
                     // Join broken sentence wrap
                     val joined = if (prev.endsWith("-")) {
                         prev.dropLast(1) + trimmed
@@ -91,6 +91,9 @@ object OfflineBulkTextCleaner {
     }
 
     fun splitInlineOptions(line: String): String {
+        if (Regex("(?i)^\\s*(?:Ans\\.?|Answer|Correct\\s*Answer|Exp\\.?|Explanation|Solution|જવાબ|સાચો\\s*જવાબ|સમજૂતી|उत्तर|व्याख्या)\\s*[:.\\-–]").containsMatchIn(line)) {
+            return line
+        }
         // Matches inline (a)...(b)... or (A)...(B)... or a)...b)... when preceded by whitespace
         val inlineParen = Regex("(?<=\\s)\\(([a-fA-Fકખગઘ])\\)\\s+")
         val result = inlineParen.replace(line) { m ->
