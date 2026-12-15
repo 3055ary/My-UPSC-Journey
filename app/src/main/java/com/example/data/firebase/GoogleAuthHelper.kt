@@ -137,8 +137,11 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NoCredentialException) {
+            Log.d(AUTH_TAG, "No automatic Google credential available.")
+            onUnauthenticated()
         } catch (e: Exception) {
-            Log.e(AUTH_TAG, "Automatic Google Sign-In failed.", e)
+            Log.w(AUTH_TAG, "Automatic Google Sign-In not completed: ${e.localizedMessage}")
             onUnauthenticated()
         }
     }

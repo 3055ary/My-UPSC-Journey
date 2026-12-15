@@ -400,6 +400,15 @@ interface PracticeSessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: PracticeSessionEntity): Long
 
+    @Delete
+    suspend fun deleteSession(session: PracticeSessionEntity)
+
+    @Query("DELETE FROM practice_sessions WHERE id IN (:ids)")
+    suspend fun deleteSessionsByIds(ids: List<Long>)
+
+    @Query("DELETE FROM practice_sessions")
+    suspend fun deleteAllSessions()
+
     @Query("SELECT * FROM user_question_responses ORDER BY answeredAt DESC")
     fun observeAllResponses(): Flow<List<UserQuestionResponseEntity>>
 
@@ -411,6 +420,9 @@ interface PracticeSessionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertResponses(responses: List<UserQuestionResponseEntity>)
+
+    @Query("DELETE FROM user_question_responses")
+    suspend fun deleteAllResponses()
 }
 
 @Dao
