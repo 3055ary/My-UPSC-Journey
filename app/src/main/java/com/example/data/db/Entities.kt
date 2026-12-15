@@ -493,7 +493,12 @@ data class LibraryFolderEntity(
     val parentFolderId: Long? = null,
     val subjectId: Long? = null,
     val isSystemDefault: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sortOrder: Int = 0,
+    val isHidden: Boolean = false,
+    val categoryGroup: String = "STUDY",
+    val topicId: Long? = null,
+    val description: String = ""
 )
 
 @Serializable
@@ -519,7 +524,14 @@ data class LibraryFileEntity(
     val subjectId: Long? = null,
     val topicId: Long? = null,
     val microthemeId: Long? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val localFilePath: String = "",
+    val thumbnailPath: String = "",
+    val fileSizeBytes: Long = 0L,
+    val pageCount: Int = 0,
+    val isFavorite: Boolean = false,
+    val contentHash: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Serializable

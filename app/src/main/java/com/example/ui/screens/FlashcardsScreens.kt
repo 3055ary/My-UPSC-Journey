@@ -151,7 +151,8 @@ fun FlashcardsScreen(
     onLinkCardToDeck: (FlashcardEntity, Long) -> Unit = { _, _ -> },
     onBulkAddCards: (Long, Long?, Long?, String) -> Unit,
     onExportDeck: (FlashcardDeckEntity) -> String,
-    onImportDeckJson: (String, Long?, Long?) -> Result<Int>
+    onImportDeckJson: (String, Long?, Long?) -> Result<Int>,
+    onEnsureCoreSubjectDecks: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val clipboard = LocalClipboardManager.current
@@ -160,6 +161,7 @@ fun FlashcardsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("DECKS") } // DECKS, DUE, IMPORTED, RECENT, DIFFICULT, FORGOTTEN, IMPORTANT, SEARCH
     var selectedSubjectFilter by remember { mutableStateOf<Long?>(null) }
+    var selectedBoxFilter by remember { mutableStateOf<Int?>(null) }
     var selectedTypeFilter by remember { mutableStateOf<String?>(null) }
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var editingDeck by remember { mutableStateOf<FlashcardDeckEntity?>(null) }
@@ -168,11 +170,14 @@ fun FlashcardsScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
+    val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
+    val microMap = remember(state.microthemes) { state.microthemes.associateBy { it.id } }
+
     val dueCards = state.cards.filter { it.nextReviewEpochDay <= epochDay }
     val overdueCards = state.cards.filter { it.nextReviewEpochDay < epochDay && it.reviewCount > 0 }
     val recentThreshold = remember { System.currentTimeMillis() - 7 * 86_400_000L }
 
-    val filteredCards = remember(state.cards, searchQuery, filterMode, epochDay, selectedSubjectFilter, selectedTypeFilter) {
+    val filteredCards = remember(state.cards, searchQuery, filterMode, epochDay, selectedSubjectFilter, selectedBoxFilter, selectedTypeFilter) {
         val base = state.cards.filter { card ->
             val matchQuery = searchQuery.isBlank() ||
                 card.frontText.contains(searchQuery, true) ||
@@ -189,8 +194,9 @@ fun FlashcardsScreen(
                 else -> true
             }
             val matchSubj = selectedSubjectFilter == null || card.subjectId == selectedSubjectFilter
+            val matchBox = selectedBoxFilter == null || card.leitnerBox == selectedBoxFilter
             val matchType = selectedTypeFilter == null || card.cardType == selectedTypeFilter
-            matchQuery && matchMode && matchSubj && matchType
+            matchQuery && matchMode && matchSubj && matchBox && matchType
         }
         if (filterMode == "RECENT") base.sortedByDescending { it.createdAt } else base
     }
@@ -270,6 +276,46 @@ fun FlashcardsScreen(
                             ringColor = ext.emerald
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    val intervals = state.preferences.parsedRevisionIntervals()
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterPill(
+                            label = "બધા બોક્સ (${state.cards.size})",
+                            selected = selectedBoxFilter == null && filterMode == "DECKS",
+                            onClick = { selectedBoxFilter = null }
+                        )
+                        (1..5).forEach { boxNum ->
+                            val countInBox = state.cards.count { it.leitnerBox == boxNum }
+                            val days = intervals.getOrElse(boxNum - 1) { boxNum }
+                            FilterPill(
+                                label = "Box $boxNum (${days}d): $countInBox",
+                                selected = selectedBoxFilter == boxNum,
+                                onClick = {
+                                    if (selectedBoxFilter == boxNum) {
+                                        selectedBoxFilter = null
+                                    } else {
+                                        selectedBoxFilter = boxNum
+                                        if (filterMode == "DECKS") filterMode = "SEARCH"
+                                    }
+                                },
+                                modifier = Modifier.testTag("leitner_box_filter_$boxNum")
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onEnsureCoreSubjectDecks,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ensure_core_subject_decks_btn")
+                    ) {
+                        Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("12 UPSC વિષય Leitner ડેક્સ તૈયાર કરો")
+                    }
                 }
             }
 
@@ -292,7 +338,7 @@ fun FlashcardsScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterPill("મારા ડેકો (${state.decks.size})", filterMode == "DECKS", { filterMode = "DECKS" })
+                    FilterPill("મારા ડેકો (${state.decks.size})", filterMode == "DECKS", { filterMode = "DECKS"; selectedBoxFilter = null })
                     FilterPill("આજના બાકી (${dueCards.size})", filterMode == "DUE", { filterMode = "DUE" })
                     FilterPill("ઇમ્પોર્ટેડ", filterMode == "IMPORTED", { filterMode = "IMPORTED" })
                     FilterPill("તાજેતરના", filterMode == "RECENT", { filterMode = "RECENT" })
@@ -450,6 +496,8 @@ fun FlashcardsScreen(
                 } else {
                     items(filteredCards, key = { it.id }) { card ->
                         val typeLabel = FlashcardCardType.fromCode(card.cardType).labelGu
+                        val subjLabel = card.subjectId?.let { subjectMap[it]?.gujaratiName }
+                        val microLabel = card.microthemeId?.let { microMap[it]?.name }
                         DarkCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -462,6 +510,15 @@ fun FlashcardsScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.cyan
                                     )
+                                    if (!subjLabel.isNullOrBlank() || !microLabel.isNullOrBlank()) {
+                                        Text(
+                                            listOfNotNull(subjLabel, microLabel).joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.gold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Spacer(Modifier.height(4.dp))
                                     Text(card.frontText, style = MaterialTheme.typography.titleSmall)
                                     Text(card.backText, style = MaterialTheme.typography.bodySmall, color = ext.textMuted, maxLines = 3)
@@ -517,6 +574,10 @@ fun FlashcardsScreen(
         var cardColor by remember(initial) { mutableStateOf(initial.cardColorHex) }
         var fontSize by remember(initial) { mutableFloatStateOf(initial.fontSizeSp.toFloat()) }
         var selectedSubjectId by remember(initial) { mutableStateOf(initial.subjectId) }
+        var selectedMicrothemeId by remember(initial) { mutableStateOf(initial.microthemeId) }
+        val subjectMicros = remember(state.microthemes, selectedSubjectId) {
+            if (selectedSubjectId == null) emptyList() else state.microthemes.filter { it.subjectId == selectedSubjectId }
+        }
 
         AlertDialog(
             onDismissRequest = {
@@ -531,9 +592,18 @@ fun FlashcardsScreen(
                     OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("વિગત / ટોપિક") })
                     Text("વિષય લિંક:", style = MaterialTheme.typography.labelMedium)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterPill("કોઈ નહીં", selectedSubjectId == null, { selectedSubjectId = null })
+                        FilterPill("કોઈ નહીં", selectedSubjectId == null, { selectedSubjectId = null; selectedMicrothemeId = null })
                         state.subjects.forEach { s ->
-                            FilterPill(s.name, selectedSubjectId == s.id, { selectedSubjectId = s.id })
+                            FilterPill(s.name, selectedSubjectId == s.id, { selectedSubjectId = s.id; selectedMicrothemeId = null })
+                        }
+                    }
+                    if (subjectMicros.isNotEmpty()) {
+                        Text("માઇક્રોથીમ લિંક (વૈકલ્પિક):", style = MaterialTheme.typography.labelMedium)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterPill("બધી", selectedMicrothemeId == null, { selectedMicrothemeId = null })
+                            subjectMicros.take(25).forEach { m ->
+                                FilterPill(m.name.take(24), selectedMicrothemeId == m.id, { selectedMicrothemeId = m.id })
+                            }
                         }
                     }
                     Text("બોક્સ થીમ રંગ:", style = MaterialTheme.typography.labelMedium)
@@ -563,6 +633,7 @@ fun FlashcardsScreen(
                             title = title.trim(),
                             description = desc.trim(),
                             subjectId = selectedSubjectId,
+                            microthemeId = selectedMicrothemeId,
                             boxColorHex = boxColor,
                             cardColorHex = cardColor,
                             fontSizeSp = fontSize.toInt()
@@ -590,6 +661,10 @@ fun FlashcardsScreen(
         var backImg by remember { mutableStateOf("") }
         var bulkText by remember { mutableStateOf("") }
         var pickingFront by remember { mutableStateOf(true) }
+        var cardMicroId by remember(deck) { mutableStateOf(deck.microthemeId) }
+        val deckMicros = remember(state.microthemes, deck.subjectId) {
+            if (deck.subjectId == null) emptyList() else state.microthemes.filter { it.subjectId == deck.subjectId }
+        }
 
         val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
             if (uri != null) {
@@ -606,6 +681,15 @@ fun FlashcardsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterPill("ઝડપી ઉમેરો", mode == "SINGLE", { mode = "SINGLE" })
                         FilterPill("ટેક્સ્ટ પાર્સર", mode == "PARSER", { mode = "PARSER" })
+                    }
+                    if (deckMicros.isNotEmpty()) {
+                        Text("માઇક્રોથીમ:", style = MaterialTheme.typography.labelMedium)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterPill("સામાન્ય", cardMicroId == null, { cardMicroId = null })
+                            deckMicros.take(25).forEach { m ->
+                                FilterPill(m.name.take(22), cardMicroId == m.id, { cardMicroId = m.id })
+                            }
+                        }
                     }
                     if (mode == "SINGLE") {
                         OutlinedTextField(value = front, onValueChange = { front = it }, label = { Text("આગળ / પ્રશ્ન / શબ્દ") })
@@ -652,7 +736,7 @@ fun FlashcardsScreen(
                             FlashcardEntity(
                                 deckId = deck.id,
                                 subjectId = deck.subjectId,
-                                microthemeId = deck.microthemeId,
+                                microthemeId = cardMicroId,
                                 frontText = front.trim(),
                                 backText = back.trim(),
                                 notes = notes.trim(),
@@ -661,7 +745,7 @@ fun FlashcardsScreen(
                             )
                         )
                     } else {
-                        onBulkAddCards(deck.id, deck.subjectId, deck.microthemeId, bulkText)
+                        onBulkAddCards(deck.id, deck.subjectId, cardMicroId, bulkText)
                     }
                     addingCardsForDeck = null
                 }) { Text("સાચવો") }
@@ -725,15 +809,17 @@ fun FlashcardStudyScreen(
 
     var shuffled by remember { mutableStateOf(false) }
     var onlyDue by remember { mutableStateOf(false) }
+    var boxFilter by remember { mutableStateOf<Int?>(null) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var isFlipped by remember { mutableStateOf(false) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
 
     val epochDay = remember { DateTimeUtils.currentEpochDay() }
-    val studyCards = remember(allDeckCards, shuffled, onlyDue, epochDay) {
-        val base = if (onlyDue) allDeckCards.filter { it.nextReviewEpochDay <= epochDay } else allDeckCards
-        if (shuffled) base.shuffled() else base
+    val studyCards = remember(allDeckCards, shuffled, onlyDue, boxFilter, epochDay) {
+        val dueFiltered = if (onlyDue) allDeckCards.filter { it.nextReviewEpochDay <= epochDay } else allDeckCards
+        val boxFiltered = if (boxFilter != null) dueFiltered.filter { it.leitnerBox == boxFilter } else dueFiltered
+        if (shuffled) boxFiltered.shuffled() else boxFiltered
     }
 
     val tts = remember {
@@ -792,18 +878,29 @@ fun FlashcardStudyScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterPill("બધા (${allDeckCards.size})", !onlyDue, { onlyDue = false; currentIndex = 0; isFlipped = false })
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterPill("બધા (${allDeckCards.size})", !onlyDue && boxFilter == null, { onlyDue = false; boxFilter = null; currentIndex = 0; isFlipped = false })
                 FilterPill("માત્ર બાકી (Due)", onlyDue, { onlyDue = true; currentIndex = 0; isFlipped = false })
+                (1..5).forEach { b ->
+                    val bCount = allDeckCards.count { it.leitnerBox == b }
+                    FilterPill("Box $b ($bCount)", boxFilter == b, {
+                        boxFilter = if (boxFilter == b) null else b
+                        currentIndex = 0
+                        isFlipped = false
+                    })
+                }
             }
 
             if (currentCard == null) {
                 EmptyStateCard(
                     icon = Icons.Default.Check,
                     title = "આજે બધા કાર્ડ્સ પૂર્ણ થયા!",
-                    subtitle = "આ ડેકમાં હાલ કોઈ બાકી કાર્ડ નથી.",
+                    subtitle = "આ ડેક/બોક્સમાં હાલ કોઈ બાકી કાર્ડ નથી.",
                     actionLabel = "બધા કાર્ડ્સ જુઓ",
-                    onAction = { onlyDue = false }
+                    onAction = { onlyDue = false; boxFilter = null }
                 )
             } else {
                 val cardAccent = DateTimeUtils.parseColorHex(deck?.cardColorHex ?: "#7438D1")

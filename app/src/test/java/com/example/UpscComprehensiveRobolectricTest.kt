@@ -1,11 +1,20 @@
 package com.example
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -21,6 +30,7 @@ import com.example.data.db.DatabaseMigrations
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.db.ImportJobEntity
+import com.example.data.db.LibraryFileEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MainsAnswerEntity
 import com.example.data.db.OmrSheetEntity
@@ -35,6 +45,7 @@ import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
 import com.example.data.repository.AppRepository
+import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.screens.FlashcardCardType
 import kotlinx.coroutines.flow.first
@@ -42,6 +53,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +77,7 @@ class UpscComprehensiveRobolectricTest {
     private lateinit var context: Context
     private lateinit var db: UpscDatabase
     private lateinit var repository: AppRepository
+    private lateinit var testPrefsFile: File
 
     @Before
     fun setup() {
@@ -72,13 +85,15 @@ class UpscComprehensiveRobolectricTest {
         db = Room.inMemoryDatabaseBuilder(context, UpscDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        val prefs = UserPreferencesRepository(context)
+        testPrefsFile = File(context.cacheDir, "test_prefs_${java.util.UUID.randomUUID()}.preferences_pb")
+        val prefs = UserPreferencesRepository.createForTesting(testPrefsFile)
         repository = AppRepository(context, db, prefs)
     }
 
     @After
     fun tearDown() {
         db.close()
+        testPrefsFile.delete()
     }
 
     @Test
@@ -139,17 +154,52 @@ class UpscComprehensiveRobolectricTest {
     fun verifiedPyqSeedsAndPracticeSessionSavesResults() = runBlocking {
         repository.ensureInitialSeedData()
 
-        val questions = repository.pyqQuestionsFlow.first()
-        assertTrue("Expected at least 1100 seeded PYQs, got ${questions.size}", questions.size >= 1100)
-        val years = questions.map { it.examYear }.toSet()
-        assertTrue("Expected all years 2013..2024, got $years", years.containsAll((2013..2024).toList()))
-        val subjectIds = questions.map { it.subjectId }.toSet()
-        assertTrue("Expected at least 8 subjects covered, got $subjectIds", subjectIds.size >= 8)
+        // Pre-bundled PYQs were removed; fresh DB starts with 0 PYQs
+        assertEquals(0, repository.pyqQuestionsFlow.first().size)
 
-        // Verify re-running upgrade seed does not duplicate existing PYQs
-        repository.preferencesRepository.updatePyqSeedVersion(1)
+        val subjects = repository.subjectsFlow.first()
+        val micros = repository.microthemesFlow.first()
+        val s1 = subjects.first()
+        val m1 = micros.first { it.subjectId == s1.id }
+
+        // Add user PYQs after seed version 4 and verify re-running ensureInitialSeedData preserves them
+        repository.importValidatedPyqs(
+            questionsWithMicrothemes = listOf(
+                PyqQuestionEntity(
+                    questionText = "Test PYQ 1",
+                    optionA = "Opt A",
+                    optionB = "Opt B",
+                    optionC = "Opt C",
+                    optionD = "Opt D",
+                    correctOption = "A",
+                    examYear = 2023,
+                    subjectId = s1.id,
+                    contentHash = repository.computeQuestionHash("Test PYQ 1", "Opt A", "Opt B")
+                ) to listOf(m1.id),
+                PyqQuestionEntity(
+                    questionText = "Test PYQ 2",
+                    optionA = "Opt 1",
+                    optionB = "Opt 2",
+                    optionC = "Opt 3",
+                    optionD = "Opt 4",
+                    correctOption = "B",
+                    examYear = 2024,
+                    subjectId = s1.id,
+                    contentHash = repository.computeQuestionHash("Test PYQ 2", "Opt 1", "Opt 2")
+                ) to listOf(m1.id)
+            ),
+            sourcePdfName = "test.pdf",
+            totalDetected = 2,
+            requiringReview = 0,
+            failedPagesCsv = ""
+        )
+
+        val questions = repository.pyqQuestionsFlow.first()
+        assertEquals(2, questions.size)
+
+        // Verify re-running ensureInitialSeedData at v4 preserves user-added PYQs
         repository.ensureInitialSeedData()
-        assertEquals(questions.size, repository.pyqQuestionsFlow.first().size)
+        assertEquals(2, repository.pyqQuestionsFlow.first().size)
 
         val q1 = questions[0]
         val q2 = questions[1]
@@ -160,7 +210,7 @@ class UpscComprehensiveRobolectricTest {
             mode = "PYQ_PRACTICE",
             subjectFilterId = q1.subjectId,
             microthemeFilterId = null,
-            yearFilter = 2013,
+            yearFilter = 2023,
             questions = listOf(q1, q2),
             selectedOptions = mapOf(q1.id to q1.correctOption, q2.id to wrongOption),
             markedForReview = setOf(q2.id),
@@ -179,18 +229,89 @@ class UpscComprehensiveRobolectricTest {
         assertEquals(2, responses.size)
         assertTrue(responses.first { it.questionId == q1.id }.isCorrect)
         assertFalse(responses.first { it.questionId == q2.id }.isCorrect)
+
+        // Verify deleteAllPyqs deletes all PYQs cleanly when explicitly requested in-app
+        repository.deleteAllPyqs()
+        assertEquals(0, repository.pyqQuestionsFlow.first().size)
+
+        // Verify newly added PYQs are NEVER auto-deleted across seed version / app upgrade checks
+        repository.addManualPyq(
+            PyqQuestionEntity(
+                questionText = "User Added PYQ",
+                optionA = "A",
+                optionB = "B",
+                optionC = "C",
+                optionD = "D",
+                correctOption = "A",
+                examYear = 2024,
+                subjectId = s1.id,
+                contentHash = repository.computeQuestionHash("User Added PYQ", "A", "B")
+            ),
+            emptyList()
+        )
+        assertEquals(1, repository.pyqQuestionsFlow.first().size)
+        repository.preferencesRepository.updatePyqSeedVersion(3)
+        repository.ensureInitialSeedData()
+        assertEquals(1, repository.pyqQuestionsFlow.first().size)
+
+        // Verify user renames and deletions on built-in subjects/microthemes survive re-running seed/upgrade
+        val renamedSubj = s1.copy(name = "Custom Renamed Polity", gujaratiName = "Custom Renamed Polity")
+        repository.addOrUpdateSubject(renamedSubj)
+        val deletedMicro = micros.last()
+        repository.deleteMicrotheme(deletedMicro)
+        repository.ensureInitialSeedData()
+
+        val subjectsAfter = repository.subjectsFlow.first()
+        val microsAfter = repository.microthemesFlow.first()
+        assertEquals("Custom Renamed Polity", subjectsAfter.first { it.id == s1.id }.name)
+        assertFalse(microsAfter.any { it.id == deletedMicro.id })
     }
 
     @Test
     fun pyqLinkingPreventsDuplicatesAndUpdatesMicrothemeStats() = runBlocking {
         repository.ensureInitialSeedData()
-        val questions = repository.pyqQuestionsFlow.first()
+        val subjects = repository.subjectsFlow.first()
         val microthemes = repository.microthemesFlow.first()
+        val s1 = subjects.first()
+        repository.importValidatedPyqs(
+            questionsWithMicrothemes = listOf(
+                PyqQuestionEntity(
+                    questionText = "Link Test Q1",
+                    optionA = "A",
+                    optionB = "B",
+                    optionC = "C",
+                    optionD = "D",
+                    correctOption = "A",
+                    examYear = 2022,
+                    subjectId = s1.id,
+                    contentHash = repository.computeQuestionHash("Link Test Q1", "A", "B")
+                ) to emptyList(),
+                PyqQuestionEntity(
+                    questionText = "Link Test Q2",
+                    optionA = "A",
+                    optionB = "B",
+                    optionC = "C",
+                    optionD = "D",
+                    correctOption = "C",
+                    examYear = 2021,
+                    subjectId = s1.id,
+                    contentHash = repository.computeQuestionHash("Link Test Q2", "A", "B")
+                ) to emptyList()
+            ),
+            sourcePdfName = "link_test.pdf",
+            totalDetected = 2,
+            requiringReview = 0,
+            failedPagesCsv = ""
+        )
+        val questions = repository.pyqQuestionsFlow.first()
         val existingLinks = repository.questionMicrothemeLinksFlow.first()
         val q1 = questions[0]
         val q2 = questions[1]
         val micro = microthemes.first { m -> existingLinks.none { it.questionId == q1.id && it.microthemeId == m.id } }
-        val beforeStats = repository.microthemeStatsFlow.first().first { it.microthemeId == micro.id }
+        val beforeStats = repository.microthemeStatsFlow.first().find { it.microthemeId == micro.id }
+        val beforeLinked = beforeStats?.linkedCount ?: 0
+        val beforeAttempted = beforeStats?.attemptedCount ?: 0
+        val beforeCorrect = beforeStats?.correctCount ?: 0
 
         assertTrue(repository.createPyqLink(q1.id, q2.id, "Concept Repeat", "Both test constitutional theme"))
         assertFalse(repository.createPyqLink(q2.id, q1.id, "Concept Repeat", "Duplicate reverse must fail"))
@@ -211,9 +332,9 @@ class UpscComprehensiveRobolectricTest {
         )
 
         val stats = repository.microthemeStatsFlow.first().first { it.microthemeId == micro.id }
-        assertEquals(beforeStats.linkedCount + 1, stats.linkedCount)
-        assertEquals(beforeStats.attemptedCount + 1, stats.attemptedCount)
-        assertEquals(beforeStats.correctCount + 1, stats.correctCount)
+        assertEquals(beforeLinked + 1, stats.linkedCount)
+        assertEquals(beforeAttempted + 1, stats.attemptedCount)
+        assertEquals(beforeCorrect + 1, stats.correctCount)
     }
 
     @Test
@@ -425,36 +546,59 @@ class UpscComprehensiveRobolectricTest {
 
     @Test
     fun pyqPracticeSupportsYearSubjectAndMixModes() {
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
-        // Launch Year-wise mode directly from PYQ Hub chip
-        composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("hub_practice_year_chip"))
-        composeRule.onNodeWithTag("hub_practice_year_chip").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
-        // Verify all 3 mode tabs are visible and switchable in Setup
-        composeRule.onNodeWithTag("practice_mode_year").assertIsDisplayed()
-        composeRule.onNodeWithTag("practice_mode_subject").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("practice_mode_mix").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
-        // Scroll setup list to reveal the start button and ensure seeded PYQs are loaded
-        composeRule.onNodeWithTag("practice_setup_list")
-            .performScrollToNode(hasTestTag("start_pyq_practice_btn"))
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching {
-                composeRule.onNodeWithTag("start_pyq_practice_btn").assertIsEnabled()
-                true
-            }.getOrDefault(false)
+        val appRepo = (composeRule.activity.application as UpscApplication).repository
+        runBlocking {
+            appRepo.ensureInitialSeedData()
+            val sId = appRepo.subjectsFlow.first().first().id
+            appRepo.addManualPyq(
+                PyqQuestionEntity(
+                    questionText = "Sample Practice PYQ",
+                    optionA = "Option A",
+                    optionB = "Option B",
+                    optionC = "Option C",
+                    optionD = "Option D",
+                    correctOption = "A",
+                    examYear = 2024,
+                    subjectId = sId,
+                    contentHash = appRepo.computeQuestionHash("Sample Practice PYQ", "Option A", "Option B")
+                ),
+                emptyList()
+            )
         }
-        composeRule.onNodeWithTag("start_pyq_practice_btn").performClick()
-        composeRule.waitForIdle()
+        try {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
 
-        // Verify practice question options render
-        composeRule.onNodeWithTag("practice_option_A").assertIsDisplayed()
+            // Launch Year-wise mode directly from PYQ Hub chip
+            composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("hub_practice_year_chip"))
+            composeRule.onNodeWithTag("hub_practice_year_chip").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+
+            // Verify all 3 mode tabs are visible and switchable in Setup
+            composeRule.onNodeWithTag("practice_mode_year").assertIsDisplayed()
+            composeRule.onNodeWithTag("practice_mode_subject").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("practice_mode_mix").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+
+            // Scroll setup list to reveal the start button and ensure PYQ is loaded
+            composeRule.onNodeWithTag("practice_setup_list")
+                .performScrollToNode(hasTestTag("start_pyq_practice_btn"))
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("start_pyq_practice_btn").assertIsEnabled()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag("start_pyq_practice_btn").performClick()
+            composeRule.waitForIdle()
+
+            // Verify practice question options render
+            composeRule.onNodeWithTag("practice_option_A").assertIsDisplayed()
+        } finally {
+            runBlocking { appRepo.deleteAllPyqs() }
+        }
     }
 
     @Test
@@ -640,6 +784,7 @@ class UpscComprehensiveRobolectricTest {
         val m1 = micros[0]
         val m2 = micros[1]
         val hash = repository.computeQuestionHash("Original Question Stem", "Opt A", "Opt B")
+        val otherHash = repository.computeQuestionHash("Other Question Stem", "Opt A", "Opt B")
         repository.importValidatedPyqs(
             questionsWithMicrothemes = listOf(
                 PyqQuestionEntity(
@@ -655,10 +800,21 @@ class UpscComprehensiveRobolectricTest {
                     examYear = 2023,
                     subjectId = m1.subjectId,
                     contentHash = hash
-                ) to listOf(m1.id)
+                ) to listOf(m1.id),
+                PyqQuestionEntity(
+                    questionText = "Other Question Stem",
+                    optionA = "Opt A",
+                    optionB = "Opt B",
+                    optionC = "Opt C",
+                    optionD = "Opt D",
+                    correctOption = "B",
+                    examYear = 2022,
+                    subjectId = m2.subjectId,
+                    contentHash = otherHash
+                ) to listOf(m2.id)
             ),
             sourcePdfName = "unit_test.pdf",
-            totalDetected = 1,
+            totalDetected = 2,
             requiringReview = 0,
             failedPagesCsv = ""
         )
@@ -744,6 +900,21 @@ class UpscComprehensiveRobolectricTest {
     fun pyqResultExporterCreatesValidPdfAndPngFiles() = runBlocking {
         repository.ensureInitialSeedData()
         val subjects = repository.subjectsFlow.first()
+        val sId = subjects.first().id
+        val seedQuestions = (1..4).map { idx ->
+            PyqQuestionEntity(
+                questionText = "Export Test Q$idx",
+                optionA = "A",
+                optionB = "B",
+                optionC = "C",
+                optionD = "D",
+                correctOption = "A",
+                examYear = 2024,
+                subjectId = sId,
+                contentHash = repository.computeQuestionHash("Export Test Q$idx", "A", "B")
+            ) to emptyList<Long>()
+        }
+        repository.importValidatedPyqs(seedQuestions, "export_test.pdf", 4, 0, "")
         val questions = repository.pyqQuestionsFlow.first().take(4)
         val selections = mapOf(
             questions[0].id to questions[0].correctOption,
@@ -828,5 +999,269 @@ class UpscComprehensiveRobolectricTest {
         }
         helper.close()
     }
+
+    @Test
+    fun advancedPyqPracticeConfigTimersPauseAndNegativeMarkingWork() {
+        val appRepo = (composeRule.activity.application as UpscApplication).repository
+        runBlocking {
+            appRepo.ensureInitialSeedData()
+            val sId = appRepo.subjectsFlow.first().first().id
+            val qId = appRepo.addManualPyq(
+                PyqQuestionEntity(
+                    questionText = "Advanced Config PYQ",
+                    optionA = "Opt A",
+                    optionB = "Opt B",
+                    optionC = "Opt C",
+                    optionD = "Opt D",
+                    correctOption = "A",
+                    examYear = 2024,
+                    subjectId = sId,
+                    contentHash = appRepo.computeQuestionHash("Advanced Config PYQ", "Opt A", "Opt B")
+                ),
+                emptyList()
+            )
+            val savedQ = appRepo.pyqQuestionsFlow.first().first { it.id == qId }
+            val noNegSessionId = appRepo.savePracticeSession(
+                title = "No Negative Check",
+                mode = "PYQ_PRACTICE",
+                subjectFilterId = sId,
+                microthemeFilterId = null,
+                yearFilter = 2024,
+                questions = listOf(savedQ),
+                selectedOptions = mapOf(savedQ.id to "B"),
+                markedForReview = emptySet(),
+                durationSeconds = 10L,
+                startedAt = 1000L,
+                negativeMarkingEnabled = false
+            )
+            val session = appRepo.practiceSessionsFlow.first().first { it.id == noNegSessionId }
+            assertEquals(0.0, session.marksObtained, 0.001)
+        }
+        try {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("hub_practice_mix_chip"))
+            composeRule.onNodeWithTag("hub_practice_mix_chip").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("practice_setup_list").performScrollToNode(hasTestTag("practice_preset_SPEED"))
+            composeRule.onNodeWithTag("practice_preset_SPEED").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("practice_setup_list").performScrollToNode(hasTestTag("start_pyq_practice_btn"))
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("start_pyq_practice_btn").assertIsEnabled()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag("start_pyq_practice_btn").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("practice_total_timer_text").assertIsDisplayed()
+            composeRule.onNodeWithTag("practice_per_q_timer_text").assertIsDisplayed()
+            composeRule.onNodeWithTag("practice_pause_resume_btn").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("practice_resume_btn").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("practice_option_A").assertIsDisplayed()
+        } finally {
+            runBlocking { appRepo.deleteAllPyqs() }
+        }
+    }
+
+    @Test
+    fun roomMigration8To9PreservesFoldersAndFilesAndAddsPdfThumbnailColumns() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(8) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE library_folders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, parentFolderId INTEGER, subjectId INTEGER, isSystemDefault INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
+                        db.execSQL("CREATE TABLE library_files (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, folderId INTEGER NOT NULL, title TEXT NOT NULL, fileType TEXT NOT NULL, uriString TEXT NOT NULL, noteContent TEXT NOT NULL, subjectId INTEGER, microthemeId INTEGER, createdAt INTEGER NOT NULL)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                })
+                .build()
+        )
+        val v8Db = helper.writableDatabase
+        v8Db.execSQL("INSERT INTO library_folders (id, name, parentFolderId, subjectId, isSystemDefault, createdAt) VALUES (5, 'My NCERT Notes', NULL, 1, 0, 1000)")
+        v8Db.execSQL("INSERT INTO library_files (id, folderId, title, fileType, uriString, noteContent, subjectId, microthemeId, createdAt) VALUES (12, 5, 'Laxmikanth_7th_Ed.pdf', 'PDF', 'content://test/laxmi.pdf', '', 1, NULL, 2000)")
+
+        DatabaseMigrations.MIGRATION_8_9.migrate(v8Db)
+
+        v8Db.query("SELECT name, sortOrder, isHidden, categoryGroup FROM library_folders WHERE id = 5").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("My NCERT Notes", c.getString(0))
+            assertEquals(5, c.getInt(1))
+            assertEquals(0, c.getInt(2))
+            assertEquals("STUDY", c.getString(3))
+        }
+        v8Db.query("SELECT title, localFilePath, thumbnailPath, fileSizeBytes, pageCount, isFavorite FROM library_files WHERE id = 12").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Laxmikanth_7th_Ed.pdf", c.getString(0))
+            assertEquals("", c.getString(1))
+            assertEquals("", c.getString(2))
+            assertEquals(0L, c.getLong(3))
+            assertEquals(0, c.getInt(4))
+            assertEquals(0, c.getInt(5))
+        }
+        helper.close()
+    }
+
+    @Test
+    fun pdfCoverThumbnailAndOriginalFileNameSystemWorks() = runBlocking {
+        repository.ensureInitialSeedData()
+        val folderId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Polity Books"))
+        val originalName = "ભારતીય બંધારણ_Polity (2024) #1.pdf"
+        val samplePdf = File(context.cacheDir, originalName)
+
+        // Generate real 2-page PDF with portrait 400x600 dimensions (2:3 aspect ratio) via PdfBox
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            listOf(1, 2).forEach { _ ->
+                val page = PDPage(PDRectangle(400f, 600f))
+                doc.addPage(page)
+                PDPageContentStream(doc, page).use { cs ->
+                    cs.setNonStrokingColor(0.2f, 0.35f, 0.85f)
+                    cs.addRect(40f, 400f, 320f, 120f)
+                    cs.fill()
+                }
+            }
+            doc.save(samplePdf)
+        }
+
+        try {
+            val res = repository.importPdfIntoFolder(
+                folderId = folderId,
+                uri = Uri.fromFile(samplePdf),
+                duplicatePolicy = DuplicatePdfPolicy.KEEP_BOTH
+            )
+            val saved = res.savedFile
+            assertNotNull("PDF import must persist LibraryFileEntity", saved)
+            saved!!
+            assertEquals("Exact original filename must stay untouched", originalName, saved.title)
+            assertEquals(2, saved.pageCount)
+            assertTrue(saved.fileSizeBytes > 0L)
+            assertTrue("Local offline PDF copy must exist", File(saved.localFilePath).exists())
+            assertTrue("Page-1 thumbnail file must be generated", File(saved.thumbnailPath).exists() && File(saved.thumbnailPath).length() > 0L)
+
+            val thumbBitmap = BitmapFactory.decodeFile(saved.thumbnailPath)
+            assertNotNull(thumbBitmap)
+            val ratio = thumbBitmap!!.height.toFloat() / thumbBitmap.width.toFloat()
+            assertEquals(1.5f, ratio, 0.1f)
+            thumbBitmap.recycle()
+
+            // Duplicate SKIP check
+            val skipRes = repository.importPdfIntoFolder(folderId, Uri.fromFile(samplePdf), duplicatePolicy = DuplicatePdfPolicy.SKIP)
+            assertTrue(skipRes.wasDuplicate)
+            assertNull(skipRes.savedFile)
+
+            // Favorite, Rename, Move & Delete artifact cleanup
+            repository.toggleLibraryFileFavorite(saved)
+            repository.renameLibraryFile(saved, "Polity_Renamed_2025.pdf")
+            val updated = repository.libraryFilesFlow.first().first { it.id == saved.id }
+            assertTrue(updated.isFavorite)
+            assertEquals("Polity_Renamed_2025.pdf", updated.title)
+
+            val otherFolder = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Archive"))
+            repository.moveLibraryFile(updated, otherFolder)
+            assertEquals(otherFolder, repository.libraryFilesFlow.first().first { it.id == saved.id }.folderId)
+
+            val localCopyPath = updated.localFilePath
+            val thumbCopyPath = updated.thumbnailPath
+            repository.deleteLibraryFile(updated)
+            assertFalse(File(localCopyPath).exists())
+            assertFalse(File(thumbCopyPath).exists())
+        } finally {
+            samplePdf.delete()
+        }
+    }
+
+    @Test
+    fun libraryFolderAdminMergeCycleGuardAndSubjectSyncWork() = runBlocking {
+        repository.ensureInitialSeedData()
+        val createdCount = repository.syncAllSubjectLibraryFolders()
+        assertEquals(12, createdCount)
+        assertEquals(0, repository.syncAllSubjectLibraryFolders())
+
+        val parentId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Parent Folder"))
+        val childId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Child Subfolder", parentFolderId = parentId))
+        val targetId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Merged Target"))
+
+        // Prevent moving folder into its own descendant
+        assertFalse(repository.moveLibraryFolder(parentId, childId))
+
+        // Add file inside source folder, then merge parentId -> targetId
+        repository.upsertLibraryFile(LibraryFileEntity(folderId = parentId, title = "Note1", fileType = "NOTE", noteContent = "Body"))
+        assertTrue(repository.mergeLibraryFolders(parentId, targetId))
+
+        val foldersAfter = repository.libraryFoldersFlow.first()
+        assertFalse(foldersAfter.any { it.id == parentId })
+        assertEquals(targetId, foldersAfter.first { it.id == childId }.parentFolderId)
+        val filesAfter = repository.libraryFilesFlow.first()
+        assertEquals(targetId, filesAfter.first { it.title == "Note1" }.folderId)
+
+        val targetFolder = foldersAfter.first { it.id == targetId }
+        repository.toggleLibraryFolderHidden(targetFolder)
+        assertTrue(repository.libraryFoldersFlow.first().first { it.id == targetId }.isHidden)
+    }
+
+    @Test
+    fun leitnerCoreSubjectsAndMicrothemeFlashcardsWork() = runBlocking {
+        repository.ensureInitialSeedData()
+        val created = repository.ensureCoreSubjectLeitnerDecks()
+        assertEquals(12, created)
+        assertEquals(0, repository.ensureCoreSubjectLeitnerDecks())
+
+        val subject = repository.subjectsFlow.first().first()
+        val micro = repository.microthemesFlow.first().first { it.subjectId == subject.id }
+
+        val cardId = repository.createFlashcardForMicrotheme(
+            subjectId = subject.id,
+            microthemeId = micro.id,
+            frontText = "Kesavananda Bharati Case (1973)",
+            backText = "Established Basic Structure Doctrine of Indian Constitution",
+            notes = "13-judge bench"
+        )
+        assertTrue(cardId > 0L)
+        val card = repository.cardsFlow.first().first { it.id == cardId }
+        assertEquals(1, card.leitnerBox)
+        assertEquals(subject.id, card.subjectId)
+        assertEquals(micro.id, card.microthemeId)
+
+        val (promoted, _) = repository.reviewFlashcard(card, "KNOWN")
+        assertEquals(2, promoted.leitnerBox)
+    }
+
+    @Test
+    fun libraryScreenAndFlashcardsLeitnerUiRenderCleanly() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Categorized MoreHub keeps all existing testTags visible and navigable
+        composeRule.onNodeWithTag("more_item_mains_ai_evaluator").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_hub_list").performScrollToNode(hasTestTag("more_item_library"))
+        composeRule.onNodeWithTag("more_item_library").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("library_main_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_sync_subject_folders_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_create_folder_btn").assertIsDisplayed()
+
+        // Go back to MoreHub and open Flashcards
+        composeRule.onNodeWithContentDescription("પાછા જાઓ").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_hub_list").performScrollToNode(hasTestTag("more_item_flashcards"))
+        composeRule.onNodeWithTag("more_item_flashcards").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ensure_core_subject_decks_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("leitner_box_filter_1").assertIsDisplayed()
+    }
 }
+
+
 

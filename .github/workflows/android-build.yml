@@ -24,18 +24,53 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Restore Google Services JSON
+      - name: Verify Google Services JSON
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "ERROR: GOOGLE_SERVICES_JSON_BASE64 secret is missing"
+          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            mkdir -p app
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          fi
+
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing or empty"
             exit 1
           fi
-          mkdir -p app
-          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+
           python3 -m json.tool app/google-services.json > /dev/null
-          echo "Google Services JSON restored successfully"
+
+          python3 - <<'PY'
+          import json
+
+          with open("app/google-services.json", encoding="utf-8") as f:
+              data = json.load(f)
+
+          project = data.get("project_info", {}).get("project_id", "")
+          clients = data.get("client", [])
+
+          package = ""
+          web_client_found = False
+
+          for client in clients:
+              package = client.get("client_info", {}).get(
+                  "android_client_info", {}
+              ).get("package_name", package)
+
+              for oauth in client.get("oauth_client", []):
+                  if oauth.get("client_type") == 3:
+                      web_client_found = True
+
+          print("Firebase project:", project)
+          print("Android package:", package)
+          print("Web OAuth client configured:", web_client_found)
+
+          if package != "com.aistudio.myupscjourney.vxqrmt":
+              raise SystemExit("ERROR: Android package name mismatch")
+
+          if not web_client_found:
+              raise SystemExit("ERROR: Firebase Web Client ID missing")
+          PY
 
       - name: Generate Debug Keystore
         run: |

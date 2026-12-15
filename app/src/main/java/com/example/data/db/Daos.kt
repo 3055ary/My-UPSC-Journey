@@ -115,10 +115,10 @@ interface SyllabusDao {
     @Delete
     suspend fun deleteMicrotheme(microtheme: MicrothemeEntity)
 
-    @Query("UPDATE subjects SET name = :name, gujaratiName = :gujaratiName, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0")
+    @Query("UPDATE subjects SET name = :name, gujaratiName = :gujaratiName, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0 AND englishAlias = ''")
     suspend fun syncBuiltInSubjectLocalization(id: Long, name: String, gujaratiName: String, englishAlias: String)
 
-    @Query("UPDATE microthemes SET name = :name, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0")
+    @Query("UPDATE microthemes SET name = :name, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0 AND englishAlias = ''")
     suspend fun syncBuiltInMicrothemeLocalization(id: Long, name: String, englishAlias: String)
 
     @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId")
@@ -168,6 +168,9 @@ interface PyqDao {
 
     @Query("DELETE FROM pyq_questions WHERE id IN (:ids)")
     suspend fun deleteQuestionsByIds(ids: List<Long>)
+
+    @Query("DELETE FROM pyq_questions")
+    suspend fun deleteAllQuestions()
 
     @Query(
         """
@@ -285,6 +288,9 @@ interface PyqDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertImportReport(report: PyqImportReportEntity): Long
+
+    @Query("DELETE FROM pyq_import_reports")
+    suspend fun deleteAllImportReports()
 
     @Query(
         """
@@ -454,11 +460,14 @@ interface MainsAndCurrentAffairsDao {
 
 @Dao
 interface LibraryDao {
-    @Query("SELECT * FROM library_folders ORDER BY isSystemDefault DESC, name ASC")
+    @Query("SELECT * FROM library_folders ORDER BY isHidden ASC, sortOrder ASC, isSystemDefault DESC, id ASC")
     fun observeFolders(): Flow<List<LibraryFolderEntity>>
 
-    @Query("SELECT * FROM library_folders")
+    @Query("SELECT * FROM library_folders ORDER BY isHidden ASC, sortOrder ASC, isSystemDefault DESC, id ASC")
     suspend fun getAllFoldersSync(): List<LibraryFolderEntity>
+
+    @Query("SELECT * FROM library_folders WHERE id = :id LIMIT 1")
+    suspend fun getFolderByIdSync(id: Long): LibraryFolderEntity?
 
     @Query("SELECT COUNT(*) FROM library_folders")
     suspend fun getFolderCount(): Int
@@ -472,11 +481,29 @@ interface LibraryDao {
     @Delete
     suspend fun deleteFolder(folder: LibraryFolderEntity)
 
-    @Query("SELECT * FROM library_files ORDER BY createdAt DESC")
+    @Query("SELECT * FROM library_files ORDER BY isFavorite DESC, createdAt DESC")
     fun observeAllFiles(): Flow<List<LibraryFileEntity>>
 
     @Query("SELECT * FROM library_files")
     suspend fun getAllFilesSync(): List<LibraryFileEntity>
+
+    @Query("SELECT * FROM library_files WHERE id = :id LIMIT 1")
+    suspend fun getFileByIdSync(id: Long): LibraryFileEntity?
+
+    @Query("SELECT * FROM library_files WHERE folderId = :folderId")
+    suspend fun getFilesInFolderSync(folderId: Long): List<LibraryFileEntity>
+
+    @Query("UPDATE library_files SET folderId = :targetFolderId, updatedAt = :updatedAt WHERE folderId = :sourceFolderId")
+    suspend fun reassignFilesToFolder(sourceFolderId: Long, targetFolderId: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE library_folders SET parentFolderId = :newParentFolderId WHERE parentFolderId = :oldParentFolderId")
+    suspend fun reassignChildFoldersParent(oldParentFolderId: Long, newParentFolderId: Long?)
+
+    @Query("SELECT COUNT(*) FROM library_files WHERE localFilePath = :path AND :path != ''")
+    suspend fun countFilesByLocalPath(path: String): Int
+
+    @Query("SELECT COUNT(*) FROM library_files WHERE thumbnailPath = :path AND :path != ''")
+    suspend fun countFilesByThumbnailPath(path: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFile(file: LibraryFileEntity): Long

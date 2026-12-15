@@ -29,6 +29,7 @@ class MicrothemeLocalizationTest {
     private lateinit var context: Context
     private lateinit var db: UpscDatabase
     private lateinit var repository: AppRepository
+    private lateinit var testPrefsFile: java.io.File
 
     @Before
     fun setup() {
@@ -36,12 +37,14 @@ class MicrothemeLocalizationTest {
         db = Room.inMemoryDatabaseBuilder(context, UpscDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = AppRepository(context, db, UserPreferencesRepository(context))
+        testPrefsFile = java.io.File(context.cacheDir, "test_loc_prefs_${java.util.UUID.randomUUID()}.preferences_pb")
+        repository = AppRepository(context, db, UserPreferencesRepository.createForTesting(testPrefsFile))
     }
 
     @After
     fun tearDown() {
         db.close()
+        testPrefsFile.delete()
     }
 
     @Test

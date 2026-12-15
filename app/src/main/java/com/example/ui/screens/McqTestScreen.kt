@@ -20,7 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -32,7 +34,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -40,6 +44,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -69,7 +74,8 @@ fun McqTestScreen(
         selectedOptions: Map<Long, String>,
         markedForReview: Set<Long>,
         durationSeconds: Long,
-        startedAt: Long
+        startedAt: Long,
+        negativeMarkingEnabled: Boolean
     ) -> Unit,
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> }
 ) {
@@ -141,6 +147,61 @@ fun McqTestScreen(
         }
     }
 
+    var totalRemainingSecs by remember { mutableIntStateOf(totalTestMinutes * 60) }
+    var questionRemainingSecs by remember { mutableIntStateOf(perQuestionSeconds) }
+
+    fun submitMcqTest() {
+        val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
+        onSubmitTest(
+            testTitle.ifBlank { "MCQ ટેસ્ટ" },
+            selectedSubjectId.takeIf { it != -1L },
+            selectedMicroId.takeIf { it != -1L },
+            activeQuestions,
+            selectedOptions.toMap(),
+            markedForReview,
+            dur,
+            startedAt,
+            negativeMarkingEnabled
+        )
+        isPaused = false
+        phase = "RESULT"
+    }
+
+    LaunchedEffect(phase, isPaused, totalTimerEnabled, activeQuestions.size) {
+        if (phase == "TEST" && totalTimerEnabled && !isPaused && activeQuestions.isNotEmpty()) {
+            while (totalRemainingSecs > 0 && phase == "TEST" && !isPaused && totalTimerEnabled) {
+                delay(1000L)
+                totalRemainingSecs--
+            }
+            if (totalRemainingSecs <= 0 && phase == "TEST" && totalTimerEnabled && !isPaused) {
+                submitMcqTest()
+            }
+        }
+    }
+
+    LaunchedEffect(phase, isPaused, perQuestionTimerEnabled, currentIndex, activeQuestions.size) {
+        if (phase == "TEST" && perQuestionTimerEnabled && activeQuestions.isNotEmpty()) {
+            questionRemainingSecs = perQuestionSeconds
+            while (questionRemainingSecs > 0 && phase == "TEST" && !isPaused && perQuestionTimerEnabled) {
+                delay(1000L)
+                questionRemainingSecs--
+            }
+            if (questionRemainingSecs <= 0 && phase == "TEST" && perQuestionTimerEnabled && !isPaused) {
+                if (currentIndex < activeQuestions.lastIndex) currentIndex++ else submitMcqTest()
+            }
+        }
+    }
+
+    val currentMcqChoice = activeQuestions.getOrNull(currentIndex)?.let { selectedOptions[it.id] }.orEmpty()
+    LaunchedEffect(phase, isPaused, autoNextEnabled, currentIndex, currentMcqChoice) {
+        if (phase == "TEST" && autoNextEnabled && !isPaused && currentMcqChoice.isNotBlank() && currentIndex < activeQuestions.lastIndex) {
+            delay((autoNextDelaySecs.coerceAtLeast(1) * 1000L))
+            if (phase == "TEST" && !isPaused && autoNextEnabled && currentIndex < activeQuestions.lastIndex) {
+                currentIndex++
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -150,6 +211,15 @@ fun McqTestScreen(
                 onBack = onBack,
                 actions = {
                     if (phase == "TEST") {
+                        if (allowPause) {
+                            IconButton(onClick = { isPaused = !isPaused }) {
+                                Icon(
+                                    if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = if (isPaused) "ફરી શરૂ કરો" else "પાઝ કરો",
+                                    tint = if (isPaused) ext.emerald else ext.gold
+                                )
+                            }
+                        }
                         activeQuestions.getOrNull(currentIndex)?.let { currentQ ->
                             IconButton(onClick = { editingQuestion = currentQ }) {
                                 Icon(Icons.Default.Edit, contentDescription = "પ્રશ્ન/ફોટો સંપાદિત કરો", tint = ext.gold)
@@ -413,6 +483,22 @@ fun McqTestScreen(
                                 Switch(checked = autoNextEnabled, onCheckedChange = { autoNextEnabled = it })
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("ત્વરિત સાચો જવાબ બતાવો", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = showCorrectAnswer, onCheckedChange = { showCorrectAnswer = it; presetMode = "CUSTOM" })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("ત્વરિત સમજૂતી બતાવો", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = showExplanation, onCheckedChange = { showExplanation = it; presetMode = "CUSTOM" })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("પ્રશ્ન છોડવાની છૂટ (Allow Skip)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = allowSkip, onCheckedChange = { allowSkip = it; presetMode = "CUSTOM" })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("પાછળ જવાની છૂટ (Allow Previous)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = allowPrevious, onCheckedChange = { allowPrevious = it; presetMode = "CUSTOM" })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("નેગેટિવ માર્કિંગ (-0.66 / +2.0)", style = MaterialTheme.typography.bodyMedium)
                                 Switch(checked = negativeMarkingEnabled, onCheckedChange = { negativeMarkingEnabled = it })
                             }
@@ -429,6 +515,9 @@ fun McqTestScreen(
                                     selectedOptions.clear()
                                     markedForReview = emptySet()
                                     currentIndex = 0
+                                    isPaused = false
+                                    totalRemainingSecs = totalTestMinutes * 60
+                                    questionRemainingSecs = perQuestionSeconds
                                     startedAt = System.currentTimeMillis()
                                     phase = "TEST"
                                 },
@@ -499,11 +588,56 @@ fun McqTestScreen(
                         }
                     }
                 }
+                if (isPaused) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        DarkCard(elevated = true, accentBorder = ext.gold) {
+                            Text("ટેસ્ટ પાઝ કરેલ છે", style = MaterialTheme.typography.titleLarge, color = ext.gold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("ટાઇમર થોભી ગયો છે.", style = MaterialTheme.typography.bodyMedium, color = ext.textMuted)
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = { isPaused = false }, modifier = Modifier.fillMaxWidth()) {
+                                Text("ફરી શરૂ કરો (Resume)")
+                            }
+                        }
+                    }
+                    return@Scaffold
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (totalTimerEnabled || perQuestionTimerEnabled) {
+                        item {
+                            DarkCard(accentBorder = ext.cyan.copy(alpha = 0.5f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(Icons.Default.Timer, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(18.dp))
+                                        if (totalTimerEnabled) {
+                                            val h = totalRemainingSecs / 3600
+                                            val m = (totalRemainingSecs % 3600) / 60
+                                            val s = totalRemainingSecs % 60
+                                            val fmt = if (h > 0) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+                                            Text("કુલ: $fmt", style = MaterialTheme.typography.labelLarge, color = if (totalRemainingSecs <= 60) ext.coral else ext.cyan)
+                                        }
+                                        if (perQuestionTimerEnabled) {
+                                            Text("પ્રશ્ન: ${questionRemainingSecs}s", style = MaterialTheme.typography.labelLarge, color = if (questionRemainingSecs <= 10) ext.coral else ext.gold)
+                                        }
+                                    }
+                                    if (allowPause) {
+                                        TextButton(onClick = { isPaused = true }) { Text("પાઝ") }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         Text(
                             "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size} • ${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else ""}",
@@ -579,6 +713,21 @@ fun McqTestScreen(
                             }
                         }
                     }
+                    if (showCorrectAnswer && chosen.isNotBlank()) {
+                        item {
+                            DarkCard(accentBorder = ext.cyan) {
+                                Text(
+                                    "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (chosen.equals(q.correctOption, true)) ext.emerald else ext.gold
+                                )
+                                if (showExplanation && q.explanation.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -586,28 +735,20 @@ fun McqTestScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text(if (isMarked) "અનમાર્ક" else "માર્ક ફોર રિવ્યુ") }
                             OutlinedButton(
-                                onClick = { if (currentIndex > 0) currentIndex-- },
-                                enabled = currentIndex > 0,
+                                onClick = { if (allowPrevious && currentIndex > 0) currentIndex-- },
+                                enabled = allowPrevious && currentIndex > 0,
                                 modifier = Modifier.weight(1f)
                             ) { Text("પાછલું") }
                             if (currentIndex < activeQuestions.lastIndex) {
-                                Button(onClick = { currentIndex++ }, modifier = Modifier.weight(1f)) { Text("આગળ") }
+                                Button(
+                                    onClick = { currentIndex++ },
+                                    enabled = allowSkip || chosen.isNotBlank(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("આગળ") }
                             } else {
                                 Button(
-                                    onClick = {
-                                        val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
-                                        onSubmitTest(
-                                            testTitle.ifBlank { "MCQ ટેસ્ટ" },
-                                            selectedSubjectId.takeIf { it != -1L },
-                                            selectedMicroId.takeIf { it != -1L },
-                                            activeQuestions,
-                                            selectedOptions.toMap(),
-                                            markedForReview,
-                                            dur,
-                                            startedAt
-                                        )
-                                        phase = "RESULT"
-                                    },
+                                    onClick = { submitMcqTest() },
+                                    enabled = allowSkip || chosen.isNotBlank(),
                                     modifier = Modifier.weight(1f)
                                 ) { Text("સબમિટ") }
                             }
@@ -626,7 +767,7 @@ fun McqTestScreen(
                     s.isNotBlank() && it.correctOption.isNotBlank() && !it.correctOption.equals(s, true)
                 }
                 val unanswered = activeQuestions.size - attempted
-                val marks = (correct * 2.0) - (incorrect * (2.0 / 3.0))
+                val marks = if (negativeMarkingEnabled) (correct * 2.0) - (incorrect * (2.0 / 3.0)) else correct * 2.0
                 val accuracy = if (attempted > 0) (correct * 100.0) / attempted else 0.0
 
                 val subjMap = state.subjects.associateBy { it.id }

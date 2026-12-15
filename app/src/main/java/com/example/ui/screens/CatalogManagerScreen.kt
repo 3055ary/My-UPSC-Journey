@@ -95,7 +95,8 @@ fun CatalogManagerScreen(
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit,
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit,
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit,
-    onDeletePyq: (PyqQuestionEntity) -> Unit
+    onDeletePyq: (PyqQuestionEntity) -> Unit,
+    onDeleteAllPyqs: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
@@ -121,6 +122,7 @@ fun CatalogManagerScreen(
     var editingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
     var movingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
     var deletingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
+    var showDeleteAllPyqsConfirm by remember { mutableStateOf(false) }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
@@ -139,7 +141,14 @@ fun CatalogManagerScreen(
             UpscTopBar(
                 title = "માસ્ટર કેટલોગ મેનેજર",
                 subtitle = "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ",
-                onBack = onBack
+                onBack = onBack,
+                actions = {
+                    if (activeTab == 3 && state.questions.isNotEmpty()) {
+                        IconButton(onClick = { showDeleteAllPyqsConfirm = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "બધા PYQ ડિલીટ કરો", tint = ext.coral)
+                        }
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -563,6 +572,17 @@ fun CatalogManagerScreen(
             message = "શું તમે આ PYQ પ્રશ્ન અને તેની લિંક્સ કાયમી રીતે ડિલીટ કરવા માંગો છો?",
             onDismiss = { deletingPyq = null },
             onConfirm = { onDeletePyq(q) }
+        )
+    }
+    if (showDeleteAllPyqsConfirm) {
+        ConfirmDeleteDialog(
+            title = "બધા PYQs ડિલીટ કરો?",
+            message = "શું તમે એપમાંથી બધા ${state.questions.size} PYQ પ્રશ્નો કાયમી રીતે ડિલીટ કરવા માંગો છો?",
+            onDismiss = { showDeleteAllPyqsConfirm = false },
+            onConfirm = {
+                onDeleteAllPyqs()
+                showDeleteAllPyqsConfirm = false
+            }
         )
     }
 }

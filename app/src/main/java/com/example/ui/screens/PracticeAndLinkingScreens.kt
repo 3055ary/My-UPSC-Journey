@@ -30,9 +30,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.ZoomIn
@@ -84,8 +86,17 @@ import com.example.ui.components.ScaledMediaSlotImage
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import java.io.File
+
+private fun formatTimerSeconds(totalSec: Int): String {
+    val s = totalSec.coerceAtLeast(0)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val sec = s % 60
+    return if (h > 0) "%02d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+}
 
 @Composable
 fun PyqPracticeScreen(
@@ -106,7 +117,8 @@ fun PyqPracticeScreen(
         selectedOptions: Map<Long, String>,
         markedForReview: Set<Long>,
         durationSeconds: Long,
-        startedAt: Long
+        startedAt: Long,
+        negativeMarkingEnabled: Boolean
     ) -> Unit,
     onExportResultPdf: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
     onExportResultImage: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
@@ -156,6 +168,17 @@ fun PyqPracticeScreen(
     var questionCountLimit by remember { mutableIntStateOf(-1) } // -1 = All
     var shuffleQuestions by remember { mutableStateOf(true) }
     var instantCheckEnabled by remember { mutableStateOf(true) }
+    var presetMode by remember { mutableStateOf("PRACTICE") } // PRACTICE, SPEED, CUSTOM, UPSC, GPSC
+    var totalTimerEnabled by remember { mutableStateOf(false) }
+    var totalTestMinutes by remember { mutableIntStateOf(60) }
+    var perQuestionTimerEnabled by remember { mutableStateOf(false) }
+    var perQuestionSeconds by remember { mutableIntStateOf(60) }
+    var autoNextEnabled by remember { mutableStateOf(false) }
+    var allowSkip by remember { mutableStateOf(true) }
+    var allowPrevious by remember { mutableStateOf(true) }
+    var negativeMarkingEnabled by remember { mutableStateOf(true) }
+    var allowPause by remember { mutableStateOf(true) }
+    var isPaused by remember { mutableStateOf(false) }
 
     val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
 
@@ -237,6 +260,8 @@ fun PyqPracticeScreen(
     var lastDurationSec by remember { mutableLongStateOf(0L) }
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
     var editingPracticeQuestion by remember { mutableStateOf<PyqQuestionEntity?>(null) }
+    var totalRemainingSecs by remember { mutableIntStateOf(totalTestMinutes * 60) }
+    var questionRemainingSecs by remember { mutableIntStateOf(perQuestionSeconds) }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
@@ -251,6 +276,66 @@ fun PyqPracticeScreen(
                 "$examPrefix$sName વિષયવાર પ્રેક્ટિસ"
             }
             else -> "${examPrefix}બધા મિક્સ PYQ પ્રેક્ટિસ"
+        }
+    }
+
+    fun submitCurrentPracticeSession() {
+        val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
+        lastDurationSec = dur
+        onSubmitSession(
+            buildSessionTitle(),
+            "PYQ_PRACTICE",
+            selectedSubjectId.takeIf { it != -1L },
+            selectedMicrothemeId.takeIf { it != -1L },
+            selectedYear.takeIf { it != -1 },
+            activeQuestions,
+            selectedOptions.toMap(),
+            markedForReview,
+            dur,
+            startedAt,
+            negativeMarkingEnabled
+        )
+        isPaused = false
+        phase = "RESULT"
+    }
+
+    LaunchedEffect(phase, isPaused, totalTimerEnabled, activeQuestions.size) {
+        if (phase == "PRACTICE" && totalTimerEnabled && !isPaused && activeQuestions.isNotEmpty()) {
+            while (totalRemainingSecs > 0 && phase == "PRACTICE" && !isPaused && totalTimerEnabled) {
+                delay(1000L)
+                totalRemainingSecs--
+            }
+            if (totalRemainingSecs <= 0 && phase == "PRACTICE" && totalTimerEnabled && !isPaused) {
+                submitCurrentPracticeSession()
+            }
+        }
+    }
+
+    LaunchedEffect(phase, isPaused, perQuestionTimerEnabled, currentIndex, activeQuestions.size) {
+        if (phase == "PRACTICE" && perQuestionTimerEnabled && activeQuestions.isNotEmpty()) {
+            questionRemainingSecs = perQuestionSeconds
+            while (questionRemainingSecs > 0 && phase == "PRACTICE" && !isPaused && perQuestionTimerEnabled) {
+                delay(1000L)
+                questionRemainingSecs--
+            }
+            if (questionRemainingSecs <= 0 && phase == "PRACTICE" && perQuestionTimerEnabled && !isPaused) {
+                if (currentIndex < activeQuestions.lastIndex) {
+                    currentIndex++
+                } else {
+                    submitCurrentPracticeSession()
+                }
+            }
+        }
+    }
+
+    val currentPracticeQ = activeQuestions.getOrNull(currentIndex)
+    val currentPracticeChoice = currentPracticeQ?.let { selectedOptions[it.id] }.orEmpty()
+    LaunchedEffect(phase, isPaused, autoNextEnabled, currentIndex, currentPracticeChoice) {
+        if (phase == "PRACTICE" && autoNextEnabled && !isPaused && currentPracticeChoice.isNotBlank() && currentIndex < activeQuestions.lastIndex) {
+            delay(if (instantCheckEnabled) 1200L else 600L)
+            if (phase == "PRACTICE" && !isPaused && autoNextEnabled && currentIndex < activeQuestions.lastIndex) {
+                currentIndex++
+            }
         }
     }
 
@@ -274,6 +359,18 @@ fun PyqPracticeScreen(
                 onBack = onBack,
                 actions = {
                     if (phase == "PRACTICE") {
+                        if (allowPause && activeQuestions.isNotEmpty()) {
+                            IconButton(
+                                onClick = { isPaused = !isPaused },
+                                modifier = Modifier.testTag("practice_pause_resume_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = if (isPaused) "ફરી શરૂ કરો" else "પાઝ કરો",
+                                    tint = if (isPaused) ext.emerald else ext.gold
+                                )
+                            }
+                        }
                         val currentQ = activeQuestions.getOrNull(currentIndex)
                         if (currentQ != null) {
                             IconButton(
@@ -283,7 +380,7 @@ fun PyqPracticeScreen(
                                 Icon(Icons.Default.Edit, contentDescription = "પ્રશ્ન/ફોટો સંપાદિત કરો", tint = ext.gold)
                             }
                         }
-                        IconButton(onClick = { phase = "SETUP" }) {
+                        IconButton(onClick = { isPaused = false; phase = "SETUP" }) {
                             Icon(Icons.Default.Tune, contentDescription = "મોડ બદલો", tint = ext.cyan)
                         }
                         if (activeQuestions.isNotEmpty()) {
@@ -493,7 +590,189 @@ fun PyqPracticeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("ત્વરિત જવાબ ચકાસણી (Practice Helper)", style = MaterialTheme.typography.bodyMedium)
-                                Switch(checked = instantCheckEnabled, onCheckedChange = { instantCheckEnabled = it })
+                                Switch(
+                                    checked = instantCheckEnabled,
+                                    onCheckedChange = { instantCheckEnabled = it; presetMode = "CUSTOM" }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        DarkCard {
+                            Text("3. એડવાન્સ્ડ ટેસ્ટ અને ટાઇમર સેટિંગ્સ", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(8.dp))
+                            Text("ટેસ્ટ મોડ પ્રીસેટ:", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "PRACTICE" to "Practice",
+                                    "SPEED" to "Speed",
+                                    "UPSC" to "UPSC Exam",
+                                    "GPSC" to "GPSC Exam",
+                                    "CUSTOM" to "Custom"
+                                ).forEach { (key, label) ->
+                                    FilterPill(
+                                        label = label,
+                                        selected = presetMode == key,
+                                        onClick = {
+                                            presetMode = key
+                                            when (key) {
+                                                "PRACTICE" -> {
+                                                    totalTimerEnabled = false
+                                                    perQuestionTimerEnabled = false
+                                                    autoNextEnabled = false
+                                                    instantCheckEnabled = true
+                                                    allowSkip = true
+                                                    allowPrevious = true
+                                                    negativeMarkingEnabled = false
+                                                    allowPause = true
+                                                }
+                                                "SPEED" -> {
+                                                    totalTimerEnabled = true; totalTestMinutes = 30
+                                                    perQuestionTimerEnabled = true; perQuestionSeconds = 30
+                                                    autoNextEnabled = true
+                                                    instantCheckEnabled = false
+                                                    allowSkip = true
+                                                    allowPrevious = false
+                                                    negativeMarkingEnabled = true
+                                                    allowPause = true
+                                                }
+                                                "UPSC" -> {
+                                                    totalTimerEnabled = true; totalTestMinutes = 120
+                                                    perQuestionTimerEnabled = false
+                                                    autoNextEnabled = false
+                                                    instantCheckEnabled = false
+                                                    allowSkip = true
+                                                    allowPrevious = true
+                                                    negativeMarkingEnabled = true
+                                                    allowPause = true
+                                                }
+                                                "GPSC" -> {
+                                                    totalTimerEnabled = true; totalTestMinutes = 90
+                                                    perQuestionTimerEnabled = false
+                                                    autoNextEnabled = false
+                                                    instantCheckEnabled = false
+                                                    allowSkip = true
+                                                    allowPrevious = true
+                                                    negativeMarkingEnabled = true
+                                                    allowPause = true
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("practice_preset_$key")
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("કુલ ટેસ્ટ ટાઇમર (${totalTestMinutes} મિનિટ)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = totalTimerEnabled,
+                                    onCheckedChange = { totalTimerEnabled = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_total_timer_switch")
+                                )
+                            }
+                            if (totalTimerEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(15, 30, 45, 60, 90, 120).forEach { mins ->
+                                        FilterPill("${mins}m", totalTestMinutes == mins, { totalTestMinutes = mins; presetMode = "CUSTOM" })
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("પ્રતિ પ્રશ્ન કાઉન્ટડાઉન (${perQuestionSeconds} સેકન્ડ)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = perQuestionTimerEnabled,
+                                    onCheckedChange = { perQuestionTimerEnabled = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_per_q_timer_switch")
+                                )
+                            }
+                            if (perQuestionTimerEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(15, 30, 45, 60, 90).forEach { secs ->
+                                        FilterPill("${secs}s", perQuestionSeconds == secs, { perQuestionSeconds = secs; presetMode = "CUSTOM" })
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("ઓટો-નેક્સ્ટ પ્રશ્ન (Auto-Next)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = autoNextEnabled,
+                                    onCheckedChange = { autoNextEnabled = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_auto_next_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("પ્રશ્ન છોડવાની છૂટ (Allow Skip)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = allowSkip,
+                                    onCheckedChange = { allowSkip = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_allow_skip_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("પાછળ જવાની છૂટ (Allow Previous)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = allowPrevious,
+                                    onCheckedChange = { allowPrevious = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_allow_prev_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("નેગેટિવ માર્કિંગ (-0.66 / +2.0)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = negativeMarkingEnabled,
+                                    onCheckedChange = { negativeMarkingEnabled = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_negative_mark_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("પાઝ અને રેઝ્યુમ (Pause & Resume)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = allowPause,
+                                    onCheckedChange = { allowPause = it; presetMode = "CUSTOM" },
+                                    modifier = Modifier.testTag("practice_allow_pause_switch")
+                                )
                             }
                         }
                     }
@@ -509,6 +788,9 @@ fun PyqPracticeScreen(
                                 markedForReview = emptySet()
                                 revealedQuestions = emptySet()
                                 currentIndex = 0
+                                isPaused = false
+                                totalRemainingSecs = totalTestMinutes * 60
+                                questionRemainingSecs = perQuestionSeconds
                                 startedAt = System.currentTimeMillis()
                                 phase = "PRACTICE"
                             },
@@ -573,11 +855,71 @@ fun PyqPracticeScreen(
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    if ((totalTimerEnabled || perQuestionTimerEnabled || isPaused) && activeQuestions.isNotEmpty()) {
+                        DarkCard(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            accentBorder = if (isPaused) ext.gold else ext.cyan.copy(alpha = 0.5f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.Timer, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(18.dp))
+                                    if (totalTimerEnabled) {
+                                        Text(
+                                            text = "કુલ: ${formatTimerSeconds(totalRemainingSecs)}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (totalRemainingSecs <= 60) ext.coral else ext.cyan,
+                                            modifier = Modifier.testTag("practice_total_timer_text")
+                                        )
+                                    }
+                                    if (perQuestionTimerEnabled) {
+                                        Text(
+                                            text = "પ્રશ્ન: ${questionRemainingSecs}s",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (questionRemainingSecs <= 10) ext.coral else ext.gold,
+                                            modifier = Modifier.testTag("practice_per_q_timer_text")
+                                        )
+                                    }
+                                }
+                                if (allowPause) {
+                                    TextButton(onClick = { isPaused = !isPaused }) {
+                                        Text(if (isPaused) "રેઝ્યુમ કરો" else "પાઝ")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isPaused) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DarkCard(elevated = true, accentBorder = ext.gold) {
+                                Text("ટેસ્ટ પાઝ કરેલ છે", style = MaterialTheme.typography.titleLarge, color = ext.gold)
+                                Spacer(Modifier.height(6.dp))
+                                Text("ટાઇમર થોભી ગયો છે. ચાલુ રાખવા માટે નીચેનું બટન દબાવો.", style = MaterialTheme.typography.bodyMedium, color = ext.textMuted)
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = { isPaused = false },
+                                    modifier = Modifier.fillMaxWidth().testTag("practice_resume_btn")
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("ફરી શરૂ કરો (Resume)")
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                     item {
                         val imgPaths = remember(q.imagePathsJson, richMedia.questionMedia.imagePath) {
                             runCatching {
@@ -686,7 +1028,12 @@ fun PyqPracticeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { selectedOptions[q.id] = key }
+                                .clickable {
+                                    selectedOptions[q.id] = key
+                                    if (instantCheckEnabled) {
+                                        revealedQuestions = revealedQuestions + q.id
+                                    }
+                                }
                                 .testTag("practice_option_$key"),
                             shape = RoundedCornerShape(16.dp),
                             color = when {
@@ -819,76 +1166,57 @@ fun PyqPracticeScreen(
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = { if (currentIndex > 0) currentIndex-- },
-                                enabled = currentIndex > 0,
+                                onClick = { if (allowPrevious && currentIndex > 0) currentIndex-- },
+                                enabled = allowPrevious && currentIndex > 0,
                                 modifier = Modifier.weight(1f)
                             ) { Text("પાછલું") }
                             if (currentIndex < activeQuestions.lastIndex) {
                                 Button(
                                     onClick = { currentIndex++ },
+                                    enabled = allowSkip || chosen.isNotBlank(),
                                     modifier = Modifier.weight(1f)
                                 ) { Text("આગળ") }
                             } else {
                                 Button(
-                                    onClick = {
-                                        val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
-                                        lastDurationSec = dur
-                                        onSubmitSession(
-                                            buildSessionTitle(),
-                                            "PYQ_PRACTICE",
-                                            selectedSubjectId.takeIf { it != -1L },
-                                            selectedMicrothemeId.takeIf { it != -1L },
-                                            selectedYear.takeIf { it != -1 },
-                                            activeQuestions,
-                                            selectedOptions.toMap(),
-                                            markedForReview,
-                                            dur,
-                                            startedAt
-                                        )
-                                        phase = "RESULT"
-                                    },
+                                    onClick = { submitCurrentPracticeSession() },
+                                    enabled = allowSkip || chosen.isNotBlank(),
                                     modifier = Modifier.weight(1f).testTag("submit_practice_btn")
                                 ) { Text("સબમિટ કરો") }
                             }
+                        }
+                        if (!allowSkip && chosen.isBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "આગળ વધવા માટે વિકલ્પ પસંદ કરો (Skip બંધ છે)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.coral
+                            )
                         }
                     }
 
                     if (currentIndex < activeQuestions.lastIndex) {
                         item {
                             TextButton(
-                                onClick = {
-                                    val dur = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L)
-                                    lastDurationSec = dur
-                                    onSubmitSession(
-                                        buildSessionTitle(),
-                                        "PYQ_PRACTICE",
-                                        selectedSubjectId.takeIf { it != -1L },
-                                        selectedMicrothemeId.takeIf { it != -1L },
-                                        selectedYear.takeIf { it != -1 },
-                                        activeQuestions,
-                                        selectedOptions.toMap(),
-                                        markedForReview,
-                                        dur,
-                                        startedAt
-                                    )
-                                    phase = "RESULT"
-                                },
+                                onClick = { submitCurrentPracticeSession() },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("પ્રેક્ટિસ અહીં સબમિટ કરો")
                             }
                         }
                     }
+                        }
+                    }
                 }
             }
             "RESULT" -> {
-                val summary = remember(activeQuestions, selectedOptions.toMap(), lastDurationSec, state.subjects) {
+                val summary = remember(activeQuestions, selectedOptions.toMap(), lastDurationSec, state.subjects, negativeMarkingEnabled) {
                     PyqResultExporter.buildSummaryFromPractice(
                         title = buildSessionTitle(),
                         questions = activeQuestions,
                         selectedOptions = selectedOptions.toMap(),
                         durationSeconds = lastDurationSec.coerceAtLeast(1L),
-                        subjects = state.subjects
+                        subjects = state.subjects,
+                        negativeMarkingEnabled = negativeMarkingEnabled
                     )
                 }
 
@@ -1064,8 +1392,10 @@ fun PyqPracticeScreen(
                                 val isRev = qId in markedForReview
                                 Surface(
                                     modifier = Modifier.size(42.dp).clip(CircleShape).clickable {
-                                        currentIndex = idx
-                                        showPaletteDialog = false
+                                        if (allowPrevious || idx >= currentIndex) {
+                                            currentIndex = idx
+                                            showPaletteDialog = false
+                                        }
                                     },
                                     shape = CircleShape,
                                     color = when {

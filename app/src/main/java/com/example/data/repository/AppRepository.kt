@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.backup.BackupJsonCodec
 import com.example.data.backup.UpscFullBackup
@@ -32,6 +33,7 @@ import com.example.data.db.TargetExamEntity
 import com.example.data.db.TopicEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.UserQuestionResponseEntity
+import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.seed.MicrothemeSeedData
@@ -39,8 +41,18 @@ import com.example.data.seed.PyqSeedLoader
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.util.UUID
+
+enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
+
+data class LibraryPdfImportResult(
+    val savedFile: LibraryFileEntity?,
+    val wasDuplicate: Boolean,
+    val existingFile: LibraryFileEntity? = null
+)
 
 class AppRepository(
     private val context: Context,
@@ -96,55 +108,57 @@ class AppRepository(
     val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets()
     val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs()
 
+    private val seedMutex = Mutex()
+
     suspend fun ensureInitialSeedData() {
-        db.withTransaction {
-            if (syllabusDao.getAllExamsSync().isEmpty()) {
-                syllabusDao.insertExamsIgnore(MicrothemeSeedData.defaultExams)
+        seedMutex.withLock {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            if (!prefs.initialCatalogSeeded) {
+                db.withTransaction {
+                    val alreadyHasCatalog = syllabusDao.getAllSubjectsSync().isNotEmpty() ||
+                        syllabusDao.getAllMicrothemesSync().isNotEmpty()
+                    if (!alreadyHasCatalog) {
+                        if (syllabusDao.getAllExamsSync().isEmpty()) {
+                            syllabusDao.insertExamsIgnore(MicrothemeSeedData.defaultExams)
+                        }
+                        syllabusDao.insertSubjectsIgnore(MicrothemeSeedData.subjects)
+                        syllabusDao.insertMicrothemesIgnore(MicrothemeSeedData.microthemes)
+                        if (libraryDao.getFolderCount() == 0) {
+                            libraryDao.insertFoldersIgnore(MicrothemeSeedData.defaultLibraryFolders)
+                        }
+                        if (analyticsDao.getDashboardTileCount() == 0) {
+                            analyticsDao.insertDashboardTilesIgnore(MicrothemeSeedData.defaultDashboardTiles)
+                        }
+                    }
+                }
+                preferencesRepository.updateInitialCatalogSeeded(true)
             }
-            syllabusDao.insertSubjectsIgnore(MicrothemeSeedData.subjects)
-            syllabusDao.insertMicrothemesIgnore(MicrothemeSeedData.microthemes)
-            syncBuiltInGujaratiLabels()
-            if (libraryDao.getFolderCount() == 0) {
-                libraryDao.insertFoldersIgnore(MicrothemeSeedData.defaultLibraryFolders)
+            val hasUnlocalizedLegacyRows = syllabusDao.getAllSubjectsSync().any { !it.isCustom && it.englishAlias.isBlank() } ||
+                syllabusDao.getAllMicrothemesSync().any { !it.isCustom && it.englishAlias.isBlank() }
+            if (hasUnlocalizedLegacyRows) {
+                syncBuiltInGujaratiLabels()
             }
-            if (analyticsDao.getDashboardTileCount() == 0) {
-                analyticsDao.insertDashboardTilesIgnore(MicrothemeSeedData.defaultDashboardTiles)
+            if (prefs.pyqSeedVersion < PyqSeedLoader.CURRENT_SEED_VERSION) {
+                preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
             }
-        }
-        // Seed all extracted UPSC 2013-2024 Hindi PYQs when seed version upgrades or DB is fresh
-        val currentSeedVer = preferencesRepository.preferencesFlow.first().pyqSeedVersion
-        val existingQuestions = pyqDao.getAllQuestionsSync()
-        if (currentSeedVer < PyqSeedLoader.CURRENT_SEED_VERSION || existingQuestions.isEmpty()) {
-            PyqSeedLoader.seedVerifiedPyqsIfPresent(context, this)
-            preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
         }
     }
 
     private suspend fun syncBuiltInGujaratiLabels() {
-        val existingSubjects = syllabusDao.getAllSubjectsSync().associateBy { it.id }
-        MicrothemeSeedData.subjects.forEach { seed ->
-            val current = existingSubjects[seed.id]
-            if (current != null && !current.isCustom &&
-                (current.name != seed.name || current.gujaratiName != seed.gujaratiName || current.englishAlias.isBlank())
-            ) {
+        db.withTransaction {
+            MicrothemeSeedData.subjects.forEach { s ->
                 syllabusDao.syncBuiltInSubjectLocalization(
-                    id = seed.id,
-                    name = seed.name,
-                    gujaratiName = seed.gujaratiName,
-                    englishAlias = seed.englishAlias
+                    id = s.id,
+                    name = s.name,
+                    gujaratiName = s.gujaratiName,
+                    englishAlias = s.englishAlias
                 )
             }
-        }
-        val existingMicros = syllabusDao.getAllMicrothemesSync().associateBy { it.id }
-        MicrothemeSeedData.microthemes.forEach { seed ->
-            val current = existingMicros[seed.id]
-            if (current != null && !current.isCustom &&
-                (current.name != seed.name || current.englishAlias.isBlank())
-            ) {
+            MicrothemeSeedData.microthemes.forEach { m ->
                 syllabusDao.syncBuiltInMicrothemeLocalization(
-                    id = seed.id,
-                    name = seed.name,
-                    englishAlias = seed.englishAlias
+                    id = m.id,
+                    name = m.name,
+                    englishAlias = m.englishAlias
                 )
             }
         }
@@ -245,7 +259,7 @@ class AppRepository(
                 gujaratiName = subject.gujaratiName.trim().ifBlank { cleanName },
                 paperTag = subject.paperTag.trim().ifBlank { "General" },
                 sortOrder = nextOrder,
-                isCustom = if (subject.id == 0L) true else subject.isCustom
+                isCustom = true
             )
             syllabusDao.upsertSubject(finalSubject)
             resolvedId
@@ -345,7 +359,8 @@ class AppRepository(
 
     suspend fun deleteSubtopic(subtopic: SubtopicEntity) = syllabusDao.deleteSubtopic(subtopic)
 
-    suspend fun updateMicrotheme(microtheme: MicrothemeEntity) = syllabusDao.upsertMicrotheme(microtheme)
+    suspend fun updateMicrotheme(microtheme: MicrothemeEntity) =
+        syllabusDao.upsertMicrotheme(microtheme.copy(isCustom = true))
 
     suspend fun addCustomMicrotheme(
         subjectId: Long,
@@ -461,6 +476,71 @@ class AppRepository(
     }
 
     suspend fun upsertDeck(deck: FlashcardDeckEntity): Long = flashcardDao.upsertDeck(deck)
+
+    suspend fun ensureCoreSubjectLeitnerDecks(): Int {
+        val subjects = syllabusDao.getAllSubjectsSync()
+        val existingDecks = flashcardDao.getAllDecksSync()
+        var created = 0
+        db.withTransaction {
+            subjects.forEach { subj ->
+                val alreadyExists = existingDecks.any { it.subjectId == subj.id && it.microthemeId == null }
+                if (!alreadyExists) {
+                    val label = subj.gujaratiName.ifBlank { subj.name }
+                    flashcardDao.upsertDeck(
+                        FlashcardDeckEntity(
+                            title = label,
+                            description = "${subj.paperTag} • Leitner 5-Box સ્પેસ્ડ રિપીટિશન",
+                            subjectId = subj.id,
+                            boxColorHex = subj.colorHex,
+                            cardColorHex = subj.colorHex,
+                            categoryType = "SUBJECT"
+                        )
+                    )
+                    created++
+                }
+            }
+        }
+        return created
+    }
+
+    suspend fun createFlashcardForMicrotheme(
+        subjectId: Long,
+        microthemeId: Long?,
+        frontText: String,
+        backText: String,
+        notes: String = "",
+        cardType: String = "CONCEPT_BASED"
+    ): Long {
+        val subj = syllabusDao.getSubjectById(subjectId)
+        val deckTitle = subj?.gujaratiName?.ifBlank { subj.name } ?: "UPSC Leitner Deck"
+        val deckId = db.withTransaction {
+            val existing = flashcardDao.getAllDecksSync().find { it.subjectId == subjectId && it.microthemeId == null }
+                ?: flashcardDao.getAllDecksSync().find { it.title.equals(deckTitle, ignoreCase = true) }
+            existing?.id ?: flashcardDao.upsertDeck(
+                FlashcardDeckEntity(
+                    title = deckTitle,
+                    description = "${subj?.paperTag.orEmpty()} • Leitner 5-Box",
+                    subjectId = subjectId,
+                    boxColorHex = subj?.colorHex ?: "#7438D1",
+                    cardColorHex = subj?.colorHex ?: "#9255F5",
+                    categoryType = "SUBJECT"
+                )
+            )
+        }
+        return flashcardDao.upsertCard(
+            FlashcardEntity(
+                deckId = deckId,
+                subjectId = subjectId,
+                microthemeId = microthemeId,
+                frontText = frontText.trim(),
+                backText = backText.trim(),
+                notes = notes.trim(),
+                cardType = cardType,
+                leitnerBox = 1,
+                nextReviewEpochDay = DateTimeUtils.currentEpochDay()
+            )
+        )
+    }
 
     suspend fun deleteDeck(deck: FlashcardDeckEntity) = flashcardDao.deleteDeck(deck)
 
@@ -871,6 +951,13 @@ class AppRepository(
         if (ids.isNotEmpty()) pyqDao.deleteQuestionsByIds(ids)
     }
 
+    suspend fun deleteAllPyqs() {
+        db.withTransaction {
+            pyqDao.deleteAllQuestions()
+            pyqDao.deleteAllImportReports()
+        }
+    }
+
     suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
 
     suspend fun updateQuestionPreservingHistory(updated: PyqQuestionEntity) {
@@ -958,7 +1045,8 @@ class AppRepository(
         selectedOptions: Map<Long, String>,
         markedForReview: Set<Long>,
         durationSeconds: Long,
-        startedAt: Long
+        startedAt: Long,
+        negativeMarkingEnabled: Boolean = true
     ): Long {
         var attempted = 0
         var correct = 0
@@ -976,7 +1064,11 @@ class AppRepository(
                 }
             }
         }
-        val marksObtained = (correct * 2.0) - (incorrect * (2.0 / 3.0))
+        val marksObtained = if (negativeMarkingEnabled) {
+            (correct * 2.0) - (incorrect * (2.0 / 3.0))
+        } else {
+            correct * 2.0
+        }
         val maxMarks = questions.size * 2.0
         val accuracy = if (attempted > 0) (correct.toDouble() / attempted) * 100.0 else 0.0
 
@@ -1044,14 +1136,365 @@ class AppRepository(
 
     suspend fun deleteCurrentAffair(item: CurrentAffairsEntity) = mainsAndCaDao.deleteCurrentAffair(item)
 
-    // --- Study Library ---
-    suspend fun upsertLibraryFolder(folder: LibraryFolderEntity): Long = libraryDao.upsertFolder(folder)
+    // --- Study Library, PDF Cover Thumbnails & Folder Organization ---
+    suspend fun upsertLibraryFolder(folder: LibraryFolderEntity): Long {
+        val cleanName = folder.name.trim()
+        if (cleanName.isBlank()) return 0L
+        return db.withTransaction {
+            val nextOrder = if (folder.sortOrder > 0) {
+                folder.sortOrder
+            } else {
+                val siblings = libraryDao.getAllFoldersSync().filter { it.parentFolderId == folder.parentFolderId }
+                (siblings.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            }
+            libraryDao.upsertFolder(folder.copy(name = cleanName, sortOrder = nextOrder))
+        }
+    }
 
-    suspend fun deleteLibraryFolder(folder: LibraryFolderEntity) = libraryDao.deleteFolder(folder)
+    suspend fun deleteLibraryFolder(folder: LibraryFolderEntity) = deleteLibraryFolderSafely(folder, null)
 
-    suspend fun upsertLibraryFile(file: LibraryFileEntity): Long = libraryDao.upsertFile(file)
+    suspend fun deleteLibraryFolderSafely(folder: LibraryFolderEntity, moveContentsToFolderId: Long? = null) {
+        if (folder.isSystemDefault) return
+        val filesToClean = mutableListOf<LibraryFileEntity>()
+        db.withTransaction {
+            val targetId = moveContentsToFolderId?.takeIf { it != folder.id }?.let { libraryDao.getFolderByIdSync(it)?.id }
+            if (targetId != null && !isDescendantFolder(folder.id, targetId)) {
+                libraryDao.reassignFilesToFolder(folder.id, targetId)
+                libraryDao.reassignChildFoldersParent(folder.id, targetId)
+            } else {
+                val allFolders = libraryDao.getAllFoldersSync()
+                val subtreeIds = collectSubtreeFolderIds(folder.id, allFolders)
+                filesToClean += libraryDao.getAllFilesSync().filter { it.folderId in subtreeIds }
+            }
+            libraryDao.deleteFolder(folder)
+        }
+        filesToClean.forEach { f ->
+            PdfThumbnailAndFileManager.deleteFileArtifactsIfOrphaned(
+                localPath = f.localFilePath,
+                thumbnailPath = f.thumbnailPath,
+                remainingLocalRefCount = libraryDao.countFilesByLocalPath(f.localFilePath),
+                remainingThumbRefCount = libraryDao.countFilesByThumbnailPath(f.thumbnailPath)
+            )
+        }
+    }
 
-    suspend fun deleteLibraryFile(file: LibraryFileEntity) = libraryDao.deleteFile(file)
+    suspend fun moveLibraryFolder(folderId: Long, newParentFolderId: Long?): Boolean {
+        if (folderId == newParentFolderId) return false
+        return db.withTransaction {
+            val folder = libraryDao.getFolderByIdSync(folderId) ?: return@withTransaction false
+            if (newParentFolderId != null && isDescendantFolder(folderId, newParentFolderId)) {
+                return@withTransaction false
+            }
+            val siblings = libraryDao.getAllFoldersSync().filter { it.parentFolderId == newParentFolderId && it.id != folderId }
+            val nextOrder = (siblings.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            libraryDao.upsertFolder(folder.copy(parentFolderId = newParentFolderId, sortOrder = nextOrder))
+            true
+        }
+    }
+
+    suspend fun mergeLibraryFolders(sourceFolderId: Long, targetFolderId: Long): Boolean {
+        if (sourceFolderId == targetFolderId) return false
+        return db.withTransaction {
+            val source = libraryDao.getFolderByIdSync(sourceFolderId) ?: return@withTransaction false
+            val target = libraryDao.getFolderByIdSync(targetFolderId) ?: return@withTransaction false
+            if (isDescendantFolder(source.id, target.id)) return@withTransaction false
+
+            val sourceFiles = libraryDao.getFilesInFolderSync(source.id)
+            val targetFiles = libraryDao.getFilesInFolderSync(target.id)
+            val targetKeys = targetFiles.map {
+                (it.contentHash.ifBlank { it.uriString } + "|" + it.title.trim())
+            }.toMutableSet()
+
+            sourceFiles.forEach { file ->
+                val key = file.contentHash.ifBlank { file.uriString } + "|" + file.title.trim()
+                if (key in targetKeys && file.contentHash.isNotBlank()) {
+                    libraryDao.deleteFile(file)
+                } else {
+                    targetKeys.add(key)
+                    libraryDao.upsertFile(file.copy(folderId = target.id, updatedAt = System.currentTimeMillis()))
+                }
+            }
+            libraryDao.reassignChildFoldersParent(source.id, target.id)
+            if (!source.isSystemDefault) {
+                libraryDao.deleteFolder(source)
+            }
+            true
+        }
+    }
+
+    suspend fun reorderLibraryFolder(folder: LibraryFolderEntity, delta: Int) {
+        val siblings = libraryDao.getAllFoldersSync()
+            .filter { it.parentFolderId == folder.parentFolderId }
+            .sortedWith(compareBy({ it.isHidden }, { it.sortOrder }, { !it.isSystemDefault }, { it.id }))
+            .toMutableList()
+        val idx = siblings.indexOfFirst { it.id == folder.id }
+        val target = idx + delta
+        if (idx in siblings.indices && target in siblings.indices) {
+            val swapped = siblings[target]
+            siblings[target] = siblings[idx]
+            siblings[idx] = swapped
+            db.withTransaction {
+                siblings.forEachIndexed { order, item ->
+                    libraryDao.upsertFolder(item.copy(sortOrder = order + 1))
+                }
+            }
+        }
+    }
+
+    suspend fun toggleLibraryFolderHidden(folder: LibraryFolderEntity) {
+        db.withTransaction {
+            val latest = libraryDao.getFolderByIdSync(folder.id) ?: folder
+            libraryDao.upsertFolder(latest.copy(isHidden = !latest.isHidden))
+        }
+    }
+
+    suspend fun getOrCreateSubjectLibraryFolder(subject: SubjectEntity): LibraryFolderEntity {
+        return db.withTransaction {
+            val all = libraryDao.getAllFoldersSync()
+            val existing = all.find { it.subjectId == subject.id }
+            if (existing != null) return@withTransaction existing
+            val parent = all.find { it.categoryGroup == "SUBJECT_ROOT" }
+                ?: run {
+                    val rootOrder = (all.filter { it.parentFolderId == null }.maxOfOrNull { it.sortOrder } ?: 0) + 1
+                    val rootId = libraryDao.upsertFolder(
+                        LibraryFolderEntity(
+                            name = "વિષયવાર અભ્યાસ (Subjects)",
+                            parentFolderId = null,
+                            isSystemDefault = false,
+                            sortOrder = rootOrder,
+                            categoryGroup = "SUBJECT_ROOT",
+                            description = "તમામ UPSC વિષયોના PDFs અને નોંધ"
+                        )
+                    )
+                    libraryDao.getFolderByIdSync(rootId)!!
+                }
+            val subOrder = (all.filter { it.parentFolderId == parent.id }.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            val createdId = libraryDao.upsertFolder(
+                LibraryFolderEntity(
+                    name = subject.gujaratiName.ifBlank { subject.name },
+                    parentFolderId = parent.id,
+                    subjectId = subject.id,
+                    isSystemDefault = false,
+                    sortOrder = subOrder,
+                    categoryGroup = "SUBJECT",
+                    description = subject.paperTag
+                )
+            )
+            libraryDao.getFolderByIdSync(createdId)!!
+        }
+    }
+
+    suspend fun syncAllSubjectLibraryFolders(): Int {
+        val subjects = syllabusDao.getAllSubjectsSync()
+        val existingFolders = libraryDao.getAllFoldersSync()
+        var created = 0
+        subjects.forEach { subj ->
+            if (existingFolders.none { it.subjectId == subj.id }) {
+                getOrCreateSubjectLibraryFolder(subj)
+                created++
+            }
+        }
+        return created
+    }
+
+    private suspend fun isDescendantFolder(ancestorId: Long, candidateId: Long): Boolean {
+        val all = libraryDao.getAllFoldersSync().associateBy { it.id }
+        var cur: Long? = candidateId
+        val visited = mutableSetOf<Long>()
+        while (cur != null) {
+            if (cur == ancestorId) return true
+            if (!visited.add(cur)) break
+            cur = all[cur]?.parentFolderId
+        }
+        return false
+    }
+
+    private fun collectSubtreeFolderIds(rootId: Long, allFolders: List<LibraryFolderEntity>): Set<Long> {
+        val result = mutableSetOf(rootId)
+        val byParent = allFolders.groupBy { it.parentFolderId }
+        val queue = ArrayDeque<Long>()
+        queue.add(rootId)
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            byParent[id].orEmpty().forEach { child ->
+                if (result.add(child.id)) queue.add(child.id)
+            }
+        }
+        return result
+    }
+
+    suspend fun importPdfIntoFolder(
+        folderId: Long,
+        uri: Uri,
+        subjectId: Long? = null,
+        topicId: Long? = null,
+        microthemeId: Long? = null,
+        duplicatePolicy: DuplicatePdfPolicy = DuplicatePdfPolicy.KEEP_BOTH
+    ): LibraryPdfImportResult {
+        val (origName, _) = PdfThumbnailAndFileManager.resolveOriginalFileNameAndSize(context, uri, "Document.pdf")
+        val existingInFolder = libraryDao.getFilesInFolderSync(folderId)
+        val sameNameExisting = existingInFolder.find {
+            it.fileType.equals("PDF", true) && it.title.equals(origName, ignoreCase = false)
+        }
+
+        val meta = PdfThumbnailAndFileManager.importPdfFromUri(context, uri)
+        val dupMatch = sameNameExisting ?: existingInFolder.find {
+            it.fileType.equals("PDF", true) && it.contentHash.isNotBlank() && it.contentHash == meta.contentHash
+        }
+
+        if (dupMatch != null) {
+            when (duplicatePolicy) {
+                DuplicatePdfPolicy.SKIP -> {
+                    PdfThumbnailAndFileManager.deleteFileArtifactsIfOrphaned(meta.localFilePath, meta.thumbnailPath, 0, 0)
+                    return LibraryPdfImportResult(savedFile = null, wasDuplicate = true, existingFile = dupMatch)
+                }
+                DuplicatePdfPolicy.REPLACE -> {
+                    val now = System.currentTimeMillis()
+                    val updated = dupMatch.copy(
+                        title = meta.originalFileName,
+                        uriString = uri.toString(),
+                        localFilePath = meta.localFilePath,
+                        thumbnailPath = meta.thumbnailPath,
+                        fileSizeBytes = meta.fileSizeBytes,
+                        pageCount = meta.pageCount,
+                        contentHash = meta.contentHash,
+                        subjectId = subjectId ?: dupMatch.subjectId,
+                        topicId = topicId ?: dupMatch.topicId,
+                        microthemeId = microthemeId ?: dupMatch.microthemeId,
+                        updatedAt = now
+                    )
+                    libraryDao.upsertFile(updated)
+                    if (dupMatch.localFilePath != meta.localFilePath) {
+                        PdfThumbnailAndFileManager.deleteFileArtifactsIfOrphaned(
+                            dupMatch.localFilePath,
+                            dupMatch.thumbnailPath,
+                            libraryDao.countFilesByLocalPath(dupMatch.localFilePath),
+                            libraryDao.countFilesByThumbnailPath(dupMatch.thumbnailPath)
+                        )
+                    }
+                    return LibraryPdfImportResult(savedFile = updated, wasDuplicate = true, existingFile = dupMatch)
+                }
+                DuplicatePdfPolicy.KEEP_BOTH -> {
+                    // Save alongside existing without overwriting
+                }
+            }
+        }
+
+        val resolvedTitle = if (sameNameExisting != null && duplicatePolicy == DuplicatePdfPolicy.KEEP_BOTH) {
+            meta.originalFileName // Keep exact name intact, or duplicate safely as separate DB entry
+        } else {
+            meta.originalFileName
+        }
+
+        val now = System.currentTimeMillis()
+        val folder = libraryDao.getFolderByIdSync(folderId)
+        val entity = LibraryFileEntity(
+            folderId = folderId,
+            title = resolvedTitle,
+            fileType = "PDF",
+            uriString = uri.toString(),
+            subjectId = subjectId ?: folder?.subjectId,
+            topicId = topicId ?: folder?.topicId,
+            microthemeId = microthemeId,
+            localFilePath = meta.localFilePath,
+            thumbnailPath = meta.thumbnailPath,
+            fileSizeBytes = meta.fileSizeBytes,
+            pageCount = meta.pageCount,
+            contentHash = meta.contentHash,
+            createdAt = now,
+            updatedAt = now
+        )
+        val id = libraryDao.upsertFile(entity)
+        return LibraryPdfImportResult(savedFile = entity.copy(id = id), wasDuplicate = dupMatch != null, existingFile = dupMatch)
+    }
+
+    suspend fun importImageIntoFolder(
+        folderId: Long,
+        uri: Uri,
+        subjectId: Long? = null,
+        topicId: Long? = null,
+        microthemeId: Long? = null
+    ): Long {
+        val meta = PdfThumbnailAndFileManager.importImageFromUri(context, uri)
+        val folder = libraryDao.getFolderByIdSync(folderId)
+        val now = System.currentTimeMillis()
+        return libraryDao.upsertFile(
+            LibraryFileEntity(
+                folderId = folderId,
+                title = meta.originalFileName,
+                fileType = "IMAGE",
+                uriString = uri.toString(),
+                localFilePath = meta.localFilePath,
+                thumbnailPath = meta.localFilePath,
+                fileSizeBytes = meta.fileSizeBytes,
+                contentHash = meta.contentHash,
+                subjectId = subjectId ?: folder?.subjectId,
+                topicId = topicId ?: folder?.topicId,
+                microthemeId = microthemeId,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun backfillPdfThumbnailIfNeeded(file: LibraryFileEntity): LibraryFileEntity {
+        val updated = PdfThumbnailAndFileManager.ensureThumbnailAndMetadata(context, file)
+        if (updated != file) {
+            return db.withTransaction {
+                val latest = libraryDao.getFileByIdSync(file.id) ?: updated
+                val merged = latest.copy(
+                    thumbnailPath = updated.thumbnailPath.ifBlank { latest.thumbnailPath },
+                    localFilePath = updated.localFilePath.ifBlank { latest.localFilePath },
+                    fileSizeBytes = if (updated.fileSizeBytes > 0L) updated.fileSizeBytes else latest.fileSizeBytes,
+                    pageCount = if (updated.pageCount > 0) updated.pageCount else latest.pageCount,
+                    contentHash = updated.contentHash.ifBlank { latest.contentHash },
+                    updatedAt = System.currentTimeMillis()
+                )
+                libraryDao.upsertFile(merged)
+                merged
+            }
+        }
+        return updated
+    }
+
+    suspend fun toggleLibraryFileFavorite(file: LibraryFileEntity) {
+        db.withTransaction {
+            val latest = libraryDao.getFileByIdSync(file.id) ?: file
+            libraryDao.upsertFile(latest.copy(isFavorite = !latest.isFavorite, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun renameLibraryFile(file: LibraryFileEntity, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isBlank()) return
+        db.withTransaction {
+            val latest = libraryDao.getFileByIdSync(file.id) ?: file
+            libraryDao.upsertFile(latest.copy(title = clean, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun moveLibraryFile(file: LibraryFileEntity, targetFolderId: Long) {
+        db.withTransaction {
+            val latest = libraryDao.getFileByIdSync(file.id) ?: file
+            if (latest.folderId != targetFolderId) {
+                libraryDao.upsertFile(latest.copy(folderId = targetFolderId, updatedAt = System.currentTimeMillis()))
+            }
+        }
+    }
+
+    suspend fun upsertLibraryFile(file: LibraryFileEntity): Long =
+        libraryDao.upsertFile(file.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deleteLibraryFile(file: LibraryFileEntity) {
+        val target = libraryDao.getFileByIdSync(file.id) ?: file
+        libraryDao.deleteFile(target)
+        PdfThumbnailAndFileManager.deleteFileArtifactsIfOrphaned(
+            localPath = target.localFilePath,
+            thumbnailPath = target.thumbnailPath,
+            remainingLocalRefCount = libraryDao.countFilesByLocalPath(target.localFilePath),
+            remainingThumbRefCount = libraryDao.countFilesByThumbnailPath(target.thumbnailPath)
+        )
+    }
 
     // --- Study Time Logs & Dashboard Customization ---
     suspend fun logStudyActivity(dateIso: String, subjectId: Long?, activityType: String, durationMinutes: Int) {
@@ -1148,8 +1591,8 @@ class AppRepository(
             backup.importJobs.forEach { importJobDao.upsertJob(it) }
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
-            syncBuiltInGujaratiLabels()
         }
+        preferencesRepository.updateInitialCatalogSeeded(true)
         restoredRecords
     }
 

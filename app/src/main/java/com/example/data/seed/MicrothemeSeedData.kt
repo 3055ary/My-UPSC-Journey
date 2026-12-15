@@ -294,13 +294,13 @@ object MicrothemeSeedData {
     )
 
     val defaultLibraryFolders: List<LibraryFolderEntity> = listOf(
-        LibraryFolderEntity(id = 1L, name = "NCERT", parentFolderId = null, isSystemDefault = true),
-        LibraryFolderEntity(id = 2L, name = "Standard Books", parentFolderId = null, isSystemDefault = true),
-        LibraryFolderEntity(id = 3L, name = "PYQ Papers", parentFolderId = null, isSystemDefault = true),
-        LibraryFolderEntity(id = 4L, name = "Current Affairs", parentFolderId = null, isSystemDefault = true),
-        LibraryFolderEntity(id = 5L, name = "Mains Answer Writing", parentFolderId = null, isSystemDefault = true),
-        LibraryFolderEntity(id = 6L, name = "Personal Notes", parentFolderId = null, isSystemDefault = true),
-        LibraryFolderEntity(id = 7L, name = "Other", parentFolderId = null, isSystemDefault = true)
+        LibraryFolderEntity(id = 1L, name = "NCERT", parentFolderId = null, isSystemDefault = true, sortOrder = 1, categoryGroup = "STUDY"),
+        LibraryFolderEntity(id = 2L, name = "Standard Books", parentFolderId = null, isSystemDefault = true, sortOrder = 2, categoryGroup = "STUDY"),
+        LibraryFolderEntity(id = 3L, name = "PYQ Papers", parentFolderId = null, isSystemDefault = true, sortOrder = 3, categoryGroup = "STUDY"),
+        LibraryFolderEntity(id = 4L, name = "Current Affairs", parentFolderId = null, isSystemDefault = true, sortOrder = 4, categoryGroup = "STUDY"),
+        LibraryFolderEntity(id = 5L, name = "Mains Answer Writing", parentFolderId = null, isSystemDefault = true, sortOrder = 5, categoryGroup = "NOTES"),
+        LibraryFolderEntity(id = 6L, name = "Personal Notes", parentFolderId = null, isSystemDefault = true, sortOrder = 6, categoryGroup = "NOTES"),
+        LibraryFolderEntity(id = 7L, name = "Other", parentFolderId = null, isSystemDefault = true, sortOrder = 7, categoryGroup = "GENERAL")
     )
 
     val defaultDashboardTiles: List<DashboardTileConfigEntity> = listOf(

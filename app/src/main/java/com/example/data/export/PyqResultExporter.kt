@@ -15,6 +15,7 @@ import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.UserQuestionResponseEntity
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -56,7 +57,8 @@ object PyqResultExporter {
         questions: List<PyqQuestionEntity>,
         selectedOptions: Map<Long, String>,
         durationSeconds: Long,
-        subjects: List<SubjectEntity>
+        subjects: List<SubjectEntity>,
+        negativeMarkingEnabled: Boolean = true
     ): ExportedResultSummary {
         var attempted = 0
         var correct = 0
@@ -97,7 +99,11 @@ object PyqResultExporter {
         val weak = breakdown.filter { it.third > 0 && (it.second.toDouble() / it.third) < 0.5 }
             .map { "${it.first} (${it.second}/${it.third})" }
 
-        val marks = (correct * 2.0) - (incorrect * (2.0 / 3.0))
+        val marks = if (negativeMarkingEnabled) {
+            (correct * 2.0) - (incorrect * (2.0 / 3.0))
+        } else {
+            correct * 2.0
+        }
         val maxMarks = questions.size * 2.0
         val acc = if (attempted > 0) (correct.toDouble() / attempted) * 100.0 else 0.0
 
@@ -215,13 +221,14 @@ object PyqResultExporter {
             return outFile
         } catch (_: Throwable) {
             // Fallback using PDFBox when native android.graphics.pdf.PdfDocument is unavailable (e.g. headless JVM/Robolectric)
-            return exportResultPdfWithPdfBox(outFile, summary)
+            return exportResultPdfWithPdfBox(context, outFile, summary)
         } finally {
             runCatching { doc.close() }
         }
     }
 
-    private fun exportResultPdfWithPdfBox(outFile: File, summary: ExportedResultSummary): File {
+    private fun exportResultPdfWithPdfBox(context: Context, outFile: File, summary: ExportedResultSummary): File {
+        runCatching { PDFBoxResourceLoader.init(context.applicationContext) }
         fun asciiSafe(s: String): String = s.map { ch ->
             if (ch.code in 32..126) ch else ' '
         }.joinToString("").replace(Regex("\\s+"), " ").trim()

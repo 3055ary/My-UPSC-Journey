@@ -115,6 +115,7 @@ import com.example.ui.viewmodel.FlashcardViewModel
 import com.example.ui.viewmodel.HomeAndSyllabusViewModel
 import com.example.ui.viewmodel.MainsCloudUiState
 import com.example.ui.viewmodel.MainsCloudViewModel
+import com.example.ui.viewmodel.MainsEvaluatorViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
@@ -122,6 +123,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 private data class BottomTabItem(
     val label: String,
@@ -447,6 +449,7 @@ private fun UpscNavGraph(
     snackbarHostState: SnackbarHostState,
     onNavigateKey: (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     NavHost(
         navController = navController,
         startDestination = HomeRoute
@@ -484,6 +487,13 @@ private fun UpscNavGraph(
 
         composable<SubjectDetailRoute> { entry ->
             val args = entry.toRoute<SubjectDetailRoute>()
+            val subj = homeState.subjects.find { it.id == args.subjectId }
+            val subjectFolderId = modulesState.libraryFolders.find { it.subjectId == args.subjectId }?.id
+            val subjectFiles = remember(modulesState.libraryFiles, args.subjectId, subjectFolderId) {
+                modulesState.libraryFiles.filter {
+                    it.subjectId == args.subjectId || (subjectFolderId != null && it.folderId == subjectFolderId)
+                }
+            }
             SubjectDetailScreen(
                 subjectId = args.subjectId,
                 state = homeState,
@@ -501,7 +511,24 @@ private fun UpscNavGraph(
                 onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
                 onUpdateMicrotheme = homeVm::updateMicrotheme,
                 onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
-                onDeleteMicrotheme = homeVm::deleteMicrotheme
+                onDeleteMicrotheme = homeVm::deleteMicrotheme,
+                subjectFiles = subjectFiles,
+                allLibraryFolders = modulesState.libraryFolders,
+                pendingDuplicatePdf = modulesState.pendingDuplicatePdf,
+                onUploadSubjectPdf = { uri ->
+                    val targetSubj = subj ?: return@SubjectDetailScreen
+                    scope.launch {
+                        val folder = app.repository.getOrCreateSubjectLibraryFolder(targetSubj)
+                        modulesVm.importPdfToFolder(folder.id, uri, subjectId = targetSubj.id)
+                    }
+                },
+                onResolveDuplicatePdf = modulesVm::resolvePendingDuplicatePdf,
+                onDismissDuplicatePdf = modulesVm::dismissPendingDuplicatePdf,
+                onBackfillThumbnail = modulesVm::backfillPdfThumbnail,
+                onRenameFile = modulesVm::renameFile,
+                onToggleFavorite = modulesVm::toggleFileFavorite,
+                onMoveFile = modulesVm::moveFileToFolder,
+                onDeleteFile = modulesVm::deleteFile
             )
         }
 
@@ -541,7 +568,10 @@ private fun UpscNavGraph(
                 onDeleteMicrotheme = homeVm::deleteMicrotheme,
                 onAddManualPyq = homeVm::addManualPyq,
                 onMovePyq = homeVm::movePyq,
-                onDeletePyq = homeVm::deletePyq
+                onDeletePyq = homeVm::deletePyq,
+                onCreateLeitnerCard = { sId, mId, f, b, n ->
+                    flashVm.createMicrothemeFlashcard(sId, mId, f, b, n)
+                }
             )
         }
 
@@ -557,7 +587,8 @@ private fun UpscNavGraph(
                 onLinkCardToDeck = flashVm::linkCardToDeck,
                 onBulkAddCards = flashVm::parseAndInsertBulkCards,
                 onExportDeck = flashVm::exportDeckJson,
-                onImportDeckJson = flashVm::importDeckJson
+                onImportDeckJson = flashVm::importDeckJson,
+                onEnsureCoreSubjectDecks = flashVm::ensureCoreSubjectLeitnerDecks
             )
         }
 
@@ -585,7 +616,8 @@ private fun UpscNavGraph(
                 onOpenOmrSheet = { navController.navigate(OmrSheetRoute()) },
                 onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) },
                 onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) },
-                onAddManualPyq = pyqVm::addManualPyq
+                onAddManualPyq = pyqVm::addManualPyq,
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs
             )
         }
 
@@ -600,7 +632,8 @@ private fun UpscNavGraph(
                 onToggleBookmark = pyqVm::updateQuestion,
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
-                onDeletePyq = pyqVm::deletePyq
+                onDeletePyq = pyqVm::deletePyq,
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs
             )
         }
 
@@ -632,8 +665,8 @@ private fun UpscNavGraph(
                 initialPracticeTab = args.practiceTab,
                 state = pyqState,
                 onBack = { navController.popBackStack() },
-                onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start ->
-                    pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start) {}
+                onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
+                    pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}
                 },
                 onExportResultPdf = pyqVm::exportPracticeResultPdf,
                 onExportResultImage = pyqVm::exportPracticeResultImage,
@@ -685,8 +718,8 @@ private fun UpscNavGraph(
             McqTestScreen(
                 state = pyqState,
                 onBack = { navController.popBackStack() },
-                onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start ->
-                    pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start) {}
+                onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
+                    pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}
                 },
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes
             )
@@ -731,6 +764,15 @@ private fun UpscNavGraph(
                 onSaveAnswer = modulesVm::saveMainsAnswer,
                 onDeleteAnswer = modulesVm::deleteMainsAnswer,
                 onOpenAiEvaluator = { navController.navigate(MainsEvaluatorRoute()) },
+                onEvaluateWithAi = { paper, question, answer ->
+                    navController.navigate(
+                        MainsEvaluatorRoute(
+                            paper = paper,
+                            question = question,
+                            answer = answer
+                        )
+                    )
+                },
                 onOpenMainsPyq = { navController.navigate(MainsPyqRoute) },
                 onOpenMainsMockTest = { navController.navigate(MainsMockTestRoute) },
                 onOpenSmartNotes = { navController.navigate(SmartNotesRoute) },
@@ -740,36 +782,55 @@ private fun UpscNavGraph(
 
         composable<MainsEvaluatorRoute> { entry ->
             val args = entry.toRoute<MainsEvaluatorRoute>()
-            AuthenticatedCloudHost(
-                app = app,
-                currentUser = currentUser,
-                snackbarHostState = snackbarHostState,
-                gateTitle = "Mains AI મૂલ્યાંકન",
-                onAuthSuccess = onRefreshAuthUser,
-                onBack = { navController.popBackStack() }
-            ) { cloudVm, cloudState ->
-                MainsEvaluatorScreen(
-                    state = cloudState,
-                    initialPaper = args.paper,
-                    initialQuestion = args.question,
-                    initialTopic = args.topic,
-                    initialMarks = args.maxMarks,
-                    initialWordLimit = args.wordLimit,
-                    parentEvalId = args.parentEvalId,
-                    pyqId = args.pyqId,
-                    onBack = { navController.popBackStack() },
-                    onAddImages = cloudVm::addOcrImageUris,
-                    onAddPdf = cloudVm::addOcrPdfUri,
-                    onMovePage = cloudVm::moveOcrPage,
-                    onRemovePage = cloudVm::removeOcrPage,
-                    onClearOcr = cloudVm::clearOcrState,
-                    onUpdateOcrText = cloudVm::updateOcrExtractedText,
-                    onRunOcr = cloudVm::runHandwrittenOcr,
-                    onSubmitEvaluation = cloudVm::submitMainsEvaluation,
-                    onOpenResult = { evalId -> navController.navigate(MainsResultRoute(evalId)) },
-                    onOpenHistory = { navController.navigate(MainsHistoryRoute) }
-                )
+            val evalVm: MainsEvaluatorViewModel = viewModel(
+                key = "mains_direct_evaluator",
+                factory = viewModelFactory {
+                    initializer {
+                        MainsEvaluatorViewModel(
+                            app = app,
+                            repository = app.repository,
+                            firestoreRepo = app.mainsFirestoreRepository,
+                            aiService = app.mainsAiService
+                        )
+                    }
+                }
+            )
+            val evalState by evalVm.uiState.collectAsStateWithLifecycle()
+            LaunchedEffect(currentUser?.uid) {
+                evalVm.refreshAuthState()
             }
+            LaunchedEffect(evalState.statusMessage, evalState.errorMessage) {
+                val msg = evalState.errorMessage ?: evalState.statusMessage
+                if (!msg.isNullOrBlank()) {
+                    snackbarHostState.showSnackbar(msg)
+                    evalVm.clearMessages()
+                }
+            }
+            MainsEvaluatorScreen(
+                state = evalState,
+                initialPaper = args.paper,
+                initialQuestion = args.question,
+                initialTopic = args.topic,
+                initialMarks = args.maxMarks,
+                initialWordLimit = args.wordLimit,
+                initialAnswer = args.answer,
+                parentEvalId = args.parentEvalId,
+                pyqId = args.pyqId,
+                onBack = { navController.popBackStack() },
+                onAddImages = evalVm::addOcrImageUris,
+                onAddPdf = evalVm::addOcrPdfUri,
+                onMovePage = evalVm::moveOcrPage,
+                onRemovePage = evalVm::removeOcrPage,
+                onClearOcr = evalVm::clearOcrState,
+                onUpdateOcrText = evalVm::updateOcrExtractedText,
+                onRunOcr = evalVm::runHandwrittenOcr,
+                onSaveDraft = evalVm::saveDraftLocally,
+                onEvaluateDirect = evalVm::evaluateAnswerDirect,
+                onClearResult = evalVm::clearActiveResult,
+                onSelectResult = evalVm::selectResult,
+                onOpenCloudHistory = { navController.navigate(MainsHistoryRoute) },
+                onCopyFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+            )
         }
 
         composable<MainsResultRoute> { entry ->
@@ -795,6 +856,7 @@ private fun UpscNavGraph(
                                 topic = prev.topicTag,
                                 maxMarks = prev.maxMarks,
                                 wordLimit = prev.wordLimit,
+                                answer = prev.answerText,
                                 parentEvalId = prev.id,
                                 pyqId = prev.pyqId
                             )
@@ -913,6 +975,19 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onSaveFolder = modulesVm::saveFolder,
                 onDeleteFolder = modulesVm::deleteFolder,
+                onMoveFolder = modulesVm::moveFolder,
+                onMergeFolders = modulesVm::mergeFolders,
+                onReorderFolder = modulesVm::reorderFolder,
+                onToggleFolderHidden = modulesVm::toggleFolderHidden,
+                onSyncSubjectFolders = modulesVm::syncSubjectFolders,
+                onImportPdf = { fId, uri, subjId -> modulesVm.importPdfToFolder(fId, uri, subjectId = subjId) },
+                onResolveDuplicatePdf = modulesVm::resolvePendingDuplicatePdf,
+                onDismissDuplicatePdf = modulesVm::dismissPendingDuplicatePdf,
+                onImportImage = { fId, uri, subjId -> modulesVm.importImageToFolder(fId, uri, subjectId = subjId) },
+                onBackfillThumbnail = modulesVm::backfillPdfThumbnail,
+                onRenameFile = modulesVm::renameFile,
+                onToggleFavorite = modulesVm::toggleFileFavorite,
+                onMoveFile = modulesVm::moveFileToFolder,
                 onSaveFile = modulesVm::saveFile,
                 onDeleteFile = modulesVm::deleteFile
             )
@@ -982,7 +1057,8 @@ private fun UpscNavGraph(
                         dailyAiLimit = cloudState.profile?.dailyAiLimit ?: DEFAULT_DAILY_AI_LIMIT,
                         onSignInSuccess = onRefreshAuthUser,
                         onSignOut = onSignOut,
-                        onDeleteAllCloudAiData = { cloudVm.deleteAllCloudAiData() }
+                        onDeleteAllCloudAiData = { cloudVm.deleteAllCloudAiData() },
+                        onDeleteAllPyqs = modulesVm::deleteAllPyqs
                     )
                 }
             } else {
@@ -1005,7 +1081,8 @@ private fun UpscNavGraph(
                     onResetPlans = modulesVm::resetStudyPlans,
                     onFactoryReset = modulesVm::factoryReset,
                     currentUser = null,
-                    onSignInSuccess = onRefreshAuthUser
+                    onSignInSuccess = onRefreshAuthUser,
+                    onDeleteAllPyqs = modulesVm::deleteAllPyqs
                 )
             }
         }
@@ -1035,7 +1112,8 @@ private fun UpscNavGraph(
                 onDeleteMicrotheme = pyqVm::deleteMicrotheme,
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
-                onDeletePyq = pyqVm::deletePyq
+                onDeletePyq = pyqVm::deletePyq,
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs
             )
         }
     }

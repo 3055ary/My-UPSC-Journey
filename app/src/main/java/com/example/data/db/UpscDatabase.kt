@@ -270,6 +270,25 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `library_folders` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `library_folders` ADD COLUMN `isHidden` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `library_folders` ADD COLUMN `categoryGroup` TEXT NOT NULL DEFAULT 'STUDY'")
+            db.execSQL("ALTER TABLE `library_folders` ADD COLUMN `topicId` INTEGER")
+            db.execSQL("ALTER TABLE `library_folders` ADD COLUMN `description` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE `library_folders` SET `sortOrder` = `id` WHERE `sortOrder` = 0")
+
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `localFilePath` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `thumbnailPath` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `fileSizeBytes` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `pageCount` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `contentHash` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `library_files` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -277,7 +296,8 @@ object DatabaseMigrations {
         MIGRATION_4_5,
         MIGRATION_5_6,
         MIGRATION_6_7,
-        MIGRATION_7_8
+        MIGRATION_7_8,
+        MIGRATION_8_9
     )
 }
 
@@ -308,7 +328,7 @@ object DatabaseMigrations {
         DashboardTileConfigEntity::class,
         OmrSheetEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

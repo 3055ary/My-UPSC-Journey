@@ -84,6 +84,7 @@ fun MainsScreen(
     onSaveAnswer: (MainsAnswerEntity) -> Unit,
     onDeleteAnswer: (MainsAnswerEntity) -> Unit,
     onOpenAiEvaluator: () -> Unit = {},
+    onEvaluateWithAi: (paperType: String, questionPrompt: String, answerBody: String) -> Unit = { _, _, _ -> },
     onOpenMainsPyq: () -> Unit = {},
     onOpenMainsMockTest: () -> Unit = {},
     onOpenSmartNotes: () -> Unit = {},
@@ -244,6 +245,22 @@ fun MainsScreen(
                             if (ans.selfScoreNote.isNotBlank()) {
                                 Text("સ્વ-મૂલ્યાંકન: ${ans.selfScoreNote}", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        onEvaluateWithAi(ans.paperType, ans.questionPrompt, ans.answerBody)
+                                    },
+                                    modifier = Modifier.testTag("mains_card_ai_eval_${ans.id}")
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("AI ફીડબેક")
+                                }
+                            }
                         }
                     }
                 }
@@ -383,7 +400,38 @@ fun MainsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingAnswer = null }) { Text("રદ કરો") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { editingAnswer = null }) { Text("રદ કરો") }
+                    TextButton(
+                        onClick = {
+                            onSaveAnswer(
+                                initial.copy(
+                                    questionPrompt = prompt.trim(),
+                                    answerBody = body,
+                                    wordCount = words,
+                                    timeSpentMinutes = (secondsElapsed / 60).coerceAtLeast(1),
+                                    subjectId = subjectId,
+                                    linkedPyqId = linkedPyqId,
+                                    selfScoreNote = selfEval.trim(),
+                                    fatal5NotesJson = Json.encodeToString(fatalChecks.toMap()),
+                                    personalNotes = notes.trim(),
+                                    isDraft = true
+                                )
+                            )
+                            val paper = initial.paperType
+                            val q = prompt.trim()
+                            val a = body
+                            editingAnswer = null
+                            onEvaluateWithAi(paper, q, a)
+                        },
+                        enabled = prompt.isNotBlank() || body.isNotBlank(),
+                        modifier = Modifier.testTag("mains_editor_ai_eval_btn")
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("AI ફીડબેક")
+                    }
+                }
             }
         )
     }
