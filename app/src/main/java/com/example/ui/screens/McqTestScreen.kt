@@ -84,6 +84,24 @@ fun McqTestScreen(
     var questionLimitText by remember { mutableStateOf("10") }
     var shuffleQuestions by remember { mutableStateOf(true) }
 
+    var presetMode by remember { mutableStateOf("UPSC") } // UPSC, GPSC, PRACTICE, SPEED, CUSTOM
+    var totalTimerEnabled by remember { mutableStateOf(true) }
+    var totalTestMinutes by remember { mutableIntStateOf(60) }
+    var perQuestionTimerEnabled by remember { mutableStateOf(false) }
+    var perQuestionSeconds by remember { mutableIntStateOf(60) }
+    var autoNextEnabled by remember { mutableStateOf(true) }
+    var autoNextDelaySecs by remember { mutableIntStateOf(1) }
+    var showCorrectAnswer by remember { mutableStateOf(true) }
+    var showExplanation by remember { mutableStateOf(true) }
+    var autoNextAfterExplanation by remember { mutableStateOf(true) }
+    var allowSkip by remember { mutableStateOf(true) }
+    var allowPrevious by remember { mutableStateOf(true) }
+    var shuffleOptions by remember { mutableStateOf(false) }
+    var negativeMarkingEnabled by remember { mutableStateOf(true) }
+    var allowPause by remember { mutableStateOf(true) }
+    var timerAlertsEnabled by remember { mutableStateOf(true) }
+    var isPaused by remember { mutableStateOf(false) }
+
     var activeQuestionIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val activeQuestions = remember(activeQuestionIds, state.questions) {
         val byId = state.questions.associateBy { it.id }
@@ -323,6 +341,84 @@ fun McqTestScreen(
                             ) {
                                 Text("પ્રશ્નો મિક્સ (Shuffle) કરો", style = MaterialTheme.typography.bodyMedium)
                                 Switch(checked = shuffleQuestions, onCheckedChange = { shuffleQuestions = it })
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("ટેસ્ટ મોડ (Preset Modes):", style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("UPSC", "GPSC", "PRACTICE", "SPEED", "CUSTOM").forEach { mode ->
+                                    FilterPill(
+                                        label = when(mode) {
+                                            "UPSC" -> "UPSC Exam"
+                                            "GPSC" -> "GPSC Exam"
+                                            "PRACTICE" -> "Practice"
+                                            "SPEED" -> "Speed"
+                                            else -> "Custom"
+                                        },
+                                        selected = presetMode == mode,
+                                        onClick = {
+                                            presetMode = mode
+                                            when(mode) {
+                                                "UPSC" -> {
+                                                    totalTimerEnabled = true; totalTestMinutes = 120
+                                                    perQuestionTimerEnabled = false
+                                                    autoNextEnabled = false
+                                                    showCorrectAnswer = true; showExplanation = true
+                                                    allowSkip = true; allowPrevious = true
+                                                    negativeMarkingEnabled = true
+                                                }
+                                                "GPSC" -> {
+                                                    totalTimerEnabled = true; totalTestMinutes = 90
+                                                    perQuestionTimerEnabled = false
+                                                    autoNextEnabled = false
+                                                    showCorrectAnswer = true; showExplanation = true
+                                                    allowSkip = true; allowPrevious = true
+                                                    negativeMarkingEnabled = true
+                                                }
+                                                "PRACTICE" -> {
+                                                    totalTimerEnabled = false
+                                                    perQuestionTimerEnabled = false
+                                                    autoNextEnabled = false
+                                                    showCorrectAnswer = true; showExplanation = true
+                                                    allowSkip = true; allowPrevious = true
+                                                    negativeMarkingEnabled = false
+                                                }
+                                                "SPEED" -> {
+                                                    totalTimerEnabled = true; totalTestMinutes = 30
+                                                    perQuestionTimerEnabled = true; perQuestionSeconds = 30
+                                                    autoNextEnabled = true; autoNextDelaySecs = 1
+                                                    showCorrectAnswer = true; showExplanation = false
+                                                    negativeMarkingEnabled = true
+                                                }
+                                                else -> {}
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("કુલ ટેસ્ટ સમય (${totalTestMinutes} મિનિટ)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = totalTimerEnabled, onCheckedChange = { totalTimerEnabled = it })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("પ્રતિ પ્રશ્ન કાઉન્ટડાઉન (${perQuestionSeconds} સેકન્ડ)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = perQuestionTimerEnabled, onCheckedChange = { perQuestionTimerEnabled = it })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("ઓટો-નેક્સ્ટ પ્રશ્ન (${autoNextDelaySecs}s)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = autoNextEnabled, onCheckedChange = { autoNextEnabled = it })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("નેગેટિવ માર્કિંગ (-0.66 / +2.0)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = negativeMarkingEnabled, onCheckedChange = { negativeMarkingEnabled = it })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("ટેસ્ટ પાઝ અને રેઝ્યુમ", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = allowPause, onCheckedChange = { allowPause = it })
                             }
                             Spacer(Modifier.height(10.dp))
                             Button(
