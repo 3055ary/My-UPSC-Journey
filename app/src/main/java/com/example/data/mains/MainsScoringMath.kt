@@ -204,6 +204,30 @@ object MainsScoringMath {
         }
         val verifiedAnnotations = filterValidAnnotations(rawAnnotations, trimmedAnswer)
 
+        val introSec = parseSectionFeedback(obj.optJSONObject("intro"), 15)
+        val bodySec = parseSectionFeedback(obj.optJSONObject("body"), 70)
+        val conclSec = parseSectionFeedback(obj.optJSONObject("conclusion"), 15)
+
+        val derivedStruct = run {
+            val secMax = (introSec.maxScore + bodySec.maxScore + conclSec.maxScore).coerceAtLeast(1)
+            (((introSec.score + bodySec.score + conclSec.score).toDouble() / secMax) * 100.0).toInt().coerceIn(0, 100)
+        }
+        val derivedContent = rubricItems.firstOrNull {
+            it.criterion.contains("Content", ignoreCase = true) || it.criterion.contains("Analysis", ignoreCase = true)
+        }?.let { ((it.score / it.maxScore.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100) }
+            ?: score100.toInt().coerceIn(0, 100)
+
+        val rawStructScore = if (obj.has("structureScore")) obj.optInt("structureScore", derivedStruct) else derivedStruct
+        val rawContentScore = if (obj.has("contentScore")) obj.optInt("contentScore", derivedContent) else derivedContent
+        val rawKeywordsScore = if (obj.has("keywordsScore")) obj.optInt("keywordsScore", score100.toInt()) else score100.toInt()
+
+        val finalStructScore = if (offTopicOrBlank) 0 else rawStructScore.coerceIn(0, 100)
+        val finalContentScore = if (offTopicOrBlank) 0 else rawContentScore.coerceIn(0, 100)
+        val finalKeywordsScore = if (offTopicOrBlank) 0 else rawKeywordsScore.coerceIn(0, 100)
+
+        val keywordsUsed = if (offTopicOrBlank) emptyList() else parseStringArray(obj, "keywordsUsed").distinct()
+        val keywordsMissing = parseStringArray(obj, "keywordsMissing").distinct()
+
         MainsEvaluationResult(
             isOffTopicOrBlank = offTopicOrBlank,
             detectedLanguage = expectedLang.code,
@@ -212,9 +236,9 @@ object MainsScoringMath {
             rubricItems = rubricItems,
             demandAnswered = parseStringArray(obj, "demandAnswered"),
             demandMissed = parseStringArray(obj, "demandMissed"),
-            intro = parseSectionFeedback(obj.optJSONObject("intro"), 15),
-            body = parseSectionFeedback(obj.optJSONObject("body"), 70),
-            conclusion = parseSectionFeedback(obj.optJSONObject("conclusion"), 15),
+            intro = introSec,
+            body = bodySec,
+            conclusion = conclSec,
             annotations = verifiedAnnotations,
             strengths = parseStringArray(obj, "strengths"),
             gaps = parseStringArray(obj, "gaps"),
@@ -222,12 +246,78 @@ object MainsScoringMath {
             doubtfulClaims = parseStringArray(obj, "doubtfulClaims"),
             modelAnswer = obj.optString("modelAnswer").trim(),
             summaryVerdict = obj.optString("summaryVerdict").trim(),
+            structureScore = finalStructScore,
+            structureFeedback = obj.optString("structureFeedback").trim(),
+            contentScore = finalContentScore,
+            contentFeedback = obj.optString("contentFeedback").trim(),
+            keywordsScore = finalKeywordsScore,
+            keywordsFeedback = obj.optString("keywordsFeedback").trim(),
+            keywordsUsed = keywordsUsed,
+            keywordsMissing = keywordsMissing,
             promptVersion = MAINS_EVAL_PROMPT_VERSION,
             modelUsed = modelUsed,
             promptTokens = promptTokens,
             outputTokens = outputTokens
         )
     }
+
+    fun resultToRecord(
+        evalId: String,
+        userId: String,
+        paperType: MainsPaperType,
+        questionText: String,
+        topicTag: String,
+        maxMarks: Double,
+        wordLimit: Int,
+        answerText: String,
+        inputMode: String,
+        ocrConfidenceNote: String,
+        parentEvalId: String,
+        pyqId: String,
+        result: MainsEvaluationResult
+    ): MainsEvaluationRecord = MainsEvaluationRecord(
+        id = evalId,
+        userId = userId,
+        paperType = paperType.code,
+        questionText = questionText.trim(),
+        topicTag = topicTag.trim(),
+        maxMarks = maxMarks.coerceIn(1.0, 250.0),
+        wordLimit = wordLimit.coerceIn(50, 2500),
+        language = result.detectedLanguage,
+        answerText = answerText.trim(),
+        inputMode = inputMode,
+        ocrConfidenceNote = ocrConfidenceNote,
+        scoreOutOf100 = result.scoreOutOf100,
+        scaledMarks = result.scaledMarks,
+        rubricJson = encodeRubric(result.rubricItems),
+        demandAnswered = result.demandAnswered,
+        demandMissed = result.demandMissed,
+        introJson = encodeSection(result.intro),
+        bodyJson = encodeSection(result.body),
+        conclusionJson = encodeSection(result.conclusion),
+        annotationsJson = encodeAnnotations(result.annotations),
+        strengths = result.strengths,
+        gaps = result.gaps,
+        topImprovements = result.topImprovements,
+        doubtfulClaims = result.doubtfulClaims,
+        modelAnswer = result.modelAnswer,
+        summaryVerdict = result.summaryVerdict,
+        structureScore = result.structureScore,
+        structureFeedback = result.structureFeedback,
+        contentScore = result.contentScore,
+        contentFeedback = result.contentFeedback,
+        keywordsScore = result.keywordsScore,
+        keywordsFeedback = result.keywordsFeedback,
+        keywordsUsed = result.keywordsUsed,
+        keywordsMissing = result.keywordsMissing,
+        promptVersion = result.promptVersion,
+        modelUsed = result.modelUsed,
+        promptTokens = result.promptTokens,
+        outputTokens = result.outputTokens,
+        workStatus = EvaluationWorkStatus.COMPLETED.code,
+        parentEvalId = parentEvalId,
+        pyqId = pyqId
+    )
 
     fun encodeRubric(items: List<RubricItem>): String = json.encodeToString(items)
     fun decodeRubric(raw: String): List<RubricItem> =

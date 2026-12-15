@@ -349,7 +349,8 @@ fun SettingsScreen(
     dailyAiLimit: Int = DEFAULT_DAILY_AI_LIMIT,
     onSignInSuccess: () -> Unit = {},
     onSignOut: () -> Unit = {},
-    onDeleteAllCloudAiData: () -> Unit = {}
+    onDeleteAllCloudAiData: () -> Unit = {},
+    onDeleteAllPyqs: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -375,6 +376,7 @@ fun SettingsScreen(
     var showPasteRestoreDialog by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
     var showDeleteCloudConfirm by remember { mutableStateOf(false) }
+    var showDeleteAllPyqsConfirm by remember { mutableStateOf(false) }
     var authErrorText by remember { mutableStateOf<String?>(null) }
     var showUpdateModal by remember { mutableStateOf(false) }
 
@@ -740,6 +742,17 @@ fun SettingsScreen(
                         Text("2. અભ્યાસ આયોજન અને રિવિઝન રીસેટ કરો")
                     }
                     Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { showDeleteAllPyqsConfirm = true },
+                        enabled = state.pyqQuestions.isNotEmpty(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.coral),
+                        modifier = Modifier.fillMaxWidth().testTag("settings_delete_all_pyqs_btn")
+                    ) {
+                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("3. બધા PYQ પ્રશ્નો ડિલીટ કરો (${state.pyqQuestions.size})")
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Button(
                         onClick = { showFactoryResetConfirm = true },
                         colors = ButtonDefaults.buttonColors(containerColor = ext.coral),
@@ -747,7 +760,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.DeleteForever, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("3. સંપૂર્ણ એપ Reset કરો (Factory Reset)")
+                        Text("4. સંપૂર્ણ એપ Reset કરો (Factory Reset)")
                     }
                 }
             }
@@ -804,35 +817,103 @@ fun SettingsScreen(
         )
     }
 
+    if (showDeleteAllPyqsConfirm) {
+        ConfirmDeleteDialog(
+            title = "બધા PYQ પ્રશ્નો ડિલીટ કરો?",
+            message = "એપમાં સેવ કરેલા બધા ${state.pyqQuestions.size} PYQ પ્રશ્નો અને તેની લિંક્સ કાયમી રીતે ડિલીટ થશે.",
+            onDismiss = { showDeleteAllPyqsConfirm = false },
+            onConfirm = {
+                onDeleteAllPyqs()
+                showDeleteAllPyqsConfirm = false
+            }
+        )
+    }
+
     if (showUpdateModal) {
         UpdateNotificationModal(onDismiss = { showUpdateModal = false })
     }
 }
+
+private data class HubModuleItem(
+    val title: String,
+    val subtitle: String,
+    val routeKey: String,
+    val icon: ImageVector
+)
+
+private data class HubCategoryGroup(
+    val categoryTitle: String,
+    val items: List<HubModuleItem>
+)
 
 @Composable
 fun MoreHubScreen(
     onNavigateRoute: (String) -> Unit
 ) {
     val ext = LocalUpscColors.current
-    val itemsList = listOf(
-        Triple("Mains AI મૂલ્યાંકન (GS 1–4 & Essay)", "ફોટો OCR + ટાઇપ્ડ + UPSC રુબ્રિક સ્કોરિંગ", "mains_ai_evaluator" to Icons.Default.AutoAwesome),
-        Triple("Mains PYQ બેંક (2019–2024+)", "પેપર/વર્ષ ફિલ્ટર + AI મોડેલ જવાબ + Attempt", "mains_pyq" to Icons.Default.Quiz),
-        Triple("Mains મોક ટેસ્ટ સિમ્યુલેટર", "ટાઇમર + ઓટો-સેવ + બેચ AI મૂલ્યાંકન", "mains_mock_test" to Icons.Default.EditNote),
-        Triple("AI સ્માર્ટ નોટ્સ & PDF", "Google Search Grounding + GU/HI/EN + A4 PDF", "smart_notes" to Icons.Default.NoteAlt),
-        Triple("Mains AI મૂલ્યાંકન ઇતિહાસ", "અગાઉના સ્કોર અને ફરી પ્રયાસ તુલના", "mains_ai_history" to Icons.Default.History),
-        Triple("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager" to Icons.Default.Tune),
-        Triple("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import" to Icons.Default.PictureAsPdf),
-        Triple("ફ્લેશ કાર્ડ્સ (Leitner)", "ડેક, સ્વાઇપ, સ્પેસ્ડ રિપીટિશન", "flashcards" to Icons.Default.Style),
-        Triple("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner" to Icons.Default.CalendarMonth),
-        Triple("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions" to Icons.Default.Schedule),
-        Triple("મેઇન્સ જવાબ લેખન (Offline Log)", "GS 1–4, Essay, Optional & Fatal5", "mains" to Icons.Default.Book),
-        Triple("કરંટ અફેર્સ", "ઓફલાઇન નોંધ, સ્રોત & માઇક્રોથીમ લિંક", "current_affairs" to Icons.Default.Newspaper),
-        Triple("માય સ્ટડી લાઇબ્રેરી", "NCERT, Standard Books, PDF & Notes", "library" to Icons.Default.Folder),
-        Triple("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet" to Icons.Default.GridView),
-        Triple("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq" to Icons.Default.Link),
-        Triple("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes" to Icons.Default.School),
-        Triple("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings" to Icons.Default.Settings)
-    )
+    var searchQuery by remember { mutableStateOf("") }
+
+    val groupedCategories = remember {
+        listOf(
+            HubCategoryGroup(
+                categoryTitle = "1. Mains AI & જવાબ લેખન",
+                items = listOf(
+                    HubModuleItem("Mains AI મૂલ્યાંકન (GS 1–4 & Essay)", "ફોટો OCR + ટાઇપ્ડ + UPSC રુબ્રિક સ્કોરિંગ", "mains_ai_evaluator", Icons.Default.AutoAwesome),
+                    HubModuleItem("Mains PYQ બેંક (2019–2024+)", "પેપર/વર્ષ ફિલ્ટર + AI મોડેલ જવાબ + Attempt", "mains_pyq", Icons.Default.Quiz),
+                    HubModuleItem("Mains મોક ટેસ્ટ સિમ્યુલેટર", "ટાઇમર + ઓટો-સેવ + બેચ AI મૂલ્યાંકન", "mains_mock_test", Icons.Default.EditNote),
+                    HubModuleItem("AI સ્માર્ટ નોટ્સ & PDF", "Google Search Grounding + GU/HI/EN + A4 PDF", "smart_notes", Icons.Default.NoteAlt),
+                    HubModuleItem("Mains AI મૂલ્યાંકન ઇતિહાસ", "અગાઉના સ્કોર અને ફરી પ્રયાસ તુલના", "mains_ai_history", Icons.Default.History),
+                    HubModuleItem("મેઇન્સ જવાબ લેખન (Offline Log)", "GS 1–4, Essay, Optional & Fatal5", "mains", Icons.Default.Book)
+                )
+            ),
+            HubCategoryGroup(
+                categoryTitle = "2. Prelims, PYQ બેંક & OMR",
+                items = listOf(
+                    HubModuleItem("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import", Icons.Default.PictureAsPdf),
+                    HubModuleItem("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet", Icons.Default.GridView),
+                    HubModuleItem("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq", Icons.Default.Link),
+                    HubModuleItem("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes", Icons.Default.School)
+                )
+            ),
+            HubCategoryGroup(
+                categoryTitle = "3. અભ્યાસ લાઇબ્રેરી, PDFs & કરંટ અફેર્સ",
+                items = listOf(
+                    HubModuleItem("માય સ્ટડી લાઇબ્રેરી", "NCERT, Standard Books, Cover Grid PDFs & Smart Folder Merge", "library", Icons.Default.Folder),
+                    HubModuleItem("કરંટ અફેર્સ", "ઓફલાઇન નોંધ, સ્રોત & માઇક્રોથીમ લિંક", "current_affairs", Icons.Default.Newspaper)
+                )
+            ),
+            HubCategoryGroup(
+                categoryTitle = "4. પ્લાનર, રિવિઝન & ફ્લેશકાર્ડ્સ",
+                items = listOf(
+                    HubModuleItem("ફ્લેશ કાર્ડ્સ (Leitner 5-Box)", "12 વિષય ડેક્સ, માઇક્રોથીમ કાર્ડ્સ, સ્પેસ્ડ રિપીટિશન", "flashcards", Icons.Default.Style),
+                    HubModuleItem("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner", Icons.Default.CalendarMonth),
+                    HubModuleItem("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions", Icons.Default.Schedule)
+                )
+            ),
+            HubCategoryGroup(
+                categoryTitle = "5. કેટલોગ મેનેજર & સેટિંગ્સ",
+                items = listOf(
+                    HubModuleItem("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager", Icons.Default.Tune),
+                    HubModuleItem("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings", Icons.Default.Settings)
+                )
+            )
+        )
+    }
+
+    val filteredGroups = remember(groupedCategories, searchQuery) {
+        if (searchQuery.isBlank()) {
+            groupedCategories
+        } else {
+            groupedCategories.mapNotNull { group ->
+                val matching = group.items.filter {
+                    it.title.contains(searchQuery, true) ||
+                        it.subtitle.contains(searchQuery, true) ||
+                        group.categoryTitle.contains(searchQuery, true)
+                }
+                if (matching.isEmpty()) null else group.copy(items = matching)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -843,19 +924,44 @@ fun MoreHubScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("બધા UPSC મોડ્યુલ્સ (સફર & સાધનો)", style = MaterialTheme.typography.headlineSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("બધા UPSC મોડ્યુલ્સ (સફર & સાધનો)", style = MaterialTheme.typography.headlineSmall)
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("મોડ્યુલ કે સાધન શોધો...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
-        items(itemsList) { (title, sub, routePair) ->
-            DarkCard(
-                onClick = { onNavigateRoute(routePair.first) },
-                modifier = Modifier.testTag("more_item_${routePair.first}")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(routePair.second, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(sub, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+        filteredGroups.forEach { group ->
+            item(key = "header_${group.categoryTitle}") {
+                Text(
+                    text = group.categoryTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.gold,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            items(group.items, key = { it.routeKey }) { module ->
+                DarkCard(
+                    onClick = { onNavigateRoute(module.routeKey) },
+                    modifier = Modifier.testTag("more_item_${module.routeKey}")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = module.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(module.title, style = MaterialTheme.typography.titleMedium)
+                            Text(module.subtitle, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                        }
                     }
                 }
             }

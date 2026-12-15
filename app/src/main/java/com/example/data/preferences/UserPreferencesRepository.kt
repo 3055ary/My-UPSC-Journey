@@ -2,6 +2,7 @@ package com.example.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -12,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.DarkThemeStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.io.File
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "upsc_journey_prefs")
 
@@ -34,6 +36,7 @@ data class UserPreferences(
     val lastStudyDateIso: String = "",
     val fatal5CriteriaCsv: String = "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
     val pyqSeedVersion: Int = 0,
+    val initialCatalogSeeded: Boolean = false,
     val fontScale: Float = 1.0f
 ) {
     fun parsedRevisionIntervals(): List<Int> {
@@ -48,7 +51,19 @@ data class UserPreferences(
     }
 }
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository internal constructor(
+    private val dataStore: DataStore<Preferences>
+) {
+    constructor(context: Context) : this(context.dataStore)
+
+    companion object {
+        fun createForTesting(file: File): UserPreferencesRepository {
+            return UserPreferencesRepository(
+                PreferenceDataStoreFactory.create(produceFile = { file })
+            )
+        }
+    }
+
     private object Keys {
         val USER_NAME = stringPreferencesKey("user_name")
         val LANGUAGE_MODE = stringPreferencesKey("language_mode")
@@ -68,10 +83,11 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_STUDY_DATE = stringPreferencesKey("last_study_date")
         val FATAL5_CRITERIA = stringPreferencesKey("fatal5_criteria")
         val PYQ_SEED_VERSION = intPreferencesKey("pyq_seed_version")
+        val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
-    val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+    val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
         val themeName = prefs[Keys.DARK_THEME_STYLE] ?: DarkThemeStyle.INDIGO_NIGHT.name
         val style = runCatching { DarkThemeStyle.valueOf(themeName) }.getOrDefault(DarkThemeStyle.INDIGO_NIGHT)
         UserPreferences(
@@ -94,28 +110,29 @@ class UserPreferencesRepository(private val context: Context) {
             fatal5CriteriaCsv = prefs[Keys.FATAL5_CRITERIA]
                 ?: "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
             pyqSeedVersion = prefs[Keys.PYQ_SEED_VERSION] ?: 0,
+            initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
     }
 
     suspend fun updateUserName(name: String) {
-        context.dataStore.edit { it[Keys.USER_NAME] = name.trim().ifEmpty { "વિદ્યાર્થી" } }
+        dataStore.edit { it[Keys.USER_NAME] = name.trim().ifEmpty { "વિદ્યાર્થી" } }
     }
 
     suspend fun updateLanguageMode(mode: String) {
-        context.dataStore.edit { it[Keys.LANGUAGE_MODE] = mode }
+        dataStore.edit { it[Keys.LANGUAGE_MODE] = mode }
     }
 
     suspend fun updateDarkThemeStyle(style: DarkThemeStyle) {
-        context.dataStore.edit { it[Keys.DARK_THEME_STYLE] = style.name }
+        dataStore.edit { it[Keys.DARK_THEME_STYLE] = style.name }
     }
 
     suspend fun updateFontScale(scale: Float) {
-        context.dataStore.edit { it[Keys.FONT_SCALE] = scale }
+        dataStore.edit { it[Keys.FONT_SCALE] = scale }
     }
 
     suspend fun updateStudyTargets(studyMinutes: Int, flashcardTarget: Int, pyqTarget: Int) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.DAILY_STUDY_TARGET_MINUTES] = studyMinutes.coerceIn(15, 960)
             it[Keys.DAILY_FLASHCARD_TARGET] = flashcardTarget.coerceIn(1, 500)
             it[Keys.DAILY_PYQ_TARGET] = pyqTarget.coerceIn(1, 300)
@@ -123,11 +140,11 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateRevisionIntervals(csv: String) {
-        context.dataStore.edit { it[Keys.REVISION_INTERVALS] = csv }
+        dataStore.edit { it[Keys.REVISION_INTERVALS] = csv }
     }
 
     suspend fun updateNotificationSettings(enabled: Boolean, hour: Int, minute: Int) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.NOTIFICATIONS_ENABLED] = enabled
             it[Keys.DAILY_REMINDER_HOUR] = hour.coerceIn(0, 23)
             it[Keys.DAILY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
@@ -135,7 +152,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateDashboardVisibility(showQuote: Boolean, showCountdown: Boolean, showQuickAccess: Boolean) {
-        context.dataStore.edit {
+        dataStore.edit {
             it[Keys.SHOW_QUOTE_CARD] = showQuote
             it[Keys.SHOW_COUNTDOWN_CARD] = showCountdown
             it[Keys.SHOW_QUICK_ACCESS] = showQuickAccess
@@ -143,14 +160,14 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun nextQuote(totalQuotes: Int) {
-        context.dataStore.edit {
+        dataStore.edit {
             val current = it[Keys.QUOTE_INDEX] ?: 0
             it[Keys.QUOTE_INDEX] = (current + 1) % totalQuotes.coerceAtLeast(1)
         }
     }
 
     suspend fun recordStudyActivityDate(todayIso: String, yesterdayIso: String) {
-        context.dataStore.edit {
+        dataStore.edit {
             val last = it[Keys.LAST_STUDY_DATE] ?: ""
             val streak = it[Keys.STUDY_STREAK] ?: 0
             when (last) {
@@ -168,14 +185,18 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateFatal5Criteria(csv: String) {
-        context.dataStore.edit { it[Keys.FATAL5_CRITERIA] = csv }
+        dataStore.edit { it[Keys.FATAL5_CRITERIA] = csv }
     }
 
     suspend fun updatePyqSeedVersion(version: Int) {
-        context.dataStore.edit { it[Keys.PYQ_SEED_VERSION] = version }
+        dataStore.edit { it[Keys.PYQ_SEED_VERSION] = version }
+    }
+
+    suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
+        dataStore.edit { it[Keys.INITIAL_CATALOG_SEEDED] = seeded }
     }
 
     suspend fun resetSettingsOnly() {
-        context.dataStore.edit { it.clear() }
+        dataStore.edit { it.clear() }
     }
 }

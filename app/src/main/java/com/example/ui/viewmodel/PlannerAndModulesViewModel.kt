@@ -18,8 +18,10 @@ import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
 import com.example.data.db.UserQuestionResponseEntity
+import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
+import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
 import com.example.worker.RevisionNotificationScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class PendingDuplicatePdf(
+    val folderId: Long,
+    val uri: Uri,
+    val originalFileName: String,
+    val subjectId: Long? = null,
+    val topicId: Long? = null,
+    val microthemeId: Long? = null
+)
 
 data class ModulesUiState(
     val preferences: UserPreferences = UserPreferences(),
@@ -45,6 +56,7 @@ data class ModulesUiState(
     val practiceSessions: List<PracticeSessionEntity> = emptyList(),
     val responses: List<UserQuestionResponseEntity> = emptyList(),
     val flashcards: List<FlashcardEntity> = emptyList(),
+    val pendingDuplicatePdf: PendingDuplicatePdf? = null,
     val statusMessage: String? = null
 )
 
@@ -54,6 +66,8 @@ class PlannerAndModulesViewModel(
 ) : ViewModel() {
 
     private val statusMsg = MutableStateFlow<String?>(null)
+    private val pendingDuplicateFlow = MutableStateFlow<PendingDuplicatePdf?>(null)
+    private val backfillingIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
     private val partA = combine(
         repository.preferencesFlow,
@@ -89,8 +103,9 @@ class PlannerAndModulesViewModel(
         partA,
         partB,
         partC,
-        repository.examsFlow
-    ) { a, b, c, examList ->
+        repository.examsFlow,
+        pendingDuplicateFlow
+    ) { a, b, c, examList, pendingDup ->
         ModulesUiState(
             preferences = a.a,
             exams = examList,
@@ -107,6 +122,7 @@ class PlannerAndModulesViewModel(
             practiceSessions = c.b,
             responses = c.c,
             flashcards = c.d,
+            pendingDuplicatePdf = pendingDup,
             statusMessage = c.e
         )
     }.stateIn(
@@ -160,13 +176,146 @@ class PlannerAndModulesViewModel(
         repository.deleteCurrentAffair(item)
     }
 
-    // --- Study Library ---
+    // --- Study Library & PDF Cover Thumbnails ---
     fun saveFolder(folder: LibraryFolderEntity) = viewModelScope.launch {
-        if (folder.name.isNotBlank()) repository.upsertLibraryFolder(folder)
+        if (folder.name.isNotBlank()) {
+            repository.upsertLibraryFolder(folder)
+            statusMsg.value = "ફોલ્ડર '${folder.name.trim()}' સાચવાયું!"
+        }
     }
 
-    fun deleteFolder(folder: LibraryFolderEntity) = viewModelScope.launch {
-        if (!folder.isSystemDefault) repository.deleteLibraryFolder(folder)
+    fun deleteFolder(folder: LibraryFolderEntity, moveContentsToFolderId: Long? = null) = viewModelScope.launch {
+        if (!folder.isSystemDefault) {
+            repository.deleteLibraryFolderSafely(folder, moveContentsToFolderId)
+            statusMsg.value = "ફોલ્ડર '${folder.name}' ડિલીટ થયું"
+        }
+    }
+
+    fun moveFolder(folderId: Long, newParentId: Long?) = viewModelScope.launch {
+        val ok = repository.moveLibraryFolder(folderId, newParentId)
+        statusMsg.value = if (ok) "ફોલ્ડર ખસેડાયું!" else "ફોલ્ડર તેના પોતાના સબફોલ્ડરમાં ખસેડી શકાય નહીં."
+    }
+
+    fun mergeFolders(sourceFolderId: Long, targetFolderId: Long) = viewModelScope.launch {
+        val ok = repository.mergeLibraryFolders(sourceFolderId, targetFolderId)
+        statusMsg.value = if (ok) "ફોલ્ડર્સ સુરક્ષિત રીતે મર્જ થયા!" else "ફોલ્ડર મર્જ કરી શકાયું નહીં."
+    }
+
+    fun reorderFolder(folder: LibraryFolderEntity, delta: Int) = viewModelScope.launch {
+        repository.reorderLibraryFolder(folder, delta)
+    }
+
+    fun toggleFolderHidden(folder: LibraryFolderEntity) = viewModelScope.launch {
+        repository.toggleLibraryFolderHidden(folder)
+        statusMsg.value = if (!folder.isHidden) "'${folder.name}' છુપાવ્યું" else "'${folder.name}' હવે દેખાશે"
+    }
+
+    fun syncSubjectFolders() = viewModelScope.launch {
+        val created = repository.syncAllSubjectLibraryFolders()
+        statusMsg.value = if (created > 0) "$created વિષય ફોલ્ડર્સ ઉમેરાયા!" else "બધા વિષય ફોલ્ડર્સ પહેલેથી તૈયાર છે"
+    }
+
+    fun importPdfToFolder(
+        folderId: Long,
+        uri: Uri,
+        subjectId: Long? = null,
+        topicId: Long? = null,
+        microthemeId: Long? = null,
+        duplicatePolicy: DuplicatePdfPolicy? = null
+    ) = viewModelScope.launch {
+        runCatching {
+            if (duplicatePolicy == null) {
+                val (origName, _) = PdfThumbnailAndFileManager.resolveOriginalFileNameAndSize(app, uri, "Document.pdf")
+                val existing = uiState.value.libraryFiles.find {
+                    it.folderId == folderId && it.fileType.equals("PDF", true) && it.title.equals(origName, false)
+                }
+                if (existing != null) {
+                    pendingDuplicateFlow.value = PendingDuplicatePdf(folderId, uri, origName, subjectId, topicId, microthemeId)
+                    return@launch
+                }
+            }
+            val result = repository.importPdfIntoFolder(
+                folderId = folderId,
+                uri = uri,
+                subjectId = subjectId,
+                topicId = topicId,
+                microthemeId = microthemeId,
+                duplicatePolicy = duplicatePolicy ?: DuplicatePdfPolicy.KEEP_BOTH
+            )
+            pendingDuplicateFlow.value = null
+            statusMsg.value = when {
+                result.savedFile != null -> "PDF ઉમેરાઈ: ${result.savedFile.title}"
+                result.wasDuplicate -> "ડુપ્લિકેટ PDF છોડી દેવાઈ"
+                else -> "PDF ઉમેરી શકાઈ નહીં"
+            }
+        }.onFailure { err ->
+            pendingDuplicateFlow.value = null
+            statusMsg.value = "PDF અપલોડ ભૂલ: ${err.message}"
+        }
+    }
+
+    fun resolvePendingDuplicatePdf(policy: DuplicatePdfPolicy) {
+        val pending = pendingDuplicateFlow.value ?: return
+        if (policy == DuplicatePdfPolicy.SKIP) {
+            pendingDuplicateFlow.value = null
+            statusMsg.value = "ડુપ્લિકેટ PDF છોડી દેવાઈ"
+            return
+        }
+        importPdfToFolder(
+            folderId = pending.folderId,
+            uri = pending.uri,
+            subjectId = pending.subjectId,
+            topicId = pending.topicId,
+            microthemeId = pending.microthemeId,
+            duplicatePolicy = policy
+        )
+    }
+
+    fun dismissPendingDuplicatePdf() {
+        pendingDuplicateFlow.value = null
+    }
+
+    fun importImageToFolder(
+        folderId: Long,
+        uri: Uri,
+        subjectId: Long? = null,
+        topicId: Long? = null,
+        microthemeId: Long? = null
+    ) = viewModelScope.launch {
+        runCatching {
+            repository.importImageIntoFolder(folderId, uri, subjectId, topicId, microthemeId)
+            statusMsg.value = "છબી સફળતાપૂર્વક સાચવાઈ!"
+        }.onFailure {
+            statusMsg.value = "છબી સાચવી શકાઈ નહીં: ${it.message}"
+        }
+    }
+
+    fun backfillPdfThumbnail(file: LibraryFileEntity) {
+        if (!file.fileType.equals("PDF", true)) return
+        if (!backfillingIds.add(file.id)) return
+        viewModelScope.launch {
+            try {
+                repository.backfillPdfThumbnailIfNeeded(file)
+            } finally {
+                backfillingIds.remove(file.id)
+            }
+        }
+    }
+
+    fun renameFile(file: LibraryFileEntity, newTitle: String) = viewModelScope.launch {
+        if (newTitle.isNotBlank()) {
+            repository.renameLibraryFile(file, newTitle)
+            statusMsg.value = "ફાઇલનું નામ બદલાયું: ${newTitle.trim()}"
+        }
+    }
+
+    fun toggleFileFavorite(file: LibraryFileEntity) = viewModelScope.launch {
+        repository.toggleLibraryFileFavorite(file)
+    }
+
+    fun moveFileToFolder(file: LibraryFileEntity, targetFolderId: Long) = viewModelScope.launch {
+        repository.moveLibraryFile(file, targetFolderId)
+        statusMsg.value = "ફાઇલ ખસેડાઈ!"
     }
 
     fun saveFile(file: LibraryFileEntity) = viewModelScope.launch {
@@ -175,6 +324,7 @@ class PlannerAndModulesViewModel(
 
     fun deleteFile(file: LibraryFileEntity) = viewModelScope.launch {
         repository.deleteLibraryFile(file)
+        statusMsg.value = "'${file.title}' ડિલીટ થઈ"
     }
 
     // --- Settings & Backup ---
@@ -264,6 +414,11 @@ class PlannerAndModulesViewModel(
     fun factoryReset() = viewModelScope.launch {
         repository.factoryResetAllData()
         statusMsg.value = "એપ ફેક્ટરી રીસેટ થઈ (225 માઇક્રોથીમ્સ પુનઃસ્થાપિત)"
+    }
+
+    fun deleteAllPyqs() = viewModelScope.launch {
+        repository.deleteAllPyqs()
+        statusMsg.value = "બધા PYQ પ્રશ્નો કાયમી રીતે ડિલીટ થઈ ગયા!"
     }
 }
 

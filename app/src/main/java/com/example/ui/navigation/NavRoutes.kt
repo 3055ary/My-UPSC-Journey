@@ -64,6 +64,7 @@ import kotlinx.serialization.Serializable
     val topic: String = "",
     val maxMarks: Double = 15.0,
     val wordLimit: Int = 250,
+    val answer: String = "",
     val parentEvalId: String = "",
     val pyqId: String = ""
 )

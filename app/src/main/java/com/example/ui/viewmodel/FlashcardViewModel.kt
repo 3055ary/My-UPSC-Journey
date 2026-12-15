@@ -165,6 +165,36 @@ class FlashcardViewModel(
         undoSnapshot.value = null
     }
 
+    fun ensureCoreSubjectLeitnerDecks() = viewModelScope.launch {
+        val created = repository.ensureCoreSubjectLeitnerDecks()
+        statusMsgFlow.value = if (created > 0) {
+            "$created UPSC વિષય માટે Leitner ફ્લેશકાર્ડ ડેક તૈયાર થયા!"
+        } else {
+            "બધા UPSC મુખ્ય વિષયોના Leitner ડેક પહેલેથી હાજર છે!"
+        }
+    }
+
+    fun createMicrothemeFlashcard(
+        subjectId: Long,
+        microthemeId: Long?,
+        frontText: String,
+        backText: String,
+        notes: String = "",
+        cardType: String = "CONCEPT_BASED"
+    ) = viewModelScope.launch {
+        if (frontText.isNotBlank() && backText.isNotBlank()) {
+            repository.createFlashcardForMicrotheme(
+                subjectId = subjectId,
+                microthemeId = microthemeId,
+                frontText = frontText,
+                backText = backText,
+                notes = notes,
+                cardType = cardType
+            )
+            statusMsgFlow.value = "Leitner Box I માં નવું ફ્લેશકાર્ડ ઉમેરાયું!"
+        }
+    }
+
     fun exportDeckJson(deck: FlashcardDeckEntity): String {
         val cards = uiState.value.cards.filter {
             it.deckId == deck.id || it.linkedDeckIdsCsv.split(",").mapNotNull { id -> id.trim().toLongOrNull() }.contains(deck.id)

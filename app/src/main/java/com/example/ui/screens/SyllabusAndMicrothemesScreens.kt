@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,9 +35,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,31 +62,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.db.LibraryFileEntity
+import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.SubtopicEntity
 import com.example.data.db.TopicEntity
+import com.example.data.library.PdfThumbnailAndFileManager
+import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
+import com.example.ui.components.DuplicatePdfResolutionDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FileDetailsDialog
 import com.example.ui.components.FilterPill
 import com.example.ui.components.MicrothemeDeleteDialog
 import com.example.ui.components.MicrothemeEditorDialog
 import com.example.ui.components.MicrothemeMoveDialog
+import com.example.ui.components.MoveFileToFolderDialog
 import com.example.ui.components.PyqEditorDialog
 import com.example.ui.components.PyqMoveDialog
+import com.example.ui.components.RenameFileDialog
 import com.example.ui.components.SubjectDeleteDialog
 import com.example.ui.components.SubjectEditorDialog
 import com.example.ui.components.TopicMoveDialog
 import com.example.ui.components.UpscTopBar
+import com.example.ui.components.adaptiveLibraryFilesGridItems
+import com.example.ui.components.libraryGridColumnsForWidth
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.HomeSyllabusUiState
+import com.example.ui.viewmodel.PendingDuplicatePdf
 
 @Composable
 fun SyllabusScreen(
@@ -293,9 +312,21 @@ fun SubjectDetailScreen(
     onAddCustomMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
     onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
-    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> }
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
+    subjectFiles: List<LibraryFileEntity> = emptyList(),
+    allLibraryFolders: List<LibraryFolderEntity> = emptyList(),
+    pendingDuplicatePdf: PendingDuplicatePdf? = null,
+    onUploadSubjectPdf: (Uri) -> Unit = {},
+    onResolveDuplicatePdf: (DuplicatePdfPolicy) -> Unit = {},
+    onDismissDuplicatePdf: () -> Unit = {},
+    onBackfillThumbnail: (LibraryFileEntity) -> Unit = {},
+    onRenameFile: (LibraryFileEntity, String) -> Unit = { _, _ -> },
+    onToggleFavorite: (LibraryFileEntity) -> Unit = {},
+    onMoveFile: (LibraryFileEntity, Long) -> Unit = { _, _ -> },
+    onDeleteFile: (LibraryFileEntity) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
+    val context = LocalContext.current
     val subject = state.subjects.find { it.id == subjectId }
     val topics = state.topics.filter { it.subjectId == subjectId }
     val microthemes = state.microthemes.filter { it.subjectId == subjectId }
@@ -311,6 +342,21 @@ fun SubjectDetailScreen(
     var editingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
     var movingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
     var deletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+
+    var viewingNoteFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
+    var renamingFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
+    var movingFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
+    var detailsFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
+    var deletingFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
+
+    val subjectPdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            onUploadSubjectPdf(uri)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -332,13 +378,17 @@ fun SubjectDetailScreen(
             )
         }
     ) { padding ->
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(padding)
         ) {
+            val gridColumns = libraryGridColumnsForWidth(maxWidth)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             item {
                 DarkCard(elevated = true) {
                     Text(
@@ -489,7 +539,109 @@ fun SubjectDetailScreen(
                     }
                 }
             }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("વિષય PDFs & પુસ્તકો (${subjectFiles.size})", style = MaterialTheme.typography.titleMedium)
+                    TextButton(
+                        onClick = { subjectPdfPicker.launch(arrayOf("application/pdf")) },
+                        modifier = Modifier.testTag("subject_upload_pdf_btn")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("+ Subject PDF")
+                    }
+                }
+            }
+
+            if (subjectFiles.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        icon = Icons.Default.PictureAsPdf,
+                        title = "આ વિષયમાં કોઈ PDF અપલોડ નથી",
+                        subtitle = "અહીં અપલોડ કરેલ PDFs માય સ્ટડી લાઇબ્રેરી સાથે સિંક થશે અને અસલી પ્રથમ પેજ Cover Thumbnail બતાવશે.",
+                        actionLabel = "+ PDF અપલોડ કરો",
+                        onAction = { subjectPdfPicker.launch(arrayOf("application/pdf")) }
+                    )
+                }
+            } else {
+                adaptiveLibraryFilesGridItems(
+                    files = subjectFiles,
+                    columns = gridColumns,
+                    onOpen = { f ->
+                        if (f.fileType.equals("NOTE", true)) {
+                            viewingNoteFile = f
+                        } else {
+                            PdfThumbnailAndFileManager.openFileWithSystemViewer(context, f)
+                        }
+                    },
+                    onToggleFavorite = onToggleFavorite,
+                    onRename = { renamingFile = it },
+                    onMove = { movingFile = it },
+                    onShare = { PdfThumbnailAndFileManager.shareFileWithChooser(context, it) },
+                    onShowDetails = { detailsFile = it },
+                    onDelete = { deletingFile = it },
+                    onRequestBackfill = onBackfillThumbnail
+                )
+            }
         }
+        }
+    }
+
+    viewingNoteFile?.let { file ->
+        AlertDialog(
+            onDismissRequest = { viewingNoteFile = null },
+            containerColor = ext.cardElevated,
+            title = { Text(file.title) },
+            text = { Text(file.noteContent.ifBlank { "(ખાલી નોંધ)" }) },
+            confirmButton = { TextButton(onClick = { viewingNoteFile = null }) { Text("બંધ કરો") } }
+        )
+    }
+
+    renamingFile?.let { file ->
+        RenameFileDialog(
+            file = file,
+            onDismiss = { renamingFile = null },
+            onConfirm = { newName -> onRenameFile(file, newName) }
+        )
+    }
+
+    movingFile?.let { file ->
+        MoveFileToFolderDialog(
+            file = file,
+            folders = allLibraryFolders,
+            onDismiss = { movingFile = null },
+            onSelectFolder = { targetId -> onMoveFile(file, targetId) }
+        )
+    }
+
+    detailsFile?.let { file ->
+        FileDetailsDialog(
+            file = file,
+            folderName = allLibraryFolders.find { it.id == file.folderId }?.name,
+            onDismiss = { detailsFile = null }
+        )
+    }
+
+    deletingFile?.let { file ->
+        ConfirmDeleteDialog(
+            title = "ફાઇલ ડિલીટ કરો?",
+            message = "\"${file.title}\" કાયમી રીતે ડિલીટ થશે.",
+            onDismiss = { deletingFile = null },
+            onConfirm = { onDeleteFile(file) }
+        )
+    }
+
+    pendingDuplicatePdf?.let { pending ->
+        DuplicatePdfResolutionDialog(
+            pending = pending,
+            onResolve = onResolveDuplicatePdf,
+            onDismiss = onDismissDuplicatePdf
+        )
     }
 
     if (showSubjectEditor && subject != null) {
@@ -846,7 +998,8 @@ fun MicrothemeDetailScreen(
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
     onAddManualPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit = { _, _, _, _ -> },
-    onDeletePyq: (PyqQuestionEntity) -> Unit = {}
+    onDeletePyq: (PyqQuestionEntity) -> Unit = {},
+    onCreateLeitnerCard: (Long, Long?, String, String, String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     val micro = state.microthemes.find { it.id == microthemeId }
@@ -864,6 +1017,7 @@ fun MicrothemeDetailScreen(
     var showMicroMove by remember { mutableStateOf(false) }
     var showMicroDelete by remember { mutableStateOf(false) }
     var showAddPyqDialog by remember { mutableStateOf(false) }
+    var showAddLeitnerCardDialog by remember { mutableStateOf(false) }
     var movingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
     var deletingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
 
@@ -961,8 +1115,23 @@ fun MicrothemeDetailScreen(
                         minLines = 3
                     )
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { onUpdateMicrotheme(micro.copy(notes = notesText)) }) {
-                        Text("નોંધ સાચવો")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onUpdateMicrotheme(micro.copy(notes = notesText)) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("નોંધ સાચવો")
+                        }
+                        OutlinedButton(
+                            onClick = { showAddLeitnerCardDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("microtheme_add_leitner_btn")
+                        ) {
+                            Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("+ Leitner કાર્ડ")
+                        }
                     }
                 }
             }
@@ -1127,6 +1296,57 @@ fun MicrothemeDetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLinkPicker = false }) { Text("બંધ કરો") }
+            }
+        )
+    }
+
+    if (showAddLeitnerCardDialog && micro != null) {
+        var front by remember { mutableStateOf("") }
+        var back by remember { mutableStateOf("") }
+        var cardNotes by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddLeitnerCardDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("Leitner Box I ફ્લેશકાર્ડ ઉમેરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${subject?.gujaratiName ?: ""} • ${micro.name}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.cyan
+                    )
+                    OutlinedTextField(
+                        value = front,
+                        onValueChange = { front = it },
+                        label = { Text("આગળ / પ્રશ્ન / મુખ્ય શબ્દ") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = back,
+                        onValueChange = { back = it },
+                        label = { Text("પાછળ / જવાબ / સમજૂતી") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = cardNotes,
+                        onValueChange = { cardNotes = it },
+                        label = { Text("વૈકલ્પિક નોંધ") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = front.isNotBlank() && back.isNotBlank(),
+                    onClick = {
+                        onCreateLeitnerCard(micro.subjectId, micro.id, front, back, cardNotes)
+                        showAddLeitnerCardDialog = false
+                    }
+                ) { Text("Box I માં ઉમેરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddLeitnerCardDialog = false }) { Text("રદ કરો") }
             }
         )
     }

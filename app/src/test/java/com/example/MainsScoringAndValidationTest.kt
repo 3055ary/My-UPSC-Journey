@@ -208,4 +208,99 @@ class MainsScoringAndValidationTest {
         assertTrue(formatted.contains("Verified Sources"))
         assertTrue(formatted.contains("https://legislative.gov.in"))
     }
+
+    @Test
+    fun parseAndValidateEvaluationJsonParsesStructureContentAndKeywordsTriad() {
+        val sampleAnswer = "Article 21 guarantees the right to life and personal liberty. In Maneka Gandhi vs Union of India (1978), the Supreme Court established due process of law and golden triangle with Articles 14 and 19."
+        val json = """
+            {
+              "isOffTopicOrBlank": false,
+              "structureScore": 125,
+              "structureFeedback": "Clear introduction with constitutional article, logical body headings, forward-looking conclusion.",
+              "contentScore": 84,
+              "contentFeedback": "Strong Supreme Court precedent coverage; add comparative global context.",
+              "keywordsScore": -10,
+              "keywordsFeedback": "Good constitutional terms; include Justice Puttaswamy judgment.",
+              "keywordsUsed": ["Article 21", "Maneka Gandhi", "Article 21", "Due Process"],
+              "keywordsMissing": ["Puttaswamy", "Procedure Established by Law"],
+              "rubric": [
+                {"criterion": "Demand of the Question", "maxScore": 25, "score": 21, "reason": "Direct"},
+                {"criterion": "Content Accuracy & Depth", "maxScore": 30, "score": 25, "reason": "Accurate"},
+                {"criterion": "Structure & Coherence", "maxScore": 15, "score": 13, "reason": "Clear"},
+                {"criterion": "Examples, Data & Constitutional/Committee Citations", "maxScore": 15, "score": 13, "reason": "Cited"},
+                {"criterion": "Presentation & Clarity", "maxScore": 10, "score": 8, "reason": "Crisp"},
+                {"criterion": "Word Limit Adherence", "maxScore": 5, "score": 4, "reason": "Good"}
+              ],
+              "demandAnswered": ["Right to Life evolution"],
+              "demandMissed": ["Privacy linkage"],
+              "intro": {"score": 13, "maxScore": 15, "reviewedText": "Article 21", "feedback": "Crisp", "suggestedRewrite": ""},
+              "body": {"score": 58, "maxScore": 70, "reviewedText": "Maneka Gandhi", "feedback": "Rich", "suggestedRewrite": ""},
+              "conclusion": {"score": 13, "maxScore": 15, "reviewedText": "Golden triangle", "feedback": "Balanced", "suggestedRewrite": ""},
+              "annotations": [],
+              "strengths": ["Case law"],
+              "gaps": ["Missing Puttaswamy"],
+              "topImprovements": ["Add Puttaswamy case"],
+              "doubtfulClaims": [],
+              "modelAnswer": "Model answer text",
+              "summaryVerdict": "Strong UPSC answer."
+            }
+        """.trimIndent()
+
+        val result = MainsScoringMath.parseAndValidateEvaluationJson(
+            rawJson = json,
+            answerText = sampleAnswer,
+            paperType = MainsPaperType.GS2,
+            questionText = "Explain expansion of Article 21.",
+            maxMarks = 15.0,
+            expectedLang = AnswerLanguage.EN,
+            modelUsed = "gemini-4-hydrogen",
+            promptTokens = 120,
+            outputTokens = 300
+        ).getOrThrow()
+
+        assertEquals(100, result.structureScore)
+        assertEquals(84, result.contentScore)
+        assertEquals(0, result.keywordsScore)
+        assertEquals(listOf("Article 21", "Maneka Gandhi", "Due Process"), result.keywordsUsed)
+        assertEquals(listOf("Puttaswamy", "Procedure Established by Law"), result.keywordsMissing)
+        assertTrue(result.structureFeedback.contains("Clear introduction"))
+        assertTrue(result.contentFeedback.contains("Strong Supreme Court"))
+        assertTrue(result.keywordsFeedback.contains("Puttaswamy"))
+
+        val record = MainsScoringMath.resultToRecord(
+            evalId = "eval_123",
+            userId = "",
+            paperType = MainsPaperType.GS2,
+            questionText = "Explain expansion of Article 21.",
+            topicTag = "Polity",
+            maxMarks = 15.0,
+            wordLimit = 250,
+            answerText = sampleAnswer,
+            inputMode = "TYPED",
+            ocrConfidenceNote = "",
+            parentEvalId = "",
+            pyqId = "",
+            result = result
+        )
+        assertEquals(100, record.structureScore)
+        assertEquals(84, record.contentScore)
+        assertEquals(listOf("Article 21", "Maneka Gandhi", "Due Process"), record.keywordsUsed)
+
+        // Blank answer zeros all triad scores and clears used keywords
+        val blankResult = MainsScoringMath.parseAndValidateEvaluationJson(
+            rawJson = json,
+            answerText = "short",
+            paperType = MainsPaperType.GS2,
+            questionText = "Explain expansion of Article 21.",
+            maxMarks = 15.0,
+            expectedLang = AnswerLanguage.EN,
+            modelUsed = "gemini-4-hydrogen",
+            promptTokens = 10,
+            outputTokens = 10
+        ).getOrThrow()
+        assertEquals(0, blankResult.structureScore)
+        assertEquals(0, blankResult.contentScore)
+        assertEquals(0, blankResult.keywordsScore)
+        assertTrue(blankResult.keywordsUsed.isEmpty())
+    }
 }

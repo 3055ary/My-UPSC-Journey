@@ -941,6 +941,11 @@ class PyqAndPracticeViewModel(
         statusMsg.value = "${ids.size} PYQ ડિલીટ થયા"
     }
 
+    fun deleteAllPyqs() = viewModelScope.launch {
+        repository.deleteAllPyqs()
+        statusMsg.value = "એપમાંથી બધા PYQs ડિલીટ થયા"
+    }
+
     fun moveQuestionToMicrotheme(questionId: Long, fromMicrothemeId: Long?, toMicrothemeId: Long) = viewModelScope.launch {
         repository.moveQuestionToMicrotheme(questionId, fromMicrothemeId, toMicrothemeId)
         statusMsg.value = "પ્રશ્ન સફળતાપૂર્વક નવી માઇક્રોથીમમાં ખસેડ્યો (ઇતિહાસ અને નોંધો સુરક્ષિત)!"
@@ -978,6 +983,7 @@ class PyqAndPracticeViewModel(
         markedForReview: Set<Long>,
         durationSeconds: Long,
         startedAt: Long,
+        negativeMarkingEnabled: Boolean = true,
         onSaved: (Long) -> Unit
     ) = viewModelScope.launch {
         val id = repository.savePracticeSession(
@@ -990,7 +996,8 @@ class PyqAndPracticeViewModel(
             selectedOptions = selectedOptions,
             markedForReview = markedForReview,
             durationSeconds = durationSeconds,
-            startedAt = startedAt
+            startedAt = startedAt,
+            negativeMarkingEnabled = negativeMarkingEnabled
         )
         onSaved(id)
     }
