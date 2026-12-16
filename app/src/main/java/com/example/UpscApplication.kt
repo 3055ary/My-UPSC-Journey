@@ -20,7 +20,7 @@ class UpscApplication : Application() {
     val preferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepository(this) }
     val repository: AppRepository by lazy { AppRepository(this, database, preferencesRepository) }
     val mainsFirestoreRepository: MainsFirestoreRepository by lazy { MainsFirestoreRepository(this) }
-    val mainsAiService: MainsAiService by lazy { MainsAiService() }
+    val mainsAiService: MainsAiService by lazy { MainsAiService(this) }
 
     override fun onCreate() {
         super.onCreate()

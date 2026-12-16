@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.ZoomIn
@@ -810,6 +811,8 @@ fun EvaluationStep2UploadScriptsView(
     onToggleTimer: () -> Unit,
     onResetTimer: () -> Unit,
     onSubmitEvaluation: () -> Unit,
+    hasDirectApiKey: Boolean = false,
+    onOpenApiKeyDialog: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showOptionalDetails by remember(questionText, inputMode) {
@@ -1204,18 +1207,43 @@ fun EvaluationStep2UploadScriptsView(
             }
 
             if (!errorMessage.isNullOrBlank()) {
+                val showApiKeyCta = errorMessage.contains("App Check", ignoreCase = true) ||
+                    errorMessage.contains("API Key", ignoreCase = true) ||
+                    errorMessage.contains("ટોકન", ignoreCase = true)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color(0xFFFEF2F2),
                     border = BorderStroke(1.dp, Color(0xFFFECACA)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        errorMessage,
-                        color = Color(0xFFB91C1C),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            errorMessage,
+                            color = Color(0xFFB91C1C),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (showApiKeyCta) {
+                            Button(
+                                onClick = onOpenApiKeyDialog,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LikhoPalette.DeepTeal,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("mains_eval_add_api_key_btn")
+                            ) {
+                                Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (hasDirectApiKey) "Gemini API Key બદલો" else "Gemini API Key ઉમેરો (ત્વરિત ઉકેલ)",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

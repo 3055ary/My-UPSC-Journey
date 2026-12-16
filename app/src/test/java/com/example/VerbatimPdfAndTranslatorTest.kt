@@ -455,4 +455,14 @@ class VerbatimPdfAndTranslatorTest {
         )
         assertTrue(drafts.all { it.correctOption == "D" })
     }
+
+    @Test
+    fun legacyFontDetectorIgnoresValidHindiHalantAndAppCheckMessageMentionsApiKeyCta() {
+        val validHindi = "भारतीय संसद् और परिषद् अर्थात् जगत् महत् भगवत् तथा अन्य संवैधानिक प्रावधान।"
+        assertFalse(VerbatimPdfPyqService.looksGarbledLegacyFont(validHindi))
+
+        val msg = com.example.data.firebase.GeminiDirectFallbackClient.friendlyAppCheckMessage()
+        assertTrue(msg.contains("App Check", ignoreCase = true))
+        assertTrue(msg.contains("Gemini API Key ઉમેરો"))
+    }
 }

@@ -402,7 +402,8 @@ class PyqAndPracticeViewModel(
                         allWarnings.addAll(out.warnings)
                         summaries.add(out.statusMessage)
                     }.onFailure { err ->
-                        allWarnings.add("${pdfItem.displayName}: ${err.localizedMessage}")
+                        val errMsg = "${pdfItem.displayName}: ${err.localizedMessage}"
+                        allWarnings.add(errMsg)
                     }
                 }
 

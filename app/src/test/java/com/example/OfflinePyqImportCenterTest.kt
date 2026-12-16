@@ -283,6 +283,37 @@ class OfflinePyqImportCenterTest {
     }
 
     @Test
+    fun offlinePdfEncodingDetectorAvoidsFalsePositivesOnCleanPagesAndStripsIsolatedReplacementChars() = runBlocking {
+        // 1) Valid Hindi word-final halant words (संसद्, अर्थात्, जगत्, महत्, परिषद्, भगवत्) must NOT be flagged
+        val validHindi = "भारतीय संसद् और परिषद् अर्थात् जगत् महत् भगवत् तथा अन्य संवैधानिक प्रावधानों के अंतर्गत विचार करें।"
+        assertFalse(OfflinePdfTextExtractor.looksGarbledEncoding(validHindi))
+
+        // 2) Large readable English page containing 9 isolated \uFFFD bullets (< 5%) must NOT be rejected
+        val readableEnglishWithBullets = buildString {
+            append("Consider the following statements regarding the Constitution of India. ".repeat(20))
+            append("\uFFFD ".repeat(9))
+        }
+        assertFalse(OfflinePdfTextExtractor.looksGarbledEncoding(readableEnglishWithBullets))
+
+        // 3) Genuine broken virama+matra CMap or dense \uFFFD junk MUST be detected
+        assertTrue(OfflinePdfTextExtractor.looksGarbledEncoding("शिल्ा ्ा ्ि ्ी ्ु ्े ्ै legacy"))
+        assertTrue(OfflinePdfTextExtractor.looksGarbledEncoding("bad \uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD text"))
+
+        // 4) combinePagesAndParse strips isolated \uFFFD glyphs while extracting question cleanly
+        val outcome = OfflinePdfTextExtractor.combinePagesAndParse(
+            rawPageTexts = listOf(
+                1 to "Q1. \uFFFD Which body conducts UPSC exams?\n(a) UPSC (b) RBI (c) SEBI (d) CAG\nAns: A"
+            ),
+            sourceName = "bullets.pdf",
+            subjects = testSubjects,
+            microthemes = testMicrothemes
+        )
+        assertEquals(1, outcome.drafts.size)
+        assertFalse(outcome.drafts[0].questionText.contains('\uFFFD'))
+        assertEquals("A", outcome.drafts[0].correctOption)
+    }
+
+    @Test
     fun richMediaCodecRoundTripsQuestionOptionsExplanationSizingAndPhotoOnlyValidation() {
         val config = PyqRichMediaConfig(
             questionMedia = MediaSlot(

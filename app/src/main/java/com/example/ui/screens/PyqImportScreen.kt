@@ -644,20 +644,28 @@ fun PyqImportScreen(
                     // Scanned / Image-Only or Garbled Font Warning Card
                     off.pdfOutcome?.let { out ->
                         if (out.scannedOrEmptyPages.isNotEmpty() || out.garbledEncodingPages.isNotEmpty()) {
+                            val hasScanned = out.scannedOrEmptyPages.isNotEmpty()
+                            val hasGarbled = out.garbledEncodingPages.isNotEmpty()
+                            val warningTitle = when {
+                                hasGarbled && !hasScanned -> "જૂનું ફોન્ટ એન્કોડિંગ / Legacy Font સૂચના"
+                                hasScanned && hasGarbled -> "સ્કેન કરેલ / Legacy Font PDF સૂચના"
+                                else -> "સ્કેન કરેલ / Image-Only PDF સૂચના"
+                            }
+                            val largePdf = off.pdfSources.any { it.pageCount > 30 }
                             item {
                                 DarkCard(accentBorder = ext.gold, elevated = true) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Warning, contentDescription = null, tint = ext.gold)
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            "સ્કેન કરેલ / Image-Only PDF સૂચના",
+                                            warningTitle,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = ext.gold
                                         )
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     Text(out.statusMessage, style = MaterialTheme.typography.bodySmall)
-                                    if (out.scannedOrEmptyPages.isNotEmpty()) {
+                                    if (hasScanned) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             "પસંદ ન કરી શકાય તેવા પૃષ્ઠો: ${out.scannedOrEmptyPages.take(20).joinToString(", ")}",
@@ -665,7 +673,38 @@ fun PyqImportScreen(
                                             color = ext.coral
                                         )
                                     }
+                                    if (hasGarbled) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "જૂના ફોન્ટ એન્કોડિંગ પૃષ્ઠો: ${out.garbledEncodingPages.take(20).joinToString(", ")}" +
+                                                if (out.garbledEncodingPages.size > 20) " ..." else "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.coral
+                                        )
+                                    }
+                                    if (largePdf) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "નોંધ: AI Vision એક બેચમાં 30 પૃષ્ઠો કાઢે છે. બાકી પૃષ્ઠો માટે 'શરૂ પૃષ્ઠ' / 'અંત પૃષ્ઠ' (જેમ કે 31–60, 61–65) પસંદ કરો.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.textMuted
+                                        )
+                                    }
                                     Spacer(Modifier.height(10.dp))
+                                    Button(
+                                        onClick = {
+                                            onSelectTab(OfflineImportTab.AI_VERBATIM_PDF)
+                                            onSetVerbatimForceVision(true)
+                                            onExtractPdfsVerbatim()
+                                        },
+                                        enabled = off.pdfSources.isNotEmpty() && !off.batchProgress.isRunning,
+                                        modifier = Modifier.fillMaxWidth().testTag("mode1_switch_ai_vision_btn")
+                                    ) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("AI Vision થી આ PDF કાઢો (Mode 0)")
+                                    }
+                                    Spacer(Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = { onSelectTab(OfflineImportTab.BULK_TEXT) },
@@ -673,7 +712,7 @@ fun PyqImportScreen(
                                         ) {
                                             Text("નોર્મલ બલ્ક ટેક્સ્ટ")
                                         }
-                                        Button(
+                                        OutlinedButton(
                                             onClick = { onSelectTab(OfflineImportTab.STRUCTURED_TEXT) },
                                             modifier = Modifier.weight(1f)
                                         ) {
