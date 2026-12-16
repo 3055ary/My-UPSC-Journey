@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -263,14 +264,14 @@ fun HomeDashboardScreen(
                                 Text(
                                     text = DateTimeUtils.gujaratiDateBanner(today),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color.White.copy(alpha = 0.80f)
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = ext.primaryPurple.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, ext.lavenderAccent.copy(alpha = 0.45f))
+                                color = ext.gold.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.65f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -284,9 +285,10 @@ fun HomeDashboardScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "સાતત્યની શક્તિ",
+                                        text = "UPSC • GPSC મિશન",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFFE599)
                                     )
                                 }
                             }
@@ -301,7 +303,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = quote.second,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color.White.copy(alpha = 0.84f)
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -311,7 +313,10 @@ fun HomeDashboardScreen(
                                 centerLabel = "${(dailyProgress * 100).toInt()}%",
                                 subLabel = "Today",
                                 size = 78.dp,
-                                ringColor = ext.brightViolet
+                                ringColor = ext.gold,
+                                trackColorOverride = Color.White.copy(alpha = 0.22f),
+                                centerLabelColor = Color.White,
+                                subLabelColor = Color.White.copy(alpha = 0.80f)
                             )
                             Spacer(Modifier.height(8.dp))
                             Surface(
@@ -319,8 +324,8 @@ fun HomeDashboardScreen(
                                     .clip(RoundedCornerShape(50))
                                     .combinedClickable(onClick = onNextQuote),
                                 shape = RoundedCornerShape(50),
-                                color = ext.cardSurface,
-                                border = BorderStroke(1.dp, ext.cardBorder)
+                                color = Color.White.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -329,11 +334,11 @@ fun HomeDashboardScreen(
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = "નવો વિચાર",
-                                        tint = ext.cyan,
+                                        tint = Color(0xFFFFE599),
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
-                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 }
                             }
                         }
@@ -347,13 +352,129 @@ fun HomeDashboardScreen(
                         Text(
                             text = "દૈનિક લક્ષ્ય: $todayMinutes / $targetMinutes મિનિટ",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color.White.copy(alpha = 0.88f)
                         )
                         TextButton(onClick = { showLogTimeDialog = true }) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                             Spacer(Modifier.width(4.dp))
                             Text("સમય ઉમેરો", color = Color.White)
                         }
+                    }
+                }
+            }
+        }
+
+        // 2.5 UPSC AI Study Studio — Flagship Tools (Likho Eval, Exact PDF→PYQ, EN→GU/HI Translator)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ext.gold, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "AI અભ્યાસ સ્ટુડિયો (Study Studio)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = ext.emerald.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "UPSC • GPSC",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.emerald
+                        )
+                    }
+                }
+                DarkCard(
+                    onClick = { onNavigateRoute("mains_ai_evaluator") },
+                    elevated = true,
+                    accentBorder = ext.emerald.copy(alpha = 0.55f),
+                    modifier = Modifier.testTag("home_ai_eval_studio_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ext.emerald.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(24.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "AI Answer Evaluation (Likho)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "હસ્તલિખિત ફોટા/PDF • લાલ-પેન માર્જિન એનોટેશન • Model Answer & PDF",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DarkCard(
+                        onClick = { onNavigateRoute("pyq_import") },
+                        accentBorder = ext.gold.copy(alpha = 0.5f),
+                        modifier = Modifier.weight(1f).testTag("home_verbatim_pyq_card")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.gold, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "PDF → Exact PYQ",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "જેવું છે તેવું લખાણ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1
+                        )
+                    }
+                    DarkCard(
+                        onClick = { onNavigateRoute("doc_translator") },
+                        accentBorder = ext.cyan.copy(alpha = 0.5f),
+                        modifier = Modifier.weight(1f).testTag("home_translator_card")
+                    ) {
+                        Icon(Icons.Default.Translate, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "PDF / Photo Translator",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "EN → ગુજરાતી / हिन्दी",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -667,8 +788,8 @@ fun HomeDashboardScreen(
                         title = "My Folders",
                         subtitle = "${state.subjects.size} વિષય ફોલ્ડર્સ",
                         icon = Icons.Default.Folder,
-                        backgroundColor = PastelBlueBg,
-                        iconTint = PastelBlueIcon,
+                        backgroundColor = ext.primaryPurple.copy(alpha = 0.11f),
+                        iconTint = ext.primaryPurple,
                         onClick = { onNavigateRoute("library") },
                         modifier = Modifier.weight(1f).testTag("pastel_tile_folders")
                     )
@@ -676,8 +797,8 @@ fun HomeDashboardScreen(
                         title = "Study Planner",
                         subtitle = "& Tasks (${pendingAll.size})",
                         icon = Icons.Default.CalendarMonth,
-                        backgroundColor = PastelGreenBg,
-                        iconTint = PastelGreenIcon,
+                        backgroundColor = ext.emerald.copy(alpha = 0.12f),
+                        iconTint = ext.emerald,
                         onClick = { onNavigateRoute("planner") },
                         modifier = Modifier.weight(1f).testTag("pastel_tile_planner")
                     )
@@ -690,8 +811,8 @@ fun HomeDashboardScreen(
                         title = "Analytics",
                         subtitle = "${state.practiceSessions.size} ટેસ્ટ રિપોર્ટ",
                         icon = Icons.Default.Analytics,
-                        backgroundColor = PastelAmberBg,
-                        iconTint = PastelAmberIcon,
+                        backgroundColor = ext.gold.copy(alpha = 0.13f),
+                        iconTint = ext.gold,
                         onClick = { onNavigateRoute("analytics") },
                         modifier = Modifier.weight(1f).testTag("pastel_tile_analytics")
                     )
@@ -699,8 +820,8 @@ fun HomeDashboardScreen(
                         title = "Revisions",
                         subtitle = "${todayRevisions.size} આજે • ${upcomingRevisions.size} આગામી",
                         icon = Icons.Default.EmojiEvents,
-                        backgroundColor = PastelRoseBg,
-                        iconTint = PastelRoseIcon,
+                        backgroundColor = ext.coral.copy(alpha = 0.12f),
+                        iconTint = ext.coral,
                         onClick = { onNavigateRoute("revisions") },
                         modifier = Modifier.weight(1f).testTag("pastel_tile_revisions")
                     )
@@ -725,8 +846,8 @@ fun HomeDashboardScreen(
                     onClick = { onNavigateRoute("pyq_hub") }
                 )
                 LavenderFeatureCard(
-                    title = "PYQ Import Center – Offline",
-                    subtitle = "PDF Upload • Bulk Text Paste • Structured Import • 100% ઓફલાઇન",
+                    title = "PYQ Import Center (Exact PDF + Offline)",
+                    subtitle = "AI સચોટ PDF/Photo → PYQ • Bulk Text • Structured Import",
                     icon = Icons.Default.PictureAsPdf,
                     onClick = { onNavigateRoute("pyq_import") },
                     modifier = Modifier.testTag("lavender_offline_pyq_import_card")
@@ -1151,6 +1272,8 @@ private fun tileIconForRoute(route: String): ImageVector = when (route) {
     "omr_sheet" -> Icons.Default.GridView
     "linked_pyq" -> Icons.Default.Link
     "mains" -> Icons.Default.Book
+    "mains_ai_evaluator" -> Icons.Default.AutoAwesome
+    "doc_translator" -> Icons.Default.Translate
     "library" -> Icons.Default.Folder
     "current_affairs" -> Icons.Default.Newspaper
     "analytics" -> Icons.Default.Analytics

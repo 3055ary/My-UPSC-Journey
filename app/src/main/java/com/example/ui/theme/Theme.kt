@@ -22,12 +22,21 @@ enum class AppThemeMode {
 }
 
 enum class DarkThemeStyle {
+    UPSC_HERITAGE,
+    CIVIL_NIGHT,
     MODERN_GRADIENT,
     GREEN_MINT,
     OFFWHITE_LAVENDER,
     INDIGO_NIGHT,
     OBSIDIAN_AMOLED,
     SEPIA_READING
+}
+
+fun DarkThemeStyle.isDarkTheme(): Boolean = when (this) {
+    DarkThemeStyle.CIVIL_NIGHT,
+    DarkThemeStyle.INDIGO_NIGHT,
+    DarkThemeStyle.OBSIDIAN_AMOLED -> true
+    else -> false
 }
 
 @Immutable
@@ -72,6 +81,54 @@ val LocalUpscColors = staticCompositionLocalOf {
         heroGradientEnd = Color(0xFF0A45C9)
     )
 }
+
+// 0A. UPSC Heritage (LBSNAA Ivory Paper + Ashoka Navy + Antique Brass Gold)
+private val UpscHeritageColorScheme = lightColorScheme(
+    primary = UpscAshokaNavy,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE7ECF4),
+    onPrimaryContainer = UpscAshokaNavy,
+    secondary = UpscLbsnaaTeal,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE3F2EF),
+    onSecondaryContainer = Color(0xFF0A4B45),
+    tertiary = UpscAntiqueGold,
+    onTertiary = Color.White,
+    background = UpscIvoryBg,
+    onBackground = UpscWarmInk,
+    surface = UpscPaperCard,
+    onSurface = UpscWarmInk,
+    surfaceVariant = UpscParchmentElevated,
+    onSurfaceVariant = UpscMutedInk,
+    outline = UpscParchmentBorder,
+    outlineVariant = Color(0xFFECE4D2),
+    error = UpscMaroonAlert,
+    onError = Color.White
+)
+
+// 0B. Civil Services Night (Deep Midnight Navy + Brass Gold + Teal)
+private val CivilNightColorScheme = darkColorScheme(
+    primary = CivilNightGold,
+    onPrimary = Color(0xFF0E1726),
+    primaryContainer = Color(0xFF283A5A),
+    onPrimaryContainer = CivilNightIvory,
+    secondary = CivilNightTeal,
+    onSecondary = Color(0xFF06231F),
+    secondaryContainer = Color(0xFF173A3C),
+    onSecondaryContainer = Color(0xFFCCF2EC),
+    tertiary = Color(0xFFE2B857),
+    onTertiary = Color(0xFF101827),
+    background = CivilNightBg,
+    onBackground = CivilNightIvory,
+    surface = CivilNightCard,
+    onSurface = CivilNightIvory,
+    surfaceVariant = CivilNightElevated,
+    onSurfaceVariant = CivilNightMuted,
+    outline = CivilNightBorder,
+    outlineVariant = Color(0xFF213250),
+    error = Color(0xFFEF6C60),
+    onError = Color(0xFF1A0806)
+)
 
 // 1. Modern Gradient Light (Reference Screenshot Style)
 private val ModernGradientColorScheme = lightColorScheme(
@@ -214,11 +271,13 @@ private val AppShapes = Shapes(
 
 @Composable
 fun MyUpscJourneyTheme(
-    themeStyle: DarkThemeStyle = DarkThemeStyle.MODERN_GRADIENT,
+    themeStyle: DarkThemeStyle = DarkThemeStyle.UPSC_HERITAGE,
     fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeStyle) {
+        DarkThemeStyle.UPSC_HERITAGE -> UpscHeritageColorScheme
+        DarkThemeStyle.CIVIL_NIGHT -> CivilNightColorScheme
         DarkThemeStyle.MODERN_GRADIENT -> ModernGradientColorScheme
         DarkThemeStyle.GREEN_MINT -> GreenMintColorScheme
         DarkThemeStyle.OFFWHITE_LAVENDER -> OffWhiteLavenderColorScheme
@@ -228,6 +287,44 @@ fun MyUpscJourneyTheme(
     }
 
     val extended = when (themeStyle) {
+        DarkThemeStyle.UPSC_HERITAGE -> UpscExtendedColors(
+            cardSurface = UpscPaperCard,
+            cardElevated = UpscParchmentElevated,
+            cardBorder = UpscParchmentBorder,
+            primaryPurple = UpscAshokaNavy,
+            brightViolet = UpscRoyalNavy,
+            lavenderAccent = UpscAntiqueGold,
+            lavenderCardBg = Color(0xFFF3EEE0),
+            lavenderCardHeading = UpscAshokaNavy,
+            lavenderCardSubtitle = UpscMutedInk,
+            gold = UpscAntiqueGold,
+            emerald = UpscLbsnaaTeal,
+            coral = UpscMaroonAlert,
+            cyan = UpscLbsnaaTeal,
+            pink = Color(0xFF9E425D),
+            textMuted = UpscMutedInk,
+            heroGradientStart = Color(0xFF0E1F38),
+            heroGradientEnd = Color(0xFF1F3B63)
+        )
+        DarkThemeStyle.CIVIL_NIGHT -> UpscExtendedColors(
+            cardSurface = CivilNightCard,
+            cardElevated = CivilNightElevated,
+            cardBorder = CivilNightBorder,
+            primaryPurple = CivilNightGold,
+            brightViolet = Color(0xFFE5BA56),
+            lavenderAccent = CivilNightTeal,
+            lavenderCardBg = Color(0xFF172742),
+            lavenderCardHeading = CivilNightIvory,
+            lavenderCardSubtitle = CivilNightMuted,
+            gold = CivilNightGold,
+            emerald = CivilNightTeal,
+            coral = Color(0xFFEF6C60),
+            cyan = CivilNightTeal,
+            pink = Color(0xFFE2859B),
+            textMuted = CivilNightMuted,
+            heroGradientStart = Color(0xFF172B4D),
+            heroGradientEnd = Color(0xFF0F3D3E)
+        )
         DarkThemeStyle.MODERN_GRADIENT -> UpscExtendedColors(
             cardSurface = LightCard,
             cardElevated = LightCardTint,

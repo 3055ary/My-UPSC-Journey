@@ -82,6 +82,7 @@ import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CatalogManagerScreen
 import com.example.ui.screens.CurrentAffairsScreen
+import com.example.ui.screens.DocumentTranslatorScreen
 import com.example.ui.screens.FlashcardStudyScreen
 import com.example.ui.screens.FlashcardsScreen
 import com.example.ui.screens.HomeDashboardScreen
@@ -111,6 +112,7 @@ import com.example.ui.screens.SmartNotesScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
 import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.DocumentTranslatorViewModel
 import com.example.ui.viewmodel.FlashcardViewModel
 import com.example.ui.viewmodel.HomeAndSyllabusViewModel
 import com.example.ui.viewmodel.MainsCloudUiState
@@ -247,6 +249,7 @@ fun UpscAppShell(app: UpscApplication) {
             "mains_pyq" -> navController.navigate(MainsPyqRoute)
             "mains_mock_test" -> navController.navigate(MainsMockTestRoute)
             "smart_notes" -> navController.navigate(SmartNotesRoute)
+            "doc_translator" -> navController.navigate(DocumentTranslatorRoute)
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
@@ -310,7 +313,7 @@ fun UpscAppShell(app: UpscApplication) {
                                             .clickable { navigateTopTab(tab.route) }
                                             .testTag(tab.tag),
                                         shape = RoundedCornerShape(20.dp),
-                                        color = if (selected) ext.primaryPurple else Color.Transparent
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(
@@ -323,7 +326,7 @@ fun UpscAppShell(app: UpscApplication) {
                                             Icon(
                                                 imageVector = tab.icon,
                                                 contentDescription = tab.label,
-                                                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             if (selected) {
@@ -332,7 +335,7 @@ fun UpscAppShell(app: UpscApplication) {
                                                     text = tab.label,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
                                                     maxLines = 1
                                                 )
                                             }
@@ -363,9 +366,9 @@ fun UpscAppShell(app: UpscApplication) {
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label, maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = androidx.compose.ui.graphics.Color.White,
-                                    selectedTextColor = ext.primaryPurple,
-                                    indicatorColor = ext.primaryPurple,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -699,7 +702,70 @@ private fun UpscNavGraph(
                 onSaveSelectedDrafts = pyqVm::saveSelectedOfflineDrafts,
                 onDiscardDrafts = pyqVm::discardOfflineDrafts,
                 onResumeRecoverableJob = pyqVm::resumeRecoverableOfflineJob,
-                onDiscardRecoverableJob = pyqVm::discardRecoverableOfflineJob
+                onDiscardRecoverableJob = pyqVm::discardRecoverableOfflineJob,
+                onExtractPdfsVerbatim = pyqVm::extractSelectedPdfsVerbatim,
+                onExtractImagesVerbatim = pyqVm::extractImagesVerbatim,
+                onSetVerbatimForceVision = pyqVm::setVerbatimForceVision,
+                onCancelBatch = pyqVm::cancelActiveImportBatch,
+                onOpenTranslator = { navController.navigate(DocumentTranslatorRoute) },
+                onOpenMainsEvaluator = { paper, question, topic, maxMarks, wordLimit ->
+                    navController.navigate(
+                        MainsEvaluatorRoute(
+                            paper = paper,
+                            question = question,
+                            topic = topic,
+                            maxMarks = maxMarks,
+                            wordLimit = wordLimit
+                        )
+                    )
+                }
+            )
+        }
+
+        composable<DocumentTranslatorRoute> {
+            val translatorVm: DocumentTranslatorViewModel = viewModel(
+                key = "doc_translator_vm",
+                factory = viewModelFactory {
+                    initializer {
+                        DocumentTranslatorViewModel(
+                            app = app,
+                            repository = app.repository
+                        )
+                    }
+                }
+            )
+            val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
+            LaunchedEffect(translatorState.statusMessage, translatorState.errorMessage) {
+                val msg = translatorState.errorMessage ?: translatorState.statusMessage
+                if (!msg.isNullOrBlank()) {
+                    snackbarHostState.showSnackbar(msg)
+                    translatorVm.clearMessages()
+                }
+            }
+            DocumentTranslatorScreen(
+                state = translatorState,
+                onBack = { navController.popBackStack() },
+                onSelectSourceMode = translatorVm::setSourceMode,
+                onSelectTargetLanguage = translatorVm::setTargetLanguage,
+                onKeepEnglishTermsChange = translatorVm::setKeepEnglishTerms,
+                onForceVisionChange = translatorVm::setForceVisionOcr,
+                onBilingualViewChange = translatorVm::setBilingualView,
+                onPageRangeChange = translatorVm::setPageRange,
+                onRawTextChange = translatorVm::setRawTextInput,
+                onPickPdfUri = translatorVm::setSelectedPdf,
+                onClearPdf = translatorVm::clearSelectedPdf,
+                onAddImageUris = translatorVm::addImageUris,
+                onRemoveImageAt = translatorVm::removeImageAt,
+                onClearImages = translatorVm::clearImages,
+                onStartTranslate = translatorVm::startTranslation,
+                onCancelTranslate = translatorVm::cancelTranslation,
+                onOpenHistoryRecord = translatorVm::openHistoryRecord,
+                onClearActiveResult = translatorVm::clearActiveResult,
+                onDeleteHistoryRecord = translatorVm::deleteHistoryRecord,
+                onAdjustFontSize = translatorVm::setReaderFontSize,
+                onExportPdf = translatorVm::exportActivePdf,
+                onSaveGlossaryToFlashcards = translatorVm::saveGlossaryToFlashcards,
+                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
             )
         }
 

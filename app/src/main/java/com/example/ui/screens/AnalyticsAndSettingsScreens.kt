@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -499,6 +500,20 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterPill(
+                                label = "UPSC Heritage ★",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.UPSC_HERITAGE,
+                                onClick = { onUpdateTheme(DarkThemeStyle.UPSC_HERITAGE) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterPill(
+                                label = "Civil Night ★",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.CIVIL_NIGHT,
+                                onClick = { onUpdateTheme(DarkThemeStyle.CIVIL_NIGHT) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
                                 label = "Modern Gradient",
                                 selected = state.preferences.darkThemeStyle == DarkThemeStyle.MODERN_GRADIENT,
                                 onClick = { onUpdateTheme(DarkThemeStyle.MODERN_GRADIENT) },
@@ -867,9 +882,10 @@ fun MoreHubScreen(
                 )
             ),
             HubCategoryGroup(
-                categoryTitle = "2. Prelims, PYQ બેંક & OMR",
+                categoryTitle = "2. Prelims, PYQ બેંક & Translator",
                 items = listOf(
-                    HubModuleItem("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import", Icons.Default.PictureAsPdf),
+                    HubModuleItem("AI PDF & ફોટો ટ્રાન્સલેટર", "English → ગુજરાતી / हिन्दी • Bilingual Reader • PDF Export & Glossary", "doc_translator", Icons.Default.Translate),
+                    HubModuleItem("PYQ Import Center (AI Exact + Offline)", "PDF/Photo અક્ષરેઅક્ષર સચોટ PYQ • Bulk Text • Structured Import", "pyq_import", Icons.Default.PictureAsPdf),
                     HubModuleItem("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet", Icons.Default.GridView),
                     HubModuleItem("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq", Icons.Default.Link),
                     HubModuleItem("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes", Icons.Default.School)
