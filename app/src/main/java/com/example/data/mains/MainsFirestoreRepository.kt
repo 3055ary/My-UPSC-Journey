@@ -91,7 +91,8 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                     )
                 )
             } else {
-                val existing = snap.toObject(UserQuotaProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                val raw = snap.toObject(UserQuotaProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                val existing = (raw?.let { if (it.uid.isBlank()) it.copy(uid = snap.id) else it })
                     ?: UserQuotaProfile(uid = uid, dailyAiLimit = DEFAULT_DAILY_AI_LIMIT, dailyUsageDate = today)
                 if (existing.dailyUsageDate != today) {
                     docRef.update(
@@ -158,7 +159,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         emitAll(
             db.collection("users").document(uid)
                 .snapshots()
-                .map { it.toObject(UserQuotaProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .map { snap ->
+                    snap.toObject(UserQuotaProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?.let { if (it.uid.isBlank()) it.copy(uid = snap.id) else it }
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
@@ -177,7 +181,12 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
             db.collection("users").document(uid).collection("mains_evaluations")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .snapshots()
-                .map { snap -> snap.toObjects(MainsEvaluationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(MainsEvaluationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
+                    }
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
@@ -192,9 +201,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
     suspend fun getMainsEvaluation(uid: String, evalId: String): MainsEvaluationRecord? {
         val path = "users/$uid/mains_evaluations/$evalId"
         return try {
-            db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+            val doc = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
                 .get().await()
-                .toObject(MainsEvaluationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            doc.toObject(MainsEvaluationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -417,7 +427,12 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
             db.collection("users").document(uid).collection("mains_mock_sessions")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .snapshots()
-                .map { snap -> snap.toObjects(MainsMockSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(MainsMockSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
+                    }
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
@@ -467,9 +482,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
     suspend fun getMockSession(uid: String, mockId: String): MainsMockSessionRecord? {
         val path = "users/$uid/mains_mock_sessions/$mockId"
         return try {
-            db.collection("users").document(uid).collection("mains_mock_sessions").document(mockId)
+            val doc = db.collection("users").document(uid).collection("mains_mock_sessions").document(mockId)
                 .get().await()
-                .toObject(MainsMockSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            doc.toObject(MainsMockSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -499,7 +515,12 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
             db.collection("users").document(uid).collection("smart_notes")
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
                 .snapshots()
-                .map { snap -> snap.toObjects(SmartNoteRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(SmartNoteRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
+                    }
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
@@ -561,7 +582,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .orderBy("year", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snap ->
-                    val cloud = snap.toObjects(MainsPyqRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    val cloud = snap.documents.mapNotNull { doc ->
+                        doc.toObject(MainsPyqRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
+                    }
                     val cloudIds = cloud.map { it.id }.toSet()
                     val merged = cloud + MainsPyqSeedBank.officialQuestions.filter { it.id !in cloudIds }
                     merged.sortedByDescending { it.year }
@@ -663,8 +687,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
             db.collection("users").document(uid).collection("pyq_model_answers")
                 .snapshots()
                 .map { snap ->
-                    snap.toObjects(PyqModelAnswerRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .associateBy { it.pyqId }
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(PyqModelAnswerRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.let { if (it.pyqId.isBlank()) it.copy(pyqId = doc.id) else it }
+                    }.associateBy { it.pyqId }
                 }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
@@ -709,7 +735,12 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .limit(50)
                 .snapshots()
-                .map { snap -> snap.toObjects(AiUsageLogRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(AiUsageLogRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
+                    }
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
