@@ -523,10 +523,10 @@ object OfflinePyqParsers {
         val lines = cleanedBlock.lines()
         val optLineRegex = Regex("^\\s*(?:\\(([A-Fa-fકખગઘચ])\\)|([A-Fa-fકખગઘચ])[.)])\\s+(.*)$")
         val inlineAnsRegex = Regex(
-            "(?i)^\\s*(?:Ans\\.?|Answer|Correct\\s*Answer|જવાબ|સાચો\\s*જવાબ|उत्तर|सही\\s*उत्तर)\\s*[:.\\-–]?\\s*(.*)$"
+            "(?i)^\\s*(?:Correct\\s*Answer|Answer|Ans\\.?|સાચો\\s*જવાબ|જવાબ|सही\\s*उत्तर|उत्तर)\\s*[:.\\-–]?\\s*(.*)$"
         )
         val inlineExpRegex = Regex(
-            "(?i)^\\s*(?:Exp\\.?|Explanation|Solution|Rationale|સમજૂતી|સ્પષ્ટીકરણ|વ્યાખ્યા|व्याख्या|स्पष्टीकरण)\\s*[:.\\-–]?\\s*(.*)$"
+            "(?i)^\\s*(?:Explanation|Solution|Rationale|Exp\\.?|સમજૂતી|સ્પષ્ટીકરણ|વ્યાખ્યા|व्याख्या|स्पष्टीकरण)\\s*[:.\\-–]?\\s*(.*)$"
         )
         val inlineNotesRegex = Regex(
             "(?i)^\\s*(?:Additional\\s*Notes?|Extra\\s*Notes?|Notes?|વધારાની\\s*નોંધ|નોંધ|टिप्पणी)\\s*[:.\\-–]?\\s*(.*)$"
