@@ -94,7 +94,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/build.log || {
-            echo "::error::$(grep -E '^e: |FAILURE:|What went wrong:|Execution failed|> .*error' /tmp/build.log | head -n 25 | tr '\n' ' ')"
+            echo "::error::$(grep -E '^e: |FAILURE:|What went wrong:|Execution failed|> .*error' /tmp/build.log | head -n 60 | tr '\n' ' ')"
             exit 1
           }
 

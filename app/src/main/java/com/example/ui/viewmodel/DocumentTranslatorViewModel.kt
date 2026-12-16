@@ -140,8 +140,8 @@ class DocumentTranslatorViewModel(
         viewModelScope.launch {
             val mergedUris = (_uiState.value.selectedImageUris + uris).take(12)
             val loaded = MainsVisionOcrService.loadBitmapsFromImageUris(app, uris)
-            loaded.onSuccess { newBmps ->
-                val mergedBmps = (_uiState.value.selectedImageBitmaps + newBmps).take(12)
+            loaded.onSuccess { prepared ->
+                val mergedBmps = (_uiState.value.selectedImageBitmaps + prepared.bitmaps).take(12)
                 _uiState.value = _uiState.value.copy(
                     sourceMode = TranslatorSourceMode.IMAGE,
                     selectedImageUris = mergedUris,
