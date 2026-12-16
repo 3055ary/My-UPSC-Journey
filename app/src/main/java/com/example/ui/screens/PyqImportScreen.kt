@@ -811,7 +811,7 @@ fun PyqImportScreen(
                             Text("મોડ 3: સ્ટ્રક્ચર્ડ બલ્ક ટેક્સ્ટ (કોઈ લિમિટ નથી)", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "ગમે તેટલા શબ્દો / પ્રશ્નો પેસ્ટ કરો અથવા .txt ફાઇલ લોડ કરો. ટેગવાળું (QUESTION:/YEAR:) હોય કે સાદું લખાણ — બંનેમાંથી સ્ટ્રક્ચર્ડ પ્રશ્નો બનશે!",
+                                "ગમે તેટલા શબ્દો / પ્રશ્નો પેસ્ટ કરો અથવા .txt ફાઇલ લોડ કરો. ફાઇલમાં જે પ્રશ્ન, વિકલ્પો, જવાબ, વિષય અને ટોપિક હશે તે જ યથાવત્ (Exact) રહેશે — આપમેળે કોઈ બીજો ટોપિક પસંદ નહીં થાય.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.cyan
                             )

@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.ExamEntity
@@ -644,16 +645,36 @@ class PyqAndPracticeViewModel(
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    val text = app.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                        ?.removePrefix("\uFEFF")
                         ?: throw IllegalStateException("ફાઇલ વાંચી શકાઈ નથી.")
+                    val fileName = runCatching {
+                        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0)?.trim().orEmpty() else ""
+                            }.orEmpty()
+                    }.getOrDefault("")
+                    text to fileName
                 }
             }
-            loaded.onSuccess { content ->
+            loaded.onSuccess { (content, fileName) ->
                 val cur = offlineSlice.value
                 val combined = if (cur.structuredTextInput.isBlank()) content else "${cur.structuredTextInput.trimEnd()}\n\n$content"
                 val wc = countWordsFast(combined)
-                offlineSlice.value = cur.copy(structuredTextInput = combined)
-                statusMsg.value = "$wc શબ્દો (${combined.length} અક્ષરો) ફાઇલમાંથી લોડ થયા — કોઈ લિમિટ નથી."
+                val nextSource = if (fileName.isNotBlank() &&
+                    (cur.structuredDefaultSource.isBlank() || cur.structuredDefaultSource == "Structured Bulk Import")
+                ) {
+                    fileName.replace(Regex("\\.(txt|md)$", RegexOption.IGNORE_CASE), "")
+                } else {
+                    cur.structuredDefaultSource
+                }
+                offlineSlice.value = cur.copy(
+                    structuredTextInput = combined,
+                    structuredDefaultSource = nextSource
+                )
+                statusMsg.value = "$wc શબ્દો (${combined.length} અક્ષરો) ફાઇલમાંથી યથાવત્ લોડ થયા — કોઈ લિમિટ નથી અને ટોપિક આપમેળે બદલાશે નહીં."
             }.onFailure { err ->
                 statusMsg.value = "ટેક્સ્ટ ફાઇલ લોડ નિષ્ફળ: ${err.localizedMessage}"
             }
@@ -915,7 +936,7 @@ class PyqAndPracticeViewModel(
                 contentHash = OfflineSubjectMapper.computeNormalizedHash(d.questionText, d.optionA, d.optionB),
                 examName = d.examName.ifBlank { d.examCategory },
                 paper = d.paper,
-                topicName = d.topicName,
+                topicName = d.topicName.trim(),
                 questionType = d.questionType,
                 originalLanguage = d.detectedLanguage,
                 originalText = d.questionText.trim(),
