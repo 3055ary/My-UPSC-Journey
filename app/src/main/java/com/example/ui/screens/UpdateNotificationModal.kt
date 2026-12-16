@@ -122,18 +122,18 @@ fun UpdateNotificationModal(
             return
         }
         needsInstallPermission = false
-        val alreadyVerified = verifiedApkPath == apkFile.absolutePath && apkFile.exists()
-        if (alreadyVerified) {
-            runCatching {
-                val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
-                installApkLauncher.launch(intent)
-            }.onFailure { err ->
-                errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: ${err.localizedMessage ?: "Unknown error"}"
-                phase = UpdateModalPhase.CHECK_FAILED
-            }
-            return
-        }
         scope.launch {
+            val sessionRes = ApkInstallerUtils.installWithPackageInstallerSession(
+                context = context,
+                apkFile = apkFile,
+                expectedMinVersionCode = expectedVersionCode
+            )
+            if (sessionRes.isSuccess) {
+                verifiedApkPath = apkFile.absolutePath
+                phase = UpdateModalPhase.READY_TO_INSTALL
+                return@launch
+            }
+            // Fallback to legacy ACTION_VIEW intent if PackageInstaller session fails on this device.
             val verification = withContext(Dispatchers.IO) {
                 ApkInstallerUtils.verifyDownloadedApk(context, apkFile, expectedVersionCode)
             }
@@ -235,7 +235,9 @@ fun UpdateNotificationModal(
                     return@withContext Result.success(cached)
                 }
                 val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { p ->
-                    downloadProgress = p
+                    scope.launch(Dispatchers.Main.immediate) {
+                        downloadProgress = p
+                    }
                 }
                 dlRes.mapCatching { apkFile ->
                     val verRes = ApkInstallerUtils.verifyDownloadedApk(

@@ -69,13 +69,14 @@ fun AppUpdateSectionCard(
     var downloadProgress by remember { mutableIntStateOf(0) }
     var verifiedApkFile by remember { mutableStateOf<File?>(null) }
     var waitingInstallPermission by remember { mutableStateOf(false) }
+    var isPreparingInstall by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
-    fun launchVerifiedApk(apkFile: File) {
+    fun launchVerifiedApk(apkFile: File, expectedVersionCode: Int? = (releaseState as? ReleaseCheckResult.UpdateAvailable)?.latestVersionCode) {
         if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
             waitingInstallPermission = true
             ApkInstallerUtils.openInstallPermissionSettings(context)
@@ -84,11 +85,26 @@ fun AppUpdateSectionCard(
         }
         waitingInstallPermission = false
         errorMessage = null
-        runCatching {
-            val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = false)
-            context.startActivity(intent)
-        }.onFailure { err ->
-            errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
+        isPreparingInstall = true
+        scope.launch {
+            // Fast path: stream directly into PackageInstaller.Session (no redundant FileProvider copy).
+            val sessionRes = ApkInstallerUtils.installWithPackageInstallerSession(
+                context = context,
+                apkFile = apkFile,
+                expectedMinVersionCode = expectedVersionCode
+            )
+            isPreparingInstall = false
+            if (sessionRes.isSuccess) {
+                onStatusMessage("ઝડપી ઇન્સ્ટોલર શરૂ થયું...")
+            } else {
+                // Safe fallback to legacy ACTION_VIEW intent on OEMs with restricted PackageInstaller sessions.
+                runCatching {
+                    val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = false)
+                    context.startActivity(intent)
+                }.onFailure { err ->
+                    errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
+                }
+            }
         }
     }
 
@@ -212,6 +228,11 @@ fun AppUpdateSectionCard(
             Text(errorMessage!!, style = MaterialTheme.typography.bodySmall, color = ext.coral)
         }
 
+        if (isPreparingInstall) {
+            Spacer(Modifier.height(6.dp))
+            Text("ઝડપી ઇન્સ્ટોલર તૈયાર થઈ રહ્યું છે...", style = MaterialTheme.typography.labelMedium, color = ext.cyan)
+        }
+
         if (isDownloading) {
             Spacer(Modifier.height(8.dp))
             Text("અપડેટ ડાઉનલોડ થઈ રહ્યું છે... $downloadProgress%", style = MaterialTheme.typography.labelMedium, color = ext.cyan)
@@ -256,7 +277,9 @@ fun AppUpdateSectionCard(
                                 if (cached != null) return@withContext Result.success(cached)
 
                                 val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { progress ->
-                                    downloadProgress = progress
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        downloadProgress = progress
+                                    }
                                 }
                                 dlRes.mapCatching { apkFile ->
                                     ApkInstallerUtils.verifyDownloadedApk(
