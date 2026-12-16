@@ -386,35 +386,34 @@ class MainsAiService(
         temperature: Float = 0.15f,
         maxOutputTokens: Int = 8192,
         responseMimeType: String? = "application/json",
-        timeoutMs: Long = FALLBACK_TIMEOUT_MS
+        timeoutMs: Long = FALLBACK_TIMEOUT_MS,
+        onStatusProgress: (String) -> Unit = {}
     ): StreamResult {
         val apiKey = GeminiDirectFallbackClient.getUserApiKey(context)
-        val models = listOf(PRIMARY_MODEL_NAME, FALLBACK_MODEL_NAME)
-        var lastErr: Throwable? = null
-        for (modelName in models) {
-            val res = GeminiDirectFallbackClient.generateContent(
-                apiKey = apiKey,
-                modelName = modelName,
-                systemPrompt = systemPrompt,
-                promptText = promptText,
-                bitmaps = bitmaps,
-                temperature = temperature,
-                maxOutputTokens = maxOutputTokens,
-                responseMimeType = responseMimeType,
-                timeoutMs = timeoutMs
+        val res = GeminiDirectFallbackClient.generateContentWithFallback(
+            apiKey = apiKey,
+            systemPrompt = systemPrompt,
+            promptText = promptText,
+            bitmaps = bitmaps,
+            models = GeminiDirectFallbackClient.DEFAULT_FALLBACK_MODELS,
+            temperature = temperature,
+            maxOutputTokens = maxOutputTokens,
+            responseMimeType = responseMimeType,
+            timeoutMs = timeoutMs,
+            onStatusProgress = onStatusProgress
+        )
+        if (res.isSuccess) {
+            val out = res.getOrThrow()
+            return StreamResult(
+                text = out.text,
+                modelUsed = "${out.modelUsed}-direct",
+                promptTokens = 0,
+                outputTokens = 0
             )
-            if (res.isSuccess) {
-                return StreamResult(
-                    text = res.getOrThrow(),
-                    modelUsed = "$modelName-direct",
-                    promptTokens = 0,
-                    outputTokens = 0
-                )
-            }
-            lastErr = res.exceptionOrNull()
-            Log.w(AI_TAG, "Direct Gemini API call failed on $modelName", lastErr)
         }
-        throw lastErr ?: IllegalStateException("Gemini API call failed")
+        val err = res.exceptionOrNull()
+        Log.w(AI_TAG, "Direct Gemini API fallback chain exhausted", err)
+        throw err ?: IllegalStateException("Gemini API call failed")
     }
 
     private suspend fun streamWithFallback(
@@ -567,7 +566,8 @@ class MainsAiService(
                         temperature = 0.15f,
                         maxOutputTokens = 8192,
                         responseMimeType = "application/json",
-                        timeoutMs = VISION_FALLBACK_TIMEOUT_MS
+                        timeoutMs = VISION_FALLBACK_TIMEOUT_MS,
+                        onStatusProgress = onStatusProgress
                     )
                 } else {
                     streamWithFallback(
@@ -736,7 +736,8 @@ class MainsAiService(
                         promptText = userPromptText,
                         temperature = 0.15f,
                         maxOutputTokens = 8192,
-                        responseMimeType = "application/json"
+                        responseMimeType = "application/json",
+                        onStatusProgress = onStatusProgress
                     )
                 } else {
                     streamWithFallback(primaryEvalModel, fallbackEvalModel, userPrompt)

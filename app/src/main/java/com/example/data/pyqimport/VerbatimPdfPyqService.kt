@@ -482,21 +482,18 @@ class VerbatimPdfPyqService(
         val compressedBmp = if (imageBitmap != null) ensureJpegSafeBitmap(imageBitmap) else null
 
         if (directApiKey.isNotBlank()) {
-            var directErr: Throwable? = null
-            for ((modelName, _) in models) {
-                val res = GeminiDirectFallbackClient.generateJson(
-                    apiKey = directApiKey,
-                    modelName = modelName,
-                    systemPrompt = systemPromptText,
-                    promptText = promptText,
-                    bitmap = compressedBmp,
-                    temperature = 0.0f,
-                    timeoutMs = AI_CALL_TIMEOUT_MS
-                )
-                if (res.isSuccess) return res
-                directErr = res.exceptionOrNull()
-            }
-            return Result.failure(directErr ?: IllegalStateException("Gemini API extraction failed"))
+            val res = GeminiDirectFallbackClient.generateContentWithFallback(
+                apiKey = directApiKey,
+                systemPrompt = systemPromptText,
+                promptText = promptText,
+                bitmaps = if (compressedBmp != null) listOf(compressedBmp) else emptyList(),
+                models = GeminiDirectFallbackClient.DEFAULT_FALLBACK_MODELS,
+                temperature = 0.0f,
+                maxOutputTokens = 8192,
+                responseMimeType = "application/json",
+                timeoutMs = AI_CALL_TIMEOUT_MS
+            )
+            return res.map { it.text }
         }
 
         var lastError: Throwable? = null
