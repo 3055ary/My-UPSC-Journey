@@ -475,4 +475,26 @@ class MainsScoringAndValidationTest {
         assertEquals("EXCEEDED", q1.analysisSummary?.wordLimitStatus)
         assertEquals("", q1.modelAnswer)
     }
+
+    @Test
+    fun firestoreRecordModelsDoNotUseDocumentIdOnStoredIdFields() {
+        val modelClasses = listOf(
+            com.example.data.mains.UserQuotaProfile::class.java,
+            com.example.data.mains.MainsEvaluationRecord::class.java,
+            com.example.data.mains.MainsMockSessionRecord::class.java,
+            com.example.data.mains.SmartNoteRecord::class.java,
+            com.example.data.mains.MainsPyqRecord::class.java,
+            com.example.data.mains.PyqModelAnswerRecord::class.java,
+            com.example.data.mains.AiUsageLogRecord::class.java
+        )
+        val docIdAnnotation = com.google.firebase.firestore.DocumentId::class.java
+        for (cls in modelClasses) {
+            val annotatedFields = cls.declaredFields.filter { it.isAnnotationPresent(docIdAnnotation) }
+            val annotatedGetters = cls.declaredMethods.filter { it.isAnnotationPresent(docIdAnnotation) }
+            assertTrue(
+                "${cls.simpleName} must not use @DocumentId because firestore.rules requires stored id/uid/pyqId fields",
+                annotatedFields.isEmpty() && annotatedGetters.isEmpty()
+            )
+        }
+    }
 }

@@ -2,7 +2,6 @@ package com.example.data.mains
 
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
@@ -271,7 +270,7 @@ data class MainsEvaluationResult(
 @Keep
 @IgnoreExtraProperties
 data class UserQuotaProfile(
-    @DocumentId val uid: String = "",
+    val uid: String = "",
     val displayName: String = "",
     val email: String = "",
     val photoUrl: String = "",
@@ -286,7 +285,7 @@ data class UserQuotaProfile(
 @Keep
 @IgnoreExtraProperties
 data class MainsEvaluationRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val paperType: String = "GS2",
     val examType: String = "UPSC",
@@ -377,7 +376,7 @@ data class MainsMockQuestionItem(
 @Keep
 @IgnoreExtraProperties
 data class MainsMockSessionRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val paperType: String = "GS2",
@@ -406,7 +405,7 @@ data class SmartNoteSource(
 @Keep
 @IgnoreExtraProperties
 data class SmartNoteRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val topic: String = "",
@@ -423,7 +422,7 @@ data class SmartNoteRecord(
 @Keep
 @IgnoreExtraProperties
 data class MainsPyqRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val year: Int = 2024,
     val paperType: String = "GS2",
     val topic: String = "",
@@ -441,7 +440,7 @@ data class MainsPyqRecord(
 @Keep
 @IgnoreExtraProperties
 data class PyqModelAnswerRecord(
-    @DocumentId val pyqId: String = "",
+    val pyqId: String = "",
     val userId: String = "",
     val language: String = "EN",
     val answerText: String = "",
@@ -455,7 +454,7 @@ data class PyqModelAnswerRecord(
 @Keep
 @IgnoreExtraProperties
 data class AiUsageLogRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val dateIso: String = "",
     val featureType: String = "EVALUATE",
