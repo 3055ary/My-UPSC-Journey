@@ -303,4 +303,176 @@ class MainsScoringAndValidationTest {
         assertEquals(0, blankResult.keywordsScore)
         assertTrue(blankResult.keywordsUsed.isEmpty())
     }
+
+    @Test
+    fun roundToQuarterAndFormatMarkWorkLikeRealAnswerSheets() {
+        assertEquals(11.75, MainsScoringMath.roundToQuarter(11.72), 0.001)
+        assertEquals(8.5, MainsScoringMath.roundToQuarter(8.48), 0.001)
+        assertEquals(0.75, MainsScoringMath.roundToQuarter(0.77), 0.001)
+        assertEquals("11.75", MainsScoringMath.formatMark(11.75))
+        assertEquals("8.5", MainsScoringMath.formatMark(8.5))
+        assertEquals("20", MainsScoringMath.formatMark(20.0))
+        assertEquals("1.25", MainsScoringMath.formatMark(1.25))
+    }
+
+    @Test
+    fun compute4PartBreakdownSumsCleanlyToMaxMarks() {
+        val intro = com.example.data.mains.SectionFeedback(10, 15, "", "", "")
+        val body = com.example.data.mains.SectionFeedback(45, 70, "", "", "")
+        val concl = com.example.data.mains.SectionFeedback(6, 15, "", "", "")
+        val b = MainsScoringMath.compute4PartBreakdown(
+            maxMarks = 20.0,
+            intro = intro,
+            body = body,
+            conclusion = concl,
+            structurePct = 45,
+            scoreOutOf100 = 58.75
+        )
+        assertEquals(2.0, b.introMax, 0.01)
+        assertEquals(13.0, b.bodyMax, 0.01)
+        assertEquals(3.0, b.structureMax, 0.01)
+        assertEquals(2.0, b.conclusionMax, 0.01)
+        assertEquals(20.0, b.totalMax, 0.01)
+        assertTrue(b.totalScore in 0.0..20.0)
+    }
+
+    @Test
+    fun parsePageAnnotationsClampsBoundsAndDefaultsLabels() {
+        val arr = org.json.JSONArray(
+            """
+            [
+              {"pageNumber": 99, "side": "RIGHT", "yStartPct": 0.99, "yEndPct": 1.2, "type": "STRENGTH", "comment": "Good diagram"},
+              {"pageNumber": -2, "side": "LEFT", "yStartPct": -0.5, "yEndPct": 0.0, "type": "UNKNOWN", "label": "", "comment": "Needs article citation"},
+              {"pageNumber": 1, "side": "RIGHT", "yStartPct": 0.2, "yEndPct": 0.3, "type": "WEAKNESS", "comment": "   "}
+            ]
+            """.trimIndent()
+        )
+        val parsed = MainsScoringMath.parsePageAnnotations(arr, totalPages = 4)
+        assertEquals(2, parsed.size)
+        assertEquals(4, parsed[0].pageNumber)
+        assertTrue(parsed[0].yStartPct <= 0.88f && parsed[0].yEndPct <= 0.96f)
+        assertEquals(1, parsed[1].pageNumber)
+        assertEquals("IMPROVE", parsed[1].type)
+        assertEquals("Improve", parsed[1].label)
+        assertTrue(parsed[1].yStartPct >= 0.05f && parsed[1].yEndPct > parsed[1].yStartPct)
+    }
+
+    @Test
+    fun parseAnalysisSummaryDetectsWordLimitStatus() {
+        val exceeded = MainsScoringMath.parseAnalysisSummary(
+            obj = null,
+            wordCount = 472,
+            wordLimit = 300,
+            strengths = listOf("Good historical flow"),
+            gaps = listOf("Missing map"),
+            topImprovements = listOf("Add town planning diagram"),
+            summaryVerdict = "Solid attempt",
+            structureScore = 62,
+            contentScore = 68
+        )
+        assertEquals("EXCEEDED", exceeded.wordLimitStatus)
+        assertTrue(exceeded.hasIntroduction)
+        assertTrue(exceeded.hasSubheadings)
+
+        val under = MainsScoringMath.parseAnalysisSummary(
+            obj = null,
+            wordCount = 120,
+            wordLimit = 300,
+            strengths = emptyList(),
+            gaps = emptyList(),
+            topImprovements = emptyList(),
+            summaryVerdict = "",
+            structureScore = 40,
+            contentScore = 40
+        )
+        assertEquals("UNDER", under.wordLimitStatus)
+    }
+
+    @Test
+    fun parseVisionEvaluationJsonHandlesMultiQuestionGpscAndQuarterMarks() {
+        val config = com.example.data.mains.EvaluationSetupConfig(
+            examType = com.example.data.mains.EvaluationExamType.GPSC,
+            paperCategory = com.example.data.mains.PaperCategory.GS,
+            paperType = MainsPaperType.GS1,
+            scope = com.example.data.mains.EvaluationScope.MULTIPLE,
+            languageCode = "GU"
+        )
+        val raw = """
+            {
+              "questions": [
+                {
+                  "questionNumber": 1,
+                  "detectedQuestion": "સિંધુખીણ સભ્યતાનાં લક્ષણો. (GPSC / 30 / 21-22)",
+                  "detectedMaxMarks": 20,
+                  "detectedWordLimit": 300,
+                  "extractedAnswerText": "સિંધુખીણ સભ્યતા એ વિશ્વની પ્રાચીન નગર સભ્યતા છે.",
+                  "detectedWordCount": 472,
+                  "isOffTopicOrBlank": false,
+                  "rubric": [],
+                  "breakdown4Part": {
+                    "introScore": 1.25, "introMax": 2,
+                    "bodyScore": 8.5, "bodyMax": 13,
+                    "structureScore": 1.25, "structureMax": 3,
+                    "conclusionScore": 0.75, "conclusionMax": 2
+                  },
+                  "pageAnnotations": [
+                    {"pageNumber": 1, "side": "RIGHT", "yStartPct": 0.14, "yEndPct": 0.28, "type": "STRENGTH", "label": "Good Intro", "comment": "ઐતિહાસિક સંદર્ભ સ્પષ્ટ છે."}
+                  ],
+                  "analysisSummary": {
+                    "strengthsHighlights": ["નગર આયોજન"],
+                    "weaknessesHighlights": ["નકશો ખૂટે છે"],
+                    "valueAdditions": ["ધોળાવીરા ઉદાહરણ"],
+                    "wordLimitStatus": "EXCEEDED",
+                    "presentationRating": 65,
+                    "relevanceRating": 70,
+                    "hasIntroduction": true,
+                    "hasSubheadings": true,
+                    "hasDataOrArticles": false,
+                    "hasExamplesOrDiagrams": true,
+                    "hasConclusion": true,
+                    "suggestions": ["શબ્દ મર્યાદા જાળવો"],
+                    "finalVerdict": "સારો પ્રયાસ"
+                  },
+                  "structureScore": 60,
+                  "contentScore": 68,
+                  "keywordsScore": 62,
+                  "keywordsUsed": ["હડપ્પા", "ધોળાવીરા"],
+                  "keywordsMissing": ["મોહેં-જો-દડો"],
+                  "demandAnswered": ["નગર આયોજન"],
+                  "demandMissed": ["પતનના કારણો"],
+                  "intro": {"score": 10, "maxScore": 15, "reviewedText": "", "feedback": "Ok", "suggestedRewrite": ""},
+                  "body": {"score": 45, "maxScore": 70, "reviewedText": "", "feedback": "Ok", "suggestedRewrite": ""},
+                  "conclusion": {"score": 7, "maxScore": 15, "reviewedText": "", "feedback": "Ok", "suggestedRewrite": ""},
+                  "strengths": ["નગર આયોજન"],
+                  "gaps": ["નકશો"],
+                  "topImprovements": ["સમય મર્યાદા"],
+                  "doubtfulClaims": [],
+                  "summaryVerdict": "સારો પ્રયાસ"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = MainsScoringMath.parseVisionEvaluationJson(
+            rawJson = raw,
+            config = config,
+            totalPages = 4,
+            questionOverride = "",
+            maxMarksOverride = null,
+            wordLimitOverride = null,
+            modelUsed = "gemini-4-hydrogen",
+            promptTokens = 500,
+            outputTokens = 700
+        )
+        assertTrue(parsed.isSuccess)
+        val list = parsed.getOrThrow()
+        assertEquals(1, list.size)
+        val q1 = list.first()
+        assertEquals(11.75, q1.scaledMarks, 0.01)
+        assertEquals(472, q1.detectedWordCount)
+        assertEquals("GU", q1.answerLanguageCode)
+        assertEquals(1, q1.pageAnnotations.size)
+        assertEquals("EXCEEDED", q1.analysisSummary?.wordLimitStatus)
+        assertEquals("", q1.modelAnswer)
+    }
 }

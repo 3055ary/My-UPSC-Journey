@@ -219,16 +219,23 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 "id" to evalId,
                 "userId" to uid,
                 "paperType" to record.paperType.ifBlank { "GS2" },
+                "examType" to record.examType.ifBlank { "UPSC" },
+                "paperCategory" to record.paperCategory.ifBlank { "GS" },
+                "optionalSubject" to record.optionalSubject,
+                "evalScope" to record.evalScope.ifBlank { "SINGLE" },
                 "questionText" to record.questionText,
                 "topicTag" to record.topicTag,
                 "maxMarks" to safeMax,
                 "wordLimit" to record.wordLimit.coerceIn(50, 2500),
+                "wordCount" to record.resolvedWordCount().coerceAtLeast(0),
                 "language" to AnswerLanguage.fromCode(record.language).code,
+                "answerLanguageCode" to record.resolvedLanguageCode(),
                 "answerText" to record.answerText,
                 "inputMode" to record.inputMode.ifBlank { "TYPED" },
                 "ocrConfidenceNote" to record.ocrConfidenceNote,
                 "scoreOutOf100" to safe100,
                 "scaledMarks" to safeScaled,
+                "breakdownJson" to record.breakdownJson,
                 "rubricJson" to record.rubricJson,
                 "demandAnswered" to record.demandAnswered,
                 "demandMissed" to record.demandMissed,
@@ -236,6 +243,8 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 "bodyJson" to record.bodyJson,
                 "conclusionJson" to record.conclusionJson,
                 "annotationsJson" to record.annotationsJson,
+                "pageAnnotationsJson" to record.pageAnnotationsJson,
+                "analysisJson" to record.analysisJson,
                 "strengths" to record.strengths,
                 "gaps" to record.gaps,
                 "topImprovements" to record.topImprovements,
@@ -250,6 +259,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 "keywordsFeedback" to record.keywordsFeedback,
                 "keywordsUsed" to record.keywordsUsed,
                 "keywordsMissing" to record.keywordsMissing,
+                "fairnessVote" to record.fairnessVote,
+                "fairnessStars" to record.fairnessStars.coerceIn(0, 5),
+                "questionGroupId" to record.questionGroupId.ifBlank { evalId },
+                "questionNumber" to record.questionNumber.coerceAtLeast(1),
                 "promptVersion" to record.promptVersion.ifBlank { MAINS_EVAL_PROMPT_VERSION },
                 "modelUsed" to record.modelUsed,
                 "promptTokens" to record.promptTokens.coerceAtLeast(0),
@@ -294,38 +307,83 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
     suspend fun updateEvaluationCompleted(uid: String, evalId: String, result: MainsEvaluationResult): Result<Unit> {
         val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
         return try {
+            val updates = mutableMapOf<String, Any>(
+                "language" to result.detectedLanguage,
+                "answerLanguageCode" to result.answerLanguageCode.ifBlank { result.detectedLanguage },
+                "wordCount" to result.detectedWordCount.coerceAtLeast(0),
+                "scoreOutOf100" to result.scoreOutOf100,
+                "scaledMarks" to result.scaledMarks,
+                "rubricJson" to MainsScoringMath.encodeRubric(result.rubricItems),
+                "demandAnswered" to result.demandAnswered,
+                "demandMissed" to result.demandMissed,
+                "introJson" to MainsScoringMath.encodeSection(result.intro),
+                "bodyJson" to MainsScoringMath.encodeSection(result.body),
+                "conclusionJson" to MainsScoringMath.encodeSection(result.conclusion),
+                "annotationsJson" to MainsScoringMath.encodeAnnotations(result.annotations),
+                "pageAnnotationsJson" to MainsScoringMath.encodePageAnnotations(result.pageAnnotations),
+                "strengths" to result.strengths,
+                "gaps" to result.gaps,
+                "topImprovements" to result.topImprovements,
+                "doubtfulClaims" to result.doubtfulClaims,
+                "modelAnswer" to result.modelAnswer,
+                "summaryVerdict" to result.summaryVerdict,
+                "structureScore" to result.structureScore.coerceIn(0, 100),
+                "structureFeedback" to result.structureFeedback,
+                "contentScore" to result.contentScore.coerceIn(0, 100),
+                "contentFeedback" to result.contentFeedback,
+                "keywordsScore" to result.keywordsScore.coerceIn(0, 100),
+                "keywordsFeedback" to result.keywordsFeedback,
+                "keywordsUsed" to result.keywordsUsed,
+                "keywordsMissing" to result.keywordsMissing,
+                "promptVersion" to result.promptVersion,
+                "modelUsed" to result.modelUsed,
+                "promptTokens" to result.promptTokens.coerceAtLeast(0),
+                "outputTokens" to result.outputTokens.coerceAtLeast(0),
+                "workStatus" to EvaluationWorkStatus.COMPLETED.code,
+                "errorMessage" to "",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            result.breakdown4Part?.let {
+                updates["breakdownJson"] = MainsScoringMath.encodeBreakdown4Part(it)
+            }
+            result.analysisSummary?.let {
+                updates["analysisJson"] = MainsScoringMath.encodeAnalysisSummary(it)
+            }
+            docRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateEvaluationFairness(uid: String, evalId: String, vote: String, stars: Int): Result<Unit> {
+        val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+        return try {
             docRef.update(
                 mapOf(
-                    "language" to result.detectedLanguage,
-                    "scoreOutOf100" to result.scoreOutOf100,
-                    "scaledMarks" to result.scaledMarks,
-                    "rubricJson" to MainsScoringMath.encodeRubric(result.rubricItems),
-                    "demandAnswered" to result.demandAnswered,
-                    "demandMissed" to result.demandMissed,
-                    "introJson" to MainsScoringMath.encodeSection(result.intro),
-                    "bodyJson" to MainsScoringMath.encodeSection(result.body),
-                    "conclusionJson" to MainsScoringMath.encodeSection(result.conclusion),
-                    "annotationsJson" to MainsScoringMath.encodeAnnotations(result.annotations),
-                    "strengths" to result.strengths,
-                    "gaps" to result.gaps,
-                    "topImprovements" to result.topImprovements,
-                    "doubtfulClaims" to result.doubtfulClaims,
-                    "modelAnswer" to result.modelAnswer,
-                    "summaryVerdict" to result.summaryVerdict,
-                    "structureScore" to result.structureScore.coerceIn(0, 100),
-                    "structureFeedback" to result.structureFeedback,
-                    "contentScore" to result.contentScore.coerceIn(0, 100),
-                    "contentFeedback" to result.contentFeedback,
-                    "keywordsScore" to result.keywordsScore.coerceIn(0, 100),
-                    "keywordsFeedback" to result.keywordsFeedback,
-                    "keywordsUsed" to result.keywordsUsed,
-                    "keywordsMissing" to result.keywordsMissing,
-                    "promptVersion" to result.promptVersion,
-                    "modelUsed" to result.modelUsed,
-                    "promptTokens" to result.promptTokens.coerceAtLeast(0),
-                    "outputTokens" to result.outputTokens.coerceAtLeast(0),
-                    "workStatus" to EvaluationWorkStatus.COMPLETED.code,
-                    "errorMessage" to "",
+                    "fairnessVote" to vote,
+                    "fairnessStars" to stars.coerceIn(0, 5),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateEvaluationModelAnswer(uid: String, evalId: String, modelAnswer: String): Result<Unit> {
+        val docRef = db.collection("users").document(uid).collection("mains_evaluations").document(evalId)
+        return try {
+            docRef.update(
+                mapOf(
+                    "modelAnswer" to modelAnswer,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
