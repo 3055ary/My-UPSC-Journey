@@ -224,8 +224,9 @@ jobs:
           else
             gh release create "$TAG" \
               --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
               --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
-              --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
+              --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE}, commit ${GITHUB_SHA:0:7})" \
               --latest
           fi
 
