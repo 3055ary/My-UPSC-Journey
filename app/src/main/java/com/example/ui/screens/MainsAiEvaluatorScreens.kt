@@ -1,11 +1,11 @@
 package com.example.ui.screens
 
-import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,49 +21,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.CompareArrows
-import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,27 +54,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
+import com.example.data.mains.EvaluationSetupConfig
 import com.example.data.mains.EvaluationWorkStatus
 import com.example.data.mains.MainsEvaluationRecord
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsPyqSeedBank
 import com.example.data.mains.MainsScoringMath
+import com.example.data.mains.PaperCategory
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.EvaluationReportView
+import com.example.ui.components.EvaluationStep1PaperSettingsView
+import com.example.ui.components.EvaluationStep2UploadScriptsView
 import com.example.ui.components.FilterPill
-import com.example.ui.components.MainsEvaluationFullFeedbackStack
+import com.example.ui.components.LikhoPalette
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.DirectEvalUiStatus
@@ -101,10 +84,17 @@ import com.example.ui.viewmodel.MainsCloudUiState
 import com.example.ui.viewmodel.MainsEvaluatorUiState
 import kotlinx.coroutines.delay
 
+private enum class EvalWizardStep {
+    PAPER_SETTINGS,
+    UPLOAD_SCRIPTS,
+    REPORT
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainsEvaluatorScreen(
     state: MainsEvaluatorUiState,
-    initialPaper: String = "GS2",
+    initialPaper: String = "GS1",
     initialQuestion: String = "",
     initialTopic: String = "",
     initialMarks: Double = 15.0,
@@ -113,8 +103,8 @@ fun MainsEvaluatorScreen(
     parentEvalId: String = "",
     pyqId: String = "",
     onBack: () -> Unit,
-    onAddImages: (List<android.net.Uri>) -> Unit,
-    onAddPdf: (android.net.Uri) -> Unit,
+    onAddImages: (List<Uri>) -> Unit,
+    onAddPdf: (Uri) -> Unit,
     onMovePage: (Int, Int) -> Unit,
     onRemovePage: (Int) -> Unit,
     onClearOcr: () -> Unit,
@@ -133,29 +123,76 @@ fun MainsEvaluatorScreen(
         langOverride: AnswerLanguage?,
         parentEvalId: String,
         pyqId: String,
+        elapsedSeconds: Int,
+        languageOption: com.example.data.mains.ScriptLanguageOption?,
+        examLabel: String
+    ) -> Unit,
+    onSubmitHandwritten: (
+        config: EvaluationSetupConfig,
+        questionOverride: String,
+        topicTag: String,
+        maxMarksOverride: Double?,
+        wordLimitOverride: Int?,
+        parentEvalId: String,
+        pyqId: String,
         elapsedSeconds: Int
     ) -> Unit,
+    onHardRefresh: (List<MainsEvaluationRecord>) -> Unit,
+    onGenerateModelAnswer: (MainsEvaluationRecord) -> Unit,
+    onFairnessChanged: (evalId: String, vote: String, stars: Int) -> Unit,
+    onExportPdf: (records: List<MainsEvaluationRecord>, includeModelAnswer: Boolean, uri: Uri) -> Unit,
+    onDeleteEvaluation: (String) -> Unit,
     onClearResult: () -> Unit,
     onSelectResult: (String) -> Unit,
     onOpenCloudHistory: () -> Unit,
     onCopyFeedback: (String) -> Unit = {}
 ) {
-    val ext = LocalUpscColors.current
-    val listState = rememberLazyListState()
     val initialPaperEnum = remember(initialPaper) {
-        MainsPaperType.entries.find { it.code.equals(initialPaper, true) } ?: MainsPaperType.GS2
+        MainsPaperType.entries.find { it.code.equals(initialPaper, true) } ?: MainsPaperType.GS1
     }
-    var selectedPaper by remember(initialPaperEnum) { mutableStateOf(initialPaperEnum) }
+    val initialCategory = remember(initialPaperEnum) {
+        if (initialPaperEnum == MainsPaperType.ESSAY) PaperCategory.ESSAY else PaperCategory.GS
+    }
+    val launchedWithContent = initialQuestion.isNotBlank() || initialAnswer.isNotBlank() || parentEvalId.isNotBlank()
+
+    var currentStep by remember {
+        mutableStateOf(
+            when {
+                state.activeResult != null -> EvalWizardStep.REPORT
+                launchedWithContent -> EvalWizardStep.UPLOAD_SCRIPTS
+                else -> EvalWizardStep.PAPER_SETTINGS
+            }
+        )
+    }
+
+    var setupConfig by remember(initialPaperEnum, initialCategory) {
+        mutableStateOf(
+            EvaluationSetupConfig(
+                paperCategory = initialCategory,
+                paperType = initialPaperEnum,
+                languageCode = "GU"
+            )
+        )
+    }
+
+    var inputMode by remember(initialAnswer) {
+        mutableStateOf(if (initialAnswer.isNotBlank()) "TYPED" else "HANDWRITTEN")
+    }
     var questionText by remember(initialQuestion) { mutableStateOf(initialQuestion) }
     var topicTag by remember(initialTopic) { mutableStateOf(initialTopic) }
-    var marksText by remember(initialMarks) { mutableStateOf(initialMarks.toInt().toString()) }
-    var wordLimitText by remember(initialWordLimit) { mutableStateOf(initialWordLimit.toString()) }
-    var inputMode by remember { mutableStateOf("TYPED") } // TYPED, IMAGE_OCR, PDF_OCR
+    var marksText by remember(initialMarks, launchedWithContent) {
+        mutableStateOf(if (launchedWithContent) initialMarks.toInt().toString() else "")
+    }
+    var wordLimitText by remember(initialWordLimit, launchedWithContent) {
+        mutableStateOf(if (launchedWithContent) initialWordLimit.toString() else "")
+    }
     var typedAnswer by remember(initialAnswer) { mutableStateOf(initialAnswer) }
-    var selectedLangOverride by remember { mutableStateOf<AnswerLanguage?>(null) }
     var showPyqPickerDialog by remember { mutableStateOf(false) }
+    var showLocalHistoryDialog by remember { mutableStateOf(false) }
+    var selectedQuestionIndex by remember { mutableIntStateOf(0) }
+    var pendingPdfIncludeModel by remember { mutableStateOf<Boolean?>(null) }
 
-    // Writing Practice Stopwatch
+    // Writing Practice Stopwatch (for typed answers)
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var timerRunning by remember { mutableStateOf(false) }
     LaunchedEffect(timerRunning) {
@@ -165,29 +202,31 @@ fun MainsEvaluatorScreen(
         }
     }
 
-    val activeAnswer = if (inputMode == "TYPED") typedAnswer else state.ocrExtractedText
-    val wordCount = remember(activeAnswer) { MainsScoringMath.countWords(activeAnswer) }
-    val detectedLang = remember(activeAnswer, selectedLangOverride) {
-        selectedLangOverride ?: MainsScoringMath.detectAnswerLanguage(activeAnswer)
+    // Automatically open Report screen when evaluation completes
+    LaunchedEffect(state.activeResult?.id) {
+        if (state.activeResult != null) {
+            selectedQuestionIndex = 0
+            currentStep = EvalWizardStep.REPORT
+        }
+    }
+
+    val reportRecords = remember(state.activeGroupResults, state.activeResult) {
+        when {
+            state.activeGroupResults.isNotEmpty() -> state.activeGroupResults
+            state.activeResult != null -> listOf(state.activeResult)
+            else -> emptyList()
+        }
     }
 
     val parentEval = remember(parentEvalId, state.evaluations) {
         if (parentEvalId.isNotBlank()) state.evaluations.find { it.id == parentEvalId } else null
     }
 
-    // Auto-scroll smoothly down to the feedback card when evaluation succeeds
-    LaunchedEffect(state.activeResult?.id, parentEval != null) {
-        if (state.activeResult != null) {
-            val feedbackIdx = if (parentEval != null) 5 else 4
-            listState.animateScrollToItem(index = feedbackIdx)
-        }
-    }
-
     val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            inputMode = "IMAGE_OCR"
+            inputMode = "HANDWRITTEN"
             onAddImages(uris)
         }
     }
@@ -196,29 +235,75 @@ fun MainsEvaluatorScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            inputMode = "PDF_OCR"
+            inputMode = "HANDWRITTEN"
             onAddPdf(uri)
         }
     }
 
-    val recommendedMins = when {
-        selectedPaper == MainsPaperType.ESSAY -> 90
-        (marksText.toIntOrNull() ?: 15) >= 20 -> 14
-        (marksText.toIntOrNull() ?: 15) >= 15 -> 11
-        else -> 7
+    val pdfExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val includeModel = pendingPdfIncludeModel
+        if (uri != null && includeModel != null && reportRecords.isNotEmpty()) {
+            onExportPdf(reportRecords, includeModel, uri)
+        }
+        pendingPdfIncludeModel = null
     }
 
+    val quotaUsed = state.profile?.dailyAiUsedCount ?: 0
+    val quotaLimit = state.profile?.dailyAiLimit ?: DEFAULT_DAILY_AI_LIMIT
+    val isEvaluating = state.directStatus is DirectEvalUiStatus.Loading
+    val evalLoadingText = (state.directStatus as? DirectEvalUiStatus.Loading)?.statusText.orEmpty()
+    val evalErrorText = (state.directStatus as? DirectEvalUiStatus.Error)?.message ?: state.ocrError
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = LikhoPalette.PaperBg,
         topBar = {
-            UpscTopBar(
-                title = "Mains Answer Evaluation",
-                subtitle = "Structure • Content • Keywords AI Feedback",
-                onBack = onBack,
+            CenterAlignedTopAppBar(
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = LikhoPalette.CardWhite,
+                    titleContentColor = LikhoPalette.Ink,
+                    navigationIconContentColor = LikhoPalette.Ink
+                ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            when (currentStep) {
+                                EvalWizardStep.REPORT -> {
+                                    onClearResult()
+                                    currentStep = EvalWizardStep.PAPER_SETTINGS
+                                }
+                                EvalWizardStep.UPLOAD_SCRIPTS -> currentStep = EvalWizardStep.PAPER_SETTINGS
+                                EvalWizardStep.PAPER_SETTINGS -> onBack()
+                            }
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                title = {
+                    Text(
+                        text = when (currentStep) {
+                            EvalWizardStep.PAPER_SETTINGS -> "AI Answer Evaluation"
+                            EvalWizardStep.UPLOAD_SCRIPTS -> "Upload Answer Copy"
+                            EvalWizardStep.REPORT -> "Evaluation Report"
+                        },
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = LikhoPalette.Ink
+                    )
+                },
                 actions = {
-                    if (state.isSignedIn) {
-                        IconButton(onClick = onOpenCloudHistory, modifier = Modifier.testTag("open_mains_history_btn")) {
-                            Icon(Icons.Default.History, contentDescription = "મૂલ્યાંકન ઇતિહાસ", tint = ext.cyan)
+                    if (state.evaluations.isNotEmpty() || state.isSignedIn) {
+                        IconButton(
+                            onClick = {
+                                if (state.isSignedIn) onOpenCloudHistory()
+                                else showLocalHistoryDialog = true
+                            },
+                            modifier = Modifier.testTag("open_mains_history_btn")
+                        ) {
+                            Icon(Icons.Default.History, contentDescription = "Evaluation History", tint = LikhoPalette.DeepTeal)
                         }
                     }
                 }
@@ -226,500 +311,162 @@ fun MainsEvaluatorScreen(
         }
     ) { padding ->
         LazyColumn(
-            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .background(LikhoPalette.PaperBg)
                 .padding(padding)
                 .testTag("mains_ai_evaluator_screen"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(bottom = 32.dp)
         ) {
-            // Mode & Quota / Sync Banner (Never blocks writing or direct AI evaluation)
-            item {
-                DarkCard(elevated = true, accentBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (state.isSignedIn) {
-                                val used = state.profile?.dailyAiUsedCount ?: 0
-                                val limit = state.profile?.dailyAiLimit ?: DEFAULT_DAILY_AI_LIMIT
-                                Text(
-                                    "દૈનિક AI ઉપયોગ: $used / $limit • ક્લાઉડ સિંક ચાલુ",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (used >= limit) ext.coral else ext.emerald,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            } else {
-                                Text(
-                                    "Direct AI Evaluator • ઓફલાઇન ડ્રાફ્ટ સેવ ઉપલબ્ધ",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = ext.cyan,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                "પ્રશ્ન લખો અથવા PYQ પસંદ કરો, જવાબ લખો અને Structure, Content & Keywords પર AI ફીડબેક મેળવો.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.textMuted
-                            )
-                        }
-                        if (state.evaluations.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            FilterPill(
-                                label = "ઇતિહાસ (${state.evaluations.size})",
-                                selected = false,
-                                onClick = {
-                                    if (state.isSignedIn) {
-                                        onOpenCloudHistory()
-                                    } else {
-                                        state.evaluations.firstOrNull()?.let { onSelectResult(it.id) }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (parentEval != null) {
-                item {
-                    DarkCard(accentBorder = ext.gold.copy(alpha = 0.6f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, tint = ext.gold)
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text("ફરી પ્રયાસ મોડ (Re-attempt)", style = MaterialTheme.typography.labelLarge, color = ext.gold)
-                                Text(
-                                    "અગાઉનો સ્કોર: ${parentEval.scoreOutOf100}/100 (${parentEval.scaledMarks}/${parentEval.maxMarks})",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 1. Paper, Question, Quick UPSC PYQ Picker & Language
-            item {
-                DarkCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("૧. પેપર અને પ્રશ્ન", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        TextButton(
-                            onClick = { showPyqPickerDialog = true },
-                            modifier = Modifier.testTag("mains_eval_load_pyq_btn")
-                        ) {
-                            Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("UPSC PYQ લોડ કરો")
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MainsPaperType.entries.forEach { p ->
-                            FilterPill(
-                                label = p.code,
-                                selected = selectedPaper == p,
-                                onClick = {
-                                    selectedPaper = p
-                                    if (initialQuestion.isBlank() && questionText.isBlank()) {
-                                        marksText = p.defaultMarks.toInt().toString()
-                                        wordLimitText = p.defaultWordLimit.toString()
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = questionText,
-                        onValueChange = { questionText = it },
-                        label = { Text("UPSC Mains પ્રશ્ન લખો / પેસ્ટ કરો *") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth().testTag("mains_eval_question_input")
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = topicTag,
-                            onValueChange = { topicTag = it },
-                            label = { Text("વિષય/ટોપિક") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.4f)
-                        )
-                        OutlinedTextField(
-                            value = marksText,
-                            onValueChange = { marksText = it.filter(Char::isDigit).take(3) },
-                            label = { Text("ગુણ") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(0.7f)
-                        )
-                        OutlinedTextField(
-                            value = wordLimitText,
-                            onValueChange = { wordLimitText = it.filter(Char::isDigit).take(4) },
-                            label = { Text("શબ્દો") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(0.8f)
+            item(key = "wizard_step_${currentStep.name}") {
+                when (currentStep) {
+                    EvalWizardStep.PAPER_SETTINGS -> {
+                        EvaluationStep1PaperSettingsView(
+                            config = setupConfig,
+                            isSignedIn = state.isSignedIn,
+                            quotaUsed = quotaUsed,
+                            quotaLimit = quotaLimit,
+                            onConfigChange = { setupConfig = it },
+                            onContinueToUpload = { currentStep = EvalWizardStep.UPLOAD_SCRIPTS }
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text("ફીડબેક ભાષા:", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill("Auto (${detectedLang.displayLabel})", selectedLangOverride == null, { selectedLangOverride = null })
-                        AnswerLanguage.entries.forEach { lang ->
-                            FilterPill(lang.displayLabel, selectedLangOverride == lang, { selectedLangOverride = lang })
-                        }
-                    }
-                }
-            }
 
-            // 2. Answer Writing Studio + Timer + OCR + Submit Button
-            item {
-                val targetWords = (wordLimitText.toIntOrNull() ?: 250).coerceAtLeast(50)
-                DarkCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("૨. જવાબ લેખન", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (timerRunning) ext.cyan.copy(alpha = 0.16f) else ext.cardElevated,
-                            border = BorderStroke(1.dp, if (timerRunning) ext.cyan else ext.cardBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Timer, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "%02d:%02d / %dm".format(elapsedSeconds / 60, elapsedSeconds % 60, recommendedMins),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ext.cyan,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                IconButton(
-                                    onClick = { timerRunning = !timerRunning },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("mains_eval_timer_toggle_btn")
-                                ) {
-                                    Icon(
-                                        if (timerRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = if (timerRunning) "ટાયમર રોકો" else "ટાયમર શરૂ કરો",
-                                        tint = ext.cyan,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                if (elapsedSeconds > 0) {
-                                    IconButton(
-                                        onClick = { timerRunning = false; elapsedSeconds = 0 },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = "રીસેટ", tint = ext.textMuted, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterPill(
-                            label = "ટાઇપ કરેલ જવાબ",
-                            selected = inputMode == "TYPED",
-                            onClick = { inputMode = "TYPED" }
-                        )
-                        FilterPill(
-                            label = "હસ્તલિખિત ફોટો / PDF (${state.ocrPages.size})",
-                            selected = inputMode != "TYPED",
-                            onClick = { inputMode = "IMAGE_OCR" }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-
-                    if (inputMode == "TYPED") {
-                        OutlinedTextField(
-                            value = typedAnswer,
-                            onValueChange = { typedAnswer = it },
-                            label = { Text("પ્રસ્તાવના, મુખ્ય મુદ્દા અને નિષ્કર્ષ સાથે તમારો Mains જવાબ લખો") },
-                            minLines = 8,
-                            modifier = Modifier.fillMaxWidth().testTag("mains_eval_typed_answer")
-                        )
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
-                                modifier = Modifier.weight(1f).testTag("pick_ocr_images_btn")
-                            ) {
-                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("ફોટો પસંદ કરો")
-                            }
-                            OutlinedButton(
-                                onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
-                                modifier = Modifier.weight(1f).testTag("pick_ocr_pdf_btn")
-                            ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("PDF પસંદ કરો")
-                            }
-                        }
-
-                        if (state.ocrPages.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("પસંદ કરેલ પૃષ્ઠો (${state.ocrPages.size}/10):", style = MaterialTheme.typography.labelMedium)
-                                TextButton(onClick = onClearOcr) { Text("સાફ કરો") }
-                            }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                itemsIndexed(state.ocrPages) { idx, bmp ->
-                                    OcrPagePreviewCard(
-                                        pageIndex = idx,
-                                        totalPages = state.ocrPages.size,
-                                        bitmap = bmp,
-                                        onMoveLeft = { onMovePage(idx, -1) },
-                                        onMoveRight = { onMovePage(idx, 1) },
-                                        onRemove = { onRemovePage(idx) }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Button(
-                                onClick = { onRunOcr(selectedLangOverride) },
-                                enabled = !state.isOcrRunning,
-                                modifier = Modifier.fillMaxWidth().testTag("run_handwritten_ocr_btn")
-                            ) {
-                                if (state.isOcrRunning) {
-                                    CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Gemini OCR ટેક્સ્ટ વાંચી રહ્યું છે...")
-                                } else {
-                                    Icon(Icons.Default.DocumentScanner, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("હસ્તલિખિત ટેક્સ્ટ વાંચો (OCR)")
-                                }
-                            }
-                        }
-
-                        state.ocrError?.let { err ->
-                            Spacer(Modifier.height(8.dp))
-                            Text(err, style = MaterialTheme.typography.labelSmall, color = ext.coral)
-                        }
-
-                        if (state.ocrExtractedText.isNotBlank() || state.ocrPages.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            if (state.ocrUnclearCount > 0) {
-                                Surface(
-                                    color = ext.gold.copy(alpha = 0.16f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.5f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Warning, contentDescription = null, tint = ext.gold, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            "${state.ocrUnclearCount} શબ્દો અસ્પષ્ટ ([unclear]) છે — મૂલ્યાંકન પહેલા તપાસો.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ext.gold
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            OutlinedTextField(
-                                value = state.ocrExtractedText,
-                                onValueChange = onUpdateOcrText,
-                                label = { Text("વાંચેલું લખાણ (સંપાદન કરી શકાય છે)") },
-                                minLines = 6,
-                                modifier = Modifier.fillMaxWidth().testTag("ocr_extracted_text_field")
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "શબ્દ સંખ્યા: $wordCount / $targetWords",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (wordCount > targetWords + 30) ext.coral else ext.cyan
-                        )
-                        Text(
-                            "ભાષા: ${detectedLang.displayLabel}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ext.textMuted
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { (wordCount.toFloat() / targetWords.toFloat()).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
-                        color = if (wordCount > targetWords + 30) ext.coral else ext.cyan
-                    )
-                }
-            }
-
-            // 3. Action Buttons: Save Draft + AI Evaluate
-            item {
-                val maxMarks = (marksText.toDoubleOrNull() ?: 15.0).coerceIn(1.0, 250.0)
-                val wordLimit = (wordLimitText.toIntOrNull() ?: 250).coerceIn(50, 2500)
-                val isEvaluating = state.directStatus is DirectEvalUiStatus.Loading
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val summary = state.activeResult?.let {
-                                    "AI ${it.scaledMarks}/${it.maxMarks.toInt()} (S:${it.structureScore}% C:${it.contentScore}% K:${it.keywordsScore}%)"
-                                }.orEmpty()
-                                onSaveDraft(selectedPaper, questionText, activeAnswer, elapsedSeconds, summary)
+                    EvalWizardStep.UPLOAD_SCRIPTS -> {
+                        EvaluationStep2UploadScriptsView(
+                            config = setupConfig,
+                            uploadedPages = state.ocrPages,
+                            inputMode = inputMode,
+                            typedAnswer = typedAnswer,
+                            questionText = questionText,
+                            topicTag = topicTag,
+                            marksText = marksText,
+                            wordLimitText = wordLimitText,
+                            elapsedSeconds = elapsedSeconds,
+                            timerRunning = timerRunning,
+                            isEvaluating = isEvaluating,
+                            evaluatingStatusText = evalLoadingText,
+                            errorMessage = evalErrorText,
+                            onBackToSettings = { currentStep = EvalWizardStep.PAPER_SETTINGS },
+                            onPickImages = {
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
-                            enabled = questionText.isNotBlank() || activeAnswer.isNotBlank(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("mains_eval_save_draft_btn")
-                        ) {
-                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ડ્રાફ્ટ સાચવો")
-                        }
-
-                        Button(
-                            onClick = {
+                            onPickPdf = {
+                                pdfPicker.launch(arrayOf("application/pdf"))
+                            },
+                            onMovePage = onMovePage,
+                            onRemovePage = onRemovePage,
+                            onClearPages = onClearOcr,
+                            onToggleInputMode = { inputMode = it },
+                            onTypedAnswerChange = { typedAnswer = it },
+                            onQuestionChange = { questionText = it },
+                            onTopicChange = { topicTag = it },
+                            onMarksChange = { marksText = it },
+                            onWordLimitChange = { wordLimitText = it },
+                            onOpenPyqPicker = { showPyqPickerDialog = true },
+                            onToggleTimer = { timerRunning = !timerRunning },
+                            onResetTimer = {
                                 timerRunning = false
-                                onEvaluateDirect(
-                                    selectedPaper,
-                                    questionText,
-                                    topicTag,
-                                    maxMarks,
-                                    wordLimit,
-                                    activeAnswer,
-                                    inputMode,
-                                    state.ocrConfidenceNote,
-                                    selectedLangOverride,
-                                    parentEvalId,
-                                    pyqId,
-                                    elapsedSeconds
-                                )
+                                elapsedSeconds = 0
                             },
-                            enabled = questionText.isNotBlank() && !isEvaluating,
-                            modifier = Modifier
-                                .weight(1.6f)
-                                .height(48.dp)
-                                .testTag("submit_mains_eval_btn")
-                        ) {
-                            if (isEvaluating) {
-                                CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("તપાસ ચાલુ...")
-                            } else {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("AI ફીડબેક મેળવો", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    if (state.directStatus is DirectEvalUiStatus.Loading) {
-                        DarkCard(accentBorder = ext.cyan) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = ext.cyan)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        state.directStatus.statusText,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
+                            onSubmitEvaluation = {
+                                timerRunning = false
+                                val marksOverride = marksText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                                val wordLimitOverride = wordLimitText.toIntOrNull()?.takeIf { it >= 50 }
+                                if (inputMode == "TYPED") {
+                                    val resolvedMarks = (marksOverride ?: setupConfig.defaultMarks).coerceIn(1.0, 250.0)
+                                    val resolvedWords = (wordLimitOverride ?: setupConfig.defaultWordLimit).coerceIn(50, 2500)
+                                    val langOpt = setupConfig.languageOption
+                                    onEvaluateDirect(
+                                        setupConfig.effectivePaperTypeForFirestore,
+                                        questionText,
+                                        topicTag,
+                                        resolvedMarks,
+                                        resolvedWords,
+                                        typedAnswer,
+                                        "TYPED",
+                                        "",
+                                        langOpt.firestoreFallback,
+                                        parentEvalId,
+                                        pyqId,
+                                        elapsedSeconds,
+                                        langOpt,
+                                        setupConfig.examType.label
                                     )
-                                    Text(
-                                        "Structure, Content અને UPSC Keywords નું ઊંડાણપૂર્વક વિશ્લેષણ ચાલી રહ્યું છે.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ext.textMuted
+                                } else {
+                                    onSubmitHandwritten(
+                                        setupConfig,
+                                        questionText,
+                                        topicTag,
+                                        marksOverride,
+                                        wordLimitOverride,
+                                        parentEvalId,
+                                        pyqId,
+                                        elapsedSeconds
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    if (state.directStatus is DirectEvalUiStatus.Error) {
-                        DarkCard(accentBorder = ext.coral) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ext.coral)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    state.directStatus.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.coral,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Instant AI Evaluation Results Panel (Structure • Content • Keywords + Full Feedback)
-            state.activeResult?.let { evaluated ->
-                item(key = "active_result_${evaluated.id}") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MainsEvaluationFullFeedbackStack(
-                            record = evaluated,
-                            parentRecord = parentEval,
-                            onCopiedMessage = onCopyFeedback
                         )
+                    }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    onSaveDraft(
-                                        selectedPaper,
-                                        evaluated.questionText,
-                                        evaluated.answerText,
-                                        elapsedSeconds,
-                                        "AI ${evaluated.scaledMarks}/${evaluated.maxMarks.toInt()} | S:${evaluated.structureScore}% C:${evaluated.contentScore}% K:${evaluated.keywordsScore}%"
-                                    )
+                    EvalWizardStep.REPORT -> {
+                        if (reportRecords.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = LikhoPalette.DeepTeal)
+                            }
+                        } else {
+                            EvaluationReportView(
+                                records = reportRecords,
+                                selectedIndex = selectedQuestionIndex,
+                                parentRecord = parentEval,
+                                isGeneratingModelAnswer = state.isGeneratingModelAnswer,
+                                isExportingPdf = state.isExportingPdf,
+                                isHardRefreshing = isEvaluating,
+                                onSelectQuestionIndex = { selectedQuestionIndex = it },
+                                onExportEvaluatedPdf = {
+                                    pendingPdfIncludeModel = false
+                                    val first = reportRecords.first()
+                                    val safeName = "Evaluated_Copy_${first.paperType}_${System.currentTimeMillis() / 1000}.pdf"
+                                    pdfExportLauncher.launch(safeName)
                                 },
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Icon(Icons.Default.BookmarkAdded, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("ફીડબેક સાથે સાચવો")
-                            }
-                            OutlinedButton(
-                                onClick = { onClearResult() },
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("જવાબ સુધારો")
-                            }
+                                onExportCombinedPdf = {
+                                    pendingPdfIncludeModel = true
+                                    val first = reportRecords.first()
+                                    val safeName = "Evaluated_Copy_Model_Answer_${first.paperType}_${System.currentTimeMillis() / 1000}.pdf"
+                                    pdfExportLauncher.launch(safeName)
+                                },
+                                onHardRefresh = { onHardRefresh(reportRecords) },
+                                onFairnessChanged = onFairnessChanged,
+                                onGenerateModelAnswer = onGenerateModelAnswer,
+                                onReattempt = { prev ->
+                                    onClearResult()
+                                    questionText = prev.questionText
+                                    topicTag = prev.topicTag
+                                    marksText = MainsScoringMath.formatMark(prev.maxMarks)
+                                    wordLimitText = prev.wordLimit.toString()
+                                    typedAnswer = prev.answerText
+                                    inputMode = if (prev.answerText.isNotBlank()) "TYPED" else "HANDWRITTEN"
+                                    currentStep = EvalWizardStep.UPLOAD_SCRIPTS
+                                },
+                                onNewEvaluation = {
+                                    onClearResult()
+                                    onClearOcr()
+                                    questionText = ""
+                                    typedAnswer = ""
+                                    marksText = ""
+                                    wordLimitText = ""
+                                    currentStep = EvalWizardStep.PAPER_SETTINGS
+                                },
+                                onDeleteRecord = { id ->
+                                    onDeleteEvaluation(id)
+                                    if (reportRecords.size <= 1) {
+                                        currentStep = EvalWizardStep.PAPER_SETTINGS
+                                    }
+                                },
+                                onCopiedMessage = onCopyFeedback
+                            )
                         }
                     }
                 }
@@ -728,13 +475,14 @@ fun MainsEvaluatorScreen(
     }
 
     if (showPyqPickerDialog) {
-        val paperQuestions = remember(selectedPaper) {
-            MainsPyqSeedBank.officialQuestions.filter { it.paperType.equals(selectedPaper.code, ignoreCase = true) }
+        val targetPaper = setupConfig.effectivePaperTypeForFirestore
+        val paperQuestions = remember(targetPaper) {
+            MainsPyqSeedBank.officialQuestions.filter { it.paperType.equals(targetPaper.code, ignoreCase = true) }
         }
         AlertDialog(
             onDismissRequest = { showPyqPickerDialog = false },
-            containerColor = ext.cardElevated,
-            title = { Text("${selectedPaper.code} UPSC Mains PYQs (${paperQuestions.size})") },
+            containerColor = LikhoPalette.CardWhite,
+            title = { Text("${targetPaper.code} UPSC Mains PYQs (${paperQuestions.size})", color = LikhoPalette.Ink) },
             text = {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 360.dp),
@@ -744,8 +492,8 @@ fun MainsEvaluatorScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = ext.cardSurface,
-                            border = BorderStroke(1.dp, ext.cardBorder),
+                            color = LikhoPalette.PaperBg,
+                            border = BorderStroke(1.dp, LikhoPalette.CardBorder),
                             onClick = {
                                 questionText = pyq.questionText
                                 topicTag = pyq.topic
@@ -758,82 +506,82 @@ fun MainsEvaluatorScreen(
                                 Text(
                                     "${pyq.year} • ${pyq.topic} • ${pyq.maxMarks.toInt()}M / ${pyq.wordLimit}w",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ext.cyan,
+                                    color = LikhoPalette.DeepTeal,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(Modifier.height(4.dp))
-                                Text(pyq.questionText, style = MaterialTheme.typography.bodySmall)
+                                Text(pyq.questionText, style = MaterialTheme.typography.bodySmall, color = LikhoPalette.Ink)
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPyqPickerDialog = false }) { Text("બંધ કરો") }
+                TextButton(onClick = { showPyqPickerDialog = false }) {
+                    Text("Close", color = LikhoPalette.DeepTeal)
+                }
             }
         )
     }
-}
 
-@Composable
-private fun OcrPagePreviewCard(
-    pageIndex: Int,
-    totalPages: Int,
-    bitmap: Bitmap,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val ext = LocalUpscColors.current
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = ext.cardSurface,
-        border = BorderStroke(1.dp, ext.cardBorder),
-        modifier = Modifier.width(126.dp)
-    ) {
-        Column(modifier = Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "પૃષ્ઠ ${pageIndex + 1}",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                )
-                Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(4.dp)
-                ) {
-                    Text(
-                        "P${pageIndex + 1}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+    if (showLocalHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocalHistoryDialog = false },
+            containerColor = LikhoPalette.CardWhite,
+            title = { Text("Saved Evaluations (${state.evaluations.size})", color = LikhoPalette.Ink) },
+            text = {
+                if (state.evaluations.isEmpty()) {
+                    Text("No saved evaluations yet.", color = LikhoPalette.Muted)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(state.evaluations, key = { it.id }) { rec ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = LikhoPalette.PaperBg,
+                                border = BorderStroke(1.dp, LikhoPalette.CardBorder),
+                                onClick = {
+                                    onSelectResult(rec.id)
+                                    showLocalHistoryDialog = false
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "${rec.resolvedPaperDisplay()} • ${rec.resolvedLanguageCode()} • ${MainsScoringMath.formatMark(rec.scaledMarks)}/${MainsScoringMath.formatMark(rec.maxMarks)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LikhoPalette.DeepTeal,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            rec.questionText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = LikhoPalette.Ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { onDeleteEvaluation(rec.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = LikhoPalette.BrownBtn)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                IconButton(
-                    onClick = onRemove,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(28.dp)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "હટાવો", tint = ext.coral, modifier = Modifier.size(16.dp))
+            },
+            confirmButton = {
+                TextButton(onClick = { showLocalHistoryDialog = false }) {
+                    Text("Close", color = LikhoPalette.DeepTeal)
                 }
             }
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = onMoveLeft, enabled = pageIndex > 0, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "આગળ", modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = onMoveRight, enabled = pageIndex < totalPages - 1, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "પાછળ", modifier = Modifier.size(16.dp))
-                }
-            }
-        }
+        )
     }
 }
 
@@ -844,28 +592,57 @@ fun MainsResultScreen(
     onBack: () -> Unit,
     onRetry: (String) -> Unit,
     onReattempt: (MainsEvaluationRecord) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onExportPdf: (records: List<MainsEvaluationRecord>, includeModelAnswer: Boolean, uri: Uri) -> Unit = { _, _, _ -> },
+    onGenerateModelAnswer: (MainsEvaluationRecord) -> Unit = {},
+    onFairnessChanged: (evalId: String, vote: String, stars: Int) -> Unit = { _, _, _ -> },
+    onCopiedMessage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val record = state.evaluations.find { it.id == evalId }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var pendingPdfIncludeModel by remember { mutableStateOf<Boolean?>(null) }
 
     val parentRecord = remember(record?.parentEvalId, state.evaluations) {
         val pid = record?.parentEvalId.orEmpty()
         if (pid.isNotBlank()) state.evaluations.find { it.id == pid } else null
     }
 
+    val groupRecords = remember(record, state.evaluations) {
+        if (record == null) emptyList()
+        else {
+            val gid = record.questionGroupId.ifBlank { record.id }
+            state.evaluations
+                .filter { (it.questionGroupId.ifBlank { it.id }) == gid }
+                .sortedBy { it.questionNumber }
+                .ifEmpty { listOf(record) }
+        }
+    }
+    var selectedIdx by remember(evalId) {
+        mutableIntStateOf(groupRecords.indexOfFirst { it.id == evalId }.coerceAtLeast(0))
+    }
+
+    val pdfExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val includeModel = pendingPdfIncludeModel
+        if (uri != null && includeModel != null && groupRecords.isNotEmpty()) {
+            onExportPdf(groupRecords, includeModel, uri)
+        }
+        pendingPdfIncludeModel = null
+    }
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = LikhoPalette.PaperBg,
         topBar = {
             UpscTopBar(
-                title = "Mains AI મૂલ્યાંકન પરિણામ",
-                subtitle = record?.let { "${it.paperType} • ${it.language} • ${it.maxMarks.toInt()} ગુણ" },
+                title = "Evaluation Report",
+                subtitle = record?.let { "${it.resolvedPaperDisplay()} • ${it.resolvedLanguageCode()} • ${MainsScoringMath.formatMark(it.maxMarks)} Marks" },
                 onBack = onBack,
                 actions = {
                     if (record != null) {
                         IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ કરો", tint = ext.coral)
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ext.coral)
                         }
                     }
                 }
@@ -874,7 +651,7 @@ fun MainsResultScreen(
     ) { padding ->
         if (record == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = LikhoPalette.DeepTeal)
             }
             return@Scaffold
         }
@@ -882,79 +659,77 @@ fun MainsResultScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .background(LikhoPalette.PaperBg)
                 .padding(padding)
                 .testTag("mains_result_screen"),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (record.workStatus != EvaluationWorkStatus.COMPLETED.code) {
                 item {
                     val isFailed = record.workStatus == EvaluationWorkStatus.FAILED.code
-                    DarkCard(
-                        elevated = true,
-                        accentBorder = if (isFailed) ext.coral else ext.cyan
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isFailed) {
-                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ext.coral)
-                            } else {
-                                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when (record.workStatus) {
-                                        EvaluationWorkStatus.QUEUED.code -> "મૂલ્યાંકન કતારમાં છે..."
-                                        EvaluationWorkStatus.EXTRACTING.code -> "ટેક્સ્ટ વાંચી રહ્યું છે..."
-                                        EvaluationWorkStatus.EVALUATING.code -> "Gemini AI Structure, Content & Keywords નું મૂલ્યાંકન કરી રહ્યું છે..."
-                                        else -> "મૂલ્યાંકન નિષ્ફળ ગયું"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (record.errorMessage.isNotBlank()) {
-                                    Text(record.errorMessage, style = MaterialTheme.typography.bodySmall, color = ext.coral)
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        DarkCard(elevated = true, accentBorder = if (isFailed) ext.coral else ext.cyan) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isFailed) {
+                                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ext.coral)
+                                } else {
+                                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = when (record.workStatus) {
+                                            EvaluationWorkStatus.QUEUED.code -> "Evaluation queued..."
+                                            EvaluationWorkStatus.EXTRACTING.code -> "Reading handwritten text..."
+                                            EvaluationWorkStatus.EVALUATING.code -> "Gemini AI is evaluating your answer..."
+                                            else -> "Evaluation failed"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (record.errorMessage.isNotBlank()) {
+                                        Text(record.errorMessage, style = MaterialTheme.typography.bodySmall, color = ext.coral)
+                                    }
                                 }
                             }
-                        }
-                        if (isFailed) {
-                            Spacer(Modifier.height(10.dp))
-                            Button(onClick = { onRetry(record.id) }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Refresh, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("ફરી પ્રયાસ કરો (Retry)")
+                            if (isFailed) {
+                                Spacer(Modifier.height(10.dp))
+                                Button(onClick = { onRetry(record.id) }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Retry")
+                                }
                             }
                         }
                     }
                 }
-            }
-
-            item {
-                MainsEvaluationFullFeedbackStack(
-                    record = record,
-                    parentRecord = parentRecord
-                )
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onReattempt(record) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("reattempt_mains_btn")
-                    ) {
-                        Icon(Icons.Default.Replay, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("ફરી પ્રયાસ કરો")
-                    }
-                    OutlinedButton(
-                        onClick = { showDeleteConfirm = true },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.coral),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("ડિલીટ કરો")
-                    }
+            } else {
+                item {
+                    EvaluationReportView(
+                        records = groupRecords,
+                        selectedIndex = selectedIdx,
+                        parentRecord = parentRecord,
+                        isGeneratingModelAnswer = state.isGeneratingModelAnswerForId == record.id,
+                        isExportingPdf = false,
+                        isHardRefreshing = false,
+                        onSelectQuestionIndex = { selectedIdx = it },
+                        onExportEvaluatedPdf = {
+                            pendingPdfIncludeModel = false
+                            pdfExportLauncher.launch("Evaluated_Copy_${record.paperType}_${System.currentTimeMillis() / 1000}.pdf")
+                        },
+                        onExportCombinedPdf = {
+                            pendingPdfIncludeModel = true
+                            pdfExportLauncher.launch("Evaluated_Copy_Model_Answer_${record.paperType}_${System.currentTimeMillis() / 1000}.pdf")
+                        },
+                        onHardRefresh = { onRetry(record.id) },
+                        onFairnessChanged = onFairnessChanged,
+                        onGenerateModelAnswer = onGenerateModelAnswer,
+                        onReattempt = onReattempt,
+                        onNewEvaluation = onBack,
+                        onDeleteRecord = { showDeleteConfirm = true },
+                        onCopiedMessage = onCopiedMessage
+                    )
                 }
             }
         }
@@ -1035,7 +810,7 @@ fun MainsHistoryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "${item.paperType} • ${item.language} • ${item.maxMarks.toInt()} ગુણ",
+                                    "${item.resolvedPaperDisplay()} • ${item.resolvedLanguageCode()} • ${MainsScoringMath.formatMark(item.maxMarks)} ગુણ",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.cyan
                                 )
@@ -1045,7 +820,7 @@ fun MainsHistoryScreen(
                                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text(
-                                                "${item.scaledMarks}/${item.maxMarks.toInt()} (${item.scoreOutOf100}%)",
+                                                "${MainsScoringMath.formatMark(item.scaledMarks)}/${MainsScoringMath.formatMark(item.maxMarks)} (${item.scoreOutOf100}%)",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = ext.emerald,
                                                 fontWeight = FontWeight.Bold

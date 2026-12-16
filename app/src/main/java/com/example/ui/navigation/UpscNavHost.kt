@@ -826,6 +826,12 @@ private fun UpscNavGraph(
                 onRunOcr = evalVm::runHandwrittenOcr,
                 onSaveDraft = evalVm::saveDraftLocally,
                 onEvaluateDirect = evalVm::evaluateAnswerDirect,
+                onSubmitHandwritten = evalVm::submitHandwrittenForEvaluation,
+                onHardRefresh = evalVm::hardRefreshEvaluation,
+                onGenerateModelAnswer = evalVm::generateModelAnswerForRecord,
+                onFairnessChanged = evalVm::saveFairnessFeedback,
+                onExportPdf = evalVm::exportEvaluationPdf,
+                onDeleteEvaluation = evalVm::deleteEvaluation,
                 onClearResult = evalVm::clearActiveResult,
                 onSelectResult = evalVm::selectResult,
                 onOpenCloudHistory = { navController.navigate(MainsHistoryRoute) },
@@ -862,7 +868,11 @@ private fun UpscNavGraph(
                             )
                         )
                     },
-                    onDelete = cloudVm::deleteEvaluation
+                    onDelete = cloudVm::deleteEvaluation,
+                    onExportPdf = cloudVm::exportEvaluationPdf,
+                    onGenerateModelAnswer = cloudVm::generateModelAnswerForEvaluation,
+                    onFairnessChanged = cloudVm::saveEvaluationFairness,
+                    onCopiedMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                 )
             }
         }

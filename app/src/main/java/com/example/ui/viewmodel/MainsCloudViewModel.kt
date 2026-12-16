@@ -10,8 +10,10 @@ import com.example.data.mains.AiUsageLogRecord
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.EvaluationWorkStatus
 import com.example.data.mains.MainsAiService
+import com.example.data.mains.MainsEvaluationPdfExporter
 import com.example.data.mains.MainsEvaluationRecord
 import com.example.data.mains.MainsFirestoreRepository
+import com.example.data.mains.MainsLocalEvaluationStore
 import com.example.data.mains.MainsMockQuestionItem
 import com.example.data.mains.MainsMockSessionRecord
 import com.example.data.mains.MainsPaperType
@@ -19,6 +21,7 @@ import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
 import com.example.data.mains.PyqModelAnswerRecord
+import com.example.data.mains.ScriptLanguageOption
 import com.example.data.mains.SmartNoteRecord
 import com.example.data.mains.SmartNotesPdfExporter
 import com.example.data.mains.UserQuotaProfile
@@ -66,6 +69,7 @@ class MainsCloudViewModel(
     private val _ocrState = MutableStateFlow(OcrTransientState())
     private val _busyFlags = MutableStateFlow(BusyTransientState())
     private val _isAdmin = MutableStateFlow(firestoreRepo.isSignedInAsAdmin())
+    private val _localPagePathsMap = MutableStateFlow<Map<String, String>>(emptyMap())
 
     private data class OcrTransientState(
         val isRunning: Boolean = false,
@@ -122,13 +126,22 @@ class MainsCloudViewModel(
     val uiState: StateFlow<MainsCloudUiState> = combine(
         cloudStreamsFlow,
         auxStreamsFlow,
-        _busyFlags
-    ) { a, b, busy ->
+        _busyFlags,
+        _localPagePathsMap
+    ) { a, b, busy, localPaths ->
+        val hydratedEvals = a.evals.map { rec ->
+            val savedPaths = localPaths[rec.id]
+            if (savedPaths != null && savedPaths != "[]" && rec.localPagePathsJson == "[]") {
+                rec.copy(localPagePathsJson = savedPaths)
+            } else {
+                rec
+            }
+        }
         MainsCloudUiState(
             userId = currentUserId,
             profile = a.profile,
             isAdmin = b.isAdmin,
-            evaluations = a.evals,
+            evaluations = hydratedEvals,
             mockSessions = a.mocks,
             smartNotes = a.notes,
             mainsPyqs = a.pyqs,
@@ -156,6 +169,8 @@ class MainsCloudViewModel(
         viewModelScope.launch {
             firestoreRepo.ensureUserProfile()
             _isAdmin.value = firestoreRepo.checkAdminRole(currentUserId)
+            val locals = MainsLocalEvaluationStore.loadAll(app)
+            _localPagePathsMap.value = locals.associate { it.id to it.localPagePathsJson }
         }
     }
 
@@ -336,6 +351,61 @@ class MainsCloudViewModel(
             firestoreRepo.deleteMainsEvaluation(evalId)
                 .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "મૂલ્યાંકન ડિલીટ થયું.") }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
+        }
+    }
+
+    fun generateModelAnswerForEvaluation(record: MainsEvaluationRecord) {
+        viewModelScope.launch {
+            _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = record.id, errorMessage = null)
+            val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
+            if (quota.isFailure) {
+                _busyFlags.value = _busyFlags.value.copy(
+                    generatingModelAnswerPyqId = null,
+                    errorMessage = quota.exceptionOrNull()?.message
+                )
+                return@launch
+            }
+            val start = System.currentTimeMillis()
+            val langOpt = ScriptLanguageOption.fromCode(record.resolvedLanguageCode())
+            try {
+                val res = aiService.generateEvaluationModelAnswer(record, langOpt)
+                val latency = System.currentTimeMillis() - start
+                if (res.isSuccess) {
+                    val out = res.getOrThrow()
+                    firestoreRepo.updateEvaluationModelAnswer(currentUserId, record.id, out.answerText)
+                    firestoreRepo.logAiUsage("MODEL_ANSWER", out.modelUsed, out.promptTokens, out.outputTokens, true, latencyMs = latency)
+                    _busyFlags.value = _busyFlags.value.copy(
+                        generatingModelAnswerPyqId = null,
+                        statusMessage = "AI મોડેલ જવાબ તૈયાર છે."
+                    )
+                } else {
+                    val msg = res.exceptionOrNull()?.localizedMessage ?: "મોડેલ જવાબ બન્યો નહીં."
+                    firestoreRepo.logAiUsage("MODEL_ANSWER", "gemini-4-hydrogen", 0, 0, false, msg, latency)
+                    _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = null, errorMessage = msg)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
+    fun saveEvaluationFairness(evalId: String, vote: String, stars: Int) {
+        viewModelScope.launch {
+            firestoreRepo.updateEvaluationFairness(currentUserId, evalId, vote, stars)
+        }
+    }
+
+    fun exportEvaluationPdf(records: List<MainsEvaluationRecord>, includeModelAnswer: Boolean, targetUri: Uri) {
+        viewModelScope.launch {
+            MainsEvaluationPdfExporter.exportEvaluationReportPdf(app, records, includeModelAnswer, targetUri)
+                .onSuccess {
+                    _busyFlags.value = _busyFlags.value.copy(
+                        statusMessage = if (includeModelAnswer) "Combined PDF સાચવાઈ ગઈ!" else "Evaluated Copy PDF સાચવાઈ ગઈ!"
+                    )
+                }
+                .onFailure {
+                    _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage ?: "PDF સેવ થઈ શકી નહીં.")
+                }
         }
     }
 
