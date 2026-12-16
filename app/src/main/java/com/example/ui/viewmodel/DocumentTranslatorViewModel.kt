@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.UpscApplication
+import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.mains.MainsVisionOcrService
@@ -59,6 +61,9 @@ class DocumentTranslatorViewModel(
     private val translatorService = DocumentTranslatorService(app)
     private val _uiState = MutableStateFlow(DocumentTranslatorUiState())
     val uiState: StateFlow<DocumentTranslatorUiState> = _uiState.asStateFlow()
+
+    private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
+    private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
 
     private var activeJob: Job? = null
 
@@ -168,8 +173,9 @@ class DocumentTranslatorViewModel(
 
     fun startTranslation() {
         val st = _uiState.value
+        val taskId = "doc_translator_active"
         activeJob?.cancel()
-        activeJob = viewModelScope.launch {
+        activeJob = appScope.launch {
             _uiState.value = _uiState.value.copy(
                 isTranslating = true,
                 progressCurrent = 0,
@@ -177,11 +183,21 @@ class DocumentTranslatorViewModel(
                 progressPhase = "ભાષાંતર શરૂ થઈ રહ્યું છે...",
                 errorMessage = null
             )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.DOCUMENT_TRANSLATOR,
+                title = "દસ્તાવેજ ભાષાંતર (${st.targetLanguage.nativeName})",
+                detail = "ભાષાંતર શરૂ થઈ રહ્યું છે...",
+                routeKey = "doc_translator",
+                progressCurrent = 0,
+                progressTotal = 1
+            )
             try {
                 val res = when (st.sourceMode) {
                     TranslatorSourceMode.PDF -> {
                         val uri = st.selectedPdfUri
                         if (uri == null) {
+                            taskManager?.finishTask(taskId)
                             _uiState.value = _uiState.value.copy(isTranslating = false, errorMessage = "કૃપા કરીને પહેલા PDF પસંદ કરો.")
                             return@launch
                         }
@@ -195,17 +211,20 @@ class DocumentTranslatorViewModel(
                             keepEnglishTerms = st.keepEnglishTerms,
                             forceVisionOcr = st.forceVisionOcr,
                             onProgress = { cur, tot, phase ->
+                                val safeTot = tot.coerceAtLeast(1)
                                 _uiState.value = _uiState.value.copy(
                                     progressCurrent = cur,
-                                    progressTotal = tot.coerceAtLeast(1),
+                                    progressTotal = safeTot,
                                     progressPhase = phase
                                 )
+                                taskManager?.updateTask(taskId, phase, cur, safeTot)
                             }
                         )
                     }
 
                     TranslatorSourceMode.IMAGE -> {
                         if (st.selectedImageUris.isEmpty()) {
+                            taskManager?.finishTask(taskId)
                             _uiState.value = _uiState.value.copy(isTranslating = false, errorMessage = "કૃપા કરીને ઓછામાં ઓછો એક ફોટો પસંદ કરો.")
                             return@launch
                         }
@@ -214,11 +233,13 @@ class DocumentTranslatorViewModel(
                             target = st.targetLanguage,
                             keepEnglishTerms = st.keepEnglishTerms,
                             onProgress = { cur, tot, phase ->
+                                val safeTot = tot.coerceAtLeast(1)
                                 _uiState.value = _uiState.value.copy(
                                     progressCurrent = cur,
-                                    progressTotal = tot.coerceAtLeast(1),
+                                    progressTotal = safeTot,
                                     progressPhase = phase
                                 )
+                                taskManager?.updateTask(taskId, phase, cur, safeTot)
                             }
                         )
                     }
@@ -229,11 +250,13 @@ class DocumentTranslatorViewModel(
                             target = st.targetLanguage,
                             keepEnglishTerms = st.keepEnglishTerms,
                             onProgress = { cur, tot, phase ->
+                                val safeTot = tot.coerceAtLeast(1)
                                 _uiState.value = _uiState.value.copy(
                                     progressCurrent = cur,
-                                    progressTotal = tot.coerceAtLeast(1),
+                                    progressTotal = safeTot,
                                     progressPhase = phase
                                 )
+                                taskManager?.updateTask(taskId, phase, cur, safeTot)
                             }
                         )
                     }
@@ -242,21 +265,39 @@ class DocumentTranslatorViewModel(
                 res.onSuccess { record ->
                     TranslatorLocalStore.upsert(app, record)
                     val refreshed = TranslatorLocalStore.loadAll(app)
+                    val doneMsg = "${record.pages.size} પૃષ્ઠ/ભાગનું સચોટ ${st.targetLanguage.nativeName} ભાષાંતર પૂર્ણ!"
                     _uiState.value = _uiState.value.copy(
                         isTranslating = false,
                         activeResult = record,
                         history = refreshed,
-                        statusMessage = "${record.pages.size} પૃષ્ઠ/ભાગનું સચોટ ${st.targetLanguage.nativeName} ભાષાંતર પૂર્ણ!"
+                        statusMessage = doneMsg
+                    )
+                    taskManager?.finishTask(
+                        id = taskId,
+                        completionTitle = "ભાષાંતર પૂર્ણ",
+                        completionMessage = doneMsg
                     )
                 }.onFailure { err ->
+                    val errMsg = err.localizedMessage ?: "ભાષાંતર નિષ્ફળ ગયું. ફરી પ્રયાસ કરો."
                     _uiState.value = _uiState.value.copy(
                         isTranslating = false,
-                        errorMessage = err.localizedMessage ?: "ભાષાંતર નિષ્ફળ ગયું. ફરી પ્રયાસ કરો."
+                        errorMessage = errMsg
+                    )
+                    taskManager?.finishTask(
+                        id = taskId,
+                        completionTitle = "ભાષાંતર નિષ્ફળ",
+                        completionMessage = errMsg,
+                        isError = true
                     )
                 }
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 _uiState.value = _uiState.value.copy(isTranslating = false, statusMessage = "ભાષાંતર રદ કરવામાં આવ્યું.")
                 throw c
+            } catch (e: Exception) {
+                val errMsg = e.localizedMessage ?: "ભાષાંતર દરમિયાન ભૂલ આવી."
+                _uiState.value = _uiState.value.copy(isTranslating = false, errorMessage = errMsg)
+                taskManager?.finishTask(taskId, "ભાષાંતર નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
@@ -264,6 +305,7 @@ class DocumentTranslatorViewModel(
     fun cancelTranslation() {
         activeJob?.cancel()
         activeJob = null
+        taskManager?.finishTask("doc_translator_active")
         _uiState.value = _uiState.value.copy(isTranslating = false)
     }
 
@@ -290,27 +332,39 @@ class DocumentTranslatorViewModel(
 
     fun exportActivePdf(targetUri: Uri, bilingual: Boolean) {
         val record = _uiState.value.activeResult ?: return
-        viewModelScope.launch {
+        val taskId = "doc_translator_pdf_${record.id}"
+        appScope.launch {
             _uiState.value = _uiState.value.copy(isExportingPdf = true)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PDF_EXPORT,
+                title = "ભાષાંતર PDF સેવ",
+                detail = if (bilingual) "Bilingual PDF બની રહી છે..." else "Translated PDF બની રહી છે...",
+                routeKey = "doc_translator"
+            )
             TranslatedPdfExporter.exportTranslatedPdf(app, record, bilingual, targetUri)
                 .onSuccess {
+                    val msg = if (bilingual) "Bilingual PDF સાચવાઈ ગઈ!" else "Translated PDF સાચવાઈ ગઈ!"
                     _uiState.value = _uiState.value.copy(
                         isExportingPdf = false,
-                        statusMessage = if (bilingual) "Bilingual PDF સાચવાઈ ગઈ!" else "Translated PDF સાચવાઈ ગઈ!"
+                        statusMessage = msg
                     )
+                    taskManager?.finishTask(taskId, "PDF સેવ થઈ", msg)
                 }
                 .onFailure { err ->
+                    val errMsg = err.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
                     _uiState.value = _uiState.value.copy(
                         isExportingPdf = false,
-                        errorMessage = err.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
+                        errorMessage = errMsg
                     )
+                    taskManager?.finishTask(taskId, "PDF ભૂલ", errMsg, isError = true)
                 }
         }
     }
 
     fun saveGlossaryToFlashcards(record: DocumentTranslationRecord) {
         if (record.glossary.isEmpty()) return
-        viewModelScope.launch {
+        appScope.launch {
             runCatching {
                 val deckTitle = "AI Translator Glossary"
                 val existing = repository.getAllDecksSync().find { it.title.equals(deckTitle, ignoreCase = true) }

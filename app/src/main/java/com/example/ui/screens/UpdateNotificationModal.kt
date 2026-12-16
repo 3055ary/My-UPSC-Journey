@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.UpscApplication
 import com.example.data.update.ApkInstallerUtils
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.ReleaseCheckResult
@@ -90,6 +92,10 @@ fun UpdateNotificationModal(
     val lifecycleOwner = LocalLifecycleOwner.current
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
+    val downloadManager = remember(context) {
+        (context.applicationContext as? UpscApplication)?.appUpdateDownloadManager
+    }
+    val dlState = downloadManager?.state?.collectAsStateWithLifecycle()?.value
 
     var phase by remember { mutableStateOf(UpdateModalPhase.CHECKING) }
     var checkResult by remember { mutableStateOf<ReleaseCheckResult?>(null) }
@@ -186,6 +192,12 @@ fun UpdateNotificationModal(
 
     fun performCheck() {
         if (phase == UpdateModalPhase.DOWNLOADING) return
+        val ongoing = downloadManager?.state?.value
+        if (ongoing != null && ongoing.isDownloading) {
+            phase = UpdateModalPhase.DOWNLOADING
+            downloadProgress = ongoing.progress
+            return
+        }
         phase = UpdateModalPhase.CHECKING
         errorMessage = null
         downloadedApkFile = null
@@ -228,6 +240,11 @@ fun UpdateNotificationModal(
         downloadedApkFile = null
         verifiedApkPath = null
 
+        if (downloadManager != null) {
+            downloadManager.startDownload(avail)
+            return
+        }
+
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 val cached = GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, avail.latestVersionCode)
@@ -262,6 +279,23 @@ fun UpdateNotificationModal(
         }
     }
 
+    LaunchedEffect(dlState?.isDownloading, dlState?.progress, dlState?.downloadedApkFile, dlState?.errorMessage) {
+        val ds = dlState ?: return@LaunchedEffect
+        val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+        if (ds.isDownloading) {
+            phase = UpdateModalPhase.DOWNLOADING
+            downloadProgress = ds.progress
+        } else if (avail != null && ds.versionCode == avail.latestVersionCode && ds.downloadedApkFile != null && ds.downloadedApkFile.exists() && phase == UpdateModalPhase.DOWNLOADING) {
+            downloadedApkFile = ds.downloadedApkFile
+            verifiedApkPath = ds.downloadedApkFile.absolutePath
+            phase = UpdateModalPhase.READY_TO_INSTALL
+            launchSystemInstaller(ds.downloadedApkFile, avail.latestVersionCode)
+        } else if (!ds.errorMessage.isNullOrBlank() && phase == UpdateModalPhase.DOWNLOADING) {
+            errorMessage = ds.errorMessage
+            phase = UpdateModalPhase.CHECK_FAILED
+        }
+    }
+
     LaunchedEffect(Unit) {
         performCheck()
     }
@@ -269,9 +303,7 @@ fun UpdateNotificationModal(
     val isBusy = phase == UpdateModalPhase.CHECKING || phase == UpdateModalPhase.DOWNLOADING
 
     AlertDialog(
-        onDismissRequest = {
-            if (phase != UpdateModalPhase.DOWNLOADING) onDismiss()
-        },
+        onDismissRequest = onDismiss,
         containerColor = ext.cardElevated,
         shape = RoundedCornerShape(20.dp),
         title = {
@@ -642,10 +674,8 @@ fun UpdateNotificationModal(
                         Text("Reopen App")
                     }
                 }
-                if (phase != UpdateModalPhase.DOWNLOADING) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Later (પછીથી)")
-                    }
+                TextButton(onClick = onDismiss) {
+                    Text(if (phase == UpdateModalPhase.DOWNLOADING) "બેકગ્રાઉન્ડમાં ચાલુ રાખો" else "Later (પછીથી)")
                 }
             }
         }

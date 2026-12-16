@@ -163,7 +163,7 @@ fun MainsEvaluatorScreen(
         mutableStateOf(
             when {
                 state.activeResult != null -> EvalWizardStep.REPORT
-                launchedWithContent -> EvalWizardStep.UPLOAD_SCRIPTS
+                state.directStatus is DirectEvalUiStatus.Loading || launchedWithContent -> EvalWizardStep.UPLOAD_SCRIPTS
                 else -> EvalWizardStep.PAPER_SETTINGS
             }
         )

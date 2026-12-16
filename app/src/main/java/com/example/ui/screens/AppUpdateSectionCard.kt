@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.UpscApplication
 import com.example.data.update.ApkInstallerUtils
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.ReleaseCheckResult
@@ -59,18 +61,39 @@ fun AppUpdateSectionCard(
     val lifecycleOwner = LocalLifecycleOwner.current
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
+    val downloadManager = remember(context) {
+        (context.applicationContext as? UpscApplication)?.appUpdateDownloadManager
+    }
+    val dlState = downloadManager?.state?.collectAsStateWithLifecycle()?.value
 
     val currentVersionCode = remember { ApkInstallerUtils.getCurrentVersionCode(context) }
     val currentVersionName = remember { ApkInstallerUtils.getCurrentVersionName(context) }
 
     var releaseState by remember { mutableStateOf<ReleaseCheckResult?>(null) }
     var isChecking by remember { mutableStateOf(false) }
-    var isDownloading by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableIntStateOf(0) }
+    var localIsDownloading by remember { mutableStateOf(false) }
+    var localDownloadProgress by remember { mutableIntStateOf(0) }
     var verifiedApkFile by remember { mutableStateOf<File?>(null) }
     var waitingInstallPermission by remember { mutableStateOf(false) }
     var isPreparingInstall by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val isDownloading = dlState?.isDownloading ?: localIsDownloading
+    val downloadProgress = if (dlState != null && (dlState.isDownloading || dlState.downloadedApkFile != null)) {
+        dlState.progress
+    } else localDownloadProgress
+
+    LaunchedEffect(dlState?.downloadedApkFile, dlState?.errorMessage) {
+        val dlFile = dlState?.downloadedApkFile
+        val dlErr = dlState?.errorMessage
+        val avail = releaseState as? ReleaseCheckResult.UpdateAvailable
+        if (dlFile != null && dlFile.exists() && avail != null && dlState.versionCode == avail.latestVersionCode && verifiedApkFile?.absolutePath != dlFile.absolutePath) {
+            verifiedApkFile = dlFile
+            onStatusMessage("અપડેટ v${avail.latestVersionName} ડાઉનલોડ પૂર્ણ — 'Install Update' દબાવો.")
+        } else if (!dlErr.isNullOrBlank()) {
+            errorMessage = "ડાઉનલોડ અથવા ચકાસણી નિષ્ફળ: $dlErr"
+        }
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -268,8 +291,14 @@ fun AppUpdateSectionCard(
                             launchVerifiedApk(readyApk)
                             return@Button
                         }
-                        isDownloading = true
-                        downloadProgress = 0
+                        if (downloadManager != null) {
+                            errorMessage = null
+                            downloadManager.startDownload(avail)
+                            onStatusMessage("અપડેટ બેકગ્રાઉન્ડમાં ડાઉનલોડ થઈ રહ્યું છે...")
+                            return@Button
+                        }
+                        localIsDownloading = true
+                        localDownloadProgress = 0
                         errorMessage = null
                         scope.launch {
                             val verifiedRes = withContext(Dispatchers.IO) {
@@ -278,7 +307,7 @@ fun AppUpdateSectionCard(
 
                                 val dlRes = GitHubUpdateChecker.downloadApk(context, avail.apkDownloadUrl) { progress ->
                                     scope.launch(Dispatchers.Main.immediate) {
-                                        downloadProgress = progress
+                                        localDownloadProgress = progress
                                     }
                                 }
                                 dlRes.mapCatching { apkFile ->
@@ -290,7 +319,7 @@ fun AppUpdateSectionCard(
                                     apkFile
                                 }
                             }
-                            isDownloading = false
+                            localIsDownloading = false
                             verifiedRes.onSuccess { apkFile ->
                                 verifiedApkFile = apkFile
                                 launchVerifiedApk(apkFile)
