@@ -27,6 +27,7 @@ class UpscApplication : Application() {
         applicationScope.launch {
             repository.ensureInitialSeedData()
             repository.rolloverMissedRevisions()
+            runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
         }
         runCatching {
             RevisionNotificationScheduler.createNotificationChannel(this)

@@ -42,6 +42,10 @@
 
         </provider>
 
+        <receiver
+            android:name=".data.update.InstallResultReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

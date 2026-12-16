@@ -187,6 +187,32 @@ jobs:
           echo "ACTUAL_VERSION_CODE=${ACTUAL_CODE}" >> "$GITHUB_ENV"
           echo "ACTUAL_VERSION_NAME=${ACTUAL_NAME}" >> "$GITHUB_ENV"
 
+          APK_BYTES=$(stat -c%s "$APK_PATH")
+          ZIPALIGN=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name zipalign 2>/dev/null | sort -V | tail -n 1 || true)
+          ALIGN_STATUS="missing"
+          if [ -n "$ZIPALIGN" ]; then
+            if "$ZIPALIGN" -c -P 16 4 "$APK_PATH" >/dev/null 2>&1; then
+              ALIGN_STATUS="ok-16k"
+            elif "$ZIPALIGN" -c 4 "$APK_PATH" >/dev/null 2>&1; then
+              ALIGN_STATUS="ok-4k"
+            else
+              ALIGN_STATUS="misaligned"
+            fi
+          fi
+          APK_STATS=$(python3 - "$APK_PATH" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              infos = z.infolist()
+              dex = [(i.filename, i.compress_type, i.file_size) for i in infos if i.filename.endswith(".dex")]
+              so = [(i.filename, i.compress_type, i.file_size) for i in infos if i.filename.endswith(".so")]
+              arsc = [(i.filename, i.compress_type, i.file_size) for i in infos if i.filename == "resources.arsc"]
+              stored_so = sum(1 for _, t, _ in so if t == 0)
+              stored_dex = sum(1 for _, t, _ in dex if t == 0)
+              print(f"entries={len(infos)} dex={len(dex)}(stored={stored_dex},bytes={sum(s for _,_,s in dex)}) so={len(so)}(stored={stored_so},bytes={sum(s for _,_,s in so)}) arsc={sum(s for _,_,s in arsc)}")
+          PY
+          )
+          echo "::notice::APK_DIAG size=${APK_BYTES} align=${ALIGN_STATUS} ${APK_STATS}"
+
       - name: Create Update Metadata from Built APK
         run: |
           python3 - <<'PY'
