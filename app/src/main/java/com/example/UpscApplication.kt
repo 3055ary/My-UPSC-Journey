@@ -24,6 +24,8 @@ class UpscApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Install Firebase App Check once before any Firebase service (Auth, Firestore, AI) is accessed.
+        com.example.data.firebase.configureAppCheck(this, null)
         applicationScope.launch {
             repository.ensureInitialSeedData()
             repository.rolloverMissedRevisions()

@@ -179,6 +179,41 @@ object OfflineSubjectMapper {
             .replace(Regex("\\s+"), " ")
             .trim()
 
+    /**
+     * O(1) duplicate lookup index for large / unlimited PYQ imports (thousands of questions).
+     * Avoids O(N^2) regex normalization loops while keeping exact hash & stem matching.
+     */
+    class BatchDuplicateIndex(existingQuestions: List<PyqQuestionEntity>) {
+        private val existingHashes = HashMap<String, Long>(existingQuestions.size * 2)
+        private val existingNormStems = HashMap<String, Long>(existingQuestions.size * 2)
+        private val seenBatchStems = HashMap<String, String>()
+
+        init {
+            for (eq in existingQuestions) {
+                if (eq.contentHash.isNotBlank()) existingHashes.putIfAbsent(eq.contentHash, eq.id)
+                val norm = normalizeForCompare(eq.questionText)
+                if (norm.length >= 12) existingNormStems.putIfAbsent(norm, eq.id)
+            }
+        }
+
+        fun checkAndRegister(draft: OfflinePyqDraft): Pair<Long?, String>? {
+            val normStem = normalizeForCompare(draft.questionText)
+            if (normStem.length < 12) return null
+            val hash = computeNormalizedHash(draft.questionText, draft.optionA, draft.optionB)
+            existingHashes[hash]?.let { id ->
+                return id to "ડેટાબેઝમાં સમાન પ્રશ્ન પહેલેથી છે (ID #$id)"
+            }
+            existingNormStems[normStem]?.let { id ->
+                return id to "પ્રશ્નનું લખાણ ડેટાબેઝના પ્રશ્ન #$id જેવું જ છે"
+            }
+            seenBatchStems[normStem]?.let { prevLabel ->
+                return null to "આ જ બેચમાં પહેલેથી સમાન પ્રશ્ન (#$prevLabel) આવેલ છે"
+            }
+            seenBatchStems[normStem] = draft.questionNumber.ifBlank { draft.tempId }
+            return null
+        }
+    }
+
     fun findDuplicateMatch(
         draft: OfflinePyqDraft,
         existingQuestions: List<PyqQuestionEntity>,

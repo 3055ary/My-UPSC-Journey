@@ -212,6 +212,13 @@ jobs:
           PY
           )
           echo "::notice::APK_DIAG size=${APK_BYTES} align=${ALIGN_STATUS} ${APK_STATS}"
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "$APK_PATH" 2>/dev/null | grep -E "certificate SHA-(1|256) digest" | tr '\n' ' ' | sed 's/  */ /g' || true)
+            if [ -n "$CERT_INFO" ]; then
+              echo "::notice::CERT_DIGEST ${CERT_INFO}"
+            fi
+          fi
 
       - name: Create Update Metadata from Built APK
         run: |

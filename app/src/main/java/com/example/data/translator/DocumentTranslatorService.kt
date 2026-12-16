@@ -8,12 +8,13 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import com.example.data.firebase.AppCheckFailureException
+import com.example.data.firebase.GeminiDirectFallbackClient
 import com.example.data.mains.MAX_EVAL_PDF_BYTES
 import com.example.data.mains.MainsVisionOcrService
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -338,37 +339,74 @@ class DocumentTranslatorService(
         target: TranslationTargetLanguage,
         keepEnglishTerms: Boolean
     ): Result<String> {
-        var lastError: Throwable? = null
+        val sysPrompt = buildSystemPrompt(target, keepEnglishTerms)
+        val directApiKey = GeminiDirectFallbackClient.getUserApiKey(context)
         val models = listOf(TRANS_PRIMARY_MODEL to ThinkingLevel.LOW, TRANS_FALLBACK_MODEL to ThinkingLevel.MINIMAL)
-        for ((modelName, level) in models) {
-            try {
-                val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+
+        // 1. If user saved a personal Gemini API key, call Google's official Gemini REST endpoint directly.
+        if (directApiKey.isNotBlank()) {
+            var directErr: Throwable? = null
+            for ((modelName, _) in models) {
+                val res = GeminiDirectFallbackClient.generateJson(
+                    apiKey = directApiKey,
                     modelName = modelName,
-                    generationConfig = generationConfig {
-                        responseMimeType = "application/json"
-                        responseSchema = translationResponseSchema
-                        temperature = 0.1f
-                        thinkingConfig = thinkingConfig { this.thinkingLevel = level }
-                    },
-                    systemInstruction = content { text(buildSystemPrompt(target, keepEnglishTerms)) }
+                    systemPrompt = sysPrompt,
+                    promptText = promptText,
+                    bitmap = bitmap,
+                    temperature = 0.1f,
+                    timeoutMs = TRANS_TIMEOUT_MS
                 )
-                val response = withTimeout(TRANS_TIMEOUT_MS) {
-                    if (bitmap != null) {
-                        model.generateContent(content {
-                            image(bitmap)
-                            text(promptText)
-                        })
-                    } else {
-                        model.generateContent(promptText)
+                if (res.isSuccess) return res
+                directErr = res.exceptionOrNull()
+            }
+            return Result.failure(directErr ?: IllegalStateException("Gemini API translation failed"))
+        }
+
+        // 2. Default path: Firebase AI Logic (with automatic 1-time App Check token force-refresh retry).
+        var lastError: Throwable? = null
+        var attemptedTokenRefresh = false
+        for ((modelName, level) in models) {
+            repeat(2) { attempt ->
+                try {
+                    val model = Firebase.ai.generativeModel(
+                        modelName = modelName,
+                        generationConfig = generationConfig {
+                            responseMimeType = "application/json"
+                            responseSchema = translationResponseSchema
+                            temperature = 0.1f
+                            thinkingConfig = thinkingConfig { this.thinkingLevel = level }
+                        },
+                        systemInstruction = content { text(sysPrompt) }
+                    )
+                    val response = withTimeout(TRANS_TIMEOUT_MS) {
+                        if (bitmap != null) {
+                            model.generateContent(content {
+                                image(bitmap)
+                                text(promptText)
+                            })
+                        } else {
+                            model.generateContent(promptText)
+                        }
+                    }
+                    val txt = response.text?.trim().orEmpty()
+                    if (txt.isNotBlank()) return Result.success(txt)
+                    lastError = IllegalStateException("Empty translation response from $modelName")
+                    return@repeat
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    lastError = e
+                    if (GeminiDirectFallbackClient.isAppCheckError(e)) {
+                        if (!attemptedTokenRefresh && attempt == 0) {
+                            attemptedTokenRefresh = true
+                            val refreshed = GeminiDirectFallbackClient.forceRefreshAppCheckToken()
+                            if (refreshed) return@repeat
+                        }
+                        return Result.failure(
+                            AppCheckFailureException(GeminiDirectFallbackClient.friendlyAppCheckMessage(), e)
+                        )
                     }
                 }
-                val txt = response.text?.trim().orEmpty()
-                if (txt.isNotBlank()) return Result.success(txt)
-                lastError = IllegalStateException("Empty translation response from $modelName")
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                lastError = e
             }
         }
         return Result.failure(lastError ?: IllegalStateException("Translation failed"))

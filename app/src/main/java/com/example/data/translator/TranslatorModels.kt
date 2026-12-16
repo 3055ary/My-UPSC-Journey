@@ -3,9 +3,9 @@ package com.example.data.translator
 import kotlinx.serialization.Serializable
 
 enum class TranslatorSourceMode(val labelGu: String) {
-    PDF("PDF ફાઇલ"),
-    IMAGE("ફોટા / Images"),
-    TEXT("ટેક્સ્ટ પેસ્ટ")
+    PDF("PDF"),
+    IMAGE("ફોટા"),
+    TEXT("ટેક્સ્ટ")
 }
 
 enum class TranslationTargetLanguage(

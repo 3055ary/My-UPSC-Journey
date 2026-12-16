@@ -640,6 +640,92 @@ class PyqAndPracticeViewModel(
         offlineSlice.value = offlineSlice.value.copy(structuredTextInput = sample)
     }
 
+    fun loadTextFileIntoStructured(uri: Uri) {
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val appCtx = getApplication<Application>()
+                    appCtx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("ફાઇલ વાંચી શકાઈ નથી.")
+                }
+            }
+            loaded.onSuccess { content ->
+                val cur = offlineSlice.value
+                val combined = if (cur.structuredTextInput.isBlank()) content else "${cur.structuredTextInput.trimEnd()}\n\n$content"
+                val wc = countWordsFast(combined)
+                offlineSlice.value = cur.copy(structuredTextInput = combined)
+                statusMsg.value = "$wc શબ્દો (${combined.length} અક્ષરો) ફાઇલમાંથી લોડ થયા — કોઈ લિમિટ નથી."
+            }.onFailure { err ->
+                statusMsg.value = "ટેક્સ્ટ ફાઇલ લોડ નિષ્ફળ: ${err.localizedMessage}"
+            }
+        }
+    }
+
+    fun structureRawTextWithAiUnlimited() {
+        val slice = offlineSlice.value
+        val raw = slice.structuredTextInput.trim()
+        if (raw.isBlank()) {
+            statusMsg.value = "કૃપા કરીને ટેક્સ્ટ દાખલ કરો અથવા .txt ફાઇલ લોડ કરો."
+            return
+        }
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            lastReportState.value = null
+            val subjects = uiState.value.subjects
+            val microthemes = uiState.value.microthemes
+            val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
+
+            offlineSlice.value = offlineSlice.value.copy(
+                verbatimWarnings = emptyList(),
+                verbatimStatusSummary = "",
+                batchProgress = BatchImportProgress(
+                    isRunning = true,
+                    processed = 0,
+                    total = 1,
+                    phaseLabel = "AI સ્ટ્રક્ચર્ડ PYQ નિષ્કર્ષણ શરૂ..."
+                )
+            )
+            try {
+                val res = verbatimPyqService.extractVerbatimFromRawText(
+                    rawText = raw,
+                    sourceName = slice.structuredDefaultSource.ifBlank { "Structured Bulk Import" },
+                    examCategory = slice.structuredExamCategory,
+                    subjects = subjects,
+                    microthemes = microthemes,
+                    existingQuestions = existing,
+                    onProgress = { cur, tot, phase ->
+                        offlineSlice.value = offlineSlice.value.copy(
+                            batchProgress = BatchImportProgress(true, cur, tot.coerceAtLeast(1), phase)
+                        )
+                    }
+                )
+                res.onSuccess { out ->
+                    if (out.mcqDrafts.isNotEmpty()) {
+                        persistOfflineCheckpoint("AI_STRUCTURED_UNLIMITED", out.sourceName, out.mcqDrafts)
+                    }
+                    offlineSlice.value = offlineSlice.value.copy(
+                        offlineDrafts = out.mcqDrafts,
+                        verbatimMainsDrafts = out.mainsDrafts,
+                        verbatimWarnings = out.warnings,
+                        verbatimStatusSummary = out.statusMessage,
+                        batchProgress = BatchImportProgress(),
+                        activeImportTab = if (out.mcqDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.STRUCTURED_TEXT
+                    )
+                    statusMsg.value = out.statusMessage
+                }.onFailure { err ->
+                    offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                    statusMsg.value = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${err.localizedMessage}"
+                }
+            } catch (c: CancellationException) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                throw c
+            } catch (e: Exception) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                statusMsg.value = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
+            }
+        }
+    }
+
     fun parseStructuredBulkOffline() {
         val slice = offlineSlice.value
         if (slice.structuredTextInput.isBlank()) {
@@ -692,7 +778,7 @@ class PyqAndPracticeViewModel(
                 statusMsg.value = if (parsed.isNotEmpty()) {
                     "${parsed.size} પ્રશ્નો Structured Bulk માંથી સફળતાપૂર્વક પાર્સ થયા."
                 } else {
-                    "માન્ય QUESTION: / END QUESTION બ્લોક મળ્યો નથી."
+                    "ઓફલાઇન પેટર્ન મળ્યું નથી — 'AI થી સ્ટ્રક્ચર્ડ પ્રશ્નો બનાવો' બટન દબાવીને કોઈપણ લખાણમાંથી પ્રશ્નો બનાવો!"
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -914,6 +1000,9 @@ class PyqAndPracticeViewModel(
     ) {
         if (drafts.isEmpty()) return
         runCatching {
+            val encoded = jsonCodec.encodeToString(drafts)
+            // Guard against SQLite CursorWindow (~2 MB) crash on massive unlimited batches
+            if (encoded.length > 900_000) return@runCatching
             repository.getLatestRecoverableImportJob("PYQ_OFFLINE")?.let { repository.deleteImportJob(it) }
             val job = ImportJobEntity(
                 importTarget = "PYQ_OFFLINE",
@@ -922,10 +1011,24 @@ class PyqAndPracticeViewModel(
                 totalPages = drafts.size,
                 completedPages = drafts.size,
                 status = "PAUSED",
-                stagedPreviewJson = jsonCodec.encodeToString(drafts)
+                stagedPreviewJson = encoded
             )
             repository.upsertImportJob(job)
         }
+    }
+
+    private fun countWordsFast(text: String): Int {
+        var count = 0
+        var inWord = false
+        for (ch in text) {
+            if (ch.isWhitespace()) {
+                inWord = false
+            } else if (!inWord) {
+                inWord = true
+                count++
+            }
+        }
+        return count
     }
 
     private fun draftToStubEntity(d: OfflinePyqDraft): PyqQuestionEntity = PyqQuestionEntity(

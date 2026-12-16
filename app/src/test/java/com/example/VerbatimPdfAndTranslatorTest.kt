@@ -224,4 +224,63 @@ class VerbatimPdfAndTranslatorTest {
         assertTrue(DarkThemeStyle.INDIGO_NIGHT.isDarkTheme())
         assertFalse(DarkThemeStyle.SEPIA_READING.isDarkTheme())
     }
+
+    @Test
+    fun translatorSourceModeLabelsAreShortAndUnclipped() {
+        assertEquals("PDF", com.example.data.translator.TranslatorSourceMode.PDF.labelGu)
+        assertEquals("ફોટા", com.example.data.translator.TranslatorSourceMode.IMAGE.labelGu)
+        assertEquals("ટેક્સ્ટ", com.example.data.translator.TranslatorSourceMode.TEXT.labelGu)
+    }
+
+    @Test
+    fun appCheckErrorDetectionMatchesDirectAndNestedCauses() {
+        assertTrue(
+            com.example.data.firebase.GeminiDirectFallbackClient.isAppCheckError(
+                RuntimeException("Firebase App Check token is invalid.")
+            )
+        )
+        assertTrue(
+            com.example.data.firebase.GeminiDirectFallbackClient.isAppCheckError(
+                IllegalStateException("Outer failure", RuntimeException("appcheck attestation rejected"))
+            )
+        )
+        assertFalse(
+            com.example.data.firebase.GeminiDirectFallbackClient.isAppCheckError(
+                RuntimeException("Network timeout")
+            )
+        )
+    }
+
+    @Test
+    fun chunkTextByParagraphsSplitsUnlimitedTextWithoutLosingWords() {
+        val para = "UPSC Civil Services Preliminary examination covers polity economy geography environment history and science."
+        val giant = (1..220).joinToString("\n\n") { "Paragraph $it: $para" }
+        val chunks = VerbatimPdfPyqService.chunkTextByParagraphs(giant, maxChunkChars = 4000)
+        assertTrue("Expected multiple chunks for >25k chars", chunks.size >= 6)
+        assertTrue(chunks.all { it.length <= 4000 })
+        assertTrue(chunks.first().contains("Paragraph 1:"))
+        assertTrue(chunks.last().contains("Paragraph 220:"))
+    }
+
+    @Test
+    fun structuredBulkTextAutoFallsBackToUntaggedNumberedLargeBatch() = kotlinx.coroutines.runBlocking {
+        val raw = (1..260).joinToString("\n\n") { i ->
+            """
+            $i. Which constitutional provision relates to topic number $i in Indian polity?
+            (a) Article ${100 + i}
+            (b) Article ${200 + i}
+            (c) Article ${300 + i}
+            (d) Article ${400 + i}
+            Answer: A
+            """.trimIndent()
+        }
+        val drafts = com.example.data.pyqimport.OfflinePyqParsers.parseStructuredBulkText(
+            rawText = raw,
+            defaultExamCategory = "UPSC",
+            defaultSourceLabel = "Unlimited Test"
+        )
+        assertEquals(260, drafts.size)
+        assertEquals("A", drafts.first().correctOption)
+        assertEquals("A", drafts.last().correctOption)
+    }
 }

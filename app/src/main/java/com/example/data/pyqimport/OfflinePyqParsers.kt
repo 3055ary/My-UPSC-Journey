@@ -52,7 +52,7 @@ object OfflinePyqParsers {
         // Carefully avoid confusing numbered statements inside a question ("1. Statement...") by requiring either
         // Q/Question/પ્રશ્ન/प्रश्न prefix OR preceded by blank line / answer line / start of text AND having options later.
         val qStartRegex = Regex(
-            "(?m)^(?:[ \\t]*)(?:(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)([\\d૦-૯०-९]{1,4})[.)\\]:-]?|([\\d૦-૯०-९]{1,4})[.)]\\s+(?=\\S))"
+            "(?m)^(?:[ \\t]*)(?:(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)([\\d૦-૯०-९]{1,6})[.)\\]:-]?|([\\d૦-૯०-९]{1,6})[.)]\\s+(?=\\S))"
         )
 
         val candidateStarts = qStartRegex.findAll(bodyText).toList()
@@ -109,6 +109,8 @@ object OfflinePyqParsers {
         var activeYear = defaultYear
 
         val total = validatedBlocks.size
+        val useFastIndex = total > 150
+        val fastDupIndex = if (useFastIndex) OfflineSubjectMapper.BatchDuplicateIndex(existingQuestions) else null
         for ((idx, triple) in validatedBlocks.withIndex()) {
             val (blockStartOffset, qNum, rawBlock) = triple
             if (idx % 25 == 0) {
@@ -120,7 +122,7 @@ object OfflinePyqParsers {
             detectYearInText(rawBlock)?.let { activeYear = it }
 
             // Extract passage if a passage block precedes the question
-            val passageMatch = Regex("(?is)(?:Directions?\\s*\\([^)]*\\)\\s*:?|Read the following passage[^\\n]*:?|Passage\\s*:|ગદ્યખંડ\\s*:|परिच्छेद\\s*:)\\s*(.+?)(?=\\n\\s*(?:Q\\.?\\s*\\d+|\\d{1,3}[.)]\\s+|પ્રશ્ન|प्रश्न))")
+            val passageMatch = Regex("(?is)(?:Directions?\\s*\\([^)]*\\)\\s*:?|Read the following passage[^\\n]*:?|Passage\\s*:|ગદ્યખંડ\\s*:|परिच्छेद\\s*:)\\s*(.+?)(?=\\n\\s*(?:Q\\.?\\s*\\d+|\\d{1,6}[.)]\\s+|પ્રશ્ન|प्रश्न))")
                 .find(rawBlock)
             if (passageMatch != null) {
                 activePassageContext = passageMatch.groupValues[1].trim()
@@ -141,8 +143,9 @@ object OfflinePyqParsers {
                 subjects = subjects,
                 microthemes = microthemes,
                 existingQuestions = existingQuestions,
-                earlierDrafts = drafts,
-                importMode = importMode
+                earlierDrafts = if (useFastIndex) emptyList() else drafts,
+                importMode = importMode,
+                fastDupIndex = fastDupIndex
             )
             if (parsed != null) {
                 drafts.add(parsed)
@@ -208,6 +211,8 @@ object OfflinePyqParsers {
 
         val drafts = mutableListOf<OfflinePyqDraft>()
         val total = rawRecords.size
+        val useFastIndex = total > 150
+        val fastDupIndex = if (useFastIndex) OfflineSubjectMapper.BatchDuplicateIndex(existingQuestions) else null
 
         for ((idx, recLines) in rawRecords.withIndex()) {
             if (idx % 25 == 0) {
@@ -222,10 +227,31 @@ object OfflinePyqParsers {
                 subjects = subjects,
                 microthemes = microthemes,
                 existingQuestions = existingQuestions,
-                earlierDrafts = drafts
+                earlierDrafts = if (useFastIndex) emptyList() else drafts,
+                fastDupIndex = fastDupIndex
             )
             if (parsed != null) {
                 drafts.add(parsed)
+            }
+        }
+
+        // Smart fallback: if the user pasted arbitrary untagged/numbered bulk text into Mode 3
+        // (no QUESTION:/END QUESTION tags, or structured pass yielded nothing), automatically parse
+        // it with the normal bulk parser so ANY unlimited text becomes structured PYQ cards!
+        if (drafts.isEmpty() || (total == 1 && !rawText.contains(Regex("(?i)^\\s*QUESTION\\s*:", RegexOption.MULTILINE)))) {
+            val fallbackDrafts = parseNormalBulkText(
+                rawText = rawText,
+                defaultExamCategory = defaultExamCategory,
+                defaultSourceLabel = defaultSourceLabel,
+                subjects = subjects,
+                microthemes = microthemes,
+                existingQuestions = existingQuestions,
+                importMode = "STRUCTURED_AUTO_FALLBACK",
+                onProgress = onProgress
+            )
+            if (fallbackDrafts.isNotEmpty()) {
+                onProgress(fallbackDrafts.size, fallbackDrafts.size)
+                return fallbackDrafts
             }
         }
         onProgress(total, total)
@@ -240,7 +266,8 @@ object OfflinePyqParsers {
         subjects: List<SubjectEntity>,
         microthemes: List<MicrothemeEntity>,
         existingQuestions: List<PyqQuestionEntity>,
-        earlierDrafts: List<OfflinePyqDraft>
+        earlierDrafts: List<OfflinePyqDraft>,
+        fastDupIndex: OfflineSubjectMapper.BatchDuplicateIndex? = null
     ): OfflinePyqDraft? {
         var year = 0
         var examRaw = ""
@@ -455,7 +482,8 @@ object OfflinePyqParsers {
             importMode = "STRUCTURED_TEXT"
         )
 
-        val dupMatch = OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+        val dupMatch = fastDupIndex?.checkAndRegister(draft)
+            ?: OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
         if (dupMatch != null) {
             draft = draft.copy(
                 isDuplicate = true,
@@ -484,7 +512,8 @@ object OfflinePyqParsers {
         microthemes: List<MicrothemeEntity>,
         existingQuestions: List<PyqQuestionEntity>,
         earlierDrafts: List<OfflinePyqDraft>,
-        importMode: String
+        importMode: String,
+        fastDupIndex: OfflineSubjectMapper.BatchDuplicateIndex? = null
     ): OfflinePyqDraft? {
         val cleanedBlock = rawBlock
             .replace(Regex("^\\s*(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)?[\\d૦-૯०-९]{1,4}[.)\\]:-]?\\s*"), "")
@@ -651,7 +680,8 @@ object OfflinePyqParsers {
             importMode = importMode
         )
 
-        val dupMatch = OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+        val dupMatch = fastDupIndex?.checkAndRegister(draft)
+            ?: OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
         if (dupMatch != null) {
             draft = draft.copy(
                 isDuplicate = true,

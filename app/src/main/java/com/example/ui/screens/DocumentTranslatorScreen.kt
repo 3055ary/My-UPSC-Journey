@@ -42,6 +42,9 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.VpnKey
+import com.example.data.firebase.GeminiDirectFallbackClient
+import com.example.ui.components.GeminiApiKeyDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -120,6 +123,21 @@ fun DocumentTranslatorScreen(
     val clipboard = LocalClipboardManager.current
     var pendingExportBilingual by remember { mutableStateOf<Boolean?>(null) }
     var historyQuery by remember { mutableStateOf("") }
+    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var hasDirectApiKey by remember { mutableStateOf(GeminiDirectFallbackClient.hasUserApiKey(context)) }
+
+    if (showApiKeyDialog) {
+        GeminiApiKeyDialog(
+            onDismiss = { showApiKeyDialog = false },
+            onSaved = { saved ->
+                hasDirectApiKey = saved
+                onShowMessage(
+                    if (saved) "Gemini API Key સેવ થઈ ગઈ! હવે ફરી ભાષાંતર કરો."
+                    else "Gemini API Key દૂર કરી."
+                )
+            }
+        )
+    }
 
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onPickPdfUri(uri)
@@ -160,6 +178,13 @@ fun DocumentTranslatorScreen(
                     if (state.activeResult != null) onClearActiveResult() else onBack()
                 },
                 actions = {
+                    IconButton(onClick = { showApiKeyDialog = true }) {
+                        Icon(
+                            Icons.Default.VpnKey,
+                            contentDescription = "Gemini API Key",
+                            tint = if (hasDirectApiKey) ext.emerald else ext.textMuted
+                        )
+                    }
                     if (state.activeResult != null) {
                         IconButton(onClick = onClearActiveResult) {
                             Icon(Icons.Default.Add, contentDescription = "નવું ભાષાંતર", tint = MaterialTheme.colorScheme.primary)
@@ -425,7 +450,28 @@ fun DocumentTranslatorScreen(
 
                         if (!state.errorMessage.isNullOrBlank()) {
                             Spacer(Modifier.height(8.dp))
-                            Text(state.errorMessage, style = MaterialTheme.typography.bodySmall, color = ext.coral)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ext.coral.copy(alpha = 0.12f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ext.coral.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(state.errorMessage, style = MaterialTheme.typography.bodySmall, color = ext.coral)
+                                    if (state.errorMessage.contains("App Check", ignoreCase = true) ||
+                                        state.errorMessage.contains("API Key", ignoreCase = true)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { showApiKeyDialog = true },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Gemini API Key ઉમેરો (ત્વરિત ઉકેલ)")
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         Spacer(Modifier.height(12.dp))
