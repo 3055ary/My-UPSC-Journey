@@ -300,6 +300,7 @@ class VerbatimPdfPyqService(
 
         val loaded = MainsVisionOcrService.loadBitmapsFromImageUris(ctx, uris)
             .getOrElse { return@withContext Result.failure(it) }
+            .bitmaps
 
         val mcqDrafts = mutableListOf<OfflinePyqDraft>()
         val mainsDrafts = mutableListOf<VerbatimMainsQuestionDraft>()
@@ -308,13 +309,13 @@ class VerbatimPdfPyqService(
         var runningExam = examCategory
 
         try {
-            loaded.forEachIndexed { idx, bmp ->
+            for ((idx, bmp) in loaded.withIndex()) {
                 val pageNum = idx + 1
                 onProgress(pageNum, loaded.size, "ફોટો $pageNum/${loaded.size} — Vision સચોટ PYQ સ્કેન...")
                 val aiJson = callGeminiForVerbatimImage(bmp, pageNum, runningExam, runningYear)
                     .getOrElse { err ->
                         warnings.add("ફોટો $pageNum નિષ્ફળ: ${err.localizedMessage}")
-                        return@forEachIndexed
+                        continue
                     }
                 val parsed = parseVerbatimQuestionsJson(
                     rawJson = aiJson,

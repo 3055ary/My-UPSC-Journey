@@ -225,13 +225,14 @@ class DocumentTranslatorService(
 
         val bitmaps = MainsVisionOcrService.loadBitmapsFromImageUris(ctx, uris)
             .getOrElse { return@withContext Result.failure(it) }
+            .bitmaps
 
         try {
             val blocks = mutableListOf<TranslatedPageBlock>()
             val allGlossary = linkedMapOf<String, TranslationGlossaryItem>()
             var detectedSrcLang = "EN"
 
-            bitmaps.forEachIndexed { idx, bmp ->
+            for ((idx, bmp) in bitmaps.withIndex()) {
                 val pageNum = idx + 1
                 onProgress(pageNum, bitmaps.size, "ફોટો $pageNum/${bitmaps.size} — OCR + ${target.nativeName} ભાષાંતર...")
                 val json = invokeTranslate(
