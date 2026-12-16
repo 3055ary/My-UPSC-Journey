@@ -644,8 +644,7 @@ class PyqAndPracticeViewModel(
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val appCtx = getApplication<Application>()
-                    appCtx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                         ?: throw IllegalStateException("ફાઇલ વાંચી શકાઈ નથી.")
                 }
             }
