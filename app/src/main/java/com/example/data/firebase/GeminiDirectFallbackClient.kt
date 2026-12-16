@@ -6,6 +6,7 @@ import android.util.Base64
 import com.google.firebase.appcheck.FirebaseAppCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -20,16 +21,79 @@ class AppCheckFailureException(
     cause: Throwable? = null
 ) : Exception(message, cause)
 
+class GeminiApiHttpException(
+    val statusCode: Int,
+    val rawMessage: String,
+    displayMessage: String = "Gemini API ભૂલ ($statusCode): $rawMessage"
+) : IllegalStateException(displayMessage)
+
+data class DirectApiResult(
+    val text: String,
+    val modelUsed: String
+)
+
 /**
  * Handles:
  * 1. Detecting & force-refreshing stale Firebase App Check tokens.
  * 2. Optional user-supplied Google AI Studio Gemini API key fallback stored strictly
  *    locally in MODE_PRIVATE SharedPreferences (no key is ever bundled in source control).
+ * 3. Resilient multi-model failover with backoff when a Gemini model returns 503/429/404.
  */
 object GeminiDirectFallbackClient {
     private const val PREFS_NAME = "ai_direct_api_prefs"
     private const val KEY_USER_GEMINI_API_KEY = "user_gemini_api_key"
     private const val GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    /**
+     * Verified Google AI Studio production multimodal models ordered by quality/speed/free-tier priority.
+     * Distinct serving pools survive single-model 503 "high demand" spikes.
+     */
+    val DEFAULT_FALLBACK_MODELS: List<String> = listOf(
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite"
+    )
+
+    fun isTransientHttpStatus(code: Int): Boolean =
+        code == 429 || code == 500 || code == 502 || code == 503 || code == 504
+
+    fun isFatalKeyHttpError(code: Int, message: String): Boolean {
+        if (code == 401 || code == 403) return true
+        if (code == 400) {
+            val lower = message.lowercase()
+            return "api key" in lower || "api_key" in lower || "invalid key" in lower || "key expired" in lower
+        }
+        return false
+    }
+
+    fun shouldOmitSamplingTemperature(modelName: String): Boolean {
+        val m = modelName.lowercase()
+        return m.startsWith("gemini-4") ||
+            m.startsWith("gemini-3.8") ||
+            m.startsWith("gemini-3.6") ||
+            m.startsWith("gemini-3.5")
+    }
+
+    fun formatDirectApiErrorMessage(lastError: Throwable?, triedModelsCount: Int): String {
+        val http = lastError as? GeminiApiHttpException
+        if (http != null) {
+            val lower = http.rawMessage.lowercase()
+            return when {
+                http.statusCode == 503 || "high demand" in lower || "overloaded" in lower || "unavailable" in lower ->
+                    "Google Gemini સર્વર અત્યારે અત્યંત વ્યસ્ત છે (503 High Demand). અમે $triedModelsCount અલગ AI મોડેલથી પ્રયાસ કર્યો — કૃપા કરીને 15–30 સેકન્ડ પછી ફરી પ્રયાસ કરો."
+                http.statusCode == 429 || "quota" in lower || "rate limit" in lower ->
+                    "Google Gemini API ની મર્યાદા (429 Rate Limit) અત્યારે પૂરી થઈ છે. કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો અથવા બીજી API Key વાપરો."
+                isFatalKeyHttpError(http.statusCode, http.rawMessage) ->
+                    "તમારી Gemini API Key અમાન્ય અથવા પ્રતિબંધિત છે (${http.statusCode}). કૃપા કરીને ઉપરના 🔑 આઇકનથી Google AI Studio ની સાચી Key ફરી સેવ કરો."
+                else -> http.message ?: "Gemini API ભૂલ (${http.statusCode})"
+            }
+        }
+        return lastError?.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: "Gemini API કૉલ નિષ્ફળ ગયો."
+    }
 
     fun getUserApiKey(context: Context?): String {
         if (context == null) return ""
@@ -80,6 +144,117 @@ object GeminiDirectFallbackClient {
     fun friendlyAppCheckMessage(): String =
         "Firebase App Check ટોકન અમાન્ય છે (સંભવતઃ Firebase Console માં App Check / reCAPTCHA અથવા release SHA-256 કન્ફિગર નથી). " +
             "ત્વરિત ચાલુ કરવા નીચે 'Gemini API Key ઉમેરો' પર ટૅપ કરીને તમારી Google AI Studio API Key સેવ કરો."
+
+    suspend fun generateContentWithFallback(
+        apiKey: String,
+        systemPrompt: String,
+        promptText: String,
+        bitmaps: List<Bitmap> = emptyList(),
+        models: List<String> = DEFAULT_FALLBACK_MODELS,
+        temperature: Float = 0.1f,
+        maxOutputTokens: Int = 8192,
+        responseMimeType: String? = "application/json",
+        timeoutMs: Long = 120_000L,
+        onStatusProgress: (String) -> Unit = {}
+    ): Result<DirectApiResult> = executeModelFallback(
+        models = models,
+        retryDelayMs = 2_500L,
+        onStatusProgress = onStatusProgress
+    ) { modelName ->
+        generateContent(
+            apiKey = apiKey,
+            modelName = modelName,
+            systemPrompt = systemPrompt,
+            promptText = promptText,
+            bitmaps = bitmaps,
+            temperature = temperature,
+            maxOutputTokens = maxOutputTokens,
+            responseMimeType = responseMimeType,
+            timeoutMs = timeoutMs
+        )
+    }
+
+    internal suspend fun executeModelFallback(
+        models: List<String> = DEFAULT_FALLBACK_MODELS,
+        retryDelayMs: Long = 2_500L,
+        onStatusProgress: (String) -> Unit = {},
+        invoke: suspend (modelName: String) -> Result<String>
+    ): Result<DirectApiResult> {
+        val uniqueModels = models.distinct().ifEmpty { DEFAULT_FALLBACK_MODELS }
+        var lastError: Throwable? = null
+        val transientCandidates = mutableListOf<String>()
+        var triedCount = 0
+
+        // Round 1: fail over fast across distinct model serving pools.
+        for ((idx, modelName) in uniqueModels.withIndex()) {
+            triedCount++
+            val res = try {
+                invoke(modelName)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            if (res.isSuccess) {
+                return Result.success(DirectApiResult(text = res.getOrThrow(), modelUsed = modelName))
+            }
+            val err = res.exceptionOrNull()
+            lastError = err
+            if (err is GeminiApiHttpException) {
+                if (isFatalKeyHttpError(err.statusCode, err.rawMessage)) {
+                    return Result.failure(
+                        IllegalStateException(formatDirectApiErrorMessage(err, triedCount), err)
+                    )
+                }
+                if (err.statusCode == 404) {
+                    continue
+                }
+                if (isTransientHttpStatus(err.statusCode)) {
+                    transientCandidates.add(modelName)
+                    val nextModel = uniqueModels.getOrNull(idx + 1)
+                    if (nextModel != null) {
+                        onStatusProgress("મોડેલ $modelName વ્યસ્ત છે (${err.statusCode}) — $nextModel થી પ્રયાસ ચાલુ...")
+                    }
+                    continue
+                }
+            }
+            // Treat timeouts / transient errors as eligible for failover
+            val lower = err?.message.orEmpty().lowercase()
+            if ("timeout" in lower || "high demand" in lower || "unavailable" in lower || "overloaded" in lower) {
+                transientCandidates.add(modelName)
+            }
+        }
+
+        // Round 2: brief backoff retry on top transient models if every pool spiked at once.
+        val retryTargets = transientCandidates.take(3)
+        if (retryTargets.isNotEmpty() && retryDelayMs > 0L) {
+            onStatusProgress("બધા મોડેલ વ્યસ્ત છે — થોડી સેકન્ડમાં ફરી પ્રયાસ થઈ રહ્યો છે...")
+            delay(retryDelayMs)
+            for (modelName in retryTargets) {
+                val res = try {
+                    invoke(modelName)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+                if (res.isSuccess) {
+                    return Result.success(DirectApiResult(text = res.getOrThrow(), modelUsed = modelName))
+                }
+                val err = res.exceptionOrNull()
+                lastError = err
+                if (err is GeminiApiHttpException && isFatalKeyHttpError(err.statusCode, err.rawMessage)) {
+                    return Result.failure(
+                        IllegalStateException(formatDirectApiErrorMessage(err, triedCount), err)
+                    )
+                }
+            }
+        }
+
+        return Result.failure(
+            IllegalStateException(formatDirectApiErrorMessage(lastError, triedCount), lastError)
+        )
+    }
 
     suspend fun generateJson(
         apiKey: String,
@@ -147,8 +322,10 @@ object GeminiDirectFallbackClient {
                     parts.put(JSONObject().put("text", promptText))
 
                     val genConfig = JSONObject()
-                        .put("temperature", temperature.toDouble())
                         .put("maxOutputTokens", maxOutputTokens)
+                    if (!shouldOmitSamplingTemperature(modelName)) {
+                        genConfig.put("temperature", temperature.toDouble())
+                    }
                     if (!responseMimeType.isNullOrBlank()) {
                         genConfig.put("responseMimeType", responseMimeType)
                     }
@@ -182,7 +359,7 @@ object GeminiDirectFallbackClient {
                         val errMsg = runCatching {
                             JSONObject(rawResp).optJSONObject("error")?.optString("message").orEmpty()
                         }.getOrDefault("").ifBlank { "HTTP $code" }
-                        throw IllegalStateException("Gemini API ભૂલ ($code): $errMsg")
+                        throw GeminiApiHttpException(statusCode = code, rawMessage = errMsg)
                     }
 
                     val root = JSONObject(rawResp)

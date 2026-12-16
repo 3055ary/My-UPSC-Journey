@@ -465,4 +465,72 @@ class VerbatimPdfAndTranslatorTest {
         assertTrue(msg.contains("App Check", ignoreCase = true))
         assertTrue(msg.contains("Gemini API Key ઉમેરો"))
     }
+
+    @Test
+    fun directFallbackModelPoolAndErrorClassificationHandle503And404Cleanly() = kotlinx.coroutines.runBlocking {
+        val client = com.example.data.firebase.GeminiDirectFallbackClient
+        val models = client.DEFAULT_FALLBACK_MODELS
+        assertEquals(models.size, models.distinct().size)
+        assertTrue(models.contains("gemini-4-hydrogen"))
+        assertTrue(models.contains("gemini-3.5-flash-lite"))
+        assertTrue(models.contains("gemini-3.8-flash"))
+        assertTrue(models.contains("gemini-3.6-flash"))
+        assertTrue(models.contains("gemini-3.1-flash-lite"))
+        assertTrue(models.contains("gemini-2.5-flash-lite"))
+
+        assertTrue(client.isTransientHttpStatus(503))
+        assertTrue(client.isTransientHttpStatus(429))
+        assertFalse(client.isTransientHttpStatus(404))
+        assertFalse(client.isTransientHttpStatus(401))
+
+        assertTrue(client.isFatalKeyHttpError(401, "API key not valid"))
+        assertTrue(client.isFatalKeyHttpError(400, "API key expired"))
+        assertFalse(client.isFatalKeyHttpError(400, "Unsupported parameter"))
+
+        assertTrue(client.shouldOmitSamplingTemperature("gemini-4-hydrogen"))
+        assertTrue(client.shouldOmitSamplingTemperature("gemini-3.6-flash"))
+        assertTrue(client.shouldOmitSamplingTemperature("gemini-3.5-flash-lite"))
+        assertFalse(client.shouldOmitSamplingTemperature("gemini-2.5-flash-lite"))
+
+        // Failover past 503 and 404 -> succeeds on 3rd model
+        val called = mutableListOf<String>()
+        val okRes = client.executeModelFallback(
+            models = listOf("m1", "m2", "m3"),
+            retryDelayMs = 0L
+        ) { m ->
+            called.add(m)
+            when (m) {
+                "m1" -> Result.failure(com.example.data.firebase.GeminiApiHttpException(503, "high demand"))
+                "m2" -> Result.failure(com.example.data.firebase.GeminiApiHttpException(404, "not found"))
+                else -> Result.success("{\"ok\":true}")
+            }
+        }
+        assertTrue(okRes.isSuccess)
+        assertEquals("m3", okRes.getOrThrow().modelUsed)
+        assertEquals(listOf("m1", "m2", "m3"), called)
+
+        // Stops immediately on 401 invalid API key without trying remaining models
+        val calledAuth = mutableListOf<String>()
+        val authRes = client.executeModelFallback(
+            models = listOf("m1", "m2", "m3"),
+            retryDelayMs = 0L
+        ) { m ->
+            calledAuth.add(m)
+            Result.failure(com.example.data.firebase.GeminiApiHttpException(401, "invalid api key"))
+        }
+        assertTrue(authRes.isFailure)
+        assertEquals(listOf("m1"), calledAuth)
+
+        // All models return 503 -> friendly Gujarati 503 error message
+        val busyRes = client.executeModelFallback(
+            models = listOf("m1", "m2"),
+            retryDelayMs = 0L
+        ) {
+            Result.failure(com.example.data.firebase.GeminiApiHttpException(503, "This model is currently experiencing high demand."))
+        }
+        assertTrue(busyRes.isFailure)
+        val busyMsg = busyRes.exceptionOrNull()?.message.orEmpty()
+        assertTrue(busyMsg.contains("503"))
+        assertTrue(busyMsg.contains("વ્યસ્ત"))
+    }
 }

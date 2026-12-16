@@ -345,21 +345,18 @@ class DocumentTranslatorService(
 
         // 1. If user saved a personal Gemini API key, call Google's official Gemini REST endpoint directly.
         if (directApiKey.isNotBlank()) {
-            var directErr: Throwable? = null
-            for ((modelName, _) in models) {
-                val res = GeminiDirectFallbackClient.generateJson(
-                    apiKey = directApiKey,
-                    modelName = modelName,
-                    systemPrompt = sysPrompt,
-                    promptText = promptText,
-                    bitmap = bitmap,
-                    temperature = 0.1f,
-                    timeoutMs = TRANS_TIMEOUT_MS
-                )
-                if (res.isSuccess) return res
-                directErr = res.exceptionOrNull()
-            }
-            return Result.failure(directErr ?: IllegalStateException("Gemini API translation failed"))
+            val res = GeminiDirectFallbackClient.generateContentWithFallback(
+                apiKey = directApiKey,
+                systemPrompt = sysPrompt,
+                promptText = promptText,
+                bitmaps = if (bitmap != null) listOf(bitmap) else emptyList(),
+                models = GeminiDirectFallbackClient.DEFAULT_FALLBACK_MODELS,
+                temperature = 0.1f,
+                maxOutputTokens = 8192,
+                responseMimeType = "application/json",
+                timeoutMs = TRANS_TIMEOUT_MS
+            )
+            return res.map { it.text }
         }
 
         // 2. Default path: Firebase AI Logic (with automatic 1-time App Check token force-refresh retry).
