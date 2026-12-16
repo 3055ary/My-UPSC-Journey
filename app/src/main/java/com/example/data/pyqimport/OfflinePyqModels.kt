@@ -3,7 +3,8 @@ package com.example.data.pyqimport
 import kotlinx.serialization.Serializable
 
 enum class OfflineImportTab(val labelEn: String, val labelGu: String) {
-    PDF_UPLOAD("PDF Upload", "PDF અપલોડ"),
+    AI_VERBATIM_PDF("AI Exact PDF → PYQ", "AI સચોટ PDF → PYQ"),
+    PDF_UPLOAD("PDF Upload", "PDF અપલોડ (Offline)"),
     BULK_TEXT("Normal Bulk Text", "નોર્મલ બલ્ક ટેક્સ્ટ"),
     STRUCTURED_TEXT("Structured Bulk", "સ્ટ્રક્ચર્ડ બલ્ક"),
     PREVIEW_EDIT("Preview & Save", "પ્રીવ્યુ & સેવ")

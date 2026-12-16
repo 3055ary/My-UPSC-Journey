@@ -1,0 +1,227 @@
+package com.example
+
+import com.example.data.db.SubjectEntity
+import com.example.data.pyqimport.OfflineExamCategory
+import com.example.data.pyqimport.OfflineQuestionType
+import com.example.data.pyqimport.VerbatimPdfPyqService
+import com.example.data.translator.DocumentTranslationRecord
+import com.example.data.translator.DocumentTranslatorService
+import com.example.data.translator.TranslatedPageBlock
+import com.example.ui.theme.DarkThemeStyle
+import com.example.ui.theme.isDarkTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class VerbatimPdfAndTranslatorTest {
+
+    private val subjects = listOf(
+        SubjectEntity(id = 1L, name = "Polity", gujaratiName = "રાજવ્યવસ્થા", paperTag = "GS-2", colorHex = "#142640", sortOrder = 1),
+        SubjectEntity(id = 2L, name = "Modern History", gujaratiName = "આધુનિક ઇતિહાસ", paperTag = "GS-1", colorHex = "#B8860B", sortOrder = 2)
+    )
+
+    @Test
+    fun looksGarbledLegacyFontDetectsReplacementCharsAndBrokenIndic() {
+        assertFalse(VerbatimPdfPyqService.looksGarbledLegacyFont("Consider the following statements regarding Article 21 of the Constitution."))
+        assertFalse(VerbatimPdfPyqService.looksGarbledLegacyFont("ભારતીય બંધારણના અનુચ્છેદ ૩૨ મુજબ બંધારણીય ઉપચારોનો અધિકાર."))
+        assertTrue(VerbatimPdfPyqService.looksGarbledLegacyFont("bad text \uFFFD\uFFFD\uFFFD\uFFFD\uFFFD broken encoding"))
+        assertTrue(VerbatimPdfPyqService.looksGarbledLegacyFont("शिल्ा ्ा ्ि ्ी ्ु ्े ्ै legacy"))
+    }
+
+    @Test
+    fun computeVerbatimFidelityHighForExactAndLowForParaphrased() {
+        val src = "Consider the following statements regarding the Fundamental Rights under Part III of the Indian Constitution."
+        val exact = "Consider the following statements regarding the Fundamental Rights under Part III"
+        val rewritten = "Analyze key constitutional provisions relating to citizen entitlements in democratic governance"
+
+        assertTrue(VerbatimPdfPyqService.computeVerbatimFidelity(exact, src) >= 0.95)
+        assertTrue(VerbatimPdfPyqService.computeVerbatimFidelity(rewritten, src) < 0.35)
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonHandlesStatementMcqAndMainsDescriptive() {
+        val json = """
+            {
+              "detectedYearHeader": 2024,
+              "detectedExamHeader": "UPSC",
+              "questions": [
+                {
+                  "questionFormat": "MCQ",
+                  "questionNumber": "12",
+                  "questionText": "Consider the following statements about Article 32:",
+                  "statements": [
+                    "1. It is a Fundamental Right under Part III.",
+                    "2. It allows citizens to move the Supreme Court directly."
+                  ],
+                  "optionA": "1 only",
+                  "optionB": "2 only",
+                  "optionC": "Both 1 and 2",
+                  "optionD": "Neither 1 nor 2",
+                  "optionE": "",
+                  "correctOption": "C",
+                  "explanation": "Article 32 guarantees constitutional remedies.",
+                  "examName": "UPSC",
+                  "examYear": 2024,
+                  "paper": "Prelims GS",
+                  "maxMarks": 2,
+                  "wordLimit": 0,
+                  "subjectHint": "Polity",
+                  "language": "EN"
+                },
+                {
+                  "questionFormat": "MAINS",
+                  "questionNumber": "1",
+                  "questionText": "સિંધુખીણ સભ્યતાનાં મુખ્ય નગર આયોજન લક્ષણો જણાવો.",
+                  "statements": [],
+                  "optionA": "",
+                  "optionB": "",
+                  "optionC": "",
+                  "optionD": "",
+                  "optionE": "",
+                  "correctOption": "",
+                  "explanation": "",
+                  "examName": "GPSC",
+                  "examYear": 2023,
+                  "paper": "GS1",
+                  "maxMarks": 20,
+                  "wordLimit": 300,
+                  "subjectHint": "Modern History",
+                  "language": "GU"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = json,
+            sourceName = "UPSC_2024.pdf",
+            pageNumber = 3,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 0,
+            digitalSourceText = "Consider the following statements about Article 32 It is a Fundamental Right under Part III It allows citizens to move the Supreme Court directly",
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+
+        assertEquals(2024, batch.detectedYear)
+        assertEquals(1, batch.mcqDrafts.size)
+        assertEquals(1, batch.mainsDrafts.size)
+
+        val mcq = batch.mcqDrafts.first()
+        assertEquals("12", mcq.questionNumber)
+        assertEquals(OfflineQuestionType.STATEMENT_BASED.code, mcq.questionType)
+        assertEquals("C", mcq.correctOption)
+        assertEquals(2, mcq.statements.size)
+        assertEquals("Polity", mcq.subjectName)
+
+        val mains = batch.mainsDrafts.first()
+        assertEquals("GPSC", mains.examName)
+        assertEquals(20.0, mains.maxMarks, 0.01)
+        assertEquals(300, mains.wordLimit)
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonNeverFabricatesMissingAnswer() {
+        val json = """
+            {
+              "detectedYearHeader": 2022,
+              "detectedExamHeader": "GPSC",
+              "questions": [
+                {
+                  "questionFormat": "MCQ",
+                  "questionNumber": "5",
+                  "questionText": "Which Constitutional Amendment added Fundamental Duties?",
+                  "statements": [],
+                  "optionA": "40th Amendment",
+                  "optionB": "42nd Amendment",
+                  "optionC": "44th Amendment",
+                  "optionD": "52nd Amendment",
+                  "optionE": "",
+                  "correctOption": "",
+                  "explanation": "",
+                  "examName": "GPSC",
+                  "examYear": 2022,
+                  "paper": "Prelims",
+                  "subjectHint": "Polity",
+                  "language": "EN"
+                }
+              ]
+            }
+        """.trimIndent()
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = json,
+            sourceName = "GPSC_2022.pdf",
+            pageNumber = 1,
+            examFallback = "GPSC",
+            yearFallback = 0,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_VISION",
+            subjects = subjects
+        )
+        assertEquals(1, batch.mcqDrafts.size)
+        assertEquals("", batch.mcqDrafts.first().correctOption)
+    }
+
+    @Test
+    fun translatorSplitTextIntoChunksPreservesParagraphsAndBoundsSize() {
+        val p1 = "Article 21 protects life and personal liberty. ".repeat(15)
+        val p2 = "Basic Structure doctrine was laid down in Kesavananda Bharati (1973). ".repeat(15)
+        val full = "$p1\n\n$p2"
+        val chunks = DocumentTranslatorService.splitTextIntoChunks(full, maxChunkChars = 900)
+        assertTrue(chunks.size >= 2)
+        assertTrue(chunks.all { it.length <= 920 })
+        assertTrue(chunks.first().contains("Article 21"))
+    }
+
+    @Test
+    fun parseTranslationJsonExtractsTranslatedTextAndGlossary() {
+        val json = """
+            {
+              "detectedSourceLanguage": "EN",
+              "extractedSourceText": "Judicial Review protects the Basic Structure.",
+              "translatedText": "ન્યાયિક સમીક્ષા (Judicial Review) મૂળભૂત માળખા (Basic Structure) નું રક્ષણ કરે છે.",
+              "glossary": [
+                {"term": "Judicial Review", "translation": "ન્યાયિક સમીક્ષા", "contextNote": "GS-2 બંધારણ"},
+                {"term": "Basic Structure", "translation": "મૂળભૂત માળખું", "contextNote": "કેશવાનંદ ભારતી કેસ 1973"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = DocumentTranslatorService.parseTranslationJson(json)
+        assertEquals("EN", parsed.detectedSourceLanguage)
+        assertTrue(parsed.translatedText.contains("ન્યાયિક સમીક્ષા"))
+        assertEquals(2, parsed.glossary.size)
+        assertEquals("Basic Structure", parsed.glossary[1].term)
+    }
+
+    @Test
+    fun documentTranslationRecordCombinedTextFormatsMultipage() {
+        val rec = DocumentTranslationRecord(
+            id = "tr_1",
+            title = "Polity Notes",
+            sourceType = "PDF",
+            sourceLanguage = "EN",
+            targetLanguage = "GU",
+            pages = listOf(
+                TranslatedPageBlock(1, "Source 1", "ભાષાંતર 1"),
+                TranslatedPageBlock(2, "Source 2", "ભાષાંતર 2")
+            )
+        )
+        assertTrue(rec.combinedTranslatedText.contains("પૃષ્ઠ 1"))
+        assertTrue(rec.combinedTranslatedText.contains("પૃષ્ઠ 2"))
+        assertTrue(rec.combinedSourceText.contains("Page 1"))
+    }
+
+    @Test
+    fun upscHeritageAndCivilNightThemeDetection() {
+        assertFalse(DarkThemeStyle.UPSC_HERITAGE.isDarkTheme())
+        assertTrue(DarkThemeStyle.CIVIL_NIGHT.isDarkTheme())
+        assertTrue(DarkThemeStyle.INDIGO_NIGHT.isDarkTheme())
+        assertFalse(DarkThemeStyle.SEPIA_READING.isDarkTheme())
+    }
+}

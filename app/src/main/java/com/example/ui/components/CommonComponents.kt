@@ -108,10 +108,28 @@ fun GradientHeroCard(
                     )
                 )
             )
-            .border(1.dp, ext.cardBorder, shape)
-            .padding(18.dp)
+            .border(1.2.dp, ext.gold.copy(alpha = 0.42f), shape)
     ) {
-        Column(content = content)
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                ext.gold.copy(alpha = 0.25f),
+                                ext.gold,
+                                ext.gold.copy(alpha = 0.25f)
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier.padding(18.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -137,7 +155,8 @@ fun PastelQuickTile(
                 onLongClick = onLongClick
             ),
         shape = shape,
-        color = backgroundColor
+        color = backgroundColor,
+        border = BorderStroke(1.dp, iconTint.copy(alpha = 0.22f))
     ) {
         Column(
             modifier = Modifier
@@ -268,14 +287,17 @@ fun CircularProgressRing(
     subLabel: String = "",
     size: Dp = 76.dp,
     strokeWidth: Dp = 7.dp,
-    ringColor: Color = MaterialTheme.colorScheme.primary
+    ringColor: Color = MaterialTheme.colorScheme.primary,
+    trackColorOverride: Color? = null,
+    centerLabelColor: Color = MaterialTheme.colorScheme.onBackground,
+    subLabelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val animated by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 600),
         label = "ring"
     )
-    val trackColor = LocalUpscColors.current.cardBorder.copy(alpha = 0.55f)
+    val trackColor = trackColorOverride ?: LocalUpscColors.current.cardBorder.copy(alpha = 0.55f)
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
             val stroke = strokeWidth.toPx()
@@ -305,13 +327,13 @@ fun CircularProgressRing(
                 text = centerLabel,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = centerLabelColor
             )
             if (subLabel.isNotEmpty()) {
                 Text(
                     text = subLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = subLabelColor
                 )
             }
         }

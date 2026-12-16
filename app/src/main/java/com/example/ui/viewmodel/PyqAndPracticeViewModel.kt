@@ -35,6 +35,8 @@ import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
 import com.example.data.pyqimport.PdfExtractionOutcome
 import com.example.data.pyqimport.PdfSourceItem
+import com.example.data.pyqimport.VerbatimMainsQuestionDraft
+import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -52,13 +54,17 @@ import java.io.File
 import java.util.UUID
 
 data class OfflineImportUiSlice(
-    val activeImportTab: OfflineImportTab = OfflineImportTab.PDF_UPLOAD,
+    val activeImportTab: OfflineImportTab = OfflineImportTab.AI_VERBATIM_PDF,
     val pdfSources: List<PdfSourceItem> = emptyList(),
     val pdfFullMode: Boolean = true,
     val pdfStartPage: Int = 1,
     val pdfEndPage: Int = 20,
     val pdfExamCategory: String = OfflineExamCategory.UPSC.code,
     val pdfOutcome: PdfExtractionOutcome? = null,
+    val verbatimForceVision: Boolean = false,
+    val verbatimMainsDrafts: List<VerbatimMainsQuestionDraft> = emptyList(),
+    val verbatimWarnings: List<String> = emptyList(),
+    val verbatimStatusSummary: String = "",
     val bulkTextInput: String = "",
     val bulkCleanEnabled: Boolean = true,
     val bulkExamCategory: String = OfflineExamCategory.UPSC.code,
@@ -99,6 +105,7 @@ class PyqAndPracticeViewModel(
 
     private val importer = PyqPdfImporter(app)
     private val pdfExtractor = OfflinePdfTextExtractor(app)
+    private val verbatimPyqService = VerbatimPdfPyqService(app)
     private val jsonCodec = Json { ignoreUnknownKeys = true }
 
     private val importProgress = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -319,6 +326,174 @@ class PyqAndPracticeViewModel(
             } catch (e: Exception) {
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
                 statusMsg.value = "PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
+            }
+        }
+    }
+
+    fun setVerbatimForceVision(forceVision: Boolean) {
+        offlineSlice.value = offlineSlice.value.copy(verbatimForceVision = forceVision)
+    }
+
+    fun cancelActiveImportBatch() {
+        activeBatchJob?.cancel()
+        activeBatchJob = null
+        offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+        statusMsg.value = "પ્રોસેસિંગ રદ કરવામાં આવ્યું."
+    }
+
+    fun extractSelectedPdfsVerbatim() {
+        val slice = offlineSlice.value
+        if (slice.pdfSources.isEmpty()) {
+            statusMsg.value = "કૃપા કરીને ઓછામાં ઓછી એક PDF ફાઇલ પસંદ કરો."
+            return
+        }
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            lastReportState.value = null
+            val subjects = uiState.value.subjects
+            val microthemes = uiState.value.microthemes
+            val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
+
+            val allMcqs = mutableListOf<OfflinePyqDraft>()
+            val allMains = mutableListOf<VerbatimMainsQuestionDraft>()
+            val allWarnings = mutableListOf<String>()
+            val summaries = mutableListOf<String>()
+
+            offlineSlice.value = offlineSlice.value.copy(
+                verbatimWarnings = emptyList(),
+                verbatimStatusSummary = "",
+                batchProgress = BatchImportProgress(
+                    isRunning = true,
+                    processed = 0,
+                    total = slice.pdfSources.sumOf { it.pageCount }.coerceAtLeast(1),
+                    phaseLabel = "AI સચોટ (Verbatim) PDF → PYQ સ્કેન શરૂ થઈ રહ્યું છે..."
+                )
+            )
+
+            try {
+                for (pdfItem in slice.pdfSources) {
+                    val uri = Uri.parse(pdfItem.uriString)
+                    val sPage = if (slice.pdfFullMode) 1 else slice.pdfStartPage
+                    val ePage = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
+                    val res = verbatimPyqService.extractVerbatimFromPdfUri(
+                        uri = uri,
+                        startPage = sPage,
+                        endPage = ePage,
+                        examCategory = slice.pdfExamCategory,
+                        subjects = subjects,
+                        microthemes = microthemes,
+                        existingQuestions = existing + allMcqs.map { draftToStubEntity(it) },
+                        forceVisionMode = slice.verbatimForceVision,
+                        onProgress = { cur, tot, phase ->
+                            offlineSlice.value = offlineSlice.value.copy(
+                                batchProgress = BatchImportProgress(
+                                    isRunning = true,
+                                    processed = cur,
+                                    total = tot.coerceAtLeast(1),
+                                    phaseLabel = "${pdfItem.displayName}: $phase"
+                                )
+                            )
+                        }
+                    )
+                    res.onSuccess { out ->
+                        allMcqs.addAll(out.mcqDrafts)
+                        allMains.addAll(out.mainsDrafts)
+                        allWarnings.addAll(out.warnings)
+                        summaries.add(out.statusMessage)
+                    }.onFailure { err ->
+                        allWarnings.add("${pdfItem.displayName}: ${err.localizedMessage}")
+                    }
+                }
+
+                if (allMcqs.isNotEmpty()) {
+                    persistOfflineCheckpoint(
+                        mode = "AI_VERBATIM_PDF",
+                        summary = slice.pdfSources.joinToString(", ") { it.displayName }.take(120),
+                        drafts = allMcqs
+                    )
+                }
+
+                val mergedSummary = summaries.joinToString(" | ")
+                offlineSlice.value = offlineSlice.value.copy(
+                    offlineDrafts = allMcqs,
+                    verbatimMainsDrafts = allMains,
+                    verbatimWarnings = allWarnings,
+                    verbatimStatusSummary = mergedSummary,
+                    batchProgress = BatchImportProgress(),
+                    activeImportTab = when {
+                        allMcqs.isNotEmpty() -> OfflineImportTab.PREVIEW_EDIT
+                        else -> OfflineImportTab.AI_VERBATIM_PDF
+                    }
+                )
+                statusMsg.value = when {
+                    allMcqs.isNotEmpty() && allMains.isNotEmpty() ->
+                        "${allMcqs.size} MCQ PYQs • ${allMains.size} Mains પ્રશ્નો સચોટ રીતે તૈયાર છે!"
+                    allMcqs.isNotEmpty() ->
+                        "${allMcqs.size} MCQ PYQs સચોટ રીતે કાઢ્યા — Preview & Save માં ચકાસીને સેવ કરો!"
+                    allMains.isNotEmpty() ->
+                        "${allMains.size} Mains પ્રશ્નો AI સચોટ સ્કેનમાંથી મળ્યા — નીચેથી સીધા Evaluate કરો!"
+                    else -> allWarnings.firstOrNull() ?: "PDF માંથી કોઈ પ્રશ્ન મળ્યો નથી."
+                }
+            } catch (c: CancellationException) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                throw c
+            } catch (e: Exception) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                statusMsg.value = "AI સચોટ PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
+            }
+        }
+    }
+
+    fun extractImagesVerbatim(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        activeBatchJob?.cancel()
+        activeBatchJob = viewModelScope.launch {
+            val subjects = uiState.value.subjects
+            val microthemes = uiState.value.microthemes
+            val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
+            offlineSlice.value = offlineSlice.value.copy(
+                verbatimWarnings = emptyList(),
+                verbatimStatusSummary = "",
+                batchProgress = BatchImportProgress(
+                    isRunning = true,
+                    processed = 0,
+                    total = uris.size,
+                    phaseLabel = "ફોટામાંથી AI સચોટ PYQ સ્કેન..."
+                )
+            )
+            try {
+                val res = verbatimPyqService.extractVerbatimFromImageUris(
+                    uris = uris,
+                    examCategory = offlineSlice.value.pdfExamCategory,
+                    subjects = subjects,
+                    microthemes = microthemes,
+                    existingQuestions = existing,
+                    onProgress = { cur, tot, phase ->
+                        offlineSlice.value = offlineSlice.value.copy(
+                            batchProgress = BatchImportProgress(true, cur, tot.coerceAtLeast(1), phase)
+                        )
+                    }
+                )
+                res.onSuccess { out ->
+                    if (out.mcqDrafts.isNotEmpty()) {
+                        persistOfflineCheckpoint("AI_VERBATIM_PHOTO", out.sourceName, out.mcqDrafts)
+                    }
+                    offlineSlice.value = offlineSlice.value.copy(
+                        offlineDrafts = out.mcqDrafts,
+                        verbatimMainsDrafts = out.mainsDrafts,
+                        verbatimWarnings = out.warnings,
+                        verbatimStatusSummary = out.statusMessage,
+                        batchProgress = BatchImportProgress(),
+                        activeImportTab = if (out.mcqDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.AI_VERBATIM_PDF
+                    )
+                    statusMsg.value = out.statusMessage
+                }.onFailure { err ->
+                    offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                    statusMsg.value = "ફોટો PYQ સ્કેન નિષ્ફળ: ${err.localizedMessage}"
+                }
+            } catch (c: CancellationException) {
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                throw c
             }
         }
     }
