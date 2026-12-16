@@ -53,11 +53,12 @@ object OfflineSubjectMapper {
     fun mapSubject(
         explicitSubject: String,
         questionAndContext: String,
-        subjects: List<SubjectEntity>
+        subjects: List<SubjectEntity>,
+        allowKeywordGuess: Boolean = true
     ): Pair<Long?, String> {
-        if (subjects.isEmpty()) return null to explicitSubject.trim()
-
         val cleanedExplicit = explicitSubject.trim()
+        if (subjects.isEmpty()) return null to cleanedExplicit
+
         if (cleanedExplicit.isNotBlank()) {
             val lowerExp = cleanedExplicit.lowercase()
             val direct = subjects.find {
@@ -74,9 +75,12 @@ object OfflineSubjectMapper {
                     lowerExp.contains("heritage") || lowerExp.contains("કલા") || lowerExp.contains("સંસ્કૃતિ") ||
                     lowerExp.contains("इतिहास") || lowerExp.contains("history") -> {
                     val qLower = questionAndContext.lowercase()
-                    if (qLower.contains("gandhi") || qLower.contains("1857") || qLower.contains("19") ||
+                    val isExplicitModern = Regex("\\b19[0-4]\\d\\b").containsMatchIn(qLower) ||
+                        qLower.contains("gandhi") || qLower.contains("1857") ||
                         qLower.contains("congress") || qLower.contains("act of") || qLower.contains("british") ||
                         qLower.contains("ગાંધી") || qLower.contains("गाँधी") || qLower.contains("आन्दोलन")
+                    if (!lowerExp.contains("ancient") && !lowerExp.contains("medieval") &&
+                        !lowerExp.contains("culture") && !lowerExp.contains("heritage") && isExplicitModern
                     ) {
                         listOf("modern", "આધુનિક")
                     } else {
@@ -105,6 +109,12 @@ object OfflineSubjectMapper {
             }
             subjects.find { it.matchesSearch(cleanedExplicit) }
                 ?.let { return it.id to it.name }
+
+            if (!allowKeywordGuess) {
+                return null to cleanedExplicit
+            }
+        } else if (!allowKeywordGuess) {
+            return null to ""
         }
 
         val combined = "$cleanedExplicit $questionAndContext".lowercase()
@@ -142,28 +152,52 @@ object OfflineSubjectMapper {
         questionText: String,
         explanation: String,
         subjectId: Long?,
-        microthemes: List<MicrothemeEntity>
+        microthemes: List<MicrothemeEntity>,
+        autoSuggestFromBody: Boolean = true
     ): Pair<String, List<Long>> {
-        val text = "$explicitTopic $questionText $explanation".lowercase()
+        val cleanedTopic = explicitTopic.trim()
         val scoped = if (subjectId != null) {
             microthemes.filter { it.subjectId == subjectId }
         } else {
             microthemes
         }
+
+        // Strict verbatim mode (uploaded .txt / structured files): never guess or auto-pick
+        // an unrelated topic or microtheme from random words in the question body or partial substrings.
+        if (!autoSuggestFromBody) {
+            if (cleanedTopic.isBlank()) return "" to emptyList()
+            val exactMatches = scoped.filter { m ->
+                val cleanName = m.name.replace("\"", "").trim()
+                val cleanAliases = m.englishAlias.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                cleanName.equals(cleanedTopic, ignoreCase = true) ||
+                    cleanAliases.any { it.equals(cleanedTopic, ignoreCase = true) }
+            }.take(3).map { it.id }
+            return cleanedTopic to exactMatches
+        }
+
+        // When explicitTopic is provided, match microthemes ONLY from explicitTopic (never override with body hits).
+        if (cleanedTopic.isNotBlank()) {
+            val topicMatches = scoped.filter { it.matchesSearch(cleanedTopic) }.take(3).map { it.id }
+            return cleanedTopic to topicMatches
+        }
+
+        val text = "$questionText $explanation".lowercase()
         val matchedIds = scoped.mapNotNull { m ->
             val combinedName = "${m.name} ${m.englishAlias}".replace("\"", "")
             val tokens = combinedName.lowercase()
                 .split(Regex("[^a-z0-9\\u0900-\\u097F\\u0A80-\\u0AFF]+"))
                 .filter { it.length >= 3 && it !in setOf("and", "the", "other", "misc", "miscellaneous", "various", "અને", "વિવિધ") }
-            val hits = tokens.count { tok -> text.contains(tok) }
-            if (hits > 0 || (explicitTopic.isNotBlank() && m.matchesSearch(explicitTopic))) {
-                m.id to hits
-            } else null
+            val hits = tokens.count { tok ->
+                if (tok.all { it.code < 128 }) {
+                    Regex("\\b${Regex.escape(tok)}\\b").containsMatchIn(text)
+                } else {
+                    text.contains(tok)
+                }
+            }
+            if (hits > 0) m.id to hits else null
         }.sortedByDescending { it.second }.take(3).map { it.first }
 
-        val resolvedTopic = explicitTopic.trim().ifBlank {
-            scoped.firstOrNull { it.id in matchedIds }?.name?.replace("\"", "") ?: ""
-        }
+        val resolvedTopic = scoped.firstOrNull { it.id in matchedIds }?.name?.replace("\"", "") ?: ""
         return resolvedTopic to matchedIds
     }
 

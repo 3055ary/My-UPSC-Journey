@@ -36,14 +36,19 @@ object OfflinePyqParsers {
         microthemes: List<MicrothemeEntity> = emptyList(),
         existingQuestions: List<PyqQuestionEntity> = emptyList(),
         importMode: String = "BULK_TEXT",
+        preserveVerbatim: Boolean = false,
+        defaultSubject: String = "",
+        defaultTopic: String = "",
+        defaultPaper: String = "",
         onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
     ): List<OfflinePyqDraft> {
-        if (rawText.isBlank()) return emptyList()
+        val stripped = rawText.removePrefix("\uFEFF")
+        if (stripped.isBlank()) return emptyList()
 
-        val workingText = if (applyTextCleaner) {
-            OfflineBulkTextCleaner.cleanBulkText(rawText)
+        val workingText = if (applyTextCleaner && !preserveVerbatim) {
+            OfflineBulkTextCleaner.cleanBulkText(stripped)
         } else {
-            rawText.replace("\r\n", "\n").replace("\r", "\n").trim()
+            stripped.replace("\r\n", "\n").replace("\r", "\n").trim()
         }
 
         val (bodyText, detachedAnswerMap, detachedExpMap) = extractDetachedAnswerKey(workingText)
@@ -118,14 +123,18 @@ object OfflinePyqParsers {
                 yield()
             }
 
-            // Detect year override inside/above block
-            detectYearInText(rawBlock)?.let { activeYear = it }
+            // Detect year override inside/above block (only in non-verbatim mode to keep file values exact)
+            if (!preserveVerbatim) {
+                detectYearInText(rawBlock)?.let { activeYear = it }
+            }
 
-            // Extract passage if a passage block precedes the question
-            val passageMatch = Regex("(?is)(?:Directions?\\s*\\([^)]*\\)\\s*:?|Read the following passage[^\\n]*:?|Passage\\s*:|ગદ્યખંડ\\s*:|परिच्छेद\\s*:)\\s*(.+?)(?=\\n\\s*(?:Q\\.?\\s*\\d+|\\d{1,6}[.)]\\s+|પ્રશ્ન|प्रश्न))")
-                .find(rawBlock)
-            if (passageMatch != null) {
-                activePassageContext = passageMatch.groupValues[1].trim()
+            // Extract passage if a passage block precedes the question (only in non-verbatim mode)
+            if (!preserveVerbatim) {
+                val passageMatch = Regex("(?is)(?:Directions?\\s*\\([^)]*\\)\\s*:?|Read the following passage[^\\n]*:?|Passage\\s*:|ગદ્યખંડ\\s*:|परिच्छेद\\s*:)\\s*(.+?)(?=\\n\\s*(?:Q\\.?\\s*\\d+|\\d{1,6}[.)]\\s+|પ્રશ્ન|प्रश्न))")
+                    .find(rawBlock)
+                if (passageMatch != null) {
+                    activePassageContext = passageMatch.groupValues[1].trim()
+                }
             }
 
             val parsed = parseSingleNormalBlock(
@@ -138,14 +147,18 @@ object OfflinePyqParsers {
                 pageNumber = resolvePageForOffset(blockStartOffset, pageMarkers, defaultPageNumber),
                 detachedAnswer = detachedAnswerMap[qNum],
                 detachedExplanation = detachedExpMap[qNum],
-                passageContext = activePassageContext,
+                passageContext = if (preserveVerbatim) "" else activePassageContext,
                 crossedPageBoundary = crossPageBoundaryOffsets.any { it in blockStartOffset..(blockStartOffset + rawBlock.length) },
                 subjects = subjects,
                 microthemes = microthemes,
                 existingQuestions = existingQuestions,
                 earlierDrafts = if (useFastIndex) emptyList() else drafts,
                 importMode = importMode,
-                fastDupIndex = fastDupIndex
+                fastDupIndex = fastDupIndex,
+                preserveVerbatim = preserveVerbatim,
+                explicitSubject = defaultSubject,
+                explicitTopic = defaultTopic,
+                explicitPaper = defaultPaper
             )
             if (parsed != null) {
                 drafts.add(parsed)
@@ -170,8 +183,9 @@ object OfflinePyqParsers {
         existingQuestions: List<PyqQuestionEntity> = emptyList(),
         onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
     ): List<OfflinePyqDraft> {
-        if (rawText.isBlank()) return emptyList()
-        val lines = rawText.replace("\r\n", "\n").replace("\r", "\n").lines()
+        val normalizedRaw = rawText.removePrefix("\uFEFF")
+        if (normalizedRaw.isBlank()) return emptyList()
+        val lines = normalizedRaw.replace("\r\n", "\n").replace("\r", "\n").lines()
 
         // Split lines into question records terminated by END QUESTION or implicitly by new YEAR:/QUESTION:
         val rawRecords = mutableListOf<List<String>>()
@@ -214,39 +228,60 @@ object OfflinePyqParsers {
         val useFastIndex = total > 150
         val fastDupIndex = if (useFastIndex) OfflineSubjectMapper.BatchDuplicateIndex(existingQuestions) else null
 
-        for ((idx, recLines) in rawRecords.withIndex()) {
-            if (idx % 25 == 0) {
-                onProgress(idx, total)
-                yield()
-            }
-            val parsed = parseStructuredRecord(
-                lines = recLines,
-                index = idx,
-                defaultExamCategory = defaultExamCategory,
-                defaultSourceLabel = defaultSourceLabel,
-                subjects = subjects,
-                microthemes = microthemes,
-                existingQuestions = existingQuestions,
-                earlierDrafts = if (useFastIndex) emptyList() else drafts,
-                fastDupIndex = fastDupIndex
-            )
-            if (parsed != null) {
-                drafts.add(parsed)
+        val hasExplicitQuestionTag = normalizedRaw.contains(Regex("(?i)^\\s*QUESTION\\s*:", RegexOption.MULTILINE))
+        if (hasExplicitQuestionTag) {
+            for ((idx, recLines) in rawRecords.withIndex()) {
+                if (idx % 25 == 0) {
+                    onProgress(idx, total)
+                    yield()
+                }
+                val parsed = parseStructuredRecord(
+                    lines = recLines,
+                    index = idx,
+                    defaultExamCategory = defaultExamCategory,
+                    defaultSourceLabel = defaultSourceLabel,
+                    subjects = subjects,
+                    microthemes = microthemes,
+                    existingQuestions = existingQuestions,
+                    earlierDrafts = if (useFastIndex) emptyList() else drafts,
+                    fastDupIndex = fastDupIndex
+                )
+                if (parsed != null) {
+                    drafts.add(parsed)
+                }
             }
         }
 
-        // Smart fallback: if the user pasted arbitrary untagged/numbered bulk text into Mode 3
-        // (no QUESTION:/END QUESTION tags, or structured pass yielded nothing), automatically parse
-        // it with the normal bulk parser so ANY unlimited text becomes structured PYQ cards!
-        if (drafts.isEmpty() || (total == 1 && !rawText.contains(Regex("(?i)^\\s*QUESTION\\s*:", RegexOption.MULTILINE)))) {
+        // Smart verbatim fallback: if the uploaded .txt file / pasted text has NO QUESTION:/END QUESTION
+        // tags (or tagged pass yielded nothing), extract any leading file-level header tags (YEAR:, EXAM:,
+        // SUBJECT:, TOPIC:, PAPER:, SOURCE:) and parse the questions verbatim with NO text cleaning and
+        // NO auto-guessed topics or subjects.
+        if (drafts.isEmpty()) {
+            val (headerDefaults, bodyText) = extractLeadingFileHeaderTags(normalizedRaw.replace("\r\n", "\n").replace("\r", "\n"))
+            val resolvedExamCat = if (headerDefaults.exam.isNotBlank()) {
+                val upper = headerDefaults.exam.uppercase()
+                when {
+                    upper.contains("GPSC") -> OfflineExamCategory.GPSC.code
+                    upper.contains("UPSC") -> OfflineExamCategory.UPSC.code
+                    else -> headerDefaults.exam
+                }
+            } else {
+                defaultExamCategory
+            }
             val fallbackDrafts = parseNormalBulkText(
-                rawText = rawText,
-                defaultExamCategory = defaultExamCategory,
-                defaultSourceLabel = defaultSourceLabel,
+                rawText = bodyText,
+                applyTextCleaner = false,
+                defaultExamCategory = resolvedExamCat,
+                defaultYear = headerDefaults.year,
+                defaultSourceLabel = headerDefaults.source.ifBlank { defaultSourceLabel },
                 subjects = subjects,
                 microthemes = microthemes,
                 existingQuestions = existingQuestions,
                 importMode = "STRUCTURED_AUTO_FALLBACK",
+                preserveVerbatim = true,
+                defaultSubject = headerDefaults.subject,
+                defaultTopic = headerDefaults.topic,
+                defaultPaper = headerDefaults.paper,
                 onProgress = onProgress
             )
             if (fallbackDrafts.isNotEmpty()) {
@@ -256,6 +291,65 @@ object OfflinePyqParsers {
         }
         onProgress(total, total)
         return drafts
+    }
+
+    private data class LeadingFileHeader(
+        val year: Int = 0,
+        val exam: String = "",
+        val subject: String = "",
+        val topic: String = "",
+        val paper: String = "",
+        val source: String = ""
+    )
+
+    private fun extractLeadingFileHeaderTags(text: String): Pair<LeadingFileHeader, String> {
+        val headerTagRegex = Regex(
+            "(?i)^\\s*(YEAR|EXAM|SUBJECT|TOPIC|SUBTOPIC|MICROTHEME|CHAPTER|UNIT|TAG|PAPER|SOURCE)\\s*:\\s*(.*)$"
+        )
+        val lines = text.lines()
+        var year = 0
+        var exam = ""
+        var subject = ""
+        var topic = ""
+        var paper = ""
+        var source = ""
+        var consumeUntil = 0
+        var sawAnyTag = false
+
+        for ((idx, line) in lines.withIndex()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) {
+                if (sawAnyTag) {
+                    consumeUntil = idx + 1
+                    break
+                }
+                continue
+            }
+            val m = headerTagRegex.find(trimmed) ?: break
+            sawAnyTag = true
+            consumeUntil = idx + 1
+            val tag = m.groupValues[1].uppercase()
+            val value = m.groupValues[2].trim()
+            when (tag) {
+                "YEAR" -> year = OfflineBulkTextCleaner.normalizeIndicDigits(value).toIntOrNull()
+                    ?: Regex("(19\\d{2}|20\\d{2})").find(value)?.value?.toIntOrNull() ?: 0
+                "EXAM" -> exam = value
+                "SUBJECT" -> subject = value
+                "TOPIC", "SUBTOPIC", "MICROTHEME", "CHAPTER", "UNIT", "TAG" -> {
+                    if (tag == "TOPIC" || topic.isBlank()) topic = value
+                }
+                "PAPER" -> paper = value
+                "SOURCE" -> source = value
+            }
+        }
+
+        if (!sawAnyTag) return LeadingFileHeader() to text
+        val remaining = lines.drop(consumeUntil).joinToString("\n").trim()
+        return if (remaining.isBlank()) {
+            LeadingFileHeader() to text
+        } else {
+            LeadingFileHeader(year, exam, subject, topic, paper, source) to remaining
+        }
     }
 
     private fun parseStructuredRecord(
@@ -271,6 +365,7 @@ object OfflinePyqParsers {
     ): OfflinePyqDraft? {
         var year = 0
         var examRaw = ""
+        var paperRaw = ""
         var subjectRaw = ""
         var topicRaw = ""
         var sourceRaw = ""
@@ -286,7 +381,7 @@ object OfflinePyqParsers {
         var currentOptionKey = ""
 
         val tagRegex = Regex(
-            "(?i)^\\s*(YEAR|EXAM|SUBJECT|TOPIC|SOURCE|PAGE|QUESTION|STATEMENTS|OPTIONS|ANSWER|EXPLANATION|ADDITIONAL\\s+NOTES|NOTES)\\s*:\\s*(.*)$"
+            "(?i)^\\s*(YEAR|EXAM|PAPER|SUBJECT|TOPIC|SUBTOPIC|MICROTHEME|CHAPTER|UNIT|TAG|SOURCE|PAGE|QUESTION|STATEMENTS|OPTIONS|ANSWER|EXPLANATION|ADDITIONAL\\s+NOTES|NOTES)\\s*:\\s*(.*)$"
         )
         val optLineRegex = Regex("^\\s*(?:\\(([A-Fa-fકખગઘચ])\\)|([A-Fa-fકખગઘચ])[.)])\\s*(.*)$")
 
@@ -317,12 +412,20 @@ object OfflinePyqParsers {
                         examRaw = value
                         activeSection = ""
                     }
+                    "PAPER" -> {
+                        paperRaw = value
+                        activeSection = ""
+                    }
                     "SUBJECT" -> {
                         subjectRaw = value
                         activeSection = ""
                     }
                     "TOPIC" -> {
                         topicRaw = value
+                        activeSection = ""
+                    }
+                    "SUBTOPIC", "MICROTHEME", "CHAPTER", "UNIT", "TAG" -> {
+                        if (topicRaw.isBlank()) topicRaw = value
                         activeSection = ""
                     }
                     "SOURCE" -> {
@@ -430,23 +533,24 @@ object OfflinePyqParsers {
                 else -> OfflineExamCategory.OTHER.code to examRaw
             }
         } else {
-            val guessed = OfflineSubjectMapper.detectExamCategory("$sourceRaw $qText")
-            if (defaultExamCategory != OfflineExamCategory.UPSC.code) {
-                defaultExamCategory to defaultExamCategory
-            } else {
-                guessed
-            }
+            defaultExamCategory to defaultExamCategory
         }
 
         val combinedForMap = "$qText ${optionsMap.values.joinToString(" ")} $explanation"
         val detectedLang = OfflineSubjectMapper.detectScriptLanguage(combinedForMap)
-        val (subjId, subjName) = OfflineSubjectMapper.mapSubject(subjectRaw, combinedForMap, subjects)
+        val (subjId, subjName) = OfflineSubjectMapper.mapSubject(
+            explicitSubject = subjectRaw,
+            questionAndContext = combinedForMap,
+            subjects = subjects,
+            allowKeywordGuess = false
+        )
         val (resolvedTopic, microIds) = OfflineSubjectMapper.suggestTopicAndMicrothemes(
             explicitTopic = topicRaw,
             questionText = qText,
             explanation = explanation,
             subjectId = subjId,
-            microthemes = microthemes
+            microthemes = microthemes,
+            autoSuggestFromBody = false
         )
 
         val extraOpts = optionsMap.entries
@@ -459,7 +563,7 @@ object OfflinePyqParsers {
             examCategory = examCat,
             examName = examName,
             examYear = year,
-            paper = if (examCat == "GPSC") "GPSC Prelims" else "Prelims GS",
+            paper = paperRaw.ifBlank { if (examCat == "GPSC") "GPSC Prelims" else "Prelims GS" },
             sourceLabel = sourceRaw.ifBlank { defaultSourceLabel },
             pageNumber = pageNum,
             questionNumber = (index + 1).toString(),
@@ -513,10 +617,14 @@ object OfflinePyqParsers {
         existingQuestions: List<PyqQuestionEntity>,
         earlierDrafts: List<OfflinePyqDraft>,
         importMode: String,
-        fastDupIndex: OfflineSubjectMapper.BatchDuplicateIndex? = null
+        fastDupIndex: OfflineSubjectMapper.BatchDuplicateIndex? = null,
+        preserveVerbatim: Boolean = false,
+        explicitSubject: String = "",
+        explicitTopic: String = "",
+        explicitPaper: String = ""
     ): OfflinePyqDraft? {
         val cleanedBlock = rawBlock
-            .replace(Regex("^\\s*(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)?[\\d૦-૯०-९]{1,4}[.)\\]:-]?\\s*"), "")
+            .replace(Regex("^\\s*(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)?[\\d૦-૯०-९]{1,6}[.)\\]:-]?\\s*"), "")
             .trim()
         if (cleanedBlock.length < 6) return null
 
@@ -626,18 +734,24 @@ object OfflinePyqParsers {
 
         val combined = "$stem ${optionsMap.values.joinToString(" ")} $explanation"
         val detectedLang = OfflineSubjectMapper.detectScriptLanguage(combined)
-        val (resolvedExamCat, resolvedExamName) = if (examCategory != OfflineExamCategory.UPSC.code) {
+        val (resolvedExamCat, resolvedExamName) = if (preserveVerbatim || examCategory != OfflineExamCategory.UPSC.code) {
             examCategory to examCategory
         } else {
             OfflineSubjectMapper.detectExamCategory("$sourceLabel $stem")
         }
-        val (subjId, subjName) = OfflineSubjectMapper.mapSubject("", combined, subjects)
+        val (subjId, subjName) = OfflineSubjectMapper.mapSubject(
+            explicitSubject = explicitSubject,
+            questionAndContext = combined,
+            subjects = subjects,
+            allowKeywordGuess = !preserveVerbatim
+        )
         val (topicName, microIds) = OfflineSubjectMapper.suggestTopicAndMicrothemes(
-            explicitTopic = "",
+            explicitTopic = explicitTopic,
             questionText = stem,
             explanation = explanation,
             subjectId = subjId,
-            microthemes = microthemes
+            microthemes = microthemes,
+            autoSuggestFromBody = !preserveVerbatim
         )
         val qType = detectQuestionType(stem, statements, optionsMap, detectedLang)
         val extraOpts = optionsMap.entries
@@ -657,7 +771,7 @@ object OfflinePyqParsers {
             examCategory = resolvedExamCat,
             examName = resolvedExamName,
             examYear = examYear,
-            paper = if (resolvedExamCat == "GPSC") "GPSC Prelims" else "Prelims GS",
+            paper = explicitPaper.ifBlank { if (resolvedExamCat == "GPSC") "GPSC Prelims" else "Prelims GS" },
             sourceLabel = sourceLabel,
             pageNumber = pageNumber,
             questionNumber = qNum,

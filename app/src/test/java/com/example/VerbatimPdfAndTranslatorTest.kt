@@ -283,4 +283,176 @@ class VerbatimPdfAndTranslatorTest {
         assertEquals("A", drafts.first().correctOption)
         assertEquals("A", drafts.last().correctOption)
     }
+
+    @Test
+    fun structuredBulkTextDoesNotAutoPickWrongTopicOrSubjectWhenOmitted() = kotlinx.coroutines.runBlocking {
+        val subjects = com.example.data.seed.MicrothemeSeedData.subjects
+        val micros = com.example.data.seed.MicrothemeSeedData.microthemes
+
+        val untaggedRaw = """
+            1. Consider Fundamental Rights, Parliament, RBI inflation GDP, and river monsoon in Indian polity.
+            (a) Option one
+            (b) Option two
+            (c) Option three
+            (d) Option four
+            Answer: B
+        """.trimIndent()
+
+        val drafts = com.example.data.pyqimport.OfflinePyqParsers.parseStructuredBulkText(
+            rawText = untaggedRaw,
+            defaultExamCategory = "UPSC",
+            subjects = subjects,
+            microthemes = micros
+        )
+        assertEquals(1, drafts.size)
+        assertEquals("", drafts[0].topicName)
+        assertTrue(drafts[0].suggestedMicrothemeIds.isEmpty())
+        assertEquals("", drafts[0].subjectName)
+        assertEquals(null, drafts[0].subjectId)
+        assertEquals("B", drafts[0].correctOption)
+    }
+
+    @Test
+    fun structuredBulkTextPreservesExactCustomTopicPaperBomAndHeaderDefaultsVerbatim() = kotlinx.coroutines.runBlocking {
+        val subjects = com.example.data.seed.MicrothemeSeedData.subjects
+        val micros = com.example.data.seed.MicrothemeSeedData.microthemes
+
+        val taggedWithBom = "\uFEFF" + """
+            YEAR: 2024
+            EXAM: GPSC
+            PAPER: GS-1 Special
+            SUBJECT: Ancient History
+            TOPIC: મારો પોતાનો કસ્ટમ ટોપિક
+            QUESTION: In 2019 a question mentioned Article 19, Parliament, Fundamental Rights, and GDP for comparison.
+            A. First
+            B. Second
+            C. Third
+            D. Fourth
+            ANSWER: C
+            END QUESTION
+        """.trimIndent()
+
+        val drafts = com.example.data.pyqimport.OfflinePyqParsers.parseStructuredBulkText(
+            rawText = taggedWithBom,
+            defaultExamCategory = "UPSC",
+            subjects = subjects,
+            microthemes = micros
+        )
+        assertEquals(1, drafts.size)
+        val d = drafts[0]
+        assertEquals(2024, d.examYear)
+        assertEquals("GPSC", d.examCategory)
+        assertEquals("GS-1 Special", d.paper)
+        assertEquals("મારો પોતાનો કસ્ટમ ટોપિક", d.topicName)
+        assertTrue("Custom topic must not auto-attach unrelated microthemes", d.suggestedMicrothemeIds.isEmpty())
+        assertFalse("Ancient History must not flip to Modern History on '2019' or 'Article 19'", d.subjectName.contains("Modern", ignoreCase = true))
+        assertEquals("C", d.correctOption)
+
+        val headerPlusNumbered = "\uFEFF" + """
+            YEAR: 2025
+            EXAM: GPSC
+            SUBJECT: Indian Polity
+            TOPIC: ખાસ ફાઇલ ટોપિક
+            PAPER: Prelims Paper 1
+            SOURCE: My Uploaded File
+
+            1. Repeated line header test?
+            (a) Alpha
+            (b) Beta
+            (c) Gamma
+            (d) Delta
+            Answer: A
+        """.trimIndent()
+
+        val fbDrafts = com.example.data.pyqimport.OfflinePyqParsers.parseStructuredBulkText(
+            rawText = headerPlusNumbered,
+            defaultExamCategory = "UPSC",
+            subjects = subjects,
+            microthemes = micros
+        )
+        assertEquals(1, fbDrafts.size)
+        assertEquals(2025, fbDrafts[0].examYear)
+        assertEquals("GPSC", fbDrafts[0].examCategory)
+        assertEquals("ખાસ ફાઇલ ટોપિક", fbDrafts[0].topicName)
+        assertEquals("Prelims Paper 1", fbDrafts[0].paper)
+        assertEquals("My Uploaded File", fbDrafts[0].sourceLabel)
+        assertTrue(fbDrafts[0].suggestedMicrothemeIds.isEmpty())
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonPreservesExplicitTopicAndSkipsAutoGuessInStrictMode() {
+        val subjects = com.example.data.seed.MicrothemeSeedData.subjects
+        val micros = com.example.data.seed.MicrothemeSeedData.microthemes
+        val json = """
+            {
+              "detectedYearHeader": 2024,
+              "detectedExamHeader": "GPSC",
+              "questions": [
+                {
+                  "questionFormat": "MCQ",
+                  "questionNumber": "1",
+                  "questionText": "Question mentioning Fundamental Rights, Parliament, and RBI GDP.",
+                  "statements": [],
+                  "optionA": "A1",
+                  "optionB": "B1",
+                  "optionC": "C1",
+                  "optionD": "D1",
+                  "optionE": "",
+                  "correctOption": "A",
+                  "explanation": "",
+                  "examName": "GPSC",
+                  "examYear": 2024,
+                  "paper": "Prelims GS",
+                  "maxMarks": 0,
+                  "wordLimit": 0,
+                  "subjectHint": "",
+                  "topicName": "Exact File Topic",
+                  "language": "EN"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = json,
+            sourceName = "uploaded.txt",
+            pageNumber = 1,
+            examFallback = "UPSC",
+            yearFallback = 0,
+            digitalSourceText = null,
+            importMode = "AI_STRUCTURED_UNLIMITED",
+            subjects = subjects,
+            microthemes = micros
+        )
+        assertEquals(1, batch.mcqDrafts.size)
+        assertEquals("Exact File Topic", batch.mcqDrafts[0].topicName)
+        assertTrue(batch.mcqDrafts[0].suggestedMicrothemeIds.isEmpty())
+        assertEquals("", batch.mcqDrafts[0].subjectName)
+        assertEquals(null, batch.mcqDrafts[0].subjectId)
+    }
+
+    @Test
+    fun autoFallbackPreservesUploadedFileTextWithoutStrippingOrAlteringLines() = kotlinx.coroutines.runBlocking {
+        val raw = (1..4).joinToString("\n\n") { i ->
+            """
+            $i. Custom exact line $i
+            Note header preserved verbatim
+            (a) Option A $i
+            (b) Option B $i
+            (c) Option C $i
+            (d) Option D $i
+            Answer: D
+            """.trimIndent()
+        }
+        val drafts = com.example.data.pyqimport.OfflinePyqParsers.parseStructuredBulkText(
+            rawText = raw,
+            defaultExamCategory = "UPSC"
+        )
+        assertEquals(4, drafts.size)
+        assertTrue(
+            "Repeated line must NOT be stripped in uploaded .txt verbatim mode",
+            drafts.all { it.questionText.contains("Note header preserved verbatim") }
+        )
+        assertTrue(drafts.all { it.correctOption == "D" })
+    }
 }
