@@ -17,7 +17,7 @@ object OfflineBulkTextCleaner {
             "|[A-Fa-f][.)]\\s+" +
             "|(?:ક|ખ|ગ|ઘ)[.)]\\s+" +
             "|(?:Statement|Statements|List\\s*-?\\s*I+|Assertion|Reason|Note|Passage|Directions?|Code|વિધાન|સૂચિ|કથન|કારણ|ગદ્યખંડ|નોંધ|सूची|कथन|कारण|परिच्छेद)" +
-            "|(?:Ans\\.?|Answer(?:\\s*Key)?|Correct\\s*Answer|Exp\\.?|Explanation|Solution|જવાબ|સમજૂતી|સ્પષ્ટીકરણ|उत्तर|व्याख्या)\\s*[:.\\-–]?" +
+            "|(?:Correct\\s*Answer|Answer(?:\\s*Key)?|Ans\\.?|Explanation|Solution|Exp\\.?|જવાબ|સમજૂતી|સ્પષ્ટીકરણ|उत्तर|व्याख्या)\\s*[:.\\-–]?" +
             "|(?:I{1,3}|IV|V|VI)\\.\\s+" +
             "|\\d+\\.\\s+" +
             ")",
@@ -91,7 +91,7 @@ object OfflineBulkTextCleaner {
     }
 
     fun splitInlineOptions(line: String): String {
-        if (Regex("(?i)^\\s*(?:Ans\\.?|Answer|Correct\\s*Answer|Exp\\.?|Explanation|Solution|જવાબ|સાચો\\s*જવાબ|સમજૂતી|उत्तर|व्याख्या)\\s*[:.\\-–]").containsMatchIn(line)) {
+        if (Regex("(?i)^\\s*(?:Correct\\s*Answer|Answer|Ans\\.?|Explanation|Solution|Exp\\.?|સાચો\\s*જવાબ|જવાબ|સમજૂતી|उत्तर|व्याख्या)\\s*[:.\\-–]").containsMatchIn(line)) {
             return line
         }
         // Matches inline (a)...(b)... or (A)...(B)... or a)...b)... when preceded by whitespace
