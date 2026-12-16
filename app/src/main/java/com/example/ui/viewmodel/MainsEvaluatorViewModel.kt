@@ -6,6 +6,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.UpscApplication
+import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.MainsAnswerEntity
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.EvaluationScope
@@ -83,6 +85,9 @@ class MainsEvaluatorViewModel(
     private val _ocrState = MutableStateFlow(OcrBoxState())
     private val _flags = MutableStateFlow(BusyFlags())
     private val _messages = MutableStateFlow<Pair<String?, String?>>(null to null)
+
+    private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
+    private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
 
     private data class OcrBoxState(
         val isRunning: Boolean = false,
@@ -285,16 +290,26 @@ class MainsEvaluatorViewModel(
             _ocrState.value = _ocrState.value.copy(error = "પહેલા જવાબના ફોટા અથવા PDF પસંદ કરો.")
             return
         }
-        viewModelScope.launch {
+        val taskId = "mains_ocr_direct"
+        appScope.launch {
             _ocrState.value = _ocrState.value.copy(isRunning = true, error = null)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_OCR,
+                title = "હસ્તલિખિત OCR સ્કેન",
+                detail = "${pages.size} પેજમાંથી ટેક્સ્ટ વાંચાઈ રહ્યો છે...",
+                routeKey = "mains_ai_evaluator"
+            )
             val uid = Firebase.auth.currentUser?.uid
             if (!uid.isNullOrBlank()) {
                 val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
                 if (quota.isFailure) {
+                    val err = quota.exceptionOrNull()?.localizedMessage ?: "દૈનિક મર્યાદા પૂરી થઈ."
                     _ocrState.value = _ocrState.value.copy(
                         isRunning = false,
-                        error = quota.exceptionOrNull()?.localizedMessage ?: "દૈનિક મર્યાદા પૂરી થઈ."
+                        error = err
                     )
+                    taskManager?.finishTask(taskId, "OCR નિષ્ફળ", err, isError = true)
                     return@launch
                 }
             }
@@ -314,21 +329,28 @@ class MainsEvaluatorViewModel(
                         confidenceNote = out.confidenceNote,
                         error = null
                     )
+                    taskManager?.finishTask(taskId, "OCR પૂર્ણ", "${pages.size} પેજમાંથી ટેક્સ્ટ તૈયાર છે.")
                 } else {
                     val msg = res.exceptionOrNull()?.localizedMessage ?: "OCR નિષ્ફળ ગયું."
                     if (!uid.isNullOrBlank()) {
                         firestoreRepo.logAiUsage("OCR", "gemini-4-hydrogen", 0, 0, false, msg, latency)
                     }
                     _ocrState.value = _ocrState.value.copy(isRunning = false, error = msg)
+                    taskManager?.finishTask(taskId, "OCR નિષ્ફળ", msg, isError = true)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(DIRECT_EVAL_TAG, "OCR timed out", e)
-                _ocrState.value = _ocrState.value.copy(isRunning = false, error = "OCR પ્રક્રિયાનો સમય પૂરો થયો.")
+                val err = "OCR પ્રક્રિયાનો સમય પૂરો થયો."
+                _ocrState.value = _ocrState.value.copy(isRunning = false, error = err)
+                taskManager?.finishTask(taskId, "OCR નિષ્ફળ", err, isError = true)
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
             } catch (e: Exception) {
                 Log.e(DIRECT_EVAL_TAG, "OCR error", e)
-                _ocrState.value = _ocrState.value.copy(isRunning = false, error = e.localizedMessage ?: "OCR ભૂલ")
+                val err = e.localizedMessage ?: "OCR ભૂલ"
+                _ocrState.value = _ocrState.value.copy(isRunning = false, error = err)
+                taskManager?.finishTask(taskId, "OCR નિષ્ફળ", err, isError = true)
             }
         }
     }
@@ -355,7 +377,7 @@ class MainsEvaluatorViewModel(
             _messages.value = null to msg
             return
         }
-        viewModelScope.launch {
+        appScope.launch {
             executeVisionEvaluation(
                 pages = pages,
                 config = config,
@@ -376,7 +398,7 @@ class MainsEvaluatorViewModel(
      */
     fun hardRefreshEvaluation(records: List<MainsEvaluationRecord>) {
         val first = records.firstOrNull() ?: return
-        viewModelScope.launch {
+        appScope.launch {
             val savedPaths = MainsScoringMath.decodeStringList(first.localPagePathsJson)
             val persistedBitmaps = MainsVisionOcrService.loadPersistedPageBitmaps(savedPaths)
             if (persistedBitmaps.isNotEmpty()) {
@@ -440,8 +462,17 @@ class MainsEvaluatorViewModel(
     ) {
         val uid = Firebase.auth.currentUser?.uid
         val groupId = UUID.randomUUID().toString()
-        _directStatus.value = DirectEvalUiStatus.Loading("હસ્તલિખિત ${pages.size} પેજ અપલોડ અને તૈયાર થઈ રહ્યા છે...")
+        val taskId = "mains_eval_$groupId"
+        val startStatus = "હસ્તલિખિત ${pages.size} પેજ અપલોડ અને તૈયાર થઈ રહ્યા છે..."
+        _directStatus.value = DirectEvalUiStatus.Loading(startStatus)
         _messages.value = null to null
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.MAINS_EVALUATION,
+            title = "AI Mains મૂલ્યાંકન",
+            detail = startStatus,
+            routeKey = "mains_ai_evaluator"
+        )
 
         if (!uid.isNullOrBlank()) {
             val quotaCheck = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = true)
@@ -449,6 +480,7 @@ class MainsEvaluatorViewModel(
                 val msg = quotaCheck.exceptionOrNull()?.localizedMessage ?: "દૈનિક AI મર્યાદા પૂરી થઈ."
                 _directStatus.value = DirectEvalUiStatus.Error(msg)
                 _messages.value = null to msg
+                taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", msg, isError = true)
                 return
             }
         }
@@ -469,6 +501,7 @@ class MainsEvaluatorViewModel(
                 wordLimitOverride = wordLimitOverride,
                 onStatusProgress = { progress ->
                     _directStatus.value = DirectEvalUiStatus.Loading(progress)
+                    taskManager?.updateTask(taskId, progress)
                 }
             )
             val latency = System.currentTimeMillis() - startMs
@@ -536,6 +569,7 @@ class MainsEvaluatorViewModel(
                     "${records.size} પ્રશ્નોનું મૂલ્યાંકન પૂર્ણ!"
                 }
                 _messages.value = summaryMsg to null
+                taskManager?.finishTask(taskId, "AI મૂલ્યાંકન પૂર્ણ", summaryMsg)
             } else {
                 val errMsg = res.exceptionOrNull()?.localizedMessage ?: "AI મૂલ્યાંકન નિષ્ફળ ગયું."
                 if (!uid.isNullOrBlank()) {
@@ -543,19 +577,23 @@ class MainsEvaluatorViewModel(
                 }
                 _directStatus.value = DirectEvalUiStatus.Error(errMsg)
                 _messages.value = null to errMsg
+                taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", errMsg, isError = true)
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(DIRECT_EVAL_TAG, "Vision evaluation timed out", e)
             val msg = "મૂલ્યાંકનનો સમય પૂરો થયો. કૃપા કરીને ઓછા પેજ સાથે ફરી પ્રયાસ કરો."
             _directStatus.value = DirectEvalUiStatus.Error(msg)
             _messages.value = null to msg
+            taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", msg, isError = true)
         } catch (e: CancellationException) {
+            taskManager?.finishTask(taskId)
             throw e
         } catch (e: Exception) {
             Log.e(DIRECT_EVAL_TAG, "Vision evaluation failed", e)
             val msg = e.localizedMessage ?: "AI મૂલ્યાંકન દરમિયાન ભૂલ આવી."
             _directStatus.value = DirectEvalUiStatus.Error(msg)
             _messages.value = null to msg
+            taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", msg, isError = true)
         }
     }
 
@@ -564,14 +602,24 @@ class MainsEvaluatorViewModel(
      */
     fun generateModelAnswerForRecord(record: MainsEvaluationRecord) {
         if (_flags.value.isGeneratingModelAnswer) return
-        viewModelScope.launch {
+        val taskId = "mains_model_ans_${record.id}"
+        appScope.launch {
             _flags.value = _flags.value.copy(isGeneratingModelAnswer = true)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_MODEL_ANSWER,
+                title = "AI મોડેલ જવાબ",
+                detail = "મોડેલ જવાબ તૈયાર થઈ રહ્યો છે...",
+                routeKey = "mains_ai_evaluator"
+            )
             val uid = Firebase.auth.currentUser?.uid
             if (!uid.isNullOrBlank()) {
                 val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
                 if (quota.isFailure) {
+                    val err = quota.exceptionOrNull()?.localizedMessage ?: "દૈનિક AI મર્યાદા પૂરી થઈ."
                     _flags.value = _flags.value.copy(isGeneratingModelAnswer = false)
-                    _messages.value = null to (quota.exceptionOrNull()?.localizedMessage ?: "દૈનિક AI મર્યાદા પૂરી થઈ.")
+                    _messages.value = null to err
+                    taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", err, isError = true)
                     return@launch
                 }
             }
@@ -588,16 +636,22 @@ class MainsEvaluatorViewModel(
                         firestoreRepo.updateEvaluationModelAnswer(uid, record.id, out.answerText)
                         firestoreRepo.logAiUsage("MODEL_ANSWER", out.modelUsed, out.promptTokens, out.outputTokens, true, latencyMs = latency)
                     }
-                    _messages.value = "મોડેલ જવાબ તૈયાર થઈ ગયો!" to null
+                    val okMsg = "મોડેલ જવાબ તૈયાર થઈ ગયો!"
+                    _messages.value = okMsg to null
+                    taskManager?.finishTask(taskId, "મોડેલ જવાબ તૈયાર", okMsg)
                 } else {
                     val err = res.exceptionOrNull()?.localizedMessage ?: "મોડેલ જવાબ બન્યો નહીં."
                     _messages.value = null to err
+                    taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", err, isError = true)
                 }
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
             } catch (e: Exception) {
                 Log.e(DIRECT_EVAL_TAG, "Model answer failed", e)
-                _messages.value = null to (e.localizedMessage ?: "મોડેલ જવાબમાં ભૂલ આવી.")
+                val err = e.localizedMessage ?: "મોડેલ જવાબમાં ભૂલ આવી."
+                _messages.value = null to err
+                taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", err, isError = true)
             } finally {
                 _flags.value = _flags.value.copy(isGeneratingModelAnswer = false)
             }
@@ -630,8 +684,16 @@ class MainsEvaluatorViewModel(
         targetUri: Uri
     ) {
         if (records.isEmpty()) return
-        viewModelScope.launch {
+        val taskId = "mains_pdf_${records.first().id}"
+        appScope.launch {
             _flags.value = _flags.value.copy(isExportingPdf = true)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PDF_EXPORT,
+                title = "મૂલ્યાંકન PDF સેવ",
+                detail = "Evaluated Copy PDF બની રહી છે...",
+                routeKey = "mains_ai_evaluator"
+            )
             val res = MainsEvaluationPdfExporter.exportEvaluationReportPdf(
                 context = app,
                 records = records,
@@ -640,13 +702,17 @@ class MainsEvaluatorViewModel(
             )
             _flags.value = _flags.value.copy(isExportingPdf = false)
             res.onSuccess {
-                _messages.value = if (includeModelAnswer) {
-                    "Evaluated Copy + Model Answer PDF સાચવાઈ ગઈ!" to null
+                val okMsg = if (includeModelAnswer) {
+                    "Evaluated Copy + Model Answer PDF સાચવાઈ ગઈ!"
                 } else {
-                    "Evaluated Copy PDF સાચવાઈ ગઈ!" to null
+                    "Evaluated Copy PDF સાચવાઈ ગઈ!"
                 }
+                _messages.value = okMsg to null
+                taskManager?.finishTask(taskId, "PDF સેવ થઈ", okMsg)
             }.onFailure { err ->
-                _messages.value = null to (err.localizedMessage ?: "PDF સેવ થઈ શકી નહીં.")
+                val errMsg = err.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
+                _messages.value = null to errMsg
+                taskManager?.finishTask(taskId, "PDF ભૂલ", errMsg, isError = true)
             }
         }
     }
@@ -725,7 +791,8 @@ class MainsEvaluatorViewModel(
             return
         }
 
-        viewModelScope.launch {
+        val taskId = "mains_typed_eval_${UUID.randomUUID()}"
+        appScope.launch {
             val uid = Firebase.auth.currentUser?.uid
             val evalId = UUID.randomUUID().toString()
             val detectedLang = languageOverride ?: MainsScoringMath.detectAnswerLanguage(cleanedAnswer)
@@ -733,8 +800,16 @@ class MainsEvaluatorViewModel(
             val safeMax = maxMarks.coerceIn(1.0, 250.0)
             val safeWordLimit = wordLimit.coerceIn(50, 2500)
 
-            _directStatus.value = DirectEvalUiStatus.Loading("Gemini AI રચના, વિષયવસ્તુ અને કીવર્ડ્સનું મૂલ્યાંકન કરી રહ્યું છે...")
+            val initMsg = "Gemini AI રચના, વિષયવસ્તુ અને કીવર્ડ્સનું મૂલ્યાંકન કરી રહ્યું છે..."
+            _directStatus.value = DirectEvalUiStatus.Loading(initMsg)
             _messages.value = null to null
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_EVALUATION,
+                title = "AI Mains મૂલ્યાંકન",
+                detail = initMsg,
+                routeKey = "mains_ai_evaluator"
+            )
 
             if (!uid.isNullOrBlank()) {
                 val quotaCheck = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = true)
@@ -742,6 +817,7 @@ class MainsEvaluatorViewModel(
                     val msg = quotaCheck.exceptionOrNull()?.localizedMessage ?: "દૈનિક AI મર્યાદા પૂરી થઈ."
                     _directStatus.value = DirectEvalUiStatus.Error(msg)
                     _messages.value = null to msg
+                    taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", msg, isError = true)
                     return@launch
                 }
                 val initialRecord = MainsEvaluationRecord(
@@ -778,6 +854,7 @@ class MainsEvaluatorViewModel(
                     targetLanguage = resolvedOpt.firestoreFallback,
                     onStatusProgress = { progressMsg ->
                         _directStatus.value = DirectEvalUiStatus.Loading(progressMsg)
+                        taskManager?.updateTask(taskId, progressMsg)
                     },
                     languageOption = resolvedOpt,
                     examLabel = examLabel
@@ -825,7 +902,9 @@ class MainsEvaluatorViewModel(
 
                     val mins = (elapsedSeconds / 60).coerceAtLeast(1)
                     repository.logStudyActivity(DateTimeUtils.todayIso(), null, "MAINS", mins)
-                    _messages.value = "AI મૂલ્યાંકન પૂર્ણ: ${MainsScoringMath.formatMark(record.scaledMarks)}/${MainsScoringMath.formatMark(record.maxMarks)} ગુણ" to null
+                    val okMsg = "AI મૂલ્યાંકન પૂર્ણ: ${MainsScoringMath.formatMark(record.scaledMarks)}/${MainsScoringMath.formatMark(record.maxMarks)} ગુણ"
+                    _messages.value = okMsg to null
+                    taskManager?.finishTask(taskId, "AI મૂલ્યાંકન પૂર્ણ", okMsg)
                 } else {
                     val errMsg = res.exceptionOrNull()?.localizedMessage ?: "AI મૂલ્યાંકન નિષ્ફળ ગયું."
                     if (!uid.isNullOrBlank()) {
@@ -834,6 +913,7 @@ class MainsEvaluatorViewModel(
                     }
                     _directStatus.value = DirectEvalUiStatus.Error(errMsg)
                     _messages.value = null to errMsg
+                    taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", errMsg, isError = true)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(DIRECT_EVAL_TAG, "Mains evaluation timed out", e)
@@ -843,7 +923,9 @@ class MainsEvaluatorViewModel(
                 }
                 _directStatus.value = DirectEvalUiStatus.Error(msg)
                 _messages.value = null to msg
+                taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", msg, isError = true)
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
             } catch (e: Exception) {
                 Log.e(DIRECT_EVAL_TAG, "Mains evaluation failed", e)
@@ -853,6 +935,7 @@ class MainsEvaluatorViewModel(
                 }
                 _directStatus.value = DirectEvalUiStatus.Error(msg)
                 _messages.value = null to msg
+                taskManager?.finishTask(taskId, "AI મૂલ્યાંકન નિષ્ફળ", msg, isError = true)
             }
         }
     }

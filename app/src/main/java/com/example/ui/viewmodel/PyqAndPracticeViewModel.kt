@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.UpscApplication
+import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.ExamEntity
 import com.example.data.db.ImportJobEntity
 import com.example.data.db.LatestQuestionAttemptRow
@@ -114,6 +116,9 @@ class PyqAndPracticeViewModel(
     private val lastReportState = MutableStateFlow<PyqImportReportEntity?>(null)
     private val statusMsg = MutableStateFlow<String?>(null)
     private val offlineSlice = MutableStateFlow(OfflineImportUiSlice())
+
+    private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
+    private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
 
     private var activeBatchJob: Job? = null
 
@@ -243,8 +248,9 @@ class PyqAndPracticeViewModel(
             statusMsg.value = "કૃપા કરીને ઓછામાં ઓછી એક PDF ફાઇલ પસંદ કરો."
             return
         }
+        val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
-        activeBatchJob = viewModelScope.launch {
+        activeBatchJob = appScope.launch {
             lastReportState.value = null
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
@@ -255,14 +261,24 @@ class PyqAndPracticeViewModel(
             val allGarbledPages = mutableListOf<Int>()
             var totalPagesChecked = 0
             val messages = mutableListOf<String>()
+            val totalHint = slice.pdfSources.sumOf { it.pageCount }.coerceAtLeast(1)
 
             offlineSlice.value = offlineSlice.value.copy(
                 batchProgress = BatchImportProgress(
                     isRunning = true,
                     processed = 0,
-                    total = slice.pdfSources.sumOf { it.pageCount },
+                    total = totalHint,
                     phaseLabel = "PDF ટેક્સ્ટ નિષ્કર્ષણ ચાલુ છે (100% Offline)..."
                 )
+            )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PYQ_IMPORT,
+                title = "PDF → PYQ Import",
+                detail = "PDF ટેક્સ્ટ નિષ્કર્ષણ ચાલુ છે...",
+                routeKey = "pyq_import",
+                progressCurrent = 0,
+                progressTotal = totalHint
             )
 
             try {
@@ -279,14 +295,16 @@ class PyqAndPracticeViewModel(
                         microthemes = microthemes,
                         existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
                         onProgress = { cur, tot ->
+                            val label = "${pdfItem.displayName}: પૃષ્ઠ $cur/$tot"
                             offlineSlice.value = offlineSlice.value.copy(
                                 batchProgress = BatchImportProgress(
                                     isRunning = true,
                                     processed = cur,
                                     total = tot,
-                                    phaseLabel = "${pdfItem.displayName}: પૃષ્ઠ $cur/$tot"
+                                    phaseLabel = label
                                 )
                             )
+                            taskManager?.updateTask(taskId, label, cur, tot)
                         }
                     )
                     totalPagesChecked += outcome.totalPagesChecked
@@ -317,16 +335,21 @@ class PyqAndPracticeViewModel(
                     batchProgress = BatchImportProgress(),
                     activeImportTab = if (allDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.PDF_UPLOAD
                 )
-                statusMsg.value = if (allDrafts.isNotEmpty()) {
+                val msg = if (allDrafts.isNotEmpty()) {
                     "${allDrafts.size} પ્રશ્નો PDF માંથી મળ્યા — Preview & Save માં ચકાસો."
                 } else {
                     combinedOutcome.statusMessage.ifBlank { "PDF માંથી પસંદ કરી શકાય તેવો ટેક્સ્ટ મળ્યો નથી." }
                 }
+                statusMsg.value = msg
+                taskManager?.finishTask(taskId, "PDF → PYQ Import પૂર્ણ", msg)
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw c
             } catch (e: Exception) {
+                val errMsg = "PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                statusMsg.value = "PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
+                statusMsg.value = errMsg
+                taskManager?.finishTask(taskId, "PDF Import નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
@@ -338,6 +361,7 @@ class PyqAndPracticeViewModel(
     fun cancelActiveImportBatch() {
         activeBatchJob?.cancel()
         activeBatchJob = null
+        taskManager?.finishTask("pyq_import_batch")
         offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
         statusMsg.value = "પ્રોસેસિંગ રદ કરવામાં આવ્યું."
     }
@@ -348,8 +372,9 @@ class PyqAndPracticeViewModel(
             statusMsg.value = "કૃપા કરીને ઓછામાં ઓછી એક PDF ફાઇલ પસંદ કરો."
             return
         }
+        val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
-        activeBatchJob = viewModelScope.launch {
+        activeBatchJob = appScope.launch {
             lastReportState.value = null
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
@@ -359,6 +384,7 @@ class PyqAndPracticeViewModel(
             val allMains = mutableListOf<VerbatimMainsQuestionDraft>()
             val allWarnings = mutableListOf<String>()
             val summaries = mutableListOf<String>()
+            val totalHint = slice.pdfSources.sumOf { it.pageCount }.coerceAtLeast(1)
 
             offlineSlice.value = offlineSlice.value.copy(
                 verbatimWarnings = emptyList(),
@@ -366,9 +392,18 @@ class PyqAndPracticeViewModel(
                 batchProgress = BatchImportProgress(
                     isRunning = true,
                     processed = 0,
-                    total = slice.pdfSources.sumOf { it.pageCount }.coerceAtLeast(1),
+                    total = totalHint,
                     phaseLabel = "AI સચોટ (Verbatim) PDF → PYQ સ્કેન શરૂ થઈ રહ્યું છે..."
                 )
+            )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PYQ_IMPORT,
+                title = "AI PDF → PYQ સ્કેન",
+                detail = "AI સચોટ (Verbatim) PDF સ્કેન શરૂ...",
+                routeKey = "pyq_import",
+                progressCurrent = 0,
+                progressTotal = totalHint
             )
 
             try {
@@ -386,14 +421,17 @@ class PyqAndPracticeViewModel(
                         existingQuestions = existing + allMcqs.map { draftToStubEntity(it) },
                         forceVisionMode = slice.verbatimForceVision,
                         onProgress = { cur, tot, phase ->
+                            val safeTot = tot.coerceAtLeast(1)
+                            val label = "${pdfItem.displayName}: $phase"
                             offlineSlice.value = offlineSlice.value.copy(
                                 batchProgress = BatchImportProgress(
                                     isRunning = true,
                                     processed = cur,
-                                    total = tot.coerceAtLeast(1),
-                                    phaseLabel = "${pdfItem.displayName}: $phase"
+                                    total = safeTot,
+                                    phaseLabel = label
                                 )
                             )
+                            taskManager?.updateTask(taskId, label, cur, safeTot)
                         }
                     )
                     res.onSuccess { out ->
@@ -427,7 +465,7 @@ class PyqAndPracticeViewModel(
                         else -> OfflineImportTab.AI_VERBATIM_PDF
                     }
                 )
-                statusMsg.value = when {
+                val finalMsg = when {
                     allMcqs.isNotEmpty() && allMains.isNotEmpty() ->
                         "${allMcqs.size} MCQ PYQs • ${allMains.size} Mains પ્રશ્નો સચોટ રીતે તૈયાર છે!"
                     allMcqs.isNotEmpty() ->
@@ -436,20 +474,26 @@ class PyqAndPracticeViewModel(
                         "${allMains.size} Mains પ્રશ્નો AI સચોટ સ્કેનમાંથી મળ્યા — નીચેથી સીધા Evaluate કરો!"
                     else -> allWarnings.firstOrNull() ?: "PDF માંથી કોઈ પ્રશ્ન મળ્યો નથી."
                 }
+                statusMsg.value = finalMsg
+                taskManager?.finishTask(taskId, "AI PYQ સ્કેન પૂર્ણ", finalMsg)
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
                 throw c
             } catch (e: Exception) {
+                val errMsg = "AI સચોટ PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                statusMsg.value = "AI સચોટ PDF નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
+                statusMsg.value = errMsg
+                taskManager?.finishTask(taskId, "AI PYQ સ્કેન નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
 
     fun extractImagesVerbatim(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
-        activeBatchJob = viewModelScope.launch {
+        activeBatchJob = appScope.launch {
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
             val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
@@ -463,6 +507,15 @@ class PyqAndPracticeViewModel(
                     phaseLabel = "ફોટામાંથી AI સચોટ PYQ સ્કેન..."
                 )
             )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PYQ_IMPORT,
+                title = "ફોટો → PYQ સ્કેન",
+                detail = "ફોટામાંથી AI સચોટ PYQ સ્કેન...",
+                routeKey = "pyq_import",
+                progressCurrent = 0,
+                progressTotal = uris.size
+            )
             try {
                 val res = verbatimPyqService.extractVerbatimFromImageUris(
                     uris = uris,
@@ -471,9 +524,11 @@ class PyqAndPracticeViewModel(
                     microthemes = microthemes,
                     existingQuestions = existing,
                     onProgress = { cur, tot, phase ->
+                        val safeTot = tot.coerceAtLeast(1)
                         offlineSlice.value = offlineSlice.value.copy(
-                            batchProgress = BatchImportProgress(true, cur, tot.coerceAtLeast(1), phase)
+                            batchProgress = BatchImportProgress(true, cur, safeTot, phase)
                         )
+                        taskManager?.updateTask(taskId, phase, cur, safeTot)
                     }
                 )
                 res.onSuccess { out ->
@@ -489,13 +544,22 @@ class PyqAndPracticeViewModel(
                         activeImportTab = if (out.mcqDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.AI_VERBATIM_PDF
                     )
                     statusMsg.value = out.statusMessage
+                    taskManager?.finishTask(taskId, "ફોટો PYQ સ્કેન પૂર્ણ", out.statusMessage)
                 }.onFailure { err ->
+                    val errMsg = "ફોટો PYQ સ્કેન નિષ્ફળ: ${err.localizedMessage}"
                     offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                    statusMsg.value = "ફોટો PYQ સ્કેન નિષ્ફળ: ${err.localizedMessage}"
+                    statusMsg.value = errMsg
+                    taskManager?.finishTask(taskId, "ફોટો PYQ સ્કેન નિષ્ફળ", errMsg, isError = true)
                 }
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
                 throw c
+            } catch (e: Exception) {
+                val errMsg = "ફોટો PYQ સ્કેન નિષ્ફળ: ${e.message}"
+                offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
+                statusMsg.value = errMsg
+                taskManager?.finishTask(taskId, "ફોટો PYQ સ્કેન નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
@@ -531,8 +595,9 @@ class PyqAndPracticeViewModel(
             statusMsg.value = "કૃપા કરીને પ્રશ્નોનો ટેક્સ્ટ પેસ્ટ કરો."
             return
         }
+        val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
-        activeBatchJob = viewModelScope.launch {
+        activeBatchJob = appScope.launch {
             lastReportState.value = null
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
@@ -540,6 +605,13 @@ class PyqAndPracticeViewModel(
 
             offlineSlice.value = offlineSlice.value.copy(
                 batchProgress = BatchImportProgress(isRunning = true, processed = 0, total = 1, phaseLabel = "બલ્ક ટેક્સ્ટ પાર્સિંગ ચાલુ છે...")
+            )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PYQ_IMPORT,
+                title = "બલ્ક ટેક્સ્ટ → PYQ",
+                detail = "બલ્ક ટેક્સ્ટ પાર્સિંગ ચાલુ છે...",
+                routeKey = "pyq_import"
             )
             try {
                 val parsed = withContext(Dispatchers.Default) {
@@ -554,14 +626,17 @@ class PyqAndPracticeViewModel(
                         existingQuestions = existing,
                         importMode = "BULK_TEXT",
                         onProgress = { cur, tot ->
+                            val safeTot = tot.coerceAtLeast(1)
+                            val lbl = "પ્રશ્ન $cur / $safeTot પાર્સ થઈ રહ્યા છે..."
                             offlineSlice.value = offlineSlice.value.copy(
                                 batchProgress = BatchImportProgress(
                                     isRunning = true,
                                     processed = cur,
-                                    total = tot.coerceAtLeast(1),
-                                    phaseLabel = "પ્રશ્ન $cur / $tot પાર્સ થઈ રહ્યા છે..."
+                                    total = safeTot,
+                                    phaseLabel = lbl
                                 )
                             )
+                            taskManager?.updateTask(taskId, lbl, cur, safeTot)
                         }
                     )
                 }
@@ -577,16 +652,21 @@ class PyqAndPracticeViewModel(
                     batchProgress = BatchImportProgress(),
                     activeImportTab = if (parsed.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.BULK_TEXT
                 )
-                statusMsg.value = if (parsed.isNotEmpty()) {
+                val msg = if (parsed.isNotEmpty()) {
                     "${parsed.size} પ્રશ્નો બલ્ક ટેક્સ્ટમાંથી પાર્સ થયા."
                 } else {
                     "પેસ્ટ કરેલા ટેક્સ્ટમાંથી કોઈ પ્રશ્ન માળખું મળ્યું નથી."
                 }
+                statusMsg.value = msg
+                taskManager?.finishTask(taskId, "બલ્ક ટેક્સ્ટ Import", msg)
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw c
             } catch (e: Exception) {
+                val errMsg = "બલ્ક ટેક્સ્ટ પાર્સિંગ નિષ્ફળ: ${e.message}"
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                statusMsg.value = "બલ્ક ટેક્સ્ટ પાર્સિંગ નિષ્ફળ: ${e.message}"
+                statusMsg.value = errMsg
+                taskManager?.finishTask(taskId, "બલ્ક ટેક્સ્ટ નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
@@ -689,8 +769,9 @@ class PyqAndPracticeViewModel(
             statusMsg.value = "કૃપા કરીને ટેક્સ્ટ દાખલ કરો અથવા .txt ફાઇલ લોડ કરો."
             return
         }
+        val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
-        activeBatchJob = viewModelScope.launch {
+        activeBatchJob = appScope.launch {
             lastReportState.value = null
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
@@ -706,6 +787,13 @@ class PyqAndPracticeViewModel(
                     phaseLabel = "AI સ્ટ્રક્ચર્ડ PYQ નિષ્કર્ષણ શરૂ..."
                 )
             )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PYQ_IMPORT,
+                title = "AI સ્ટ્રક્ચર્ડ PYQ",
+                detail = "AI સ્ટ્રક્ચર્ડ PYQ નિષ્કર્ષણ શરૂ...",
+                routeKey = "pyq_import"
+            )
             try {
                 val res = verbatimPyqService.extractVerbatimFromRawText(
                     rawText = raw,
@@ -715,9 +803,11 @@ class PyqAndPracticeViewModel(
                     microthemes = microthemes,
                     existingQuestions = existing,
                     onProgress = { cur, tot, phase ->
+                        val safeTot = tot.coerceAtLeast(1)
                         offlineSlice.value = offlineSlice.value.copy(
-                            batchProgress = BatchImportProgress(true, cur, tot.coerceAtLeast(1), phase)
+                            batchProgress = BatchImportProgress(true, cur, safeTot, phase)
                         )
+                        taskManager?.updateTask(taskId, phase, cur, safeTot)
                     }
                 )
                 res.onSuccess { out ->
@@ -733,16 +823,22 @@ class PyqAndPracticeViewModel(
                         activeImportTab = if (out.mcqDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.STRUCTURED_TEXT
                     )
                     statusMsg.value = out.statusMessage
+                    taskManager?.finishTask(taskId, "AI સ્ટ્રક્ચર્ડ PYQ પૂર્ણ", out.statusMessage)
                 }.onFailure { err ->
+                    val errMsg = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${err.localizedMessage}"
                     offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                    statusMsg.value = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${err.localizedMessage}"
+                    statusMsg.value = errMsg
+                    taskManager?.finishTask(taskId, "AI સ્ટ્રક્ચર્ડ PYQ નિષ્ફળ", errMsg, isError = true)
                 }
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
                 throw c
             } catch (e: Exception) {
+                val errMsg = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                statusMsg.value = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${e.message}"
+                statusMsg.value = errMsg
+                taskManager?.finishTask(taskId, "AI સ્ટ્રક્ચર્ડ PYQ નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
@@ -753,8 +849,9 @@ class PyqAndPracticeViewModel(
             statusMsg.value = "કૃપા કરીને Structured Bulk Text દાખલ કરો."
             return
         }
+        val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
-        activeBatchJob = viewModelScope.launch {
+        activeBatchJob = appScope.launch {
             lastReportState.value = null
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
@@ -762,6 +859,13 @@ class PyqAndPracticeViewModel(
 
             offlineSlice.value = offlineSlice.value.copy(
                 batchProgress = BatchImportProgress(isRunning = true, processed = 0, total = 1, phaseLabel = "સ્ટ્રક્ચર્ડ બેચ પાર્સિંગ ચાલુ છે...")
+            )
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PYQ_IMPORT,
+                title = "સ્ટ્રક્ચર્ડ ટેક્સ્ટ → PYQ",
+                detail = "સ્ટ્રક્ચર્ડ બેચ પાર્સિંગ ચાલુ છે...",
+                routeKey = "pyq_import"
             )
             try {
                 val parsed = withContext(Dispatchers.Default) {
@@ -773,14 +877,17 @@ class PyqAndPracticeViewModel(
                         microthemes = microthemes,
                         existingQuestions = existing,
                         onProgress = { cur, tot ->
+                            val safeTot = tot.coerceAtLeast(1)
+                            val lbl = "બેચ પ્રગતિ: $cur / $safeTot પ્રશ્નો"
                             offlineSlice.value = offlineSlice.value.copy(
                                 batchProgress = BatchImportProgress(
                                     isRunning = true,
                                     processed = cur,
-                                    total = tot.coerceAtLeast(1),
-                                    phaseLabel = "બેચ પ્રગતિ: $cur / $tot પ્રશ્નો"
+                                    total = safeTot,
+                                    phaseLabel = lbl
                                 )
                             )
+                            taskManager?.updateTask(taskId, lbl, cur, safeTot)
                         }
                     )
                 }
@@ -796,16 +903,21 @@ class PyqAndPracticeViewModel(
                     batchProgress = BatchImportProgress(),
                     activeImportTab = if (parsed.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.STRUCTURED_TEXT
                 )
-                statusMsg.value = if (parsed.isNotEmpty()) {
+                val msg = if (parsed.isNotEmpty()) {
                     "${parsed.size} પ્રશ્નો Structured Bulk માંથી સફળતાપૂર્વક પાર્સ થયા."
                 } else {
                     "ઓફલાઇન પેટર્ન મળ્યું નથી — 'AI થી સ્ટ્રક્ચર્ડ પ્રશ્નો બનાવો' બટન દબાવીને કોઈપણ લખાણમાંથી પ્રશ્નો બનાવો!"
                 }
+                statusMsg.value = msg
+                taskManager?.finishTask(taskId, "સ્ટ્રક્ચર્ડ PYQ Import", msg)
             } catch (c: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw c
             } catch (e: Exception) {
+                val errMsg = "સ્ટ્રક્ચર્ડ પાર્સિંગ નિષ્ફળ: ${e.message}"
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
-                statusMsg.value = "સ્ટ્રક્ચર્ડ પાર્સિંગ નિષ્ફળ: ${e.message}"
+                statusMsg.value = errMsg
+                taskManager?.finishTask(taskId, "સ્ટ્રક્ચર્ડ પાર્સિંગ નિષ્ફળ", errMsg, isError = true)
             }
         }
     }
@@ -894,7 +1006,8 @@ class PyqAndPracticeViewModel(
         updateOfflineDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPath))
     }
 
-    fun saveSelectedOfflineDrafts() = viewModelScope.launch {
+    fun saveSelectedOfflineDrafts() = appScope.launch {
+        val taskId = "pyq_save_batch"
         val allDrafts = offlineSlice.value.offlineDrafts
         val selectedDrafts = allDrafts.filter { it.selected }
         if (selectedDrafts.isEmpty()) {
@@ -913,6 +1026,13 @@ class PyqAndPracticeViewModel(
             statusMsg.value = "પસંદ કરેલા પ્રશ્નો ડુપ્લિકેટ હોવાથી અવગણ્યા (Save Separate પસંદ કરી શકો છો)."
             return@launch
         }
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.PYQ_IMPORT,
+            title = "PYQ બેંકમાં સેવ",
+            detail = "${toSave.size} પ્રશ્નો સાચવાઈ રહ્યા છે...",
+            routeKey = "pyq_import"
+        )
 
         val items = toSave.map { d ->
             val verification = when {
@@ -976,7 +1096,9 @@ class PyqAndPracticeViewModel(
             recoverableOfflineJob = null,
             batchProgress = BatchImportProgress()
         )
-        statusMsg.value = "${report.importedCount} પ્રશ્નો PYQ બેંકમાં સફળતાપૂર્વક સેવ થયા!"
+        val savedMsg = "${report.importedCount} પ્રશ્નો PYQ બેંકમાં સફળતાપૂર્વક સેવ થયા!"
+        statusMsg.value = savedMsg
+        taskManager?.finishTask(taskId, "PYQ સેવ પૂર્ણ", savedMsg)
     }
 
     fun discardOfflineDrafts() {
@@ -1064,24 +1186,41 @@ class PyqAndPracticeViewModel(
     )
 
     // --- Legacy direct PDF importer preserved for compatibility ---
-    fun extractPdfForPreview(uri: Uri, startPage: Int, maxPages: Int) = viewModelScope.launch {
+    fun extractPdfForPreview(uri: Uri, startPage: Int, maxPages: Int) = appScope.launch {
+        val taskId = "pyq_legacy_pdf"
         lastReportState.value = null
         importProgress.value = 0 to maxPages
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.PYQ_IMPORT,
+            title = "PDF → PYQ નિષ્કર્ષણ",
+            detail = "PDF સ્કેન થઈ રહી છે...",
+            routeKey = "pyq_import",
+            progressCurrent = 0,
+            progressTotal = maxPages.coerceAtLeast(1)
+        )
         runCatching {
             importer.extractFromPdfUri(
                 uri = uri,
                 subjects = uiState.value.subjects,
                 startPage = startPage,
                 maxPages = maxPages,
-                onProgress = { cur, tot -> importProgress.value = cur to tot }
+                onProgress = { cur, tot ->
+                    importProgress.value = cur to tot
+                    taskManager?.updateTask(taskId, "પૃષ્ઠ $cur/$tot", cur, tot.coerceAtLeast(1))
+                }
             )
         }.onSuccess { result ->
             previewState.value = result
             importProgress.value = null
-            statusMsg.value = "${result.candidates.size} પ્રશ્નો મળ્યા (${result.totalPagesScanned} પૃષ્ઠો)"
+            val msg = "${result.candidates.size} પ્રશ્નો મળ્યા (${result.totalPagesScanned} પૃષ્ઠો)"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "PDF → PYQ પૂર્ણ", msg)
         }.onFailure { err ->
             importProgress.value = null
-            statusMsg.value = "PDF નિષ્કર્ષણ નિષ્ફળ: ${err.message}"
+            val msg = "PDF નિષ્કર્ષણ નિષ્ફળ: ${err.message}"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "PDF નિષ્કર્ષણ નિષ્ફળ", msg, isError = true)
         }
     }
 
@@ -1092,7 +1231,7 @@ class PyqAndPracticeViewModel(
         )
     }
 
-    fun approveAndImportPreview() = viewModelScope.launch {
+    fun approveAndImportPreview() = appScope.launch {
         val preview = previewState.value ?: return@launch
         val approved = preview.candidates.filter { it.selected && it.questionText.isNotBlank() }
         val toSave = approved.map { c ->

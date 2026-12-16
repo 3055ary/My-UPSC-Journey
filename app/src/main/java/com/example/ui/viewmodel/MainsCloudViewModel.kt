@@ -6,6 +6,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.UpscApplication
+import com.example.data.background.AppBackgroundTaskType
 import com.example.data.mains.AiUsageLogRecord
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.EvaluationWorkStatus
@@ -70,6 +72,9 @@ class MainsCloudViewModel(
     private val _busyFlags = MutableStateFlow(BusyTransientState())
     private val _isAdmin = MutableStateFlow(firestoreRepo.isSignedInAsAdmin())
     private val _localPagePathsMap = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
+    private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
 
     private data class OcrTransientState(
         val isRunning: Boolean = false,
@@ -245,14 +250,24 @@ class MainsCloudViewModel(
             _ocrState.value = _ocrState.value.copy(error = "પહેલા જવાબના ફોટા અથવા PDF પસંદ કરો.")
             return
         }
-        viewModelScope.launch {
+        val taskId = "mains_cloud_ocr"
+        appScope.launch {
             _ocrState.value = _ocrState.value.copy(isRunning = true, error = null)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_OCR,
+                title = "હસ્તલિખિત OCR સ્કેન",
+                detail = "${pages.size} પેજ સ્કેન થઈ રહ્યા છે...",
+                routeKey = "mains_ai_evaluator"
+            )
             val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
             if (quota.isFailure) {
+                val err = quota.exceptionOrNull()?.message ?: "દૈનિક મર્યાદા પૂરી થઈ."
                 _ocrState.value = _ocrState.value.copy(
                     isRunning = false,
-                    error = quota.exceptionOrNull()?.message ?: "દૈનિક મર્યાદા પૂરી થઈ."
+                    error = err
                 )
+                taskManager?.finishTask(taskId, "OCR નિષ્ફળ", err, isError = true)
                 return@launch
             }
             val start = System.currentTimeMillis()
@@ -269,16 +284,21 @@ class MainsCloudViewModel(
                         confidenceNote = out.confidenceNote,
                         error = null
                     )
+                    taskManager?.finishTask(taskId, "OCR પૂર્ણ", "${pages.size} પેજમાંથી ટેક્સ્ટ તૈયાર છે.")
                 } else {
                     val msg = res.exceptionOrNull()?.localizedMessage ?: "OCR નિષ્ફળ ગયું."
                     firestoreRepo.logAiUsage("OCR", "gemini-4-hydrogen", 0, 0, false, msg, latency)
                     _ocrState.value = _ocrState.value.copy(isRunning = false, error = msg)
+                    taskManager?.finishTask(taskId, "OCR નિષ્ફળ", msg, isError = true)
                 }
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
             } catch (e: Exception) {
                 Log.e("MainsCloudVM", "OCR error", e)
-                _ocrState.value = _ocrState.value.copy(isRunning = false, error = e.localizedMessage ?: "OCR ભૂલ")
+                val msg = e.localizedMessage ?: "OCR ભૂલ"
+                _ocrState.value = _ocrState.value.copy(isRunning = false, error = msg)
+                taskManager?.finishTask(taskId, "OCR નિષ્ફળ", msg, isError = true)
             }
         }
     }
@@ -355,14 +375,24 @@ class MainsCloudViewModel(
     }
 
     fun generateModelAnswerForEvaluation(record: MainsEvaluationRecord) {
-        viewModelScope.launch {
+        val taskId = "cloud_eval_model_${record.id}"
+        appScope.launch {
             _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = record.id, errorMessage = null)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_MODEL_ANSWER,
+                title = "AI મોડેલ જવાબ",
+                detail = "મોડેલ જવાબ તૈયાર થઈ રહ્યો છે...",
+                routeKey = "mains_ai_history"
+            )
             val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
             if (quota.isFailure) {
+                val err = quota.exceptionOrNull()?.message
                 _busyFlags.value = _busyFlags.value.copy(
                     generatingModelAnswerPyqId = null,
-                    errorMessage = quota.exceptionOrNull()?.message
+                    errorMessage = err
                 )
+                taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", err, isError = true)
                 return@launch
             }
             val start = System.currentTimeMillis()
@@ -374,51 +404,79 @@ class MainsCloudViewModel(
                     val out = res.getOrThrow()
                     firestoreRepo.updateEvaluationModelAnswer(currentUserId, record.id, out.answerText)
                     firestoreRepo.logAiUsage("MODEL_ANSWER", out.modelUsed, out.promptTokens, out.outputTokens, true, latencyMs = latency)
+                    val okMsg = "AI મોડેલ જવાબ તૈયાર છે."
                     _busyFlags.value = _busyFlags.value.copy(
                         generatingModelAnswerPyqId = null,
-                        statusMessage = "AI મોડેલ જવાબ તૈયાર છે."
+                        statusMessage = okMsg
                     )
+                    taskManager?.finishTask(taskId, "AI મોડેલ જવાબ", okMsg)
                 } else {
                     val msg = res.exceptionOrNull()?.localizedMessage ?: "મોડેલ જવાબ બન્યો નહીં."
                     firestoreRepo.logAiUsage("MODEL_ANSWER", "gemini-4-hydrogen", 0, 0, false, msg, latency)
                     _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = null, errorMessage = msg)
+                    taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", msg, isError = true)
                 }
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "મોડેલ જવાબમાં ભૂલ આવી."
+                _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = null, errorMessage = msg)
+                taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", msg, isError = true)
             }
         }
     }
 
     fun saveEvaluationFairness(evalId: String, vote: String, stars: Int) {
-        viewModelScope.launch {
+        appScope.launch {
             firestoreRepo.updateEvaluationFairness(currentUserId, evalId, vote, stars)
         }
     }
 
     fun exportEvaluationPdf(records: List<MainsEvaluationRecord>, includeModelAnswer: Boolean, targetUri: Uri) {
-        viewModelScope.launch {
+        val taskId = "cloud_eval_pdf_${records.firstOrNull()?.id ?: "export"}"
+        appScope.launch {
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PDF_EXPORT,
+                title = "મૂલ્યાંકન PDF સેવ",
+                detail = "PDF બની રહી છે...",
+                routeKey = "mains_ai_history"
+            )
             MainsEvaluationPdfExporter.exportEvaluationReportPdf(app, records, includeModelAnswer, targetUri)
                 .onSuccess {
-                    _busyFlags.value = _busyFlags.value.copy(
-                        statusMessage = if (includeModelAnswer) "Combined PDF સાચવાઈ ગઈ!" else "Evaluated Copy PDF સાચવાઈ ગઈ!"
-                    )
+                    val okMsg = if (includeModelAnswer) "Combined PDF સાચવાઈ ગઈ!" else "Evaluated Copy PDF સાચવાઈ ગઈ!"
+                    _busyFlags.value = _busyFlags.value.copy(statusMessage = okMsg)
+                    taskManager?.finishTask(taskId, "PDF સેવ થઈ", okMsg)
                 }
                 .onFailure {
-                    _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage ?: "PDF સેવ થઈ શકી નહીં.")
+                    val err = it.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
+                    _busyFlags.value = _busyFlags.value.copy(errorMessage = err)
+                    taskManager?.finishTask(taskId, "PDF ભૂલ", err, isError = true)
                 }
         }
     }
 
     // --- Mains PYQs & AI Model Answer ---
     fun generatePyqModelAnswer(pyq: MainsPyqRecord, language: AnswerLanguage) {
-        viewModelScope.launch {
+        val taskId = "cloud_pyq_model_${pyq.id}"
+        appScope.launch {
             _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = pyq.id, errorMessage = null)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_MODEL_ANSWER,
+                title = "PYQ મોડેલ જવાબ",
+                detail = "${pyq.topic.ifBlank { pyq.paperType }} માટે મોડેલ જવાબ...",
+                routeKey = "mains_pyq"
+            )
             val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
             if (quota.isFailure) {
+                val err = quota.exceptionOrNull()?.message
                 _busyFlags.value = _busyFlags.value.copy(
                     generatingModelAnswerPyqId = null,
-                    errorMessage = quota.exceptionOrNull()?.message
+                    errorMessage = err
                 )
+                taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", err, isError = true)
                 return@launch
             }
             val start = System.currentTimeMillis()
@@ -429,17 +487,25 @@ class MainsCloudViewModel(
                     val out = res.getOrThrow()
                     firestoreRepo.savePyqModelAnswer(pyq.id, language, out.answerText, out.modelUsed)
                     firestoreRepo.logAiUsage("MODEL_ANSWER", out.modelUsed, out.promptTokens, out.outputTokens, true, latencyMs = latency)
+                    val okMsg = "AI મોડેલ જવાબ તૈયાર છે."
                     _busyFlags.value = _busyFlags.value.copy(
                         generatingModelAnswerPyqId = null,
-                        statusMessage = "AI મોડેલ જવાબ તૈયાર છે."
+                        statusMessage = okMsg
                     )
+                    taskManager?.finishTask(taskId, "PYQ મોડેલ જવાબ", okMsg)
                 } else {
                     val msg = res.exceptionOrNull()?.localizedMessage ?: "મોડેલ જવાબ બન્યો નહીં."
                     firestoreRepo.logAiUsage("MODEL_ANSWER", "gemini-4-hydrogen", 0, 0, false, msg, latency)
                     _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = null, errorMessage = msg)
+                    taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", msg, isError = true)
                 }
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "મોડેલ જવાબમાં ભૂલ આવી."
+                _busyFlags.value = _busyFlags.value.copy(generatingModelAnswerPyqId = null, errorMessage = msg)
+                taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", msg, isError = true)
             }
         }
     }
@@ -591,14 +657,24 @@ class MainsCloudViewModel(
             _busyFlags.value = _busyFlags.value.copy(errorMessage = "કૃપા કરીને ટોપિક લખો.")
             return
         }
-        viewModelScope.launch {
+        val taskId = "smart_note_${UUID.randomUUID()}"
+        appScope.launch {
             _busyFlags.value = _busyFlags.value.copy(generatingSmartNote = true, errorMessage = null)
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.MAINS_SMART_NOTE,
+                title = "AI સ્માર્ટ નોટ",
+                detail = "'${topic.trim().take(40)}' નોટ બની રહી છે...",
+                routeKey = "smart_notes"
+            )
             val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
             if (quota.isFailure) {
+                val err = quota.exceptionOrNull()?.message
                 _busyFlags.value = _busyFlags.value.copy(
                     generatingSmartNote = false,
-                    errorMessage = quota.exceptionOrNull()?.message
+                    errorMessage = err
                 )
+                taskManager?.finishTask(taskId, "સ્માર્ટ નોટ નિષ્ફળ", err, isError = true)
                 return@launch
             }
             val start = System.currentTimeMillis()
@@ -620,24 +696,32 @@ class MainsCloudViewModel(
                     )
                     firestoreRepo.saveSmartNote(record)
                     firestoreRepo.logAiUsage("SMART_NOTES", out.modelUsed, out.promptTokens, out.outputTokens, true, latencyMs = latency)
+                    val okMsg = "સ્માર્ટ નોટ તૈયાર અને સાચવાઈ ગઈ!"
                     _busyFlags.value = _busyFlags.value.copy(
                         generatingSmartNote = false,
                         lastSavedSmartNoteId = record.id,
-                        statusMessage = "સ્માર્ટ નોટ તૈયાર અને સાચવાઈ ગઈ!"
+                        statusMessage = okMsg
                     )
+                    taskManager?.finishTask(taskId, "સ્માર્ટ નોટ તૈયાર", okMsg)
                 } else {
                     val msg = res.exceptionOrNull()?.localizedMessage ?: "નોટ્સ જનરેટ થઈ શકી નહીં."
                     firestoreRepo.logAiUsage("SMART_NOTES", "gemini-4-hydrogen", 0, 0, false, msg, latency)
                     _busyFlags.value = _busyFlags.value.copy(generatingSmartNote = false, errorMessage = msg)
+                    taskManager?.finishTask(taskId, "સ્માર્ટ નોટ નિષ્ફળ", msg, isError = true)
                 }
             } catch (e: CancellationException) {
+                taskManager?.finishTask(taskId)
                 throw e
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "નોટ્સ જનરેટમાં ભૂલ આવી."
+                _busyFlags.value = _busyFlags.value.copy(generatingSmartNote = false, errorMessage = msg)
+                taskManager?.finishTask(taskId, "સ્માર્ટ નોટ નિષ્ફળ", msg, isError = true)
             }
         }
     }
 
     fun saveEditedSmartNote(note: SmartNoteRecord) {
-        viewModelScope.launch {
+        appScope.launch {
             firestoreRepo.saveSmartNote(note)
                 .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "નોટ સાચવાઈ ગઈ.") }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
@@ -645,7 +729,7 @@ class MainsCloudViewModel(
     }
 
     fun deleteSmartNote(noteId: String) {
-        viewModelScope.launch {
+        appScope.launch {
             firestoreRepo.deleteSmartNote(noteId)
                 .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "નોટ ડિલીટ થઈ.") }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
@@ -653,10 +737,26 @@ class MainsCloudViewModel(
     }
 
     fun exportSmartNotePdf(note: SmartNoteRecord, uri: Uri) {
-        viewModelScope.launch {
+        val taskId = "smart_note_pdf_${note.id}"
+        appScope.launch {
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.PDF_EXPORT,
+                title = "સ્માર્ટ નોટ PDF સેવ",
+                detail = "PDF સેવ થઈ રહી છે...",
+                routeKey = "smart_notes"
+            )
             SmartNotesPdfExporter.exportNoteToUri(app, note, uri)
-                .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "PDF સફળતાપૂર્વક સેવ થઈ!") }
-                .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage ?: "PDF સેવ થઈ શકી નહીં.") }
+                .onSuccess {
+                    val okMsg = "PDF સફળતાપૂર્વક સેવ થઈ!"
+                    _busyFlags.value = _busyFlags.value.copy(statusMessage = okMsg)
+                    taskManager?.finishTask(taskId, "PDF સેવ થઈ", okMsg)
+                }
+                .onFailure {
+                    val err = it.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
+                    _busyFlags.value = _busyFlags.value.copy(errorMessage = err)
+                    taskManager?.finishTask(taskId, "PDF ભૂલ", err, isError = true)
+                }
         }
     }
 
