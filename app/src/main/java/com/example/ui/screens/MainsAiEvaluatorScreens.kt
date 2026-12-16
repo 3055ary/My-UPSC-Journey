@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -54,12 +55,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.firebase.GeminiDirectFallbackClient
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.EvaluationSetupConfig
@@ -76,6 +79,7 @@ import com.example.ui.components.EvaluationReportView
 import com.example.ui.components.EvaluationStep1PaperSettingsView
 import com.example.ui.components.EvaluationStep2UploadScriptsView
 import com.example.ui.components.FilterPill
+import com.example.ui.components.GeminiApiKeyDialog
 import com.example.ui.components.LikhoPalette
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
@@ -187,10 +191,20 @@ fun MainsEvaluatorScreen(
         mutableStateOf(if (launchedWithContent) initialWordLimit.toString() else "")
     }
     var typedAnswer by remember(initialAnswer) { mutableStateOf(initialAnswer) }
+    val context = LocalContext.current
     var showPyqPickerDialog by remember { mutableStateOf(false) }
     var showLocalHistoryDialog by remember { mutableStateOf(false) }
+    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var hasDirectApiKey by remember { mutableStateOf(GeminiDirectFallbackClient.hasUserApiKey(context)) }
     var selectedQuestionIndex by remember { mutableIntStateOf(0) }
     var pendingPdfIncludeModel by remember { mutableStateOf<Boolean?>(null) }
+
+    if (showApiKeyDialog) {
+        GeminiApiKeyDialog(
+            onDismiss = { showApiKeyDialog = false },
+            onSaved = { saved -> hasDirectApiKey = saved }
+        )
+    }
 
     // Writing Practice Stopwatch (for typed answers)
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -295,6 +309,16 @@ fun MainsEvaluatorScreen(
                     )
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showApiKeyDialog = true },
+                        modifier = Modifier.testTag("mains_eval_api_key_btn")
+                    ) {
+                        Icon(
+                            Icons.Default.VpnKey,
+                            contentDescription = "Gemini API Key",
+                            tint = if (hasDirectApiKey) LikhoPalette.DeepTeal else LikhoPalette.Muted
+                        )
+                    }
                     if (state.evaluations.isNotEmpty() || state.isSignedIn) {
                         IconButton(
                             onClick = {
@@ -368,6 +392,8 @@ fun MainsEvaluatorScreen(
                                 timerRunning = false
                                 elapsedSeconds = 0
                             },
+                            hasDirectApiKey = hasDirectApiKey,
+                            onOpenApiKeyDialog = { showApiKeyDialog = true },
                             onSubmitEvaluation = {
                                 timerRunning = false
                                 val marksOverride = marksText.toDoubleOrNull()?.takeIf { it > 0.0 }

@@ -642,12 +642,16 @@ class VerbatimPdfPyqService(
          * Detects PDF text with broken/legacy non-Unicode CMap encodings (e.g., Shree-Lipi, KrutiDev, PageMaker Devanagari/Gujarati).
          */
         fun looksGarbledLegacyFont(text: String): Boolean {
+            val nonWs = text.count { !it.isWhitespace() }.coerceAtLeast(1)
+            val totalLetters = text.count { it.isLetter() }.coerceAtLeast(1)
             val replacementChars = text.count { it == '\uFFFD' }
-            if (replacementChars >= 5) return true
-            val brokenIndicCombos = Regex("्[ािीुूेैोौ]|[क-ह]्\\s|્[ાિીુૂેૈોૌ]").findAll(text).count()
+            if (replacementChars >= 5 && (replacementChars.toFloat() / nonWs > 0.05f || totalLetters < 40)) {
+                return true
+            }
+            // Match impossible virama+matra combinations (avoid false-positives on valid word-final halant like संसद् / अर्थात्)
+            val brokenIndicCombos = Regex("्[ािीुूेैोौ]|્[ાિીુૂેૈોૌ]").findAll(text).count()
             if (brokenIndicCombos >= 4) return true
             // Suspicious density of weird ASCII punctuation symbols mixed inside letters (typical of KrutiDev/ShreeLipi)
-            val totalLetters = text.count { it.isLetter() }.coerceAtLeast(1)
             val suspiciousSymbols = text.count { it in setOf('Æ', 'Ç', 'É', 'Í', 'Ñ', 'Õ', 'Ö', 'Ø', 'Ü', 'ß', 'å', 'ç', 'è', 'î', 'ï', 'ñ', 'ò', 'ô', 'ö', 'ù', 'û', 'ü', 'ÿ', '¤', '¥', '¦', '§', '¨', '©', 'ª', '«', '¬', '®', '¯', '°', '±', '²', '³', '´', 'µ', '¶', '·', '¸', '¹', 'º', '»') }
             return suspiciousSymbols >= 5 && (suspiciousSymbols.toFloat() / totalLetters) > 0.04f
         }

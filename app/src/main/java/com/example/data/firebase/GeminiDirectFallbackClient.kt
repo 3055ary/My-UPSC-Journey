@@ -78,7 +78,7 @@ object GeminiDirectFallbackClient {
     }
 
     fun friendlyAppCheckMessage(): String =
-        "Firebase App Check ટોકન અમાન્ય છે (સંભવતઃ Firebase Console માં release SHA-256 ઉમેરેલ નથી). " +
+        "Firebase App Check ટોકન અમાન્ય છે (સંભવતઃ Firebase Console માં App Check / reCAPTCHA અથવા release SHA-256 કન્ફિગર નથી). " +
             "ત્વરિત ચાલુ કરવા નીચે 'Gemini API Key ઉમેરો' પર ટૅપ કરીને તમારી Google AI Studio API Key સેવ કરો."
 
     suspend fun generateJson(
@@ -88,6 +88,28 @@ object GeminiDirectFallbackClient {
         promptText: String,
         bitmap: Bitmap? = null,
         temperature: Float = 0.1f,
+        timeoutMs: Long = 120_000L
+    ): Result<String> = generateContent(
+        apiKey = apiKey,
+        modelName = modelName,
+        systemPrompt = systemPrompt,
+        promptText = promptText,
+        bitmaps = if (bitmap != null) listOf(bitmap) else emptyList(),
+        temperature = temperature,
+        maxOutputTokens = 8192,
+        responseMimeType = "application/json",
+        timeoutMs = timeoutMs
+    )
+
+    suspend fun generateContent(
+        apiKey: String,
+        modelName: String,
+        systemPrompt: String,
+        promptText: String,
+        bitmaps: List<Bitmap> = emptyList(),
+        temperature: Float = 0.1f,
+        maxOutputTokens: Int = 8192,
+        responseMimeType: String? = "application/json",
         timeoutMs: Long = 120_000L
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
@@ -106,18 +128,30 @@ object GeminiDirectFallbackClient {
                 }
                 try {
                     val parts = JSONArray()
-                    if (bitmap != null && !bitmap.isRecycled) {
-                        val b64 = encodeBitmapJpegBase64(bitmap)
-                        parts.put(
-                            JSONObject().put(
-                                "inline_data",
-                                JSONObject()
-                                    .put("mime_type", "image/jpeg")
-                                    .put("data", b64)
+                    bitmaps.forEachIndexed { idx, bitmap ->
+                        if (!bitmap.isRecycled) {
+                            if (bitmaps.size > 1) {
+                                parts.put(JSONObject().put("text", "--- PAGE ${idx + 1} OF ${bitmaps.size} ---"))
+                            }
+                            val b64 = encodeBitmapJpegBase64(bitmap)
+                            parts.put(
+                                JSONObject().put(
+                                    "inline_data",
+                                    JSONObject()
+                                        .put("mime_type", "image/jpeg")
+                                        .put("data", b64)
+                                )
                             )
-                        )
+                        }
                     }
                     parts.put(JSONObject().put("text", promptText))
+
+                    val genConfig = JSONObject()
+                        .put("temperature", temperature.toDouble())
+                        .put("maxOutputTokens", maxOutputTokens)
+                    if (!responseMimeType.isNullOrBlank()) {
+                        genConfig.put("responseMimeType", responseMimeType)
+                    }
 
                     val body = JSONObject().apply {
                         if (systemPrompt.isNotBlank()) {
@@ -133,12 +167,7 @@ object GeminiDirectFallbackClient {
                             "contents",
                             JSONArray().put(JSONObject().put("role", "user").put("parts", parts))
                         )
-                        put(
-                            "generationConfig",
-                            JSONObject()
-                                .put("temperature", temperature.toDouble())
-                                .put("responseMimeType", "application/json")
-                        )
+                        put("generationConfig", genConfig)
                     }
 
                     conn.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
