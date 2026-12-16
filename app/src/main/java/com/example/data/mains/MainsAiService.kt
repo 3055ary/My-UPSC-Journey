@@ -425,6 +425,16 @@ class MainsAiService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (com.example.data.firebase.GeminiDirectFallbackClient.isAppCheckError(e)) {
+                val refreshed = com.example.data.firebase.GeminiDirectFallbackClient.forceRefreshAppCheckToken()
+                if (refreshed) {
+                    return withTimeout(primaryTimeoutMs) { collect(primary, PRIMARY_MODEL_NAME) }
+                }
+                throw com.example.data.firebase.AppCheckFailureException(
+                    com.example.data.firebase.GeminiDirectFallbackClient.friendlyAppCheckMessage(),
+                    e
+                )
+            }
             if (!isTransientFailure(e)) throw e
             Log.w(AI_TAG, "Primary model $PRIMARY_MODEL_NAME transient error; failing over", e)
         }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,10 +60,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.firebase.GeminiDirectFallbackClient
+import com.example.ui.components.GeminiApiKeyDialog
 import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.DuplicateResolution
 import com.example.data.pyqimport.ExtraOptionItem
@@ -94,7 +98,9 @@ fun PyqImportScreen(
     onParseBulkText: () -> Unit,
     onUpdateStructuredInputs: (String, String, String) -> Unit,
     onLoadStructuredSample: () -> Unit,
+    onLoadStructuredTextFile: (Uri) -> Unit = {},
     onParseStructuredBulk: () -> Unit,
+    onStructureWithAiUnlimited: () -> Unit = {},
     onUpdateDraft: (OfflinePyqDraft) -> Unit,
     onRemoveDraft: (String) -> Unit,
     onSelectAllDrafts: (Boolean) -> Unit,
@@ -113,13 +119,29 @@ fun PyqImportScreen(
     onOpenMainsEvaluator: (paper: String, question: String, topic: String, maxMarks: Double, wordLimit: Int) -> Unit = { _, _, _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
+    val context = LocalContext.current
     val off = state.offlineImport
     var editingDraft by remember { mutableStateOf<OfflinePyqDraft?>(null) }
+    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var hasDirectApiKey by remember { mutableStateOf(GeminiDirectFallbackClient.hasUserApiKey(context)) }
+
+    if (showApiKeyDialog) {
+        GeminiApiKeyDialog(
+            onDismiss = { showApiKeyDialog = false },
+            onSaved = { saved -> hasDirectApiKey = saved }
+        )
+    }
 
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) onAddPdfUris(uris)
+    }
+
+    val textFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onLoadStructuredTextFile(uri)
     }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -136,6 +158,13 @@ fun PyqImportScreen(
                 subtitle = "AI સચોટ PDF/Photo → PYQ • ઓફલાઇન બલ્ક • સ્ટ્રક્ચર્ડ ઇમ્પોર્ટ",
                 onBack = onBack,
                 actions = {
+                    IconButton(onClick = { showApiKeyDialog = true }) {
+                        Icon(
+                            Icons.Default.VpnKey,
+                            contentDescription = "Gemini API Key",
+                            tint = if (hasDirectApiKey) ext.emerald else ext.textMuted
+                        )
+                    }
                     IconButton(onClick = onOpenTranslator) {
                         Icon(Icons.Default.Translate, contentDescription = "Document Translator", tint = ext.emerald)
                     }
@@ -415,6 +444,17 @@ fun PyqImportScreen(
                                 Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("PDF / ફોટો English → ગુજરાતી / હિન્દી ભાષાંતર કરો")
+                            }
+                            if (state.statusMessage?.contains("App Check", ignoreCase = true) == true) {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { showApiKeyDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Gemini API Key ઉમેરો (ત્વરિત ઉકેલ)")
+                                }
                             }
                         }
                     }
@@ -754,28 +794,75 @@ fun PyqImportScreen(
                 // =============================================================
                 OfflineImportTab.STRUCTURED_TEXT -> {
                     item {
+                        val wordCount = remember(off.structuredTextInput) {
+                            var count = 0
+                            var inWord = false
+                            for (ch in off.structuredTextInput) {
+                                if (ch.isWhitespace()) {
+                                    inWord = false
+                                } else if (!inWord) {
+                                    inWord = true
+                                    count++
+                                }
+                            }
+                            count
+                        }
                         DarkCard(elevated = true) {
-                            Text("મોડ 3: સ્ટ્રક્ચર્ડ બલ્ક ટેક્સ્ટ (100/500+ બેચ)", style = MaterialTheme.typography.titleMedium)
+                            Text("મોડ 3: સ્ટ્રક્ચર્ડ બલ્ક ટેક્સ્ટ (કોઈ લિમિટ નથી)", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "માન્ય ટેગ્સ: YEAR:, EXAM:, SUBJECT:, TOPIC:, SOURCE:, PAGE:, QUESTION:, STATEMENTS:, OPTIONS:, A..F, ANSWER:, EXPLANATION:, ADDITIONAL NOTES:, END QUESTION",
+                                "ગમે તેટલા શબ્દો / પ્રશ્નો પેસ્ટ કરો અથવા .txt ફાઇલ લોડ કરો. ટેગવાળું (QUESTION:/YEAR:) હોય કે સાદું લખાણ — બંનેમાંથી સ્ટ્રક્ચર્ડ પ્રશ્નો બનશે!",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.cyan
                             )
                             Spacer(Modifier.height(6.dp))
-                            OutlinedButton(
-                                onClick = onLoadStructuredSample,
-                                modifier = Modifier.fillMaxWidth().testTag("load_structured_sample_btn")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("નમૂનો (Sample Format) લોડ કરો")
+                                OutlinedButton(
+                                    onClick = onLoadStructuredSample,
+                                    modifier = Modifier.weight(1f).testTag("load_structured_sample_btn")
+                                ) {
+                                    Text("નમૂનો લોડ", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = { textFilePicker.launch(arrayOf("text/plain", "text/*")) },
+                                    modifier = Modifier.weight(1f).testTag("load_structured_txt_btn")
+                                ) {
+                                    Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(".txt ફાઇલ", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "$wordCount શબ્દો • ${off.structuredTextInput.length} અક્ષરો • અનલિમિટેડ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.emerald,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (off.structuredTextInput.isNotEmpty()) {
+                                    TextButton(onClick = {
+                                        onUpdateStructuredInputs("", off.structuredExamCategory, off.structuredDefaultSource)
+                                    }) {
+                                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp), tint = ext.coral)
+                                        Spacer(Modifier.width(2.dp))
+                                        Text("સાફ કરો", color = ext.coral, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = off.structuredTextInput,
                                 onValueChange = { onUpdateStructuredInputs(it, off.structuredExamCategory, off.structuredDefaultSource) },
-                                label = { Text("સ્ટ્રક્ચર્ડ ટેક્સ્ટ બ્લોક્સ પેસ્ટ કરો...") },
+                                label = { Text("અનલિમિટેડ ટેક્સ્ટ / પ્રશ્નો પેસ્ટ કરો...") },
                                 minLines = 8,
-                                maxLines = 16,
+                                maxLines = 18,
                                 modifier = Modifier.fillMaxWidth().testTag("structured_text_input_field")
                             )
                             Spacer(Modifier.height(8.dp))
@@ -812,7 +899,28 @@ fun PyqImportScreen(
                             ) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("સ્ટ્રક્ચર્ડ બેચ પાર્સ કરો")
+                                Text("સ્ટ્રક્ચર્ડ બેચ પાર્સ કરો (ઓફલાઇન)")
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onStructureWithAiUnlimited,
+                                enabled = off.structuredTextInput.isNotBlank() && !off.batchProgress.isRunning,
+                                modifier = Modifier.fillMaxWidth().testTag("ai_structure_unlimited_btn")
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ext.gold)
+                                Spacer(Modifier.width(8.dp))
+                                Text("AI થી સ્ટ્રક્ચર્ડ પ્રશ્નો બનાવો (અનલિમિટેડ)")
+                            }
+                            if (state.statusMessage?.contains("App Check", ignoreCase = true) == true) {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { showApiKeyDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Gemini API Key ઉમેરો (ત્વરિત ઉકેલ)")
+                                }
                             }
                         }
                     }

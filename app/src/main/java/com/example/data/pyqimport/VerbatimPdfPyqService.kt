@@ -11,12 +11,13 @@ import android.provider.OpenableColumns
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.firebase.AppCheckFailureException
+import com.example.data.firebase.GeminiDirectFallbackClient
 import com.example.data.mains.MAX_EVAL_PDF_BYTES
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -195,6 +196,9 @@ class VerbatimPdfPyqService(
                             defaultExam = runningExam,
                             defaultYear = runningYear
                         ).getOrElse { err ->
+                            if (err is AppCheckFailureException) {
+                                return@withContext Result.failure(err)
+                            }
                             warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
                             continue
                         }
@@ -230,6 +234,9 @@ class VerbatimPdfPyqService(
                                 defaultExam = runningExam,
                                 defaultYear = runningYear
                             ).getOrElse { err ->
+                                if (err is AppCheckFailureException) {
+                                    return@withContext Result.failure(err)
+                                }
                                 warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
                                 continue
                             }
@@ -314,6 +321,9 @@ class VerbatimPdfPyqService(
                 onProgress(pageNum, loaded.size, "ફોટો $pageNum/${loaded.size} — Vision સચોટ PYQ સ્કેન...")
                 val aiJson = callGeminiForVerbatimImage(bmp, pageNum, runningExam, runningYear)
                     .getOrElse { err ->
+                        if (err is AppCheckFailureException) {
+                            return@withContext Result.failure(err)
+                        }
                         warnings.add("ફોટો $pageNum નિષ્ફળ: ${err.localizedMessage}")
                         continue
                     }
@@ -385,42 +395,152 @@ class VerbatimPdfPyqService(
         return invokeWithFallback(promptText = prompt, imageBitmap = bitmap)
     }
 
+    /**
+     * Converts arbitrarily long raw text (NO word/character/question limit) into structured verbatim
+     * MCQ & Mains PYQ drafts by chunking cleanly along paragraph/line boundaries.
+     */
+    suspend fun extractVerbatimFromRawText(
+        rawText: String,
+        sourceName: String = "Structured Bulk Import",
+        examCategory: String = OfflineExamCategory.UPSC.code,
+        subjects: List<SubjectEntity> = emptyList(),
+        microthemes: List<MicrothemeEntity> = emptyList(),
+        existingQuestions: List<PyqQuestionEntity> = emptyList(),
+        onProgress: suspend (cur: Int, total: Int, phase: String) -> Unit = { _, _, _ -> }
+    ): Result<VerbatimExtractionResult> = withContext(Dispatchers.IO) {
+        val cleaned = rawText.replace("\r\n", "\n").replace("\r", "\n").trim()
+        if (cleaned.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("ટેક્સ્ટ ખાલી છે."))
+        }
+        val chunks = chunkTextByParagraphs(cleaned, maxChunkChars = 6000)
+        val mcqDrafts = mutableListOf<OfflinePyqDraft>()
+        val mainsDrafts = mutableListOf<VerbatimMainsQuestionDraft>()
+        val warnings = mutableListOf<String>()
+        var runningYear = 0
+        var runningExam = examCategory
+
+        for ((idx, chunk) in chunks.withIndex()) {
+            val partNum = idx + 1
+            onProgress(partNum, chunks.size, "ભાગ $partNum/${chunks.size} — AI સ્ટ્રક્ચર્ડ PYQ બનાવી રહ્યા છીએ...")
+            val aiJson = callGeminiForVerbatimText(
+                pageText = chunk,
+                pageNum = partNum,
+                defaultExam = runningExam,
+                defaultYear = runningYear
+            ).getOrElse { err ->
+                if (err is AppCheckFailureException) {
+                    return@withContext Result.failure(err)
+                }
+                warnings.add("ભાગ $partNum નિષ્ફળ: ${err.localizedMessage}")
+                continue
+            }
+            val parsed = parseVerbatimQuestionsJson(
+                rawJson = aiJson,
+                sourceName = sourceName,
+                pageNumber = partNum,
+                examFallback = runningExam,
+                yearFallback = runningYear,
+                digitalSourceText = chunk,
+                importMode = "AI_STRUCTURED_UNLIMITED",
+                subjects = subjects,
+                microthemes = microthemes,
+                existingQuestions = existingQuestions,
+                earlierDrafts = mcqDrafts
+            )
+            if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
+            if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
+            mcqDrafts.addAll(parsed.mcqDrafts)
+            mainsDrafts.addAll(parsed.mainsDrafts)
+        }
+
+        if (mcqDrafts.isEmpty() && mainsDrafts.isEmpty() && warnings.isNotEmpty()) {
+            return@withContext Result.failure(IllegalStateException(warnings.first()))
+        }
+
+        Result.success(
+            VerbatimExtractionResult(
+                sourceName = sourceName,
+                totalPagesScanned = chunks.size,
+                digitalPagesProcessed = chunks.size,
+                visionPagesProcessed = 0,
+                mcqDrafts = mcqDrafts,
+                mainsDrafts = mainsDrafts,
+                warnings = warnings,
+                statusMessage = "${mcqDrafts.size} MCQ PYQs • ${mainsDrafts.size} Mains પ્રશ્નો (${chunks.size} ભાગમાંથી, કોઈ લિમિટ વગર) બન્યા."
+            )
+        )
+    }
+
     private suspend fun invokeWithFallback(
         promptText: String,
         imageBitmap: Bitmap?
     ): Result<String> {
-        var lastError: Throwable? = null
+        val directApiKey = GeminiDirectFallbackClient.getUserApiKey(context)
         val models = listOf(VERBATIM_PRIMARY_MODEL to ThinkingLevel.LOW, VERBATIM_FALLBACK_MODEL to ThinkingLevel.MINIMAL)
-        for ((modelName, thinkingLevel) in models) {
-            try {
-                val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+        val compressedBmp = if (imageBitmap != null) ensureJpegSafeBitmap(imageBitmap) else null
+
+        if (directApiKey.isNotBlank()) {
+            var directErr: Throwable? = null
+            for ((modelName, _) in models) {
+                val res = GeminiDirectFallbackClient.generateJson(
+                    apiKey = directApiKey,
                     modelName = modelName,
-                    generationConfig = generationConfig {
-                        responseMimeType = "application/json"
-                        responseSchema = verbatimResponseSchema
-                        temperature = 0.0f
-                        thinkingConfig = thinkingConfig { this.thinkingLevel = thinkingLevel }
-                    },
-                    systemInstruction = content { text(systemPromptText) }
+                    systemPrompt = systemPromptText,
+                    promptText = promptText,
+                    bitmap = compressedBmp,
+                    temperature = 0.0f,
+                    timeoutMs = AI_CALL_TIMEOUT_MS
                 )
-                val response = withTimeout(AI_CALL_TIMEOUT_MS) {
-                    if (imageBitmap != null) {
-                        val compressed = ensureJpegSafeBitmap(imageBitmap)
-                        model.generateContent(content {
-                            image(compressed)
-                            text(promptText)
-                        })
-                    } else {
-                        model.generateContent(promptText)
+                if (res.isSuccess) return res
+                directErr = res.exceptionOrNull()
+            }
+            return Result.failure(directErr ?: IllegalStateException("Gemini API extraction failed"))
+        }
+
+        var lastError: Throwable? = null
+        var attemptedTokenRefresh = false
+        for ((modelName, thinkingLevel) in models) {
+            repeat(2) { attempt ->
+                try {
+                    val model = Firebase.ai.generativeModel(
+                        modelName = modelName,
+                        generationConfig = generationConfig {
+                            responseMimeType = "application/json"
+                            responseSchema = verbatimResponseSchema
+                            temperature = 0.0f
+                            thinkingConfig = thinkingConfig { this.thinkingLevel = thinkingLevel }
+                        },
+                        systemInstruction = content { text(systemPromptText) }
+                    )
+                    val response = withTimeout(AI_CALL_TIMEOUT_MS) {
+                        if (compressedBmp != null) {
+                            model.generateContent(content {
+                                image(compressedBmp)
+                                text(promptText)
+                            })
+                        } else {
+                            model.generateContent(promptText)
+                        }
+                    }
+                    val text = response.text?.trim().orEmpty()
+                    if (text.isNotBlank()) return Result.success(text)
+                    lastError = IllegalStateException("Empty response from $modelName")
+                    return@repeat
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    lastError = e
+                    if (GeminiDirectFallbackClient.isAppCheckError(e)) {
+                        if (!attemptedTokenRefresh && attempt == 0) {
+                            attemptedTokenRefresh = true
+                            val refreshed = GeminiDirectFallbackClient.forceRefreshAppCheckToken()
+                            if (refreshed) return@repeat
+                        }
+                        return Result.failure(
+                            AppCheckFailureException(GeminiDirectFallbackClient.friendlyAppCheckMessage(), e)
+                        )
                     }
                 }
-                val text = response.text?.trim().orEmpty()
-                if (text.isNotBlank()) return Result.success(text)
-                lastError = IllegalStateException("Empty response from $modelName")
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                lastError = e
             }
         }
         return Result.failure(lastError ?: IllegalStateException("AI extraction failed"))
@@ -463,6 +583,58 @@ class VerbatimPdfPyqService(
             val mcqDrafts: List<OfflinePyqDraft>,
             val mainsDrafts: List<VerbatimMainsQuestionDraft>
         )
+
+        /**
+         * Splits arbitrarily long text (no word limit) cleanly at paragraph/line/whitespace boundaries
+         * without losing any content.
+         */
+        fun chunkTextByParagraphs(rawText: String, maxChunkChars: Int = 6000): List<String> {
+            val normalized = rawText.replace("\r\n", "\n").replace("\r", "\n").trim()
+            if (normalized.isBlank()) return emptyList()
+            if (normalized.length <= maxChunkChars) return listOf(normalized)
+
+            val chunks = mutableListOf<String>()
+            val current = StringBuilder()
+            val paragraphs = normalized.split(Regex("\\n{2,}"))
+
+            fun flushCurrent() {
+                val s = current.toString().trim()
+                if (s.isNotEmpty()) chunks.add(s)
+                current.clear()
+            }
+
+            for (para in paragraphs) {
+                val p = para.trim()
+                if (p.isEmpty()) continue
+                if (p.length <= maxChunkChars) {
+                    if (current.isNotEmpty() && current.length + p.length + 2 > maxChunkChars) {
+                        flushCurrent()
+                    }
+                    if (current.isNotEmpty()) current.append("\n\n")
+                    current.append(p)
+                } else {
+                    if (current.isNotEmpty()) flushCurrent()
+                    var start = 0
+                    while (start < p.length) {
+                        val rawEnd = (start + maxChunkChars).coerceAtMost(p.length)
+                        val splitAt = if (rawEnd < p.length) {
+                            val nl = p.lastIndexOf('\n', rawEnd)
+                            val sp = p.lastIndexOf(' ', rawEnd)
+                            when {
+                                nl > start + maxChunkChars / 2 -> nl
+                                sp > start + maxChunkChars / 2 -> sp
+                                else -> rawEnd
+                            }
+                        } else rawEnd
+                        val slice = p.substring(start, splitAt).trim()
+                        if (slice.isNotEmpty()) chunks.add(slice)
+                        start = splitAt
+                    }
+                }
+            }
+            flushCurrent()
+            return chunks
+        }
 
         /**
          * Detects PDF text with broken/legacy non-Unicode CMap encodings (e.g., Shree-Lipi, KrutiDev, PageMaker Devanagari/Gujarati).
