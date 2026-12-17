@@ -308,15 +308,21 @@ class VerbatimPdfPyqService(
                             examName = draft.examName.ifBlank { propagatedExam }
                         )
                         val dupMatch = OfflineSubjectMapper.findDuplicateMatch(fixedDraft, existingQuestions, mcqDrafts)
-                        mcqDrafts.add(
-                            if (dupMatch != null && fixedDraft.duplicateOfId == null) {
+                        val merged = if (dupMatch != null && !fixedDraft.isDuplicate) {
+                            OfflinePyqParsers.finalizeDraftStatus(
                                 fixedDraft.copy(
-                                    status = DraftStatus.DUPLICATE_DETECTED,
-                                    duplicateOfId = dupMatch.duplicateOfId,
-                                    duplicateReason = dupMatch.reason
-                                )
-                            } else fixedDraft
-                        )
+                                    isDuplicate = true,
+                                    duplicateMatchQuestionId = dupMatch.first,
+                                    duplicateMatchPreview = dupMatch.second,
+                                    duplicateResolution = DuplicateResolution.SKIP,
+                                    selected = false
+                                ),
+                                fixedDraft.reviewReasons
+                            )
+                        } else {
+                            fixedDraft
+                        }
+                        mcqDrafts.add(merged)
                     }
                     mainsDrafts.addAll(
                         batch.mainsDrafts.map { m ->
@@ -547,15 +553,21 @@ class VerbatimPdfPyqService(
                     examName = draft.examName.ifBlank { runningExam }
                 )
                 val dupMatch = OfflineSubjectMapper.findDuplicateMatch(fixed, existingQuestions, mcqDrafts)
-                mcqDrafts.add(
-                    if (dupMatch != null && fixed.duplicateOfId == null) {
+                val merged = if (dupMatch != null && !fixed.isDuplicate) {
+                    OfflinePyqParsers.finalizeDraftStatus(
                         fixed.copy(
-                            status = DraftStatus.DUPLICATE_DETECTED,
-                            duplicateOfId = dupMatch.duplicateOfId,
-                            duplicateReason = dupMatch.reason
-                        )
-                    } else fixed
-                )
+                            isDuplicate = true,
+                            duplicateMatchQuestionId = dupMatch.first,
+                            duplicateMatchPreview = dupMatch.second,
+                            duplicateResolution = DuplicateResolution.SKIP,
+                            selected = false
+                        ),
+                        fixed.reviewReasons
+                    )
+                } else {
+                    fixed
+                }
+                mcqDrafts.add(merged)
             }
             mainsDrafts.addAll(
                 parsed.mainsDrafts.map { m ->
