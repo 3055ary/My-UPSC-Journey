@@ -340,7 +340,8 @@ fun PyqBankScreen(
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit = { _, _, _, _ -> },
     onDeletePyq: (PyqQuestionEntity) -> Unit = {},
-    onDeleteAllPyqs: () -> Unit = {}
+    onDeleteAllPyqs: () -> Unit = {},
+    onRepairPyqs: (List<String>) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
@@ -356,6 +357,8 @@ fun PyqBankScreen(
     var movingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
     var deletingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
+    var showRepairDialog by remember { mutableStateOf(false) }
+    var customNoiseInput by remember { mutableStateOf("") }
 
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
@@ -404,6 +407,12 @@ fun PyqBankScreen(
                 actions = {
                     if (state.questions.isNotEmpty()) {
                         IconButton(
+                            onClick = { showRepairDialog = true },
+                            modifier = Modifier.testTag("repair_pyqs_btn")
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = "4-ઓપ્શન & વોટરમાર્ક સાફ કરો", tint = ext.cyan)
+                        }
+                        IconButton(
                             onClick = { showDeleteAllConfirm = true },
                             modifier = Modifier.testTag("delete_all_pyqs_btn")
                         ) {
@@ -427,6 +436,13 @@ fun PyqBankScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            state.statusMessage?.takeIf {
+                it.contains("રિપેર") || it.contains("4-ઓપ્શન") || it.contains("વોટરમાર્ક")
+            }?.let { msg ->
+                DarkCard(accentBorder = ext.emerald) {
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = ext.emerald)
+                }
+            }
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -615,6 +631,68 @@ fun PyqBankScreen(
             onConfirm = {
                 onDeleteAllPyqs()
                 showDeleteAllConfirm = false
+            }
+        )
+    }
+
+    if (showRepairDialog) {
+        val detectedRepeated = remember(state.questions) {
+            com.example.data.pyqimport.PyqOptionAndNoiseSanitizer.detectDbWatermarkLines(state.questions)
+        }
+        val previewStats = remember(state.questions, detectedRepeated) {
+            var splits = 0
+            var noises = 0
+            for (q in state.questions) {
+                val (_, res) = com.example.data.pyqimport.PyqOptionAndNoiseSanitizer.repairEntity(q, detectedRepeated)
+                if (res.optionsSplit) splits++
+                if (res.watermarkCleaned) noises++
+            }
+            splits to noises
+        }
+        AlertDialog(
+            onDismissRequest = { showRepairDialog = false },
+            title = { Text("4-ઓપ્શન & વોટરમાર્ક સાફ કરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "કુલ ${state.questions.size} પ્રશ્નો સ્કેન કરાશે:\n• ${previewStats.first} પ્રશ્નોમાં ભેગા થયેલા ઓપ્શન (2 → 4) અલગ કરી શકાય છે\n• ${previewStats.second} પ્રશ્નોમાં વોટરમાર્ક / પેજ નંબર સાફ કરી શકાય છે",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (detectedRepeated.isNotEmpty()) {
+                        Text(
+                            "ઓટો-ડિટેક્ટેડ લાઇનો: ${detectedRepeated.take(4).joinToString(" • ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.cyan
+                        )
+                    }
+                    OutlinedTextField(
+                        value = customNoiseInput,
+                        onValueChange = { customNoiseInput = it },
+                        label = { Text("વધારાનું વોટરમાર્ક / લખાણ હટાવો (વૈકલ્પિક)") },
+                        placeholder = { Text("દર લાઇને એક શબ્દ/વાક્ય...") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "નોંધ: પ્રશ્ન ID, સાચો જવાબ, ઇતિહાસ, બુકમાર્ક અને લિંક્સ સુરક્ષિત રહેશે.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val phrases = customNoiseInput.lines().map { it.trim() }.filter { it.length >= 3 }
+                    onRepairPyqs(phrases)
+                    customNoiseInput = ""
+                    showRepairDialog = false
+                }) {
+                    Text("હવે રિપેર કરો")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRepairDialog = false }) { Text("રદ કરો") }
             }
         )
     }

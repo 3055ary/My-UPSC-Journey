@@ -199,6 +199,7 @@ class OfflinePdfTextExtractor(private val context: Context) {
             val last = endPage.coerceIn(first, totalDocPages)
             val totalToScan = (last - first + 1).coerceAtLeast(1)
 
+            val rawPageTexts = mutableListOf<Pair<Int, String>>()
             for (pageNum in first..last) {
                 onProgress(pageNum - first + 1, totalToScan)
                 val extracted = runCatching {
@@ -219,9 +220,14 @@ class OfflinePdfTextExtractor(private val context: Context) {
                     looksGarbledEncoding(extracted) -> garbledPages.add(pageNum)
                     else -> {
                         val sanitized = extracted.replace('\uFFFD', ' ')
-                        pageTexts.add(pageNum to OfflineBulkTextCleaner.cleanBulkText(sanitized))
+                        rawPageTexts.add(pageNum to sanitized)
                     }
                 }
+            }
+            // Detect running headers/footers/watermarks across ALL pages (not just within 1 page!)
+            val crossPageNoise = PyqOptionAndNoiseSanitizer.detectRepeatedNoiseLines(rawPageTexts.map { it.second })
+            for ((pageNum, sanitized) in rawPageTexts) {
+                pageTexts.add(pageNum to OfflineBulkTextCleaner.cleanBulkText(sanitized, crossPageNoise))
             }
 
             if (pageTexts.isEmpty()) {
@@ -271,8 +277,9 @@ class OfflinePdfTextExtractor(private val context: Context) {
             microthemes: List<MicrothemeEntity> = emptyList(),
             existingQuestions: List<PyqQuestionEntity> = emptyList()
         ): PdfExtractionOutcome {
+            val crossPageNoise = PyqOptionAndNoiseSanitizer.detectRepeatedNoiseLines(rawPageTexts.map { it.second })
             val pageTexts = rawPageTexts.map { (p, txt) ->
-                p to OfflineBulkTextCleaner.cleanBulkText(txt.replace('\uFFFD', ' '))
+                p to OfflineBulkTextCleaner.cleanBulkText(txt.replace('\uFFFD', ' '), crossPageNoise)
             }
             val combinedBuilder = StringBuilder()
             val pageMarkers = linkedMapOf<IntRange, Int>()

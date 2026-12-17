@@ -48,7 +48,12 @@ object OfflinePyqParsers {
         val workingText = if (applyTextCleaner && !preserveVerbatim) {
             OfflineBulkTextCleaner.cleanBulkText(stripped)
         } else {
-            stripped.replace("\r\n", "\n").replace("\r", "\n").trim()
+            stripped
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .lines()
+                .joinToString("\n") { OfflineBulkTextCleaner.splitInlineOptions(it) }
+                .trim()
         }
 
         val (bodyText, detachedAnswerMap, detachedExpMap) = extractDetachedAnswerKey(workingText)
@@ -585,6 +590,7 @@ object OfflinePyqParsers {
             detectedLanguage = detectedLang,
             importMode = "STRUCTURED_TEXT"
         )
+        draft = PyqOptionAndNoiseSanitizer.sanitizeDraft(draft)
 
         val dupMatch = fastDupIndex?.checkAndRegister(draft)
             ?: OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
@@ -793,6 +799,7 @@ object OfflinePyqParsers {
             detectedLanguage = detectedLang,
             importMode = importMode
         )
+        draft = PyqOptionAndNoiseSanitizer.sanitizeDraft(draft)
 
         val dupMatch = fastDupIndex?.checkAndRegister(draft)
             ?: OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)

@@ -129,6 +129,16 @@ class PyqAndPracticeViewModel(
                 offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
             }
         }
+        // Automatically & idempotently repair legacy merged 2-option questions and watermark noise on startup
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val report = repository.repairExistingPyqs()
+                if (report.repairedCount > 0) {
+                    statusMsg.value =
+                        "${report.repairedCount} પ્રશ્નો ઓટો-રિપેર થયા (${report.optionsSplitCount} માં 4 ઓપ્શન અલગ, ${report.watermarkCleanedCount} માંથી વોટરમાર્ક/નંબર સાફ)"
+                }
+            }
+        }
     }
 
     private val dbFlowA = combine(
@@ -1383,6 +1393,17 @@ class PyqAndPracticeViewModel(
     fun deleteAllPyqs() = viewModelScope.launch {
         repository.deleteAllPyqs()
         statusMsg.value = "એપમાંથી બધા PYQs ડિલીટ થયા"
+    }
+
+    fun repairPyqs(customNoisePhrases: List<String> = emptyList()) = viewModelScope.launch(Dispatchers.IO) {
+        val report = runCatching { repository.repairExistingPyqs(customNoisePhrases) }
+            .onFailure { statusMsg.value = "રિપેર નિષ્ફળ: ${it.message}" }
+            .getOrNull() ?: return@launch
+        statusMsg.value = if (report.repairedCount == 0) {
+            "બધા ${report.scannedCount} પ્રશ્નો પહેલેથી જ સાફ અને 4-ઓપ્શન ફોર્મેટમાં છે!"
+        } else {
+            "${report.repairedCount} / ${report.scannedCount} પ્રશ્નો રિપેર થયા (${report.optionsSplitCount} માં 4 ઓપ્શન અલગ કર્યા, ${report.watermarkCleanedCount} માંથી વોટરમાર્ક/નંબર સાફ કર્યા)"
+        }
     }
 
     fun moveQuestionToMicrotheme(questionId: Long, fromMicrothemeId: Long?, toMicrothemeId: Long) = viewModelScope.launch {
