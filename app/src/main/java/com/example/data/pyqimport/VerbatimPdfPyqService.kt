@@ -317,7 +317,7 @@ class VerbatimPdfPyqService(
                                     duplicateResolution = DuplicateResolution.SKIP,
                                     selected = false
                                 ),
-                                fixedDraft.reviewReasons
+                                fixedDraft.statusReasons
                             )
                         } else {
                             fixedDraft
@@ -562,7 +562,7 @@ class VerbatimPdfPyqService(
                             duplicateResolution = DuplicateResolution.SKIP,
                             selected = false
                         ),
-                        fixed.reviewReasons
+                        fixed.statusReasons
                     )
                 } else {
                     fixed
