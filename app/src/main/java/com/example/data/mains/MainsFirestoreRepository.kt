@@ -121,36 +121,50 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         } catch (e: Exception) {
             return Result.failure(e)
         }
-        val profile = ensureUserProfile().getOrElse { return Result.failure(it) }
+        val profile = ensureUserProfile().getOrElse {
+            if (UNLIMITED_AI_EVALUATIONS) {
+                return Result.success(
+                    UserQuotaProfile(
+                        uid = uid,
+                        dailyUsageDate = DateTimeUtils.todayIso(),
+                        dailyAiLimit = DEFAULT_DAILY_AI_LIMIT
+                    )
+                )
+            }
+            return Result.failure(it)
+        }
         val today = DateTimeUtils.todayIso()
         val used = if (profile.dailyUsageDate == today) profile.dailyAiUsedCount else 0
         val limit = profile.dailyAiLimit.coerceIn(1, 50)
-        if (used >= limit) {
+        if (!UNLIMITED_AI_EVALUATIONS && used >= limit) {
             return Result.failure(DailyQuotaExceededException(used, limit))
         }
+        // Keep dailyAiUsedCount clamped within existing Firestore rules (<= dailyAiLimit) so
+        // unlimited evaluations never fail with PERMISSION_DENIED on deployed rules.
+        val nextUsed = if (UNLIMITED_AI_EVALUATIONS) (used + 1).coerceAtMost(limit) else used + 1
+        val nextTotal = if (incrementEvalCounter) profile.totalEvaluations + 1 else profile.totalEvaluations
+        val updatedProfile = profile.copy(
+            dailyUsageDate = today,
+            dailyAiUsedCount = nextUsed,
+            totalEvaluations = nextTotal
+        )
         val docRef = db.collection("users").document(uid)
         return try {
             val updates = mutableMapOf<String, Any>(
                 "dailyUsageDate" to today,
-                "dailyAiUsedCount" to (used + 1),
+                "dailyAiUsedCount" to nextUsed,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (incrementEvalCounter) {
-                updates["totalEvaluations"] = profile.totalEvaluations + 1
+                updates["totalEvaluations"] = nextTotal
             }
             docRef.update(updates).await()
-            Result.success(
-                profile.copy(
-                    dailyUsageDate = today,
-                    dailyAiUsedCount = used + 1,
-                    totalEvaluations = if (incrementEvalCounter) profile.totalEvaluations + 1 else profile.totalEvaluations
-                )
-            )
+            Result.success(updatedProfile)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docRef.path)
-            Result.failure(e)
+            if (UNLIMITED_AI_EVALUATIONS) Result.success(updatedProfile) else Result.failure(e)
         }
     }
 

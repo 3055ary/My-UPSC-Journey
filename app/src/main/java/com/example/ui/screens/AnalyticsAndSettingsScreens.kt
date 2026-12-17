@@ -439,7 +439,11 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "આજનો AI ઉપયોગ: $dailyAiCallsUsed / $dailyAiLimit કૉલ્સ",
+                            text = if (com.example.data.mains.UNLIMITED_AI_EVALUATIONS) {
+                                "AI Evaluations: અનલિમિટેડ (∞)"
+                            } else {
+                                "આજનો AI ઉપયોગ: $dailyAiCallsUsed / $dailyAiLimit કૉલ્સ"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.cyan
                         )

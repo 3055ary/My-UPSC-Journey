@@ -370,11 +370,17 @@ class VerbatimPdfPyqService(
         pageText: String,
         pageNum: Int,
         defaultExam: String,
-        defaultYear: Int
+        defaultYear: Int,
+        isStrictTextFile: Boolean = false
     ): Result<String> {
+        val strictTagRule = if (isStrictTextFile) {
+            "\nSTRICT NO-AUTO-TOPIC RULE: Leave `subjectHint` and `topicName` as EMPTY STRING (\"\") unless the input text explicitly prints a header/tag like `SUBJECT: ...`, `TOPIC: ...`, `વિષય: ...`, or `विषय: ...`. NEVER classify or guess a subject/topic from the question content!"
+        } else {
+            ""
+        }
         val prompt = """
-            Extract EVERY question on PDF Page $pageNum STRICTLY VERBATIM (character-for-character, zero paraphrasing).
-            Context defaults (only if not printed on page): Exam=$defaultExam, Year=${if (defaultYear > 0) defaultYear else "unknown"}.
+            Extract EVERY question on ${if (isStrictTextFile) "Text Part" else "PDF Page"} $pageNum STRICTLY VERBATIM (character-for-character, zero paraphrasing).
+            Context defaults (only if not printed on page): Exam=$defaultExam, Year=${if (defaultYear > 0) defaultYear else "unknown"}.$strictTagRule
 
             <RAW_PDF_PAGE_TEXT>
             $pageText
@@ -392,6 +398,7 @@ class VerbatimPdfPyqService(
         val prompt = """
             Read this scanned exam paper image (Page $pageNum) and extract EVERY question STRICTLY VERBATIM (character-for-character, exact script — English, Gujarati, Hindi, or bilingual).
             Do NOT paraphrase, do NOT translate, do NOT invent missing options or answers.
+            STRICT NO-AUTO-TOPIC RULE: Leave `subjectHint` and `topicName` as EMPTY STRING ("") unless explicitly printed as a subject/topic label or heading on the page. NEVER guess or classify topics from question content.
             Context defaults (only if not printed on page): Exam=$defaultExam, Year=${if (defaultYear > 0) defaultYear else "unknown"}.
         """.trimIndent()
         return invokeWithFallback(promptText = prompt, imageBitmap = bitmap)
@@ -428,7 +435,8 @@ class VerbatimPdfPyqService(
                 pageText = chunk,
                 pageNum = partNum,
                 defaultExam = runningExam,
-                defaultYear = runningYear
+                defaultYear = runningYear,
+                isStrictTextFile = true
             ).getOrElse { err ->
                 if (err is AppCheckFailureException) {
                     return@withContext Result.failure(err)
@@ -664,6 +672,34 @@ class VerbatimPdfPyqService(
             return (matched.toDouble() / extTokens.size).coerceIn(0.0, 1.0)
         }
 
+        private val EXPLICIT_HEADER_TAG_REGEX = Regex(
+            "(?im)^\\s*(?:SUBJECT|TOPIC|SUBTOPIC|MICROTHEME|CHAPTER|UNIT|TAG|વિષય|ટોપિક|प्रकरण|विषय|टॉपिक)\\s*[:\\-]\\s*(.+?)\\s*$"
+        )
+
+        /**
+         * Ensures AI-returned subjectHint/topicName in strict uploaded-file mode (.txt) was
+         * ACTUALLY written explicitly as a header/tag line or standalone heading in the source text.
+         * Deterministically blocks hallucinated topics like "Agriculture" (કૃષિ) or "Modern History".
+         */
+        fun verifyExplicitHeaderTagInSource(candidate: String, sourceText: String?): String {
+            val clean = candidate.trim()
+            if (clean.isBlank()) return ""
+            if (sourceText.isNullOrBlank()) return clean
+            val normCand = clean.lowercase().replace(Regex("\\s+"), " ")
+            // 1. Check explicit tag lines: SUBJECT: ..., TOPIC: ..., વિષય: ..., विषय: ...
+            val tagValues = EXPLICIT_HEADER_TAG_REGEX.findAll(sourceText)
+                .map { it.groupValues[1].trim().lowercase().replace(Regex("\\s+"), " ") }
+            if (tagValues.any { it == normCand || it.contains(normCand) }) {
+                return clean
+            }
+            // 2. Check standalone short section heading line matching exactly
+            val hasStandaloneHeading = sourceText.lines().any { line ->
+                val t = line.trim().trimEnd(':', '-', '—').trim().lowercase().replace(Regex("\\s+"), " ")
+                t.length in 2..48 && t == normCand
+            }
+            return if (hasStandaloneHeading) clean else ""
+        }
+
         private fun tokenizeForFidelity(text: String): Set<String> =
             text.lowercase()
                 .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
@@ -725,7 +761,13 @@ class VerbatimPdfPyqService(
                 val qYear = obj.optInt("examYear", 0).takeIf { it in 1990..2030 } ?: resolvedDefaultYear
                 val qExam = obj.optString("examName").trim().ifBlank { resolvedDefaultExam }
                 val qPaper = obj.optString("paper").trim()
-                val subjHint = obj.optString("subjectHint").trim()
+                val rawSubjHint = obj.optString("subjectHint").trim()
+                val shouldVerifySourceTags = !digitalSourceText.isNullOrBlank()
+                val subjHint = if (shouldVerifySourceTags) {
+                    verifyExplicitHeaderTagInSource(rawSubjHint, digitalSourceText)
+                } else {
+                    rawSubjHint
+                }
                 val lang = obj.optString("language").trim().ifBlank {
                     MainsScoringMath.detectAnswerLanguage(qText).code
                 }
@@ -754,22 +796,27 @@ class VerbatimPdfPyqService(
                     )
                 } else {
                     val fullStatementText = "$qText ${statements.joinToString(" ")} $optA $optB $optC $optD"
-                    val isStrictFileMode = importMode == "AI_STRUCTURED_UNLIMITED"
+                    // Strictly NEVER guess subjects or microthemes from question body text in verbatim/file modes.
                     val (subjectId, subjectName) = OfflineSubjectMapper.mapSubject(
                         explicitSubject = subjHint,
                         questionAndContext = fullStatementText,
                         subjects = subjects,
-                        allowKeywordGuess = !isStrictFileMode
+                        allowKeywordGuess = false
                     )
                     val explanation = obj.optString("explanation").trim()
-                    val explicitTopic = obj.optString("topicName").trim()
+                    val rawExplicitTopic = obj.optString("topicName").trim()
+                    val explicitTopic = if (shouldVerifySourceTags) {
+                        verifyExplicitHeaderTagInSource(rawExplicitTopic, digitalSourceText)
+                    } else {
+                        rawExplicitTopic
+                    }
                     val (topicName, microIds) = OfflineSubjectMapper.suggestTopicAndMicrothemes(
                         explicitTopic = explicitTopic,
                         questionText = qText,
                         explanation = explanation,
                         subjectId = subjectId,
                         microthemes = microthemes,
-                        autoSuggestFromBody = !isStrictFileMode
+                        autoSuggestFromBody = false
                     )
                     val normAns = OfflinePyqParsers.normalizeAnswerLetter(obj.optString("correctOption"))
                     val extraOpts = if (optE.isNotBlank()) listOf(ExtraOptionItem("E", optE)) else emptyList()

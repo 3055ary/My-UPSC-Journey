@@ -104,7 +104,7 @@ class VerbatimPdfAndTranslatorTest {
             pageNumber = 3,
             examFallback = OfflineExamCategory.UPSC.code,
             yearFallback = 0,
-            digitalSourceText = "Consider the following statements about Article 32 It is a Fundamental Right under Part III It allows citizens to move the Supreme Court directly",
+            digitalSourceText = "SUBJECT: Polity\nConsider the following statements about Article 32 It is a Fundamental Right under Part III It allows citizens to move the Supreme Court directly",
             importMode = "AI_VERBATIM_PDF_TEXT",
             subjects = subjects
         )
@@ -609,5 +609,158 @@ class VerbatimPdfAndTranslatorTest {
         )
         assertEquals("Laxmikanth_Ch_7_8__GU_Translated.pdf", fileName)
         assertTrue(fileName.endsWith(".pdf"))
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonStripsHallucinatedAgricultureAndModernHistoryTagsWhenAbsentInFile() {
+        val subjects = com.example.data.seed.MicrothemeSeedData.subjects
+        val micros = com.example.data.seed.MicrothemeSeedData.microthemes
+        val sourceTxt = """
+            (1)
+            1. भारतीय शिलावास्तु के इतिहास के सन्दर्भ में, निम्नलिखित कथनों पर विचार कीजिए:
+            1. बादामी की गुफाएँ भारत की प्राचीनतम अवशिष्ट शैलकृत गुफाएँ हैं।
+            2. बराबर की शैलकृत गुफाएँ सम्राट् चन्द्रगुप्त मौर्य द्वारा मूलतः आजीविकों के लिए बनवाई गई थीं।
+            उपर्युक्त कथनों में से कौन-सा/से सही है/हैं?
+            (a) केवल 1
+            (b) केवल 2
+            (c) 1 और 2 दोनों
+            (d) न तो 1, न ही 2
+        """.trimIndent()
+        val hallucinatedJson = """
+            {
+              "detectedYearHeader": 2013,
+              "detectedExamHeader": "UPSC",
+              "questions": [
+                {
+                  "questionFormat": "MCQ",
+                  "questionNumber": "1",
+                  "questionText": "भारतीय शिलावास्तु के इतिहास के सन्दर्भ में, निम्नलिखित कथनों पर विचार कीजिए:",
+                  "statements": [
+                    "1. बादामी की गुफाएँ भारत की प्राचीनतम अवशिष्ट शैलकृत गुफाएँ हैं।",
+                    "2. बराबर की शैलकृत गुफाएँ सम्राट् चन्द्रगुप्त मौर्य द्वारा मूलतः आजीविकों के लिए बनवाई गई थीं।"
+                  ],
+                  "optionA": "केवल 1",
+                  "optionB": "केवल 2",
+                  "optionC": "1 और 2 दोनों",
+                  "optionD": "न तो 1, न ही 2",
+                  "correctOption": "",
+                  "explanation": "",
+                  "examName": "UPSC",
+                  "examYear": 2013,
+                  "paper": "Prelims GS",
+                  "subjectHint": "Agriculture",
+                  "topicName": "Modern History",
+                  "language": "HI"
+                },
+                {
+                  "questionFormat": "MAINS",
+                  "questionNumber": "2",
+                  "questionText": "Discuss the evolution of Indian rock-cut architecture.",
+                  "examName": "UPSC",
+                  "examYear": 2013,
+                  "paper": "GS1",
+                  "subjectHint": "Agriculture",
+                  "topicName": "Agriculture Reforms",
+                  "language": "EN"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = hallucinatedJson,
+            sourceName = "pyq_2013.txt",
+            pageNumber = 1,
+            examFallback = "UPSC",
+            yearFallback = 2013,
+            digitalSourceText = sourceTxt,
+            importMode = "AI_STRUCTURED_UNLIMITED",
+            subjects = subjects,
+            microthemes = micros
+        )
+
+        assertEquals(1, batch.mcqDrafts.size)
+        val mcq = batch.mcqDrafts.first()
+        assertEquals("", mcq.subjectName)
+        assertEquals(null, mcq.subjectId)
+        assertEquals("", mcq.topicName)
+        assertTrue(mcq.suggestedMicrothemeIds.isEmpty())
+
+        assertEquals(1, batch.mainsDrafts.size)
+        assertEquals("", batch.mainsDrafts.first().subjectName)
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonKeepsExplicitHeaderTagWhenPresentInFile() {
+        val subjects = com.example.data.seed.MicrothemeSeedData.subjects
+        val sourceTxt = """
+            SUBJECT: Polity
+            TOPIC: Badami Caves
+            1. Sample question text?
+            (a) A
+            (b) B
+            (c) C
+            (d) D
+        """.trimIndent()
+        val json = """
+            {
+              "questions": [
+                {
+                  "questionFormat": "MCQ",
+                  "questionNumber": "1",
+                  "questionText": "Sample question text?",
+                  "optionA": "A",
+                  "optionB": "B",
+                  "optionC": "C",
+                  "optionD": "D",
+                  "subjectHint": "Polity",
+                  "topicName": "Badami Caves",
+                  "language": "EN"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = json,
+            sourceName = "tagged.txt",
+            pageNumber = 1,
+            examFallback = "UPSC",
+            yearFallback = 2024,
+            digitalSourceText = sourceTxt,
+            importMode = "AI_STRUCTURED_UNLIMITED",
+            subjects = subjects
+        )
+        assertEquals("Badami Caves", batch.mcqDrafts.first().topicName)
+        assertEquals(1L, batch.mcqDrafts.first().subjectId)
+        assertEquals("ભારતીય રાજવ્યવસ્થા", batch.mcqDrafts.first().subjectName)
+    }
+
+    @Test
+    fun offlineSubjectMapperPreventsFuzzyStrictMatchAndSubstringKeywordFalsePositives() {
+        val subjects = com.example.data.seed.MicrothemeSeedData.subjects
+
+        // Strict mode must NOT fuzzy-match "GS-III" or "Agri" to કૃષિ
+        val (strictId, strictName) = com.example.data.pyqimport.OfflineSubjectMapper.mapSubject(
+            explicitSubject = "Agri",
+            questionAndContext = "crop rabi soil irrigation msp",
+            subjects = subjects,
+            allowKeywordGuess = false
+        )
+        assertEquals(null, strictId)
+        assertEquals("Agri", strictName)
+
+        // Word-boundary check prevents "microprocessor" -> "crop" and "arabia" -> "rabi"
+        val (wordBoundaryId, wordBoundaryName) = com.example.data.pyqimport.OfflineSubjectMapper.mapSubject(
+            explicitSubject = "",
+            questionAndContext = "A microprocessor chip shipped across Arabia had no agricultural data.",
+            subjects = subjects,
+            allowKeywordGuess = true
+        )
+        assertEquals(null, wordBoundaryId)
+        assertEquals("", wordBoundaryName)
+
+        // Unlimited AI evaluation flag must stay enabled
+        assertTrue(com.example.data.mains.UNLIMITED_AI_EVALUATIONS)
     }
 }
