@@ -493,6 +493,7 @@ class VerbatimPdfAndTranslatorTest {
         assertFalse(client.shouldOmitSamplingTemperature("gemini-2.5-flash-lite"))
 
         // Failover past 503 and 404 -> succeeds on 3rd model
+        client.resetModelHealthForTesting()
         val called = mutableListOf<String>()
         val okRes = client.executeModelFallback(
             models = listOf("m1", "m2", "m3"),
@@ -510,6 +511,7 @@ class VerbatimPdfAndTranslatorTest {
         assertEquals(listOf("m1", "m2", "m3"), called)
 
         // Stops immediately on 401 invalid API key without trying remaining models
+        client.resetModelHealthForTesting()
         val calledAuth = mutableListOf<String>()
         val authRes = client.executeModelFallback(
             models = listOf("m1", "m2", "m3"),
