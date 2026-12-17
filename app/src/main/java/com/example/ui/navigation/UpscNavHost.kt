@@ -87,6 +87,7 @@ import androidx.navigation.toRoute
 import com.example.UpscApplication
 import com.example.data.background.AppBackgroundTask
 import com.example.data.background.BackgroundTaskManager
+import com.example.data.studyplan.StudyPlanBoxStore
 import com.example.data.firebase.CloudAuthGateCard
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.signOutUser
@@ -124,6 +125,8 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
+import com.example.ui.screens.MindMapScreen
+import com.example.ui.screens.StudyPlanningScreen
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.DocumentTranslatorViewModel
 import com.example.ui.viewmodel.FlashcardViewModel
@@ -133,6 +136,7 @@ import com.example.ui.viewmodel.MainsCloudViewModel
 import com.example.ui.viewmodel.MainsEvaluatorViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
+import com.example.ui.viewmodel.StudyPlanViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -186,6 +190,19 @@ fun UpscAppShell(app: UpscApplication) {
             }
         }
     )
+    val studyPlanVm: StudyPlanViewModel = viewModel(
+        key = "study_plan_vm",
+        factory = viewModelFactory {
+            initializer {
+                StudyPlanViewModel(
+                    store = StudyPlanBoxStore(
+                        java.io.File(app.filesDir, "study_plan_boxes.json")
+                    ),
+                    repository = app.repository
+                )
+            }
+        }
+    )
 
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
@@ -193,6 +210,7 @@ fun UpscAppShell(app: UpscApplication) {
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
     val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
     val evalState by evalVm.uiState.collectAsStateWithLifecycle()
+    val studyPlanState by studyPlanVm.state.collectAsStateWithLifecycle()
     val activeBackgroundTasks by app.backgroundTaskManager.activeTasks.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -343,6 +361,8 @@ fun UpscAppShell(app: UpscApplication) {
             "mcq_test" -> navController.navigate(McqTestRoute)
             "omr_sheet" -> navController.navigate(OmrSheetRoute())
             "planner" -> navController.navigate(PlannerRoute)
+            "study_plan" -> navController.navigate(StudyPlanningRoute)
+            "mind_map" -> navController.navigate(MindMapRoute)
             "revisions" -> navController.navigate(RevisionScheduleRoute)
             "mains" -> navController.navigate(MainsRoute)
             "mains_ai_evaluator" -> navController.navigate(MainsEvaluatorRoute())
@@ -928,7 +948,40 @@ private fun UpscNavGraph(
                 onCheckOverlap = modulesVm::checkOverlap,
                 onSaveTask = modulesVm::saveTask,
                 onToggleTask = modulesVm::toggleTaskCompleted,
-                onDeleteTask = modulesVm::deleteTask
+                onDeleteTask = modulesVm::deleteTask,
+                onOpenStudyPlan = { navController.navigate(StudyPlanningRoute) }
+            )
+        }
+
+        composable<StudyPlanningRoute> {
+            StudyPlanningScreen(
+                state = studyPlanState,
+                onBack = { navController.popBackStack() },
+                onCreateBox = studyPlanVm::createBox,
+                onRenameBox = studyPlanVm::renameBox,
+                onDeleteBox = studyPlanVm::deleteBox,
+                onSetExamDate = studyPlanVm::setExamDate,
+                onSetBuffer = studyPlanVm::setRevisionBuffer,
+                onRedistribute = studyPlanVm::redistribute,
+                onAddSubject = studyPlanVm::addSubject,
+                onAddAllMissing = studyPlanVm::addAllMissingSubjects,
+                onRemoveSubject = studyPlanVm::removeSubject,
+                onAdjustDays = studyPlanVm::adjustDays,
+                onToggleLock = studyPlanVm::toggleLock,
+                onCycleProgress = studyPlanVm::cycleProgress,
+                onMoveItem = studyPlanVm::moveItem,
+                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onClearStatus = studyPlanVm::clearStatus
+            )
+        }
+
+        composable<MindMapRoute> {
+            MindMapScreen(
+                homeState = homeState,
+                onBack = { navController.popBackStack() },
+                onNavigateRoute = navigateByKey,
+                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onOpenMicrotheme = { id -> navController.navigate(MicrothemeDetailRoute(id)) }
             )
         }
 
@@ -1346,6 +1399,8 @@ private fun resolveRouteKey(dest: androidx.navigation.NavDestination?): String? 
         dest.hasRoute<PyqImportRoute>() -> "pyq_import"
         dest.hasRoute<LibraryRoute>() -> "library"
         dest.hasRoute<SettingsRoute>() -> "settings"
+        dest.hasRoute<StudyPlanningRoute>() -> "study_plan"
+        dest.hasRoute<MindMapRoute>() -> "mind_map"
         else -> null
     }
 }
