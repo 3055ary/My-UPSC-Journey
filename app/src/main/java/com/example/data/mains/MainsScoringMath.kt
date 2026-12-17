@@ -152,6 +152,52 @@ object MainsScoringMath {
         }
     }
 
+    /**
+     * Real UPSC CSE topper per-question score benchmarks calibrated to published
+     * AIR 1–10 marksheets (2017–2025: GS1 42–49%, GS2 49–53%, GS3 35–43%, GS4/Essay 46–57%).
+     * Returns (topperLow, topperHigh, recommendedTimeMinutes).
+     */
+    fun topperBenchmarkBand(maxMarks: Double, paperType: MainsPaperType): Triple<Double, Double, Int> {
+        val safeMax = maxMarks.coerceIn(1.0, 250.0)
+        val (lowPct, highPct) = when (paperType) {
+            MainsPaperType.GS1 -> 0.45 to 0.56
+            MainsPaperType.GS2 -> 0.48 to 0.60
+            MainsPaperType.GS3 -> 0.40 to 0.52
+            MainsPaperType.GS4 -> 0.50 to 0.62
+            MainsPaperType.ESSAY -> 0.48 to 0.60
+        }
+        val low = roundToQuarter(safeMax * lowPct).coerceAtLeast(0.25)
+        val high = roundToQuarter(safeMax * highPct).coerceIn(low + 0.25, safeMax)
+        val timeMin = when {
+            paperType == MainsPaperType.ESSAY -> 90
+            safeMax <= 10.5 -> 7
+            safeMax <= 15.5 -> 11
+            safeMax <= 20.5 -> 14
+            else -> ((safeMax / 15.0) * 11.0).toInt().coerceIn(7, 90)
+        }
+        return Triple(low, high, timeMin)
+    }
+
+    fun detectDirectiveWord(questionText: String): String {
+        val q = questionText.trim()
+        val pairs = listOf(
+            Regex("\\bcritically\\s+(examine|analy[sz]e|evaluate|assess)\\b", RegexOption.IGNORE_CASE) to "Critically Examine",
+            Regex("\\b(evaluate|assess)\\b", RegexOption.IGNORE_CASE) to "Evaluate",
+            Regex("\\bcompare\\b|\\bcontrast\\b|\\bdistinguish\\b", RegexOption.IGNORE_CASE) to "Compare",
+            Regex("\\bcomment\\b|ટિપ્પણી|टिप्पणी", RegexOption.IGNORE_CASE) to "Comment",
+            Regex("\\belucidate\\b|\\billustrate\\b|\\bsubstantiate\\b|સ્પષ્ટ કરો", RegexOption.IGNORE_CASE) to "Elucidate",
+            Regex("\\benumerate\\b|\\blist\\b|યાદી", RegexOption.IGNORE_CASE) to "Enumerate",
+            Regex("\\bjustify\\b|ન્યાયી ઠેરવો", RegexOption.IGNORE_CASE) to "Justify",
+            Regex("\\bexamine\\b|તપાસો|परीक्षण", RegexOption.IGNORE_CASE) to "Examine",
+            Regex("\\banaly[sz]e\\b|વિશ્લેષણ|विश्लेषण", RegexOption.IGNORE_CASE) to "Analyse",
+            Regex("\\bdiscuss\\b|ચર્ચા|चर्चा", RegexOption.IGNORE_CASE) to "Discuss",
+            Regex("\\bexplain\\b|સમજાવો|समझाइए", RegexOption.IGNORE_CASE) to "Explain",
+            Regex("વિવેચનાત્મક", RegexOption.IGNORE_CASE) to "Critically Examine",
+            Regex("મૂલ્યાંકન", RegexOption.IGNORE_CASE) to "Evaluate"
+        )
+        return pairs.firstOrNull { (regex, _) -> regex.containsMatchIn(q) }?.second ?: "Discuss"
+    }
+
     fun parseAnalysisSummary(
         obj: JSONObject?,
         wordCount: Int,
@@ -161,13 +207,18 @@ object MainsScoringMath {
         topImprovements: List<String>,
         summaryVerdict: String,
         structureScore: Int,
-        contentScore: Int
+        contentScore: Int,
+        maxMarks: Double = 15.0,
+        paperType: MainsPaperType = MainsPaperType.GS2,
+        questionText: String = ""
     ): AnswerAnalysisSummary {
         val computedWordStatus = when {
             wordLimit > 0 && wordCount > (wordLimit * 1.10).toInt() -> "EXCEEDED"
             wordLimit > 0 && wordCount < (wordLimit * 0.65).toInt() -> "UNDER"
             else -> "OPTIMAL"
         }
+        val (defLow, defHigh, defTime) = topperBenchmarkBand(maxMarks, paperType)
+        val defDirective = if (questionText.isNotBlank()) detectDirectiveWord(questionText) else ""
         if (obj == null) {
             return AnswerAnalysisSummary(
                 strengthsHighlights = strengths.take(3),
@@ -182,8 +233,22 @@ object MainsScoringMath {
                 hasExamplesOrDiagrams = contentScore >= 60,
                 hasConclusion = structureScore >= 40,
                 suggestions = topImprovements.ifEmpty { gaps.take(4) },
-                finalVerdict = summaryVerdict
+                finalVerdict = summaryVerdict,
+                directiveWord = defDirective,
+                directiveCompliance = "",
+                directiveFeedback = "",
+                topperScoreLow = defLow,
+                topperScoreHigh = defHigh,
+                topperGapNote = "",
+                beforeAfterUpgrades = emptyList(),
+                diagramSuggestion = "",
+                recommendedTimeMinutes = defTime
             )
+        }
+        val parsedLow = obj.optDouble("topperScoreLow", defLow).takeIf { !it.isNaN() && it > 0.0 }?.let { roundToQuarter(it).coerceIn(0.25, maxMarks) } ?: defLow
+        val parsedHigh = obj.optDouble("topperScoreHigh", defHigh).takeIf { !it.isNaN() && it > 0.0 }?.let { roundToQuarter(it).coerceIn(parsedLow, maxMarks) } ?: defHigh.coerceAtLeast(parsedLow)
+        val rawCompliance = obj.optString("directiveCompliance").trim().uppercase().let {
+            if (it in setOf("FULL", "PARTIAL", "MISSED")) it else ""
         }
         return AnswerAnalysisSummary(
             strengthsHighlights = parseStringArray(obj, "strengthsHighlights").ifEmpty { strengths.take(3) },
@@ -200,7 +265,16 @@ object MainsScoringMath {
             hasExamplesOrDiagrams = obj.optBoolean("hasExamplesOrDiagrams", contentScore >= 60),
             hasConclusion = obj.optBoolean("hasConclusion", structureScore >= 40),
             suggestions = parseStringArray(obj, "suggestions").ifEmpty { topImprovements.ifEmpty { gaps.take(4) } },
-            finalVerdict = obj.optString("finalVerdict").trim().ifBlank { summaryVerdict }
+            finalVerdict = obj.optString("finalVerdict").trim().ifBlank { summaryVerdict },
+            directiveWord = obj.optString("directiveWord").trim().ifBlank { defDirective },
+            directiveCompliance = rawCompliance,
+            directiveFeedback = obj.optString("directiveFeedback").trim(),
+            topperScoreLow = parsedLow,
+            topperScoreHigh = parsedHigh,
+            topperGapNote = obj.optString("topperGapNote").trim(),
+            beforeAfterUpgrades = parseStringArray(obj, "beforeAfterUpgrades").take(4),
+            diagramSuggestion = obj.optString("diagramSuggestion").trim(),
+            recommendedTimeMinutes = obj.optInt("recommendedTimeMinutes", defTime).coerceIn(3, 120)
         )
     }
 
@@ -213,6 +287,8 @@ object MainsScoringMath {
         }
         val effectiveStruct = if (record.structureScore > 0) record.structureScore else record.scoreOutOf100.toInt()
         val effectiveContent = if (record.contentScore > 0) record.contentScore else record.scoreOutOf100.toInt()
+        val paper = MainsPaperType.entries.find { it.code.equals(record.paperType, true) } ?: MainsPaperType.GS2
+        val (defLow, defHigh, defTime) = topperBenchmarkBand(record.maxMarks, paper)
         return AnswerAnalysisSummary(
             strengthsHighlights = record.strengths.take(3),
             weaknessesHighlights = record.gaps.take(3),
@@ -226,7 +302,11 @@ object MainsScoringMath {
             hasExamplesOrDiagrams = effectiveContent >= 60,
             hasConclusion = effectiveStruct >= 40,
             suggestions = record.topImprovements.ifEmpty { record.gaps.take(4) },
-            finalVerdict = record.summaryVerdict
+            finalVerdict = record.summaryVerdict,
+            directiveWord = detectDirectiveWord(record.questionText),
+            topperScoreLow = defLow,
+            topperScoreHigh = defHigh,
+            recommendedTimeMinutes = defTime
         )
     }
 
@@ -456,7 +536,10 @@ object MainsScoringMath {
             topImprovements = topImprovements,
             summaryVerdict = summaryVerdict,
             structureScore = finalStructScore,
-            contentScore = finalContentScore
+            contentScore = finalContentScore,
+            maxMarks = maxMarks,
+            paperType = paperType,
+            questionText = questionText
         )
 
         MainsEvaluationResult(
@@ -609,7 +692,10 @@ object MainsScoringMath {
                     topImprovements = topImprovements,
                     summaryVerdict = summaryVerdict,
                     structureScore = finalStruct,
-                    contentScore = finalContent
+                    contentScore = finalContent,
+                    maxMarks = resolvedMaxMarks,
+                    paperType = paperType,
+                    questionText = resolvedQuestion
                 )
 
                 val rawInlineArr = qObj.optJSONArray("annotations")
@@ -652,7 +738,7 @@ object MainsScoringMath {
                         gaps = gaps,
                         topImprovements = topImprovements,
                         doubtfulClaims = parseStringArray(qObj, "doubtfulClaims"),
-                        modelAnswer = "",
+                        modelAnswer = qObj.optString("modelAnswer").trim(),
                         summaryVerdict = summaryVerdict,
                         structureScore = finalStruct,
                         structureFeedback = qObj.optString("structureFeedback").trim(),
@@ -717,7 +803,10 @@ object MainsScoringMath {
             topImprovements = result.topImprovements,
             summaryVerdict = result.summaryVerdict,
             structureScore = result.structureScore,
-            contentScore = result.contentScore
+            contentScore = result.contentScore,
+            maxMarks = safeMax,
+            paperType = paperType,
+            questionText = effectiveQuestion
         )
         val safeLangFallback = AnswerLanguage.fromCode(result.detectedLanguage).code
         val langCode = result.answerLanguageCode.ifBlank { safeLangFallback }

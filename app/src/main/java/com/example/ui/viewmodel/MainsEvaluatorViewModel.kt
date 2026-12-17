@@ -561,6 +561,26 @@ class MainsEvaluatorViewModel(
                 _activeResult.value = first
                 _directStatus.value = DirectEvalUiStatus.Success(first)
 
+                // Guarantee a Topper-Grade Model Answer even when Vision output omitted it (e.g., FULL_PAPER / truncated JSON)
+                if (first.modelAnswer.isBlank() && first.questionText.isNotBlank()) {
+                    _directStatus.value = DirectEvalUiStatus.Success(first)
+                    taskManager?.updateTask(taskId, "ટોપર મોડેલ જવાબ તૈયાર થઈ રહ્યો છે...")
+                    val langOpt = ScriptLanguageOption.fromCode(first.resolvedLanguageCode())
+                    val mRes = runCatching { aiService.generateEvaluationModelAnswer(first, langOpt) }.getOrNull()
+                    val generated = mRes?.getOrNull()?.answerText?.trim().orEmpty()
+                    if (generated.isNotBlank()) {
+                        val enriched = first.copy(modelAnswer = generated)
+                        val enrichedList = records.mapIndexed { idx, r -> if (idx == 0) enriched else r }
+                        _activeGroupResults.value = enrichedList
+                        _activeResult.value = enriched
+                        _directStatus.value = DirectEvalUiStatus.Success(enriched)
+                        replaceLocalRecord(enriched)
+                        if (!uid.isNullOrBlank()) {
+                            firestoreRepo.updateEvaluationModelAnswer(uid, enriched.id, generated)
+                        }
+                    }
+                }
+
                 val mins = (elapsedSeconds / 60).coerceAtLeast(1)
                 repository.logStudyActivity(DateTimeUtils.todayIso(), null, "MAINS", mins)
                 val summaryMsg = if (records.size == 1) {
