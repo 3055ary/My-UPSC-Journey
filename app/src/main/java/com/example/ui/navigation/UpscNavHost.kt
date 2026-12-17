@@ -768,7 +768,8 @@ private fun UpscNavGraph(
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,
-                onDeleteAllPyqs = pyqVm::deleteAllPyqs
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                onRepairPyqs = pyqVm::repairPyqs
             )
         }
 
