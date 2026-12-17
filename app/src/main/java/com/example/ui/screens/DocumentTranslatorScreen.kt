@@ -38,12 +38,16 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.runtime.LaunchedEffect
 import com.example.data.firebase.GeminiDirectFallbackClient
+import com.example.data.translator.TranslatedPdfExporter
 import com.example.ui.components.GeminiApiKeyDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,6 +103,7 @@ fun DocumentTranslatorScreen(
     onSelectSourceMode: (TranslatorSourceMode) -> Unit,
     onSelectTargetLanguage: (TranslationTargetLanguage) -> Unit,
     onKeepEnglishTermsChange: (Boolean) -> Unit,
+    onAutoCreatePdfChange: (Boolean) -> Unit,
     onForceVisionChange: (Boolean) -> Unit,
     onBilingualViewChange: (Boolean) -> Unit,
     onPageRangeChange: (Boolean, String, String) -> Unit,
@@ -115,6 +120,8 @@ fun DocumentTranslatorScreen(
     onDeleteHistoryRecord: (String) -> Unit,
     onAdjustFontSize: (Float) -> Unit,
     onExportPdf: (android.net.Uri, Boolean) -> Unit,
+    onOpenOrSharePdf: (DocumentTranslationRecord, Boolean, Boolean) -> Unit,
+    onClearMessages: () -> Unit,
     onSaveGlossaryToFlashcards: (DocumentTranslationRecord) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -125,6 +132,14 @@ fun DocumentTranslatorScreen(
     var historyQuery by remember { mutableStateOf("") }
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var hasDirectApiKey by remember { mutableStateOf(GeminiDirectFallbackClient.hasUserApiKey(context)) }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage
+        if (!msg.isNullOrBlank()) {
+            onShowMessage(msg)
+            onClearMessages()
+        }
+    }
 
     if (showApiKeyDialog) {
         GeminiApiKeyDialog(
@@ -144,7 +159,7 @@ fun DocumentTranslatorScreen(
     }
 
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 30)
     ) { uris ->
         if (uris.isNotEmpty()) onAddImageUris(uris)
     }
@@ -267,6 +282,18 @@ fun DocumentTranslatorScreen(
                             }
                             Switch(checked = state.keepEnglishTerms, onCheckedChange = onKeepEnglishTermsChange)
                         }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("ભાષાંતર પછી તરત જ PDF બનાવો", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text("ખોલવા, શેર કરવા અને ઑફલાઇન સાચવવા માટે તૈયાર", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                            }
+                            Switch(checked = state.autoCreatePdf, onCheckedChange = onAutoCreatePdfChange)
+                        }
                     }
                 }
 
@@ -336,7 +363,7 @@ fun DocumentTranslatorScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("બધા પૃષ્ઠો (Max 20 / બેચ)", style = MaterialTheme.typography.bodySmall)
+                                        Text("બધા પૃષ્ઠો (સંપૂર્ણ PDF — Auto Save સાથે)", style = MaterialTheme.typography.bodySmall)
                                         Switch(
                                             checked = state.allPagesMode,
                                             onCheckedChange = { onPageRangeChange(it, state.startPageText, state.endPageText) }
@@ -390,7 +417,7 @@ fun DocumentTranslatorScreen(
                                         Icon(Icons.Default.Image, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(34.dp))
                                         Spacer(Modifier.height(6.dp))
                                         Text(
-                                            "પુસ્તક / અખબાર / નોટ્સના ફોટા પસંદ કરો (Max 12)",
+                                            "પુસ્તક / અખબાર / નોટ્સના ફોટા પસંદ કરો (Max 30)",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -552,11 +579,18 @@ fun DocumentTranslatorScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val partialTag = if (item.failedPages.isNotEmpty()) " • ⚠️ ${item.failedPages.size} બાકી" else ""
                                     Text(
-                                        "${item.sourceLanguage} → ${item.targetLanguage} • ${item.pages.size} પૃષ્ઠ • ${item.glossary.size} UPSC શબ્દો",
+                                        "${item.sourceLanguage} → ${item.targetLanguage} • ${item.pages.size} પૃષ્ઠ • ${item.glossary.size} UPSC શબ્દો$partialTag",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ext.textMuted
+                                        color = if (item.failedPages.isNotEmpty()) ext.gold else ext.textMuted
                                     )
+                                }
+                                IconButton(
+                                    onClick = { onOpenOrSharePdf(item, false, false) },
+                                    enabled = !state.isExportingPdf
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = "Open PDF", tint = ext.emerald, modifier = Modifier.size(20.dp))
                                 }
                                 IconButton(onClick = { onDeleteHistoryRecord(item.id) }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ext.coral, modifier = Modifier.size(18.dp))
@@ -584,6 +618,28 @@ fun DocumentTranslatorScreen(
                             color = ext.emerald,
                             fontWeight = FontWeight.SemiBold
                         )
+                        if (active.failedPages.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ext.gold.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.WarningAmber, contentDescription = null, tint = ext.gold, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        "પૃષ્ઠ ${active.failedPages.joinToString(", ")} અસ્થાયી ભૂલથી બાકી રહ્યા છે. બાકી બધા પૃષ્ઠો સાચવેલા છે અને PDF માં સામેલ છે.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
 
                         // Reader Mode + Font Controls
@@ -637,31 +693,85 @@ fun DocumentTranslatorScreen(
                             }
                         }
 
-                        // PDF Export Buttons
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = {
-                                    pendingExportBilingual = false
-                                    pdfExporter.launch("Translated_${active.targetLanguage}_${System.currentTimeMillis() / 1000}.pdf")
-                                },
-                                enabled = !state.isExportingPdf,
-                                modifier = Modifier.weight(1f)
+                        // Instant PDF Open & Share + Save to Phone Storage
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.emerald.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, ext.emerald.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Translated PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    pendingExportBilingual = true
-                                    pdfExporter.launch("Bilingual_${active.targetLanguage}_${System.currentTimeMillis() / 1000}.pdf")
-                                },
-                                enabled = !state.isExportingPdf,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Bilingual PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        if (active.savedPdfPath.isNotBlank()) "PDF તૈયાર છે — ખોલો, શેર કરો અથવા સેવ કરો"
+                                        else "ભાષાંતરને PDF સ્વરૂપે મેળવો",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ext.emerald
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = { onOpenOrSharePdf(active, false, false) },
+                                        enabled = !state.isExportingPdf,
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ext.emerald)
+                                    ) {
+                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("PDF ખોલો", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onOpenOrSharePdf(active, false, true) },
+                                        enabled = !state.isExportingPdf,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("PDF શેર કરો", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            pendingExportBilingual = false
+                                            pdfExporter.launch(
+                                                TranslatedPdfExporter.buildSafeFileName(active.title, active.targetLanguage, false)
+                                            )
+                                        },
+                                        enabled = !state.isExportingPdf,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("સેવ Translated", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            pendingExportBilingual = true
+                                            pdfExporter.launch(
+                                                TranslatedPdfExporter.buildSafeFileName(active.title, active.targetLanguage, true)
+                                            )
+                                        },
+                                        enabled = !state.isExportingPdf,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Bilingual PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                if (state.isExportingPdf) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
                             }
                         }
                     }
@@ -669,7 +779,8 @@ fun DocumentTranslatorScreen(
 
                 // Translated Pages
                 items(active.pages, key = { "${active.id}_p${it.pageNumber}" }) { block ->
-                    DarkCard {
+                    val isWarningBlock = block.translatedText.trimStart().startsWith("[⚠️")
+                    DarkCard(accentBorder = if (isWarningBlock) ext.gold.copy(alpha = 0.6f) else null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

@@ -2,7 +2,10 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +13,6 @@ import com.example.UpscApplication
 import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
-import com.example.data.mains.MainsVisionOcrService
 import com.example.data.repository.AppRepository
 import com.example.data.translator.DocumentTranslationRecord
 import com.example.data.translator.DocumentTranslatorService
@@ -20,17 +22,23 @@ import com.example.data.translator.TranslatorLocalStore
 import com.example.data.translator.TranslatorSourceMode
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private const val MAX_SELECTED_IMAGES = 30
 
 data class DocumentTranslatorUiState(
     val sourceMode: TranslatorSourceMode = TranslatorSourceMode.PDF,
     val targetLanguage: TranslationTargetLanguage = TranslationTargetLanguage.GU,
     val keepEnglishTerms: Boolean = true,
     val forceVisionOcr: Boolean = false,
+    val autoCreatePdf: Boolean = true,
     val bilingualView: Boolean = false,
     val selectedPdfUri: Uri? = null,
     val selectedPdfName: String = "",
@@ -94,6 +102,10 @@ class DocumentTranslatorViewModel(
         _uiState.value = _uiState.value.copy(forceVisionOcr = force)
     }
 
+    fun setAutoCreatePdf(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(autoCreatePdf = enabled)
+    }
+
     fun setBilingualView(bilingual: Boolean) {
         _uiState.value = _uiState.value.copy(bilingualView = bilingual)
     }
@@ -116,21 +128,37 @@ class DocumentTranslatorViewModel(
 
     fun setSelectedPdf(uri: Uri) {
         viewModelScope.launch {
-            val (name, count) = runCatching {
-                val n = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
-                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.pdf"
-                val pages = app.contentResolver.openInputStream(uri)?.use { stream ->
-                    com.tom_roush.pdfbox.pdmodel.PDDocument.load(stream).use { doc -> doc.numberOfPages }
-                } ?: 1
-                n to pages.coerceAtLeast(1)
-            }.getOrDefault("document.pdf" to 1)
+            val (name, count) = withContext(Dispatchers.IO) {
+                runCatching {
+                    val n = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.pdf"
+                    // Use lightweight PdfRenderer pageCount (zero full-PDF RAM allocation).
+                    val pagesFromRenderer = runCatching {
+                        app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                            PdfRenderer(pfd).use { r -> r.pageCount }
+                        }
+                    }.getOrNull()
+                    val pages = pagesFromRenderer?.takeIf { it > 0 } ?: run {
+                        val tmp = File.createTempFile("pdf_count_", ".pdf", app.cacheDir)
+                        try {
+                            app.contentResolver.openInputStream(uri)?.use { inp ->
+                                tmp.outputStream().use { out -> inp.copyTo(out) }
+                            }
+                            com.tom_roush.pdfbox.pdmodel.PDDocument.load(tmp).use { doc -> doc.numberOfPages }
+                        } finally {
+                            runCatching { tmp.delete() }
+                        }
+                    }
+                    n to pages.coerceAtLeast(1)
+                }.getOrDefault("document.pdf" to 1)
+            }
             _uiState.value = _uiState.value.copy(
                 sourceMode = TranslatorSourceMode.PDF,
                 selectedPdfUri = uri,
                 selectedPdfName = name,
                 selectedPdfPageCount = count,
-                endPageText = minOf(count, 20).toString(),
+                endPageText = count.toString(),
                 errorMessage = null
             )
         }
@@ -143,21 +171,46 @@ class DocumentTranslatorViewModel(
     fun addImageUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val mergedUris = (_uiState.value.selectedImageUris + uris).take(12)
-            val loaded = MainsVisionOcrService.loadBitmapsFromImageUris(app, uris)
-            loaded.onSuccess { prepared ->
-                val mergedBmps = (_uiState.value.selectedImageBitmaps + prepared.bitmaps).take(12)
-                _uiState.value = _uiState.value.copy(
-                    sourceMode = TranslatorSourceMode.IMAGE,
-                    selectedImageUris = mergedUris,
-                    selectedImageBitmaps = mergedBmps,
-                    errorMessage = null
-                )
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(errorMessage = err.localizedMessage)
+            val remaining = (MAX_SELECTED_IMAGES - _uiState.value.selectedImageUris.size).coerceAtLeast(0)
+            if (remaining == 0) {
+                _uiState.value = _uiState.value.copy(errorMessage = "એક બેચમાં મહત્તમ $MAX_SELECTED_IMAGES ફોટા પસંદ કરી શકાય છે.")
+                return@launch
             }
+            val toAdd = uris.take(remaining)
+            // Decode ONLY tiny preview thumbnails for UI to prevent OutOfMemory crashes.
+            // Full-resolution bitmaps are loaded & recycled one at a time inside DocumentTranslatorService.
+            val thumbs = withContext(Dispatchers.IO) {
+                toAdd.mapNotNull { decodeThumbnail(it, maxDim = 280) }
+            }
+            if (thumbs.isEmpty()) {
+                _uiState.value = _uiState.value.copy(errorMessage = "પસંદ કરેલા ફોટા લોડ થઈ શક્યા નહીં.")
+                return@launch
+            }
+            val mergedUris = (_uiState.value.selectedImageUris + toAdd.take(thumbs.size)).take(MAX_SELECTED_IMAGES)
+            val mergedBmps = (_uiState.value.selectedImageBitmaps + thumbs).take(MAX_SELECTED_IMAGES)
+            _uiState.value = _uiState.value.copy(
+                sourceMode = TranslatorSourceMode.IMAGE,
+                selectedImageUris = mergedUris,
+                selectedImageBitmaps = mergedBmps,
+                errorMessage = null
+            )
         }
     }
+
+    private fun decodeThumbnail(uri: Uri, maxDim: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }.getOrNull()
 
     fun removeImageAt(index: Int) {
         val uris = _uiState.value.selectedImageUris.toMutableList()
@@ -181,7 +234,8 @@ class DocumentTranslatorViewModel(
                 progressCurrent = 0,
                 progressTotal = 1,
                 progressPhase = "ભાષાંતર શરૂ થઈ રહ્યું છે...",
-                errorMessage = null
+                errorMessage = null,
+                statusMessage = null
             )
             taskManager?.startTask(
                 id = taskId,
@@ -192,6 +246,19 @@ class DocumentTranslatorViewModel(
                 progressCurrent = 0,
                 progressTotal = 1
             )
+
+            // Persist every completed page immediately so no progress is lost on Stop/crash.
+            val persistCheckpoint: suspend (DocumentTranslationRecord) -> Unit = { partial ->
+                TranslatorLocalStore.upsert(app, partial)
+                val refreshed = TranslatorLocalStore.loadAll(app)
+                _uiState.value = _uiState.value.copy(history = refreshed)
+            }
+            val liveStatusUpdate: (String) -> Unit = { subPhase ->
+                val cur = _uiState.value
+                _uiState.value = cur.copy(progressPhase = subPhase)
+                taskManager?.updateTask(taskId, subPhase, cur.progressCurrent, cur.progressTotal.coerceAtLeast(1))
+            }
+
             try {
                 val res = when (st.sourceMode) {
                     TranslatorSourceMode.PDF -> {
@@ -218,7 +285,9 @@ class DocumentTranslatorViewModel(
                                     progressPhase = phase
                                 )
                                 taskManager?.updateTask(taskId, phase, cur, safeTot)
-                            }
+                            },
+                            onLiveStatus = liveStatusUpdate,
+                            onPartialRecord = persistCheckpoint
                         )
                     }
 
@@ -240,7 +309,9 @@ class DocumentTranslatorViewModel(
                                     progressPhase = phase
                                 )
                                 taskManager?.updateTask(taskId, phase, cur, safeTot)
-                            }
+                            },
+                            onLiveStatus = liveStatusUpdate,
+                            onPartialRecord = persistCheckpoint
                         )
                     }
 
@@ -257,24 +328,49 @@ class DocumentTranslatorViewModel(
                                     progressPhase = phase
                                 )
                                 taskManager?.updateTask(taskId, phase, cur, safeTot)
-                            }
+                            },
+                            onLiveStatus = liveStatusUpdate,
+                            onPartialRecord = persistCheckpoint
                         )
                     }
                 }
 
-                res.onSuccess { record ->
-                    TranslatorLocalStore.upsert(app, record)
+                res.onSuccess { rawRecord ->
+                    var finalRecord = rawRecord
+                    var pdfNote = ""
+                    if (st.autoCreatePdf) {
+                        _uiState.value = _uiState.value.copy(progressPhase = "ભાષાંતર PDF તૈયાર થઈ રહી છે...")
+                        taskManager?.updateTask(taskId, "ભાષાંતર PDF તૈયાર થઈ રહી છે...", st.progressTotal.coerceAtLeast(1), st.progressTotal.coerceAtLeast(1))
+                        val pdfRes = withContext(Dispatchers.IO) {
+                            TranslatedPdfExporter.exportTranslatedPdfToFile(
+                                context = app,
+                                record = rawRecord,
+                                includeBilingual = false
+                            )
+                        }
+                        pdfRes.onSuccess { file ->
+                            finalRecord = rawRecord.copy(savedPdfPath = file.absolutePath)
+                            pdfNote = " • PDF તૈયાર છે!"
+                        }
+                    }
+
+                    TranslatorLocalStore.upsert(app, finalRecord)
                     val refreshed = TranslatorLocalStore.loadAll(app)
-                    val doneMsg = "${record.pages.size} પૃષ્ઠ/ભાગનું સચોટ ${st.targetLanguage.nativeName} ભાષાંતર પૂર્ણ!"
+                    val okPages = (finalRecord.pages.size - finalRecord.failedPages.size).coerceAtLeast(0)
+                    val doneMsg = if (finalRecord.failedPages.isEmpty()) {
+                        "${finalRecord.pages.size} પૃષ્ઠ/ભાગનું સચોટ ${st.targetLanguage.nativeName} ભાષાંતર પૂર્ણ!$pdfNote"
+                    } else {
+                        "$okPages/${finalRecord.pages.size} પૃષ્ઠ ભાષાંતર થયા (બાકી: ${finalRecord.failedPages.joinToString(",")})$pdfNote"
+                    }
                     _uiState.value = _uiState.value.copy(
                         isTranslating = false,
-                        activeResult = record,
+                        activeResult = finalRecord,
                         history = refreshed,
                         statusMessage = doneMsg
                     )
                     taskManager?.finishTask(
                         id = taskId,
-                        completionTitle = "ભાષાંતર પૂર્ણ",
+                        completionTitle = if (finalRecord.failedPages.isEmpty()) "ભાષાંતર પૂર્ણ" else "ભાષાંતર આંશિક પૂર્ણ",
                         completionMessage = doneMsg
                     )
                 }.onFailure { err ->
@@ -292,7 +388,12 @@ class DocumentTranslatorViewModel(
                 }
             } catch (c: CancellationException) {
                 taskManager?.finishTask(taskId)
-                _uiState.value = _uiState.value.copy(isTranslating = false, statusMessage = "ભાષાંતર રદ કરવામાં આવ્યું.")
+                val refreshed = TranslatorLocalStore.loadAll(app)
+                _uiState.value = _uiState.value.copy(
+                    isTranslating = false,
+                    history = refreshed,
+                    statusMessage = "ભાષાંતર રદ થયું. પૂર્ણ થયેલા પૃષ્ઠો History માં સાચવેલા છે."
+                )
                 throw c
             } catch (e: Exception) {
                 val errMsg = e.localizedMessage ?: "ભાષાંતર દરમિયાન ભૂલ આવી."
@@ -319,6 +420,12 @@ class DocumentTranslatorViewModel(
 
     fun deleteHistoryRecord(id: String) {
         viewModelScope.launch {
+            val target = _uiState.value.history.find { it.id == id }
+            if (target != null && target.savedPdfPath.isNotBlank()) {
+                runCatching { File(target.savedPdfPath).delete() }
+            }
+            runCatching { File(app.filesDir, "translated_pdfs/${id}_bilingual.pdf").delete() }
+            runCatching { File(app.filesDir, "translated_pdfs/${id}_translated.pdf").delete() }
             TranslatorLocalStore.delete(app, id)
             val refreshed = TranslatorLocalStore.loadAll(app)
             val active = _uiState.value.activeResult
@@ -327,6 +434,60 @@ class DocumentTranslatorViewModel(
                 activeResult = if (active?.id == id) null else active,
                 statusMessage = "ભાષાંતર ડિલીટ થયું."
             )
+        }
+    }
+
+    fun openOrSharePdf(record: DocumentTranslationRecord, bilingual: Boolean, share: Boolean) {
+        appScope.launch {
+            _uiState.value = _uiState.value.copy(isExportingPdf = true, errorMessage = null)
+            val fileRes = withContext(Dispatchers.IO) {
+                val existing = if (!bilingual && record.savedPdfPath.isNotBlank()) {
+                    File(record.savedPdfPath).takeIf { it.exists() && it.length() > 0L }
+                } else null
+                if (existing != null) {
+                    Result.success(existing)
+                } else {
+                    TranslatedPdfExporter.exportTranslatedPdfToFile(
+                        context = app,
+                        record = record,
+                        includeBilingual = bilingual
+                    ).onSuccess { created ->
+                        if (!bilingual) {
+                            val updated = record.copy(savedPdfPath = created.absolutePath)
+                            TranslatorLocalStore.upsert(app, updated)
+                        }
+                    }
+                }
+            }
+            fileRes.onSuccess { pdfFile ->
+                val refreshed = TranslatorLocalStore.loadAll(app)
+                val updatedActive = if (_uiState.value.activeResult?.id == record.id && !bilingual) {
+                    record.copy(savedPdfPath = pdfFile.absolutePath)
+                } else {
+                    _uiState.value.activeResult
+                }
+                _uiState.value = _uiState.value.copy(
+                    isExportingPdf = false,
+                    history = refreshed,
+                    activeResult = updatedActive,
+                    statusMessage = if (share) "PDF શેર કરવા માટે તૈયાર!" else "PDF ખોલી રહ્યા છીએ..."
+                )
+                val launchRes = if (share) {
+                    TranslatedPdfExporter.sharePdfFile(app, pdfFile, record.title)
+                } else {
+                    TranslatedPdfExporter.openPdfFile(app, pdfFile)
+                }
+                launchRes.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        errorMessage = err.localizedMessage ?: "PDF ખોલવા માટે કોઈ PDF Viewer એપ મળી નથી."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    isExportingPdf = false,
+                    errorMessage = err.localizedMessage ?: "PDF બનાવી શકાઈ નહીં."
+                )
+            }
         }
     }
 
@@ -342,23 +503,29 @@ class DocumentTranslatorViewModel(
                 detail = if (bilingual) "Bilingual PDF બની રહી છે..." else "Translated PDF બની રહી છે...",
                 routeKey = "doc_translator"
             )
-            TranslatedPdfExporter.exportTranslatedPdf(app, record, bilingual, targetUri)
-                .onSuccess {
-                    val msg = if (bilingual) "Bilingual PDF સાચવાઈ ગઈ!" else "Translated PDF સાચવાઈ ગઈ!"
-                    _uiState.value = _uiState.value.copy(
-                        isExportingPdf = false,
-                        statusMessage = msg
-                    )
-                    taskManager?.finishTask(taskId, "PDF સેવ થઈ", msg)
-                }
-                .onFailure { err ->
-                    val errMsg = err.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
-                    _uiState.value = _uiState.value.copy(
-                        isExportingPdf = false,
-                        errorMessage = errMsg
-                    )
-                    taskManager?.finishTask(taskId, "PDF ભૂલ", errMsg, isError = true)
-                }
+            val res = withContext(Dispatchers.IO) {
+                TranslatedPdfExporter.exportTranslatedPdf(
+                    context = app,
+                    record = record,
+                    outputUri = targetUri,
+                    includeBilingual = bilingual
+                )
+            }
+            res.onSuccess {
+                val msg = if (bilingual) "Bilingual PDF સાચવાઈ ગઈ!" else "Translated PDF સાચવાઈ ગઈ!"
+                _uiState.value = _uiState.value.copy(
+                    isExportingPdf = false,
+                    statusMessage = msg
+                )
+                taskManager?.finishTask(taskId, "PDF સેવ થઈ", msg)
+            }.onFailure { err ->
+                val errMsg = err.localizedMessage ?: "PDF સેવ થઈ શકી નહીં."
+                _uiState.value = _uiState.value.copy(
+                    isExportingPdf = false,
+                    errorMessage = errMsg
+                )
+                taskManager?.finishTask(taskId, "PDF ભૂલ", errMsg, isError = true)
+            }
         }
     }
 

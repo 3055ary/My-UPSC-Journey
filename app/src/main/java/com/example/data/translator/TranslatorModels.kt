@@ -43,7 +43,9 @@ data class DocumentTranslationRecord(
     val targetLanguage: String = "GU",
     val pages: List<TranslatedPageBlock> = emptyList(),
     val glossary: List<TranslationGlossaryItem> = emptyList(),
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val failedPages: List<Int> = emptyList(),
+    val savedPdfPath: String = ""
 ) {
     val combinedTranslatedText: String
         get() = pages.joinToString("\n\n") { block ->

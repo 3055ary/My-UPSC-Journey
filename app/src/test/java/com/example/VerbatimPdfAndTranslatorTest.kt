@@ -533,4 +533,81 @@ class VerbatimPdfAndTranslatorTest {
         assertTrue(busyMsg.contains("503"))
         assertTrue(busyMsg.contains("વ્યસ્ત"))
     }
+
+    @Test
+    fun parseTranslationJsonLenientHandlesFencesAndTruncatedJson() {
+        val fenced = """
+            ```json
+            {"detectedSourceLanguage":"EN","translatedText":"અનુચ્છેદ 21 જીવન અને વ્યક્તિગત સ્વતંત્રતાનું રક્ષણ કરે છે.","glossary":[{"term":"Article 21","translation":"અનુચ્છેદ 21","contextNote":"GS-2"}]}
+            ```
+        """.trimIndent()
+        val p1 = DocumentTranslatorService.parseTranslationJsonLenient(fenced)
+        assertTrue(p1.translatedText.contains("અનુચ્છેદ 21"))
+        assertEquals(1, p1.glossary.size)
+
+        val truncated = """{"detectedSourceLanguage":"EN","translatedText":"બંધારણની પ્રસ્તાવના (Preamble) ભારતને સાર્વભૌમ"""
+        val p2 = DocumentTranslatorService.parseTranslationJsonLenient(truncated)
+        assertTrue(p2.translatedText.contains("બંધારણની પ્રસ્તાવના"))
+
+        val plainText = "સંસદીય લોકશાહીમાં કારોબારી ધારાસભાને જવાબદાર હોય છે."
+        val p3 = DocumentTranslatorService.parseTranslationJsonLenient(plainText)
+        assertEquals(plainText, p3.translatedText)
+    }
+
+    @Test
+    fun shouldStopAllPagesOnErrorOnlyStopsForFatalAuthOrAppCheck() {
+        assertTrue(
+            DocumentTranslatorService.shouldStopAllPagesOnError(
+                com.example.data.firebase.AppCheckFailureException("App Check failed")
+            )
+        )
+        assertTrue(
+            DocumentTranslatorService.shouldStopAllPagesOnError(
+                com.example.data.firebase.GeminiApiHttpException(401, "API_KEY_INVALID")
+            )
+        )
+        assertTrue(
+            DocumentTranslatorService.shouldStopAllPagesOnError(
+                com.example.data.firebase.GeminiApiHttpException(403, "Forbidden")
+            )
+        )
+        assertFalse(
+            DocumentTranslatorService.shouldStopAllPagesOnError(
+                com.example.data.firebase.GeminiApiHttpException(503, "High demand")
+            )
+        )
+        assertFalse(
+            DocumentTranslatorService.shouldStopAllPagesOnError(
+                RuntimeException("Read timed out")
+            )
+        )
+    }
+
+    @Test
+    fun splitTextIntoChunksHandlesHugeSingleParagraphWithoutDroppingText() {
+        val hugeSentence = "Indian federalism balances strong union powers with state autonomy across legislative fiscal and administrative spheres. ".repeat(35)
+        val chunks = DocumentTranslatorService.splitTextIntoChunks(hugeSentence, maxChunkChars = 1000)
+        assertTrue(chunks.size >= 4)
+        assertTrue(chunks.all { it.length <= 1050 })
+        assertTrue(chunks.joinToString(" ").contains("administrative spheres"))
+    }
+
+    @Test
+    fun translatedPdfExporterCleansMarkdownAndBuildsSafeFileName() {
+        val cleaned = com.example.data.translator.TranslatedPdfExporter.cleanMarkdownForPdf(
+            "### મુખ્ય મુદ્દાઓ\n- **અનુચ્છેદ 32**: *બંધારણીય ઉપચારો*\n#### નોંધ"
+        )
+        assertFalse(cleaned.contains("###"))
+        assertFalse(cleaned.contains("####"))
+        assertFalse(cleaned.contains("**"))
+        assertTrue(cleaned.contains("• અનુચ્છેદ 32: બંધારણીય ઉપચારો"))
+
+        val fileName = com.example.data.translator.TranslatedPdfExporter.buildSafeFileName(
+            "Laxmikanth Ch 7/8?",
+            "GU",
+            includeBilingual = false
+        )
+        assertEquals("Laxmikanth_Ch_7_8__GU_Translated.pdf", fileName)
+        assertTrue(fileName.endsWith(".pdf"))
+    }
 }
