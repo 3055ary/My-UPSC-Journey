@@ -7,7 +7,7 @@ import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import kotlinx.serialization.Serializable
 
-const val MAINS_EVAL_PROMPT_VERSION = "v2.0-likho-vision-2026"
+const val MAINS_EVAL_PROMPT_VERSION = "v3.0-topper-benchmark-2026"
 const val DEFAULT_DAILY_AI_LIMIT = 30
 const val ADMIN_PRIMARY_EMAIL = "vairuajaykumar@gmail.com"
 const val MAX_EVAL_PDF_BYTES = 50L * 1024L * 1024L // 50 MB PDF limit
@@ -222,7 +222,17 @@ data class AnswerAnalysisSummary(
     val hasExamplesOrDiagrams: Boolean = false,
     val hasConclusion: Boolean = true,
     val suggestions: List<String> = emptyList(),
-    val finalVerdict: String = ""
+    val finalVerdict: String = "",
+    // Authentic UPSC Topper-Benchmark Evaluation fields (v3.0 — backward-compatible defaults)
+    val directiveWord: String = "",
+    val directiveCompliance: String = "", // FULL, PARTIAL, MISSED
+    val directiveFeedback: String = "",
+    val topperScoreLow: Double = 0.0,
+    val topperScoreHigh: Double = 0.0,
+    val topperGapNote: String = "",
+    val beforeAfterUpgrades: List<String> = emptyList(),
+    val diagramSuggestion: String = "",
+    val recommendedTimeMinutes: Int = 0
 )
 
 @Serializable

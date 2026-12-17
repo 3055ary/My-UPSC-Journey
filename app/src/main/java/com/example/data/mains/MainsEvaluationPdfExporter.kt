@@ -126,16 +126,107 @@ object MainsEvaluationPdfExporter {
                     pdf.finishPage(aPage)
                     analysisBmp.recycle()
 
+                    // Topper-Benchmark Evaluation Summary Page
+                    val topperSummary = MainsScoringMath.decodeAnalysisSummary(
+                        raw = record.analysisJson,
+                        fallback = MainsScoringMath.buildDefaultAnalysisSummary(record)
+                    )
+                    val topperLinesText = buildString {
+                        val paperEnum = MainsPaperType.entries.find { it.code.equals(record.paperType, true) } ?: MainsPaperType.GS2
+                        val (fLow, fHigh, fTime) = MainsScoringMath.topperBenchmarkBand(record.maxMarks, paperEnum)
+                        val tLow = if (topperSummary.topperScoreLow > 0.0) topperSummary.topperScoreLow else fLow
+                        val tHigh = if (topperSummary.topperScoreHigh >= tLow && topperSummary.topperScoreHigh > 0.0) topperSummary.topperScoreHigh else fHigh
+                        val tMin = if (topperSummary.recommendedTimeMinutes > 0) topperSummary.recommendedTimeMinutes else fTime
+                        val dWord = topperSummary.directiveWord.ifBlank { MainsScoringMath.detectDirectiveWord(record.questionText) }
+
+                        append("UPSC TOPPER BENCHMARK REVIEW — Q${qIdx + 1}\n")
+                        append("Your Score: ${MainsScoringMath.formatMark(record.scaledMarks)} / ${MainsScoringMath.formatMark(record.maxMarks)}   •   Topper Band: ${MainsScoringMath.formatMark(tLow)}–${MainsScoringMath.formatMark(tHigh)}   •   Ideal Time: ${tMin} min\n")
+                        append("Directive Word: $dWord ${if (topperSummary.directiveCompliance.isNotBlank()) "(${topperSummary.directiveCompliance})" else ""}\n")
+                        if (topperSummary.directiveFeedback.isNotBlank()) append("${topperSummary.directiveFeedback}\n")
+                        if (topperSummary.topperGapNote.isNotBlank()) append("${topperSummary.topperGapNote}\n")
+                        append("──────────────────────────────────────────\n\n")
+
+                        val sList = topperSummary.strengthsHighlights.ifEmpty { record.strengths }
+                        if (sList.isNotEmpty()) {
+                            append("STRENGTHS (શું વિશેષતા છે):\n")
+                            sList.forEach { append("• $it\n") }
+                            append("\n")
+                        }
+                        val gList = topperSummary.weaknessesHighlights.ifEmpty { record.gaps }
+                        if (gList.isNotEmpty()) {
+                            append("FLAWS & MISSING (શું ખામી છે):\n")
+                            gList.forEach { append("• $it\n") }
+                            if (record.demandMissed.isNotEmpty()) {
+                                append("• Missing Demands: ${record.demandMissed.joinToString(" | ")}\n")
+                            }
+                            append("\n")
+                        }
+                        val uList = topperSummary.suggestions.ifEmpty { record.topImprovements }
+                        if (uList.isNotEmpty()) {
+                            append("IMPROVEMENTS NEEDED (શું સુધારા કરવાની જરૂર છે):\n")
+                            uList.forEachIndexed { idx, u -> append("${idx + 1}. $u\n") }
+                            append("\n")
+                        }
+                        if (topperSummary.beforeAfterUpgrades.isNotEmpty()) {
+                            append("BEFORE → TOPPER UPGRADE:\n")
+                            topperSummary.beforeAfterUpgrades.forEach { append("• $it\n") }
+                            append("\n")
+                        }
+                        if (topperSummary.diagramSuggestion.isNotBlank()) {
+                            append("DIAGRAM / FLOWCHART IDEA:\n${topperSummary.diagramSuggestion}\n")
+                        }
+                    }
+                    if (topperLinesText.isNotBlank()) {
+                        val tTf = MainsAnnotatedSheetRenderer.resolveTypeface(context, topperLinesText, record.resolvedLanguageCode())
+                        val tPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor("#111827")
+                            textSize = 10.6f
+                            typeface = tTf
+                        }
+                        val tLayout = StaticLayout.Builder
+                            .obtain(topperLinesText, 0, topperLinesText.length, tPaint, CONTENT_W)
+                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                            .setLineSpacing(3.2f, 1.15f)
+                            .build()
+                        val maxContentH = PAGE_H - MARGIN * 2 - 24f
+                        var curLine = 0
+                        while (curLine < tLayout.lineCount) {
+                            val tInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber++).create()
+                            val tPage = pdf.startPage(tInfo)
+                            tPage.canvas.drawColor(Color.WHITE)
+                            val startTop = tLayout.getLineTop(curLine)
+                            var endLine = curLine
+                            while (endLine < tLayout.lineCount) {
+                                if (tLayout.getLineBottom(endLine) - startTop > maxContentH && endLine > curLine) break
+                                endLine++
+                            }
+                            tPage.canvas.save()
+                            tPage.canvas.translate(MARGIN, MARGIN - startTop)
+                            tPage.canvas.clipRect(0f, startTop.toFloat(), CONTENT_W.toFloat(), tLayout.getLineBottom(endLine - 1).toFloat())
+                            tLayout.draw(tPage.canvas)
+                            tPage.canvas.restore()
+                            tPage.canvas.drawText(
+                                "My UPSC Journey • Topper Benchmark Review • Page ${pageNumber - 1}",
+                                MARGIN,
+                                PAGE_H - 16f,
+                                footerPaint
+                            )
+                            pdf.finishPage(tPage)
+                            curLine = endLine
+                        }
+                    }
+
                     // Optional Model Answer Pages
                     if (includeModelAnswer && record.modelAnswer.isNotBlank()) {
                         val mText = buildString {
-                            append("MODEL ANSWER — Q${qIdx + 1}\n")
+                            append("TOPPER-GRADE MODEL ANSWER — Q${qIdx + 1}\n")
                             append("${record.questionText}\n")
                             append("${record.resolvedPaperDisplay()} • ${MainsScoringMath.formatMark(record.maxMarks)} Marks • Limit: ${record.wordLimit} words\n")
                             append("──────────────────────────────────────────\n\n")
                             append(
                                 record.modelAnswer
                                     .replace("**", "")
+                                    .replace("#### ", "")
                                     .replace("### ", "")
                                     .replace("## ", "")
                                     .replace("# ", "")

@@ -117,6 +117,7 @@ import com.example.data.mains.EvaluationScope
 import com.example.data.mains.EvaluationSetupConfig
 import com.example.data.mains.MainsAnnotatedSheetRenderer
 import com.example.data.mains.MainsEvaluationRecord
+import com.example.data.mains.AnswerAnalysisSummary
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
@@ -1584,6 +1585,18 @@ fun EvaluationReportView(
             }
         }
 
+        // 3B. Authentic UPSC Topper-Benchmark Evaluation Card (Strengths, Flaws, Directive Audit, Upgrades, Diagram)
+        val topperAnalysis = remember(record.id, record.analysisJson, record.scaledMarks) {
+            MainsScoringMath.decodeAnalysisSummary(
+                raw = record.analysisJson,
+                fallback = MainsScoringMath.buildDefaultAnalysisSummary(record)
+            )
+        }
+        TopperBenchmarkReportCard(
+            record = record,
+            analysis = topperAnalysis
+        )
+
         // 4. "PDF of Evaluated Copy" Button Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -1903,7 +1916,11 @@ fun EvaluationReportView(
                             Spacer(Modifier.width(8.dp))
                             Text("Generating Model Answer...", fontWeight = FontWeight.Bold)
                         } else {
-                            Text("Generate Model Answer", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Generate Topper Model Answer",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmall
+                            )
                         }
                     }
                 } else {
@@ -1914,10 +1931,10 @@ fun EvaluationReportView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Model Answer",
+                                "Topper-Grade Model Answer (UPSC Standard)",
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
+                                fontSize = 16.sp,
                                 color = LikhoPalette.DeepTeal
                             )
                             Text(
@@ -2244,6 +2261,264 @@ fun FullScreenZoomableImageDialog(
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopperBenchmarkReportCard(
+    record: MainsEvaluationRecord,
+    analysis: AnswerAnalysisSummary
+) {
+    val paperEnum = MainsPaperType.entries.find { it.code.equals(record.paperType, true) } ?: MainsPaperType.GS2
+    val (fallbackLow, fallbackHigh, fallbackTime) = remember(record.maxMarks, record.paperType) {
+        MainsScoringMath.topperBenchmarkBand(record.maxMarks, paperEnum)
+    }
+    val topperLow = if (analysis.topperScoreLow > 0.0) analysis.topperScoreLow else fallbackLow
+    val topperHigh = if (analysis.topperScoreHigh >= topperLow && analysis.topperScoreHigh > 0.0) analysis.topperScoreHigh else fallbackHigh
+    val recTime = if (analysis.recommendedTimeMinutes > 0) analysis.recommendedTimeMinutes else fallbackTime
+    val directive = analysis.directiveWord.ifBlank { MainsScoringMath.detectDirectiveWord(record.questionText) }
+    val strengths = (analysis.strengthsHighlights.ifEmpty { record.strengths }).distinct().take(5)
+    val flaws = (analysis.weaknessesHighlights.ifEmpty { record.gaps }).distinct().take(5)
+    val upgrades = (analysis.suggestions.ifEmpty { record.topImprovements }).distinct().take(5)
+
+    val complianceBg = when (analysis.directiveCompliance) {
+        "FULL" -> LikhoPalette.GreenBg
+        "MISSED" -> Color(0xFFFEE2E2)
+        else -> LikhoPalette.AmberBg
+    }
+    val complianceFg = when (analysis.directiveCompliance) {
+        "FULL" -> LikhoPalette.GreenText
+        "MISSED" -> Color(0xFF991B1B)
+        else -> LikhoPalette.AmberText
+    }
+    val gapToTopper = (topperLow - record.scaledMarks)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("topper_benchmark_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = LikhoPalette.CardWhite,
+        border = BorderStroke(1.2.dp, LikhoPalette.GoldBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "UPSC Topper Benchmark Review",
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = LikhoPalette.DeepTeal
+                    )
+                    Text(
+                        "Real CSE AIR 1–10 marking calibration • Ideal Time: $recTime min",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LikhoPalette.Muted
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = LikhoPalette.PaperBg,
+                    border = BorderStroke(1.dp, LikhoPalette.CardBorder)
+                ) {
+                    Text(
+                        "Topper: ${MainsScoringMath.formatMark(topperLow)}–${MainsScoringMath.formatMark(topperHigh)}/${MainsScoringMath.formatMark(record.maxMarks)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = LikhoPalette.ScoreBrown,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            // Directive Compliance Row
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = complianceBg,
+                border = BorderStroke(1.dp, complianceFg.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val compLabel = when (analysis.directiveCompliance) {
+                        "FULL" -> "FULL MATCH"
+                        "PARTIAL" -> "PARTIAL MATCH"
+                        "MISSED" -> "MISSED"
+                        else -> "CHECKED"
+                    }
+                    Text(
+                        "Directive Word: $directive  •  $compLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = complianceFg
+                    )
+                    if (analysis.directiveFeedback.isNotBlank()) {
+                        Text(
+                            analysis.directiveFeedback,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(analysis.directiveFeedback)),
+                            color = LikhoPalette.Ink
+                        )
+                    } else if (gapToTopper > 0.0) {
+                        Text(
+                            "Topper બેન્ચમાર્ક સુધી પહોંચવા હજુ +${MainsScoringMath.formatMark(gapToTopper)} ગુણની જરૂર છે.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LikhoPalette.Ink
+                        )
+                    }
+                }
+            }
+
+            if (analysis.topperGapNote.isNotBlank()) {
+                Text(
+                    analysis.topperGapNote,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(analysis.topperGapNote)),
+                    color = LikhoPalette.Muted
+                )
+            }
+
+            // Strengths (શું વિશેષતા છે)
+            if (strengths.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LikhoPalette.GreenBg,
+                    border = BorderStroke(1.dp, Color(0xFFBBE3C8)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            "✓ શું વિશેષતા છે (Strengths)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = LikhoPalette.GreenText
+                        )
+                        strengths.forEach { s ->
+                            Text(
+                                "• $s",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(s)),
+                                color = LikhoPalette.Ink
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Flaws / Gaps (શું ખામી છે)
+            if (flaws.isNotEmpty() || record.demandMissed.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFFFF1F2),
+                    border = BorderStroke(1.dp, Color(0xFFFECDD3)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            "✕ શું ખામી છે (Flaws & Missing)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF9F1239)
+                        )
+                        flaws.forEach { f ->
+                            Text(
+                                "• $f",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(f)),
+                                color = LikhoPalette.Ink
+                            )
+                        }
+                        if (record.demandMissed.isNotEmpty()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "છૂટી ગયેલી માંગ: ${record.demandMissed.joinToString(" | ")}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = fontFamilyForScript(record.demandMissed.first())),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9F1239)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Improvements (શું સુધારા કરવાની જરૂર છે)
+            if (upgrades.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LikhoPalette.PaperBg,
+                    border = BorderStroke(1.dp, LikhoPalette.CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            "★ શું સુધારા કરવાની જરૂર છે (Action Plan)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = LikhoPalette.DeepTeal
+                        )
+                        upgrades.forEachIndexed { idx, u ->
+                            Text(
+                                "${idx + 1}. $u",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(u)),
+                                color = LikhoPalette.Ink
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Before -> After Topper Upgrades
+            if (analysis.beforeAfterUpgrades.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LikhoPalette.AmberBg,
+                    border = BorderStroke(1.dp, LikhoPalette.AmberBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "↻ Topper Upgrade (પહેલા → સુધારો)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = LikhoPalette.AmberText
+                        )
+                        analysis.beforeAfterUpgrades.forEach { item ->
+                            Text(
+                                "• $item",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(item)),
+                                color = LikhoPalette.Ink
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Diagram / Flowchart Suggestion
+            if (analysis.diagramSuggestion.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFF0FDFA),
+                    border = BorderStroke(1.dp, Color(0xFF99F6E4)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "◇ Diagram / Flowchart Idea",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = LikhoPalette.DeepTeal
+                        )
+                        Text(
+                            analysis.diagramSuggestion,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(analysis.diagramSuggestion)),
+                            color = LikhoPalette.Ink
+                        )
+                    }
                 }
             }
         }
