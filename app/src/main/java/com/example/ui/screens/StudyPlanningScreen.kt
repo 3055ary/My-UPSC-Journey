@@ -486,7 +486,7 @@ fun StudyPlanningScreen(
                         // order controls + color dot
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             IconButton(
-                                onClick = { onMoveItem(box.id, item.subjectId, up = true) },
+                                onClick = { onMoveItem(box.id, item.subjectId, true) },
                                 modifier = Modifier.size(22.dp)
                             ) {
                                 Icon(
@@ -506,7 +506,7 @@ fun StudyPlanningScreen(
                                     )
                             )
                             IconButton(
-                                onClick = { onMoveItem(box.id, item.subjectId, up = false) },
+                                onClick = { onMoveItem(box.id, item.subjectId, false) },
                                 modifier = Modifier.size(22.dp)
                             ) {
                                 Icon(
