@@ -863,6 +863,7 @@ private fun UpscNavGraph(
                 onSelectSourceMode = translatorVm::setSourceMode,
                 onSelectTargetLanguage = translatorVm::setTargetLanguage,
                 onKeepEnglishTermsChange = translatorVm::setKeepEnglishTerms,
+                onAutoCreatePdfChange = translatorVm::setAutoCreatePdf,
                 onForceVisionChange = translatorVm::setForceVisionOcr,
                 onBilingualViewChange = translatorVm::setBilingualView,
                 onPageRangeChange = translatorVm::setPageRange,
@@ -879,6 +880,8 @@ private fun UpscNavGraph(
                 onDeleteHistoryRecord = translatorVm::deleteHistoryRecord,
                 onAdjustFontSize = translatorVm::setReaderFontSize,
                 onExportPdf = translatorVm::exportActivePdf,
+                onOpenOrSharePdf = translatorVm::openOrSharePdf,
+                onClearMessages = translatorVm::clearMessages,
                 onSaveGlossaryToFlashcards = translatorVm::saveGlossaryToFlashcards,
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
             )
