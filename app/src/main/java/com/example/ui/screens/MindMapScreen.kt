@@ -225,6 +225,10 @@ fun MindMapScreen(
         homeState.microthemes.count { it.subjectId == sid }
     } ?: 0
 
+    // Colors used inside the draw loop (draw scope is not a composable context).
+    val onBackgroundColor = MaterialTheme.colorScheme.onBackground
+    val surfaceColor = MaterialTheme.colorScheme.surface
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Canvas(
             modifier = Modifier
@@ -315,8 +319,8 @@ fun MindMapScreen(
             // ---- edges (far → near) with travelling pulses
             val orderedEdges = layout.edges.sortedBy { edge ->
                 minOf(
-                    byId[edge.fromId]?.p.depth ?: 0f,
-                    byId[edge.toId]?.p.depth ?: 0f
+                    byId[edge.fromId]?.p?.depth ?: 0f,
+                    byId[edge.toId]?.p?.depth ?: 0f
                 )
             }
 
@@ -432,7 +436,6 @@ fun MindMapScreen(
                     )
                     val measured = textMeasurer.measure(AnnotatedString(inner), style = innerStyle)
                     drawText(
-                        textMeasurer,
                         measured,
                         topLeft = Offset(sn.sx - measured.size.width / 2f, sn.sy - measured.size.height / 2f)
                     )
@@ -441,7 +444,7 @@ fun MindMapScreen(
                 // label chip under the node
                 val label = if (node.label.length > 16) node.label.take(15) + "…" else node.label
                 val labelStyle = TextStyle(
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = onBackgroundColor,
                     fontSize = (10.5f * effectiveZoom.coerceIn(0.7f, 1.3f)).sp,
                     fontWeight = if (node.level == MindMapLevel.EXAM) FontWeight.Bold else FontWeight.Medium
                 )
@@ -449,7 +452,7 @@ fun MindMapScreen(
                 val lx = sn.sx - labelLayout.size.width / 2f
                 val ly = sn.sy + r + 5f * effectiveZoom
                 drawRoundRect(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    color = surfaceColor.copy(alpha = 0.72f),
                     topLeft = Offset(lx - 5f, ly - 2f),
                     size = androidx.compose.ui.geometry.Size(
                         labelLayout.size.width + 10f,
@@ -457,7 +460,7 @@ fun MindMapScreen(
                     ),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f)
                 )
-                drawText(textMeasurer, labelLayout, topLeft = Offset(lx, ly))
+                drawText(labelLayout, topLeft = Offset(lx, ly))
 
                 hitCache[node.id] = Triple(sn.sx, sn.sy, r)
             }
