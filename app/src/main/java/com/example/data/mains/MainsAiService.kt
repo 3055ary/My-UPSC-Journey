@@ -490,28 +490,49 @@ class MainsAiService(
             )
         }
 
-        try {
-            return withTimeout(primaryTimeoutMs) { collect(primary, PRIMARY_MODEL_NAME) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(AI_TAG, "Primary model $PRIMARY_MODEL_NAME timed out; failing over", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (GeminiDirectFallbackClient.isAppCheckError(e)) {
-                val refreshed = GeminiDirectFallbackClient.forceRefreshAppCheckToken()
-                if (refreshed) {
-                    return withTimeout(primaryTimeoutMs) { collect(primary, PRIMARY_MODEL_NAME) }
-                }
-                throw AppCheckFailureException(
-                    GeminiDirectFallbackClient.friendlyAppCheckMessage(),
-                    e
-                )
-            }
-            if (!isTransientFailure(e)) throw e
-            Log.w(AI_TAG, "Primary model $PRIMARY_MODEL_NAME transient error; failing over", e)
+        val ordered = GeminiDirectFallbackClient.orderModelsWithHealth(listOf(PRIMARY_MODEL_NAME, FALLBACK_MODEL_NAME))
+        val pairList = ordered.map { name ->
+            if (name == PRIMARY_MODEL_NAME) (primary to PRIMARY_MODEL_NAME to primaryTimeoutMs)
+            else (fallback to FALLBACK_MODEL_NAME to fallbackTimeoutMs)
         }
-        return withTimeout(fallbackTimeoutMs) { collect(fallback, FALLBACK_MODEL_NAME) }
+        var lastError: Throwable? = null
+        var attemptedRefresh = false
+        for ((idx, entry) in pairList.withIndex()) {
+            val (modelAndName, timeout) = entry
+            val (model, name) = modelAndName
+            try {
+                val res = withTimeout(timeout) { collect(model, name) }
+                GeminiDirectFallbackClient.recordModelSuccess(name)
+                return res
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                GeminiDirectFallbackClient.recordModelFailure(name, message = "timeout")
+                lastError = e
+                Log.w(AI_TAG, "Model $name timed out; failing over", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (GeminiDirectFallbackClient.isAppCheckError(e)) {
+                    if (!attemptedRefresh) {
+                        attemptedRefresh = true
+                        if (GeminiDirectFallbackClient.forceRefreshAppCheckToken()) {
+                            return withTimeout(timeout) { collect(model, name) }
+                        }
+                    }
+                    throw AppCheckFailureException(
+                        GeminiDirectFallbackClient.friendlyAppCheckMessage(),
+                        e
+                    )
+                }
+                if (!isTransientFailure(e)) throw e
+                GeminiDirectFallbackClient.recordModelFailure(name, message = e.message.orEmpty())
+                lastError = e
+                if (idx < pairList.lastIndex) {
+                    Log.w(AI_TAG, "Model $name transient error; failing over", e)
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("AI model call failed")
     }
 
     /**
@@ -926,7 +947,7 @@ class MainsAiService(
                 }
             }
 
-            val obj = JSONObject(streamResult.text)
+            val obj = JSONObject(GeminiDirectFallbackClient.extractJsonObject(streamResult.text))
             val title = obj.optString("title", cleanTopic).trim().ifBlank { cleanTopic }
             val markdown = obj.optString("contentMarkdown").trim()
             if (markdown.isBlank()) {

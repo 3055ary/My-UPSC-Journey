@@ -1,21 +1,26 @@
 package com.example.data.mains
 
 import android.content.Context
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import java.io.File
+import java.util.Date
 
 /**
  * Lightweight local JSON persistence for Mains AI evaluations so offline users keep full
- * Evaluated Copies (plus saved page paths, fairness ratings, and generated model answers)
+ * Evaluated Copies (plus timestamps, saved page paths, fairness ratings, and model answers)
  * across app restarts without requiring Firebase sign-in.
  */
 object MainsLocalEvaluationStore {
     private const val FILE_NAME = "mains_local_evaluations_v1.json"
     private const val MAX_STORED = 50
+    private val mutex = Mutex()
 
     @Serializable
     private data class StoredEvalDto(
@@ -74,7 +79,9 @@ object MainsLocalEvaluationStore {
         val workStatus: String = EvaluationWorkStatus.COMPLETED.code,
         val errorMessage: String = "",
         val parentEvalId: String = "",
-        val pyqId: String = ""
+        val pyqId: String = "",
+        val createdAtMillis: Long = 0L,
+        val updatedAtMillis: Long = 0L
     )
 
     private fun MainsEvaluationRecord.toDto(): StoredEvalDto = StoredEvalDto(
@@ -133,7 +140,9 @@ object MainsLocalEvaluationStore {
         workStatus = workStatus,
         errorMessage = errorMessage,
         parentEvalId = parentEvalId,
-        pyqId = pyqId
+        pyqId = pyqId,
+        createdAtMillis = createdAt?.toDate()?.time ?: 0L,
+        updatedAtMillis = updatedAt?.toDate()?.time ?: 0L
     )
 
     private fun StoredEvalDto.toRecord(): MainsEvaluationRecord = MainsEvaluationRecord(
@@ -192,24 +201,35 @@ object MainsLocalEvaluationStore {
         workStatus = workStatus,
         errorMessage = errorMessage,
         parentEvalId = parentEvalId,
-        pyqId = pyqId
+        pyqId = pyqId,
+        createdAt = if (createdAtMillis > 0L) Timestamp(Date(createdAtMillis)) else null,
+        updatedAt = if (updatedAtMillis > 0L) Timestamp(Date(updatedAtMillis)) else null
     )
 
     suspend fun loadAll(context: Context): List<MainsEvaluationRecord> = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = File(context.filesDir, FILE_NAME)
-            if (!file.exists()) return@withContext emptyList()
-            val text = file.readText()
-            if (text.isBlank()) return@withContext emptyList()
-            MainsScoringMath.json.decodeFromString<List<StoredEvalDto>>(text).map { it.toRecord() }
-        }.getOrDefault(emptyList())
+        mutex.withLock {
+            runCatching {
+                val file = File(context.filesDir, FILE_NAME)
+                if (!file.exists()) return@runCatching emptyList()
+                val text = file.readText()
+                if (text.isBlank()) return@runCatching emptyList()
+                MainsScoringMath.json.decodeFromString<List<StoredEvalDto>>(text).map { it.toRecord() }
+            }.getOrDefault(emptyList())
+        }
     }
 
     suspend fun saveAll(context: Context, records: List<MainsEvaluationRecord>) = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = File(context.filesDir, FILE_NAME)
-            val trimmed = records.distinctBy { it.id }.take(MAX_STORED).map { it.toDto() }
-            file.writeText(MainsScoringMath.json.encodeToString(trimmed))
+        mutex.withLock {
+            runCatching {
+                val file = File(context.filesDir, FILE_NAME)
+                val trimmed = records.distinctBy { it.id }.take(MAX_STORED).map { it.toDto() }
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(MainsScoringMath.json.encodeToString(trimmed))
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+            }
         }
     }
 }

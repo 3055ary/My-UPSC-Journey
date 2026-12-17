@@ -28,18 +28,26 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val VERBATIM_PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val VERBATIM_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val MAX_AI_PDF_PAGES_PER_RUN = 30
 private const val VISION_RENDER_MAX_WIDTH = 1550
-private const val AI_CALL_TIMEOUT_MS = 120_000L
+private const val AI_CALL_TIMEOUT_MS = 70_000L
+private const val TEXT_CHUNK_CONCURRENCY = 3
+private const val PDF_DIGITAL_CONCURRENCY = 2
 
 data class VerbatimMainsQuestionDraft(
     val id: String,
@@ -149,10 +157,10 @@ class VerbatimPdfPyqService(
                 tempFile.outputStream().use { out -> input.copyTo(out) }
             } ?: return@withContext Result.failure(IllegalStateException("PDF ફાઇલ ખોલી શકાઈ નહીં."))
 
-            val pdfBytes = tempFile.readBytes()
             val pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
             val renderer = PdfRenderer(pfd)
-            val pdDoc = PDDocument.load(pdfBytes)
+            // Stream directly from disk instead of loading up to 50 MB PDF into heap
+            val pdDoc = PDDocument.load(tempFile)
 
             try {
                 val totalDocPages = minOf(renderer.pageCount, pdDoc.numberOfPages).coerceAtLeast(1)
@@ -165,35 +173,96 @@ class VerbatimPdfPyqService(
                 }
 
                 val totalToScan = (cappedLast - first + 1).coerceAtLeast(1)
-                val mcqDrafts = mutableListOf<OfflinePyqDraft>()
-                val mainsDrafts = mutableListOf<VerbatimMainsQuestionDraft>()
-                var digitalPages = 0
+                val digitalPageTexts = mutableListOf<Pair<Int, String>>()
+                val visionPageNums = mutableListOf<Int>()
+                if (!forceVisionMode) {
+                    val stripper = PDFTextStripper().apply { sortByPosition = true }
+                    for (pageNum in first..cappedLast) {
+                        val rawDigitalText = runCatching {
+                            stripper.startPage = pageNum
+                            stripper.endPage = pageNum
+                            stripper.getText(pdDoc).orEmpty()
+                        }.getOrDefault("")
+                        val usableDigital = rawDigitalText.count { it.isLetterOrDigit() } >= 25 &&
+                            !looksGarbledLegacyFont(rawDigitalText)
+                        if (usableDigital) {
+                            digitalPageTexts.add(pageNum to rawDigitalText)
+                        } else {
+                            visionPageNums.add(pageNum)
+                        }
+                    }
+                } else {
+                    visionPageNums.addAll(first..cappedLast)
+                }
+
+                val completedCounter = AtomicInteger(0)
+                val pageBatches = mutableListOf<Pair<Int, ParsedPageBatch>>()
+                val fatalAppCheck = java.util.concurrent.atomic.AtomicReference<AppCheckFailureException?>(null)
+                var digitalPages = digitalPageTexts.size
                 var visionPages = 0
                 var runningYear = 0
                 var runningExam = examCategory
 
-                for (pageNum in first..cappedLast) {
-                    val idxInBatch = pageNum - first + 1
-                    val rawDigitalText = if (!forceVisionMode) {
-                        runCatching {
-                            val stripper = PDFTextStripper().apply {
-                                this.startPage = pageNum
-                                this.endPage = pageNum
-                                sortByPosition = true
+                // Run independent digital text pages concurrently (bounded to 2) for ~2x speedup
+                if (digitalPageTexts.isNotEmpty()) {
+                    val sem = Semaphore(PDF_DIGITAL_CONCURRENCY)
+                    val digitalResults = coroutineScope {
+                        digitalPageTexts.map { (pageNum, rawDigitalText) ->
+                            async {
+                                sem.withPermit {
+                                    if (fatalAppCheck.get() != null) return@withPermit null
+                                    val doneNow = completedCounter.incrementAndGet()
+                                    onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — સચોટ ટેક્સ્ટ વિશ્લેષણ...")
+                                    val aiJson = callGeminiForVerbatimText(
+                                        pageText = rawDigitalText,
+                                        pageNum = pageNum,
+                                        defaultExam = examCategory,
+                                        defaultYear = 0
+                                    ).getOrElse { err ->
+                                        if (err is AppCheckFailureException) {
+                                            fatalAppCheck.compareAndSet(null, err)
+                                        } else {
+                                            synchronized(warnings) {
+                                                warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
+                                            }
+                                        }
+                                        return@withPermit null
+                                    }
+                                    val parsed = parseVerbatimQuestionsJson(
+                                        rawJson = aiJson,
+                                        sourceName = sourceName,
+                                        pageNumber = pageNum,
+                                        examFallback = examCategory,
+                                        yearFallback = 0,
+                                        digitalSourceText = rawDigitalText,
+                                        importMode = "AI_VERBATIM_PDF_TEXT",
+                                        subjects = subjects,
+                                        microthemes = microthemes,
+                                        existingQuestions = existingQuestions,
+                                        earlierDrafts = emptyList()
+                                    )
+                                    pageNum to parsed
+                                }
                             }
-                            stripper.getText(pdDoc).orEmpty()
-                        }.getOrDefault("")
-                    } else ""
+                        }.awaitAll()
+                    }
+                    fatalAppCheck.get()?.let { return@withContext Result.failure(it) }
+                    digitalResults.filterNotNull().forEach { pageBatches.add(it) }
+                }
 
-                    val usableDigital = !forceVisionMode &&
-                        rawDigitalText.count { it.isLetterOrDigit() } >= 25 &&
-                        !looksGarbledLegacyFont(rawDigitalText)
-
-                    if (usableDigital) {
-                        onProgress(idxInBatch, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — સચોટ ટેક્સ્ટ વિશ્લેષણ...")
-                        digitalPages++
-                        val aiJson = callGeminiForVerbatimText(
-                            pageText = rawDigitalText,
+                // Process Vision pages sequentially (keeps peak bitmap RAM strictly 1 page at a time)
+                for (pageNum in visionPageNums) {
+                    val doneNow = completedCounter.incrementAndGet()
+                    onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — Vision OCR સચોટ સ્કેન...")
+                    visionPages++
+                    val pageBitmap = renderPdfPage(renderer, pageNum - 1)
+                    if (pageBitmap == null) {
+                        warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
+                        continue
+                    }
+                    val aiJson = try {
+                        callGeminiForVerbatimImage(
+                            bitmap = pageBitmap,
                             pageNum = pageNum,
                             defaultExam = runningExam,
                             defaultYear = runningYear
@@ -201,68 +270,62 @@ class VerbatimPdfPyqService(
                             if (err is AppCheckFailureException) {
                                 return@withContext Result.failure(err)
                             }
-                            warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
+                            warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
                             continue
                         }
-                        val parsed = parseVerbatimQuestionsJson(
-                            rawJson = aiJson,
-                            sourceName = sourceName,
-                            pageNumber = pageNum,
-                            examFallback = runningExam,
-                            yearFallback = runningYear,
-                            digitalSourceText = rawDigitalText,
-                            importMode = "AI_VERBATIM_PDF_TEXT",
-                            subjects = subjects,
-                            microthemes = microthemes,
-                            existingQuestions = existingQuestions,
-                            earlierDrafts = mcqDrafts
-                        )
-                        if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
-                        if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
-                        mcqDrafts.addAll(parsed.mcqDrafts)
-                        mainsDrafts.addAll(parsed.mainsDrafts)
-                    } else {
-                        onProgress(idxInBatch, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — Vision OCR સચોટ સ્કેન...")
-                        visionPages++
-                        val pageBitmap = renderPdfPage(renderer, pageNum - 1)
-                        if (pageBitmap == null) {
-                            warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
-                            continue
-                        }
-                        val aiJson = try {
-                            callGeminiForVerbatimImage(
-                                bitmap = pageBitmap,
-                                pageNum = pageNum,
-                                defaultExam = runningExam,
-                                defaultYear = runningYear
-                            ).getOrElse { err ->
-                                if (err is AppCheckFailureException) {
-                                    return@withContext Result.failure(err)
-                                }
-                                warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
-                                continue
-                            }
-                        } finally {
-                            if (!pageBitmap.isRecycled) pageBitmap.recycle()
-                        }
-                        val parsed = parseVerbatimQuestionsJson(
-                            rawJson = aiJson,
-                            sourceName = sourceName,
-                            pageNumber = pageNum,
-                            examFallback = runningExam,
-                            yearFallback = runningYear,
-                            digitalSourceText = null,
-                            importMode = "AI_VERBATIM_PDF_VISION",
-                            subjects = subjects,
-                            microthemes = microthemes,
-                            existingQuestions = existingQuestions,
-                            earlierDrafts = mcqDrafts
-                        )
-                        if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
-                        if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
-                        mcqDrafts.addAll(parsed.mcqDrafts)
-                        mainsDrafts.addAll(parsed.mainsDrafts)
+                    } finally {
+                        if (!pageBitmap.isRecycled) pageBitmap.recycle()
                     }
+                    val parsed = parseVerbatimQuestionsJson(
+                        rawJson = aiJson,
+                        sourceName = sourceName,
+                        pageNumber = pageNum,
+                        examFallback = runningExam,
+                        yearFallback = runningYear,
+                        digitalSourceText = null,
+                        importMode = "AI_VERBATIM_PDF_VISION",
+                        subjects = subjects,
+                        microthemes = microthemes,
+                        existingQuestions = existingQuestions,
+                        earlierDrafts = emptyList()
+                    )
+                    if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
+                    if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
+                    pageBatches.add(pageNum to parsed)
+                }
+
+                // Merge in exact ascending page order & run single-pass cross-page deduplication
+                val mcqDrafts = mutableListOf<OfflinePyqDraft>()
+                val mainsDrafts = mutableListOf<VerbatimMainsQuestionDraft>()
+                var propagatedYear = 0
+                var propagatedExam = examCategory
+                for ((_, batch) in pageBatches.sortedBy { it.first }) {
+                    if (batch.detectedYear > 0) propagatedYear = batch.detectedYear
+                    if (batch.detectedExam.isNotBlank()) propagatedExam = batch.detectedExam
+                    for (draft in batch.mcqDrafts) {
+                        val fixedDraft = draft.copy(
+                            examYear = if (draft.examYear > 0) draft.examYear else propagatedYear,
+                            examName = draft.examName.ifBlank { propagatedExam }
+                        )
+                        val dupMatch = OfflineSubjectMapper.findDuplicateMatch(fixedDraft, existingQuestions, mcqDrafts)
+                        mcqDrafts.add(
+                            if (dupMatch != null && fixedDraft.duplicateOfId == null) {
+                                fixedDraft.copy(
+                                    status = DraftStatus.DUPLICATE_DETECTED,
+                                    duplicateOfId = dupMatch.duplicateOfId,
+                                    duplicateReason = dupMatch.reason
+                                )
+                            } else fixedDraft
+                        )
+                    }
+                    mainsDrafts.addAll(
+                        batch.mainsDrafts.map { m ->
+                            m.copy(
+                                examYear = if (m.examYear > 0) m.examYear else propagatedYear,
+                                examName = m.examName.ifBlank { propagatedExam }
+                            )
+                        }
+                    )
                 }
 
                 val summary = buildString {
@@ -422,45 +485,86 @@ class VerbatimPdfPyqService(
             return@withContext Result.failure(IllegalArgumentException("ટેક્સ્ટ ખાલી છે."))
         }
         val chunks = chunkTextByParagraphs(cleaned, maxChunkChars = 6000)
+        val warnings = mutableListOf<String>()
+        val completedCounter = AtomicInteger(0)
+        val fatalAppCheck = java.util.concurrent.atomic.AtomicReference<AppCheckFailureException?>(null)
+        val sem = Semaphore(TEXT_CHUNK_CONCURRENCY)
+
+        val chunkBatches = coroutineScope {
+            chunks.mapIndexed { idx, chunk ->
+                val partNum = idx + 1
+                async {
+                    sem.withPermit {
+                        if (fatalAppCheck.get() != null) return@withPermit null
+                        val doneNow = completedCounter.incrementAndGet()
+                        onProgress(doneNow, chunks.size, "ભાગ $partNum/${chunks.size} — AI સ્ટ્રક્ચર્ડ PYQ બનાવી રહ્યા છીએ...")
+                        val aiJson = callGeminiForVerbatimText(
+                            pageText = chunk,
+                            pageNum = partNum,
+                            defaultExam = examCategory,
+                            defaultYear = 0,
+                            isStrictTextFile = true
+                        ).getOrElse { err ->
+                            if (err is AppCheckFailureException) {
+                                fatalAppCheck.compareAndSet(null, err)
+                            } else {
+                                synchronized(warnings) {
+                                    warnings.add("ભાગ $partNum નિષ્ફળ: ${err.localizedMessage}")
+                                }
+                            }
+                            return@withPermit null
+                        }
+                        val parsed = parseVerbatimQuestionsJson(
+                            rawJson = aiJson,
+                            sourceName = sourceName,
+                            pageNumber = partNum,
+                            examFallback = examCategory,
+                            yearFallback = 0,
+                            digitalSourceText = chunk,
+                            importMode = "AI_STRUCTURED_UNLIMITED",
+                            subjects = subjects,
+                            microthemes = microthemes,
+                            existingQuestions = existingQuestions,
+                            earlierDrafts = emptyList()
+                        )
+                        partNum to parsed
+                    }
+                }
+            }.awaitAll()
+        }
+        fatalAppCheck.get()?.let { return@withContext Result.failure(it) }
+
         val mcqDrafts = mutableListOf<OfflinePyqDraft>()
         val mainsDrafts = mutableListOf<VerbatimMainsQuestionDraft>()
-        val warnings = mutableListOf<String>()
         var runningYear = 0
         var runningExam = examCategory
-
-        for ((idx, chunk) in chunks.withIndex()) {
-            val partNum = idx + 1
-            onProgress(partNum, chunks.size, "ભાગ $partNum/${chunks.size} — AI સ્ટ્રક્ચર્ડ PYQ બનાવી રહ્યા છીએ...")
-            val aiJson = callGeminiForVerbatimText(
-                pageText = chunk,
-                pageNum = partNum,
-                defaultExam = runningExam,
-                defaultYear = runningYear,
-                isStrictTextFile = true
-            ).getOrElse { err ->
-                if (err is AppCheckFailureException) {
-                    return@withContext Result.failure(err)
-                }
-                warnings.add("ભાગ $partNum નિષ્ફળ: ${err.localizedMessage}")
-                continue
-            }
-            val parsed = parseVerbatimQuestionsJson(
-                rawJson = aiJson,
-                sourceName = sourceName,
-                pageNumber = partNum,
-                examFallback = runningExam,
-                yearFallback = runningYear,
-                digitalSourceText = chunk,
-                importMode = "AI_STRUCTURED_UNLIMITED",
-                subjects = subjects,
-                microthemes = microthemes,
-                existingQuestions = existingQuestions,
-                earlierDrafts = mcqDrafts
-            )
+        for ((_, parsed) in chunkBatches.filterNotNull().sortedBy { it.first }) {
             if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
             if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
-            mcqDrafts.addAll(parsed.mcqDrafts)
-            mainsDrafts.addAll(parsed.mainsDrafts)
+            for (draft in parsed.mcqDrafts) {
+                val fixed = draft.copy(
+                    examYear = if (draft.examYear > 0) draft.examYear else runningYear,
+                    examName = draft.examName.ifBlank { runningExam }
+                )
+                val dupMatch = OfflineSubjectMapper.findDuplicateMatch(fixed, existingQuestions, mcqDrafts)
+                mcqDrafts.add(
+                    if (dupMatch != null && fixed.duplicateOfId == null) {
+                        fixed.copy(
+                            status = DraftStatus.DUPLICATE_DETECTED,
+                            duplicateOfId = dupMatch.duplicateOfId,
+                            duplicateReason = dupMatch.reason
+                        )
+                    } else fixed
+                )
+            }
+            mainsDrafts.addAll(
+                parsed.mainsDrafts.map { m ->
+                    m.copy(
+                        examYear = if (m.examYear > 0) m.examYear else runningYear,
+                        examName = m.examName.ifBlank { runningExam }
+                    )
+                }
+            )
         }
 
         if (mcqDrafts.isEmpty() && mainsDrafts.isEmpty() && warnings.isNotEmpty()) {
@@ -486,83 +590,113 @@ class VerbatimPdfPyqService(
         imageBitmap: Bitmap?
     ): Result<String> {
         val directApiKey = GeminiDirectFallbackClient.getUserApiKey(context)
-        val models = listOf(VERBATIM_PRIMARY_MODEL to ThinkingLevel.LOW, VERBATIM_FALLBACK_MODEL to ThinkingLevel.MINIMAL)
-        val compressedBmp = if (imageBitmap != null) ensureJpegSafeBitmap(imageBitmap) else null
+        val levelByModel = mapOf(
+            VERBATIM_PRIMARY_MODEL to ThinkingLevel.LOW,
+            VERBATIM_FALLBACK_MODEL to ThinkingLevel.MINIMAL,
+            "gemini-3.8-flash" to ThinkingLevel.LOW,
+            "gemini-3.6-flash" to ThinkingLevel.LOW
+        )
+        val orderedModelNames = GeminiDirectFallbackClient.orderModelsWithHealth(levelByModel.keys.toList())
+        val compressedBmp = if (imageBitmap != null) ensureScaledBitmap(imageBitmap) else null
+        val shouldRecycleScaled = compressedBmp != null && compressedBmp !== imageBitmap
 
-        if (directApiKey.isNotBlank()) {
-            val res = GeminiDirectFallbackClient.generateContentWithFallback(
-                apiKey = directApiKey,
-                systemPrompt = systemPromptText,
-                promptText = promptText,
-                bitmaps = if (compressedBmp != null) listOf(compressedBmp) else emptyList(),
-                models = GeminiDirectFallbackClient.DEFAULT_FALLBACK_MODELS,
-                temperature = 0.0f,
-                maxOutputTokens = 8192,
-                responseMimeType = "application/json",
-                timeoutMs = AI_CALL_TIMEOUT_MS
-            )
-            return res.map { it.text }
-        }
+        try {
+            if (directApiKey.isNotBlank()) {
+                val res = GeminiDirectFallbackClient.generateContentWithFallback(
+                    apiKey = directApiKey,
+                    systemPrompt = systemPromptText,
+                    promptText = promptText,
+                    bitmaps = if (compressedBmp != null) listOf(compressedBmp) else emptyList(),
+                    models = GeminiDirectFallbackClient.DEFAULT_FALLBACK_MODELS,
+                    temperature = 0.0f,
+                    maxOutputTokens = 8192,
+                    responseMimeType = "application/json",
+                    timeoutMs = AI_CALL_TIMEOUT_MS
+                )
+                return res.map { it.text }
+            }
 
-        var lastError: Throwable? = null
-        var attemptedTokenRefresh = false
-        for ((modelName, thinkingLevel) in models) {
-            repeat(2) { attempt ->
-                try {
-                    val model = Firebase.ai.generativeModel(
-                        modelName = modelName,
-                        generationConfig = generationConfig {
-                            responseMimeType = "application/json"
-                            responseSchema = verbatimResponseSchema
-                            temperature = 0.0f
-                            thinkingConfig = thinkingConfig { this.thinkingLevel = thinkingLevel }
-                        },
-                        systemInstruction = content { text(systemPromptText) }
-                    )
-                    val response = withTimeout(AI_CALL_TIMEOUT_MS) {
-                        if (compressedBmp != null) {
-                            model.generateContent(content {
-                                image(compressedBmp)
-                                text(promptText)
-                            })
-                        } else {
-                            model.generateContent(promptText)
-                        }
-                    }
-                    val text = response.text?.trim().orEmpty()
-                    if (text.isNotBlank()) return Result.success(text)
-                    lastError = IllegalStateException("Empty response from $modelName")
-                    return@repeat
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    lastError = e
-                    if (GeminiDirectFallbackClient.isAppCheckError(e)) {
-                        if (!attemptedTokenRefresh && attempt == 0) {
-                            attemptedTokenRefresh = true
-                            val refreshed = GeminiDirectFallbackClient.forceRefreshAppCheckToken()
-                            if (refreshed) return@repeat
-                        }
-                        return Result.failure(
-                            AppCheckFailureException(GeminiDirectFallbackClient.friendlyAppCheckMessage(), e)
+            var lastError: Throwable? = null
+            var attemptedTokenRefresh = false
+            for (modelName in orderedModelNames) {
+                val thinkingLevel = levelByModel[modelName] ?: ThinkingLevel.LOW
+                repeat(2) { attempt ->
+                    try {
+                        val model = Firebase.ai.generativeModel(
+                            modelName = modelName,
+                            generationConfig = generationConfig {
+                                responseMimeType = "application/json"
+                                responseSchema = verbatimResponseSchema
+                                temperature = 0.0f
+                                thinkingConfig = thinkingConfig { this.thinkingLevel = thinkingLevel }
+                            },
+                            systemInstruction = content { text(systemPromptText) }
                         )
+                        val response = withTimeout(AI_CALL_TIMEOUT_MS) {
+                            if (compressedBmp != null) {
+                                model.generateContent(content {
+                                    image(compressedBmp)
+                                    text(promptText)
+                                })
+                            } else {
+                                model.generateContent(promptText)
+                            }
+                        }
+                        val text = response.text?.trim().orEmpty()
+                        if (text.isNotBlank()) {
+                            GeminiDirectFallbackClient.recordModelSuccess(modelName)
+                            return Result.success(text)
+                        }
+                        lastError = IllegalStateException("Empty response from $modelName")
+                        return@repeat
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (e: Exception) {
+                        lastError = e
+                        if (GeminiDirectFallbackClient.isAppCheckError(e)) {
+                            if (!attemptedTokenRefresh && attempt == 0) {
+                                attemptedTokenRefresh = true
+                                val refreshed = GeminiDirectFallbackClient.forceRefreshAppCheckToken()
+                                if (refreshed) return@repeat
+                            }
+                            return Result.failure(
+                                AppCheckFailureException(GeminiDirectFallbackClient.friendlyAppCheckMessage(), e)
+                            )
+                        }
+                        val msg = e.message.orEmpty()
+                        val lower = msg.lowercase()
+                        if ("404" in lower || "not found" in lower) {
+                            GeminiDirectFallbackClient.recordModelFailure(modelName, statusCode = 404, message = msg)
+                            return@repeat
+                        }
+                        if ("high demand" in lower || "503" in lower || "429" in lower || "timeout" in lower) {
+                            GeminiDirectFallbackClient.recordModelFailure(modelName, message = msg)
+                            if (attempt == 0) {
+                                delay(900L)
+                            } else {
+                                return@repeat
+                            }
+                        } else {
+                            return@repeat
+                        }
                     }
                 }
             }
+            return Result.failure(lastError ?: IllegalStateException("AI extraction failed"))
+        } finally {
+            if (shouldRecycleScaled && compressedBmp != null && !compressedBmp.isRecycled) {
+                compressedBmp.recycle()
+            }
         }
-        return Result.failure(lastError ?: IllegalStateException("AI extraction failed"))
     }
 
-    private fun ensureJpegSafeBitmap(src: Bitmap): Bitmap {
-        // Resize gently only if massive so inline payload stays crisp & fast
+    private fun ensureScaledBitmap(src: Bitmap): Bitmap {
+        // Resize gently only if massive so inline payload stays crisp & fast (no wasted JPEG round-trip)
         if (src.width <= 1650 && src.height <= 2200) return src
         val ratio = minOf(1650f / src.width, 2200f / src.height)
         val w = (src.width * ratio).toInt().coerceAtLeast(1)
         val h = (src.height * ratio).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(src, w, h, true)
-        val baos = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 86, baos)
-        return scaled
+        return Bitmap.createScaledBitmap(src, w, h, true)
     }
 
     private fun renderPdfPage(renderer: PdfRenderer, pageIndex: Int): Bitmap? {

@@ -26,18 +26,26 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 private const val TRANS_PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val TRANS_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val MAX_TEXT_CHUNK_CHARS = 2200
 private const val MIN_SPLIT_CHUNK_CHARS = 650
-private const val TRANS_TIMEOUT_MS = 120_000L
+private const val TRANS_TIMEOUT_MS = 70_000L
+private const val TRANS_TEXT_CONCURRENCY = 2
 
 /**
  * Resilient Gemini AI Translator for UPSC/GPSC PDFs (unlimited pages), scanned images, and study notes.
@@ -280,9 +288,9 @@ class DocumentTranslatorService(
                         runCatching { onPartialRecord(currentRecord()) }
                     }
 
-                    // Brief breather between pages on large PDFs to reduce 429/503 spikes.
+                    // Tiny yield between pages on large PDFs without noticeably slowing throughput.
                     if (pageNum < last && totalToDo >= 4) {
-                        delay(350L)
+                        delay(50L)
                     }
                 }
 
@@ -409,7 +417,7 @@ class DocumentTranslatorService(
 
             runCatching { onPartialRecord(currentRecord()) }
             if (idx + 1 < uris.size && uris.size >= 3) {
-                delay(300L)
+                delay(50L)
             }
         }
 
@@ -456,50 +464,69 @@ class DocumentTranslatorService(
             failedPages = failedPages.toList()
         )
 
-        for ((idx, chunk) in chunks.withIndex()) {
-            val partNum = idx + 1
-            onProgress(partNum, chunks.size, "ભાગ $partNum/${chunks.size} — ${target.nativeName} ભાષાંતર...")
-            val res = translateDigitalTextResilient(
-                sourceText = chunk,
-                label = "Text Part $partNum",
-                target = target,
-                keepEnglishTerms = keepEnglishTerms,
-                onStatusProgress = { sub -> onLiveStatus("ભાગ $partNum/${chunks.size} — $sub") }
-            )
-            val out = res.getOrNull()
-            if (out != null) {
-                detectedSrcLang = out.detectedSourceLanguage.ifBlank { detectedSrcLang }
-                out.glossary.forEach { g ->
-                    val key = g.term.lowercase()
-                    if (key.isNotBlank() && key !in allGlossary) allGlossary[key] = g
+        val completedCounter = AtomicInteger(0)
+        val fatalRef = AtomicReference<Throwable?>(null)
+        val sem = Semaphore(TRANS_TEXT_CONCURRENCY)
+        val orderedLock = Any()
+
+        coroutineScope {
+            chunks.mapIndexed { idx, chunk ->
+                val partNum = idx + 1
+                async {
+                    sem.withPermit {
+                        if (fatalRef.get() != null) return@withPermit
+                        val doneNow = completedCounter.incrementAndGet()
+                        onProgress(doneNow, chunks.size, "ભાગ $partNum/${chunks.size} — ${target.nativeName} ભાષાંતર...")
+                        val res = translateDigitalTextResilient(
+                            sourceText = chunk,
+                            label = "Text Part $partNum",
+                            target = target,
+                            keepEnglishTerms = keepEnglishTerms,
+                            onStatusProgress = { sub -> onLiveStatus("ભાગ $partNum/${chunks.size} — $sub") }
+                        )
+                        val out = res.getOrNull()
+                        val snapshot = synchronized(orderedLock) {
+                            if (out != null) {
+                                detectedSrcLang = out.detectedSourceLanguage.ifBlank { detectedSrcLang }
+                                out.glossary.forEach { g ->
+                                    val key = g.term.lowercase()
+                                    if (key.isNotBlank() && key !in allGlossary) allGlossary[key] = g
+                                }
+                                blocks.add(
+                                    TranslatedPageBlock(
+                                        pageNumber = partNum,
+                                        sourceText = chunk,
+                                        translatedText = out.translatedText,
+                                        usedVisionOcr = false
+                                    )
+                                )
+                                if (out.hadPartialError) failedPages.add(partNum)
+                            } else {
+                                val err = res.exceptionOrNull()
+                                if (err != null && shouldStopAllPagesOnError(err)) {
+                                    fatalRef.compareAndSet(null, err)
+                                } else {
+                                    failedPages.add(partNum)
+                                    blocks.add(
+                                        TranslatedPageBlock(
+                                            pageNumber = partNum,
+                                            sourceText = chunk,
+                                            translatedText = "[⚠️ ભાગ $partNum નો અનુવાદ બાકી રહ્યો: ${err?.localizedMessage ?: "ફરી પ્રયાસ કરો"}]",
+                                            usedVisionOcr = false
+                                        )
+                                    )
+                                }
+                            }
+                            blocks.sortBy { it.pageNumber }
+                            failedPages.sort()
+                            currentRecord()
+                        }
+                        runCatching { onPartialRecord(snapshot) }
+                    }
                 }
-                blocks.add(
-                    TranslatedPageBlock(
-                        pageNumber = partNum,
-                        sourceText = chunk,
-                        translatedText = out.translatedText,
-                        usedVisionOcr = false
-                    )
-                )
-                if (out.hadPartialError) failedPages.add(partNum)
-            } else {
-                val err = res.exceptionOrNull()
-                if (err != null && shouldStopAllPagesOnError(err)) {
-                    fatalStopError = err
-                    break
-                }
-                failedPages.add(partNum)
-                blocks.add(
-                    TranslatedPageBlock(
-                        pageNumber = partNum,
-                        sourceText = chunk,
-                        translatedText = "[⚠️ ભાગ $partNum નો અનુવાદ બાકી રહ્યો: ${err?.localizedMessage ?: "ફરી પ્રયાસ કરો"}]",
-                        usedVisionOcr = false
-                    )
-                )
-            }
-            runCatching { onPartialRecord(currentRecord()) }
+            }.awaitAll()
         }
+        fatalStopError = fatalRef.get()
 
         if (blocks.isEmpty()) {
             return@withContext Result.failure(
@@ -672,7 +699,7 @@ class DocumentTranslatorService(
     ): Result<String> {
         val sysPrompt = buildSystemPrompt(target, keepEnglishTerms, expectExtractedSource)
         val directApiKey = GeminiDirectFallbackClient.getUserApiKey(context)
-        val models = listOf(
+        val levelByModel = mapOf(
             TRANS_PRIMARY_MODEL to ThinkingLevel.LOW,
             TRANS_FALLBACK_MODEL to ThinkingLevel.MINIMAL,
             "gemini-3.8-flash" to ThinkingLevel.LOW,
@@ -696,11 +723,13 @@ class DocumentTranslatorService(
             return res.map { it.text }
         }
 
-        // 2. Default path: Firebase AI Logic (with automatic 1-time App Check token force-refresh retry).
+        // 2. Default path: Firebase AI Logic (healthy model first + 1-time App Check token force-refresh retry).
+        val orderedModelNames = GeminiDirectFallbackClient.orderModelsWithHealth(levelByModel.keys.toList())
         var lastError: Throwable? = null
         var attemptedTokenRefresh = false
         val schema = if (expectExtractedSource) translationResponseSchema else digitalTextResponseSchema
-        for ((modelName, level) in models) {
+        for (modelName in orderedModelNames) {
+            val level = levelByModel[modelName] ?: ThinkingLevel.LOW
             repeat(2) { attempt ->
                 try {
                     val model = Firebase.ai.generativeModel(
@@ -724,7 +753,10 @@ class DocumentTranslatorService(
                         }
                     }
                     val txt = response.text?.trim().orEmpty()
-                    if (txt.isNotBlank()) return Result.success(txt)
+                    if (txt.isNotBlank()) {
+                        GeminiDirectFallbackClient.recordModelSuccess(modelName)
+                        return Result.success(txt)
+                    }
                     lastError = IllegalStateException("Empty translation response from $modelName")
                     return@repeat
                 } catch (c: CancellationException) {
@@ -741,9 +773,21 @@ class DocumentTranslatorService(
                             AppCheckFailureException(GeminiDirectFallbackClient.friendlyAppCheckMessage(), e)
                         )
                     }
-                    val lower = e.message.orEmpty().lowercase()
-                    if ("high demand" in lower || "503" in lower || "429" in lower) {
-                        delay(1_200L)
+                    val msg = e.message.orEmpty()
+                    val lower = msg.lowercase()
+                    if ("404" in lower || "not found" in lower) {
+                        GeminiDirectFallbackClient.recordModelFailure(modelName, statusCode = 404, message = msg)
+                        return@repeat
+                    }
+                    if ("high demand" in lower || "503" in lower || "429" in lower || "timeout" in lower) {
+                        GeminiDirectFallbackClient.recordModelFailure(modelName, message = msg)
+                        if (attempt == 0) {
+                            delay(900L)
+                        } else {
+                            return@repeat
+                        }
+                    } else {
+                        return@repeat
                     }
                 }
             }
