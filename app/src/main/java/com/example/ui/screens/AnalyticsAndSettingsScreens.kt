@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.NoteAlt
@@ -558,6 +560,14 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
+                                label = "⚡ Futuristic 3D",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.FUTURISTIC,
+                                onClick = { onUpdateTheme(DarkThemeStyle.FUTURISTIC) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -906,6 +916,8 @@ fun MoreHubScreen(
                 categoryTitle = "4. પ્લાનર, રિવિઝન & ફ્લેશકાર્ડ્સ",
                 items = listOf(
                     HubModuleItem("ફ્લેશ કાર્ડ્સ (Leitner 5-Box)", "12 વિષય ડેક્સ, માઇક્રોથીમ કાર્ડ્સ, સ્પેસ્ડ રિપીટિશન", "flashcards", Icons.Default.Style),
+                    HubModuleItem("3D માઇન્ડ મેપ (Live)", "એક્ઝામ → વિષય → માઇક્રોથીમ → મોડ્યુલ • ડ્રેગ-ઝૂમ-ટેપ", "mind_map", Icons.Default.AccountTree),
+                    HubModuleItem("સ્ટડી પ્લાનિંગ • બોક્સ", "બોક્સ + સબ્જેક્ટ + એક્ઝામ તારીખ → એવરેજે દિવસો +/−", "study_plan", Icons.Default.Inbox),
                     HubModuleItem("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner", Icons.Default.CalendarMonth),
                     HubModuleItem("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions", Icons.Default.Schedule)
                 )

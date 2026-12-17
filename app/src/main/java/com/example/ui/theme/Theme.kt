@@ -29,13 +29,18 @@ enum class DarkThemeStyle {
     OFFWHITE_LAVENDER,
     INDIGO_NIGHT,
     OBSIDIAN_AMOLED,
-    SEPIA_READING
+    SEPIA_READING,
+    FUTURISTIC // Holographic 3D Neon — mind-map driven look
 }
+
+/** Active dark style — lets shared components (cards, 3D screens) adapt their look. */
+val LocalDarkThemeStyle = staticCompositionLocalOf { DarkThemeStyle.UPSC_HERITAGE }
 
 fun DarkThemeStyle.isDarkTheme(): Boolean = when (this) {
     DarkThemeStyle.CIVIL_NIGHT,
     DarkThemeStyle.INDIGO_NIGHT,
-    DarkThemeStyle.OBSIDIAN_AMOLED -> true
+    DarkThemeStyle.OBSIDIAN_AMOLED,
+    DarkThemeStyle.FUTURISTIC -> true
     else -> false
 }
 
@@ -262,6 +267,28 @@ private val SepiaColorScheme = lightColorScheme(
     onError = Color.White
 )
 
+// 7. FUTURISTIC (Holographic 3D Neon — deep space + cyan/violet glow)
+private val FuturisticColorScheme = darkColorScheme(
+    primary = Color(0xFF22D3EE),
+    onPrimary = Color(0xFF00131A),
+    primaryContainer = Color(0xFF0E2A38),
+    onPrimaryContainer = Color(0xFFBFF3FF),
+    secondary = Color(0xFF818CF8),
+    onSecondary = Color(0xFF0B0E24),
+    secondaryContainer = Color(0xFF1A1F45),
+    onSecondaryContainer = Color(0xFFD6DBFF),
+    background = Color(0xFF05070F),
+    onBackground = Color(0xFFE8F2FF),
+    surface = Color(0xFF0B1020),
+    onSurface = Color(0xFFEAF4FF),
+    surfaceVariant = Color(0xFF111A31),
+    onSurfaceVariant = Color(0xFF9FB6DA),
+    outline = Color(0xFF2C4A7A),
+    outlineVariant = Color(0xFF1B2C4D),
+    error = Color(0xFFFF5C7A),
+    onError = Color(0xFF1A0008)
+)
+
 private val AppShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
@@ -284,6 +311,7 @@ fun MyUpscJourneyTheme(
         DarkThemeStyle.INDIGO_NIGHT -> IndigoNightColorScheme
         DarkThemeStyle.OBSIDIAN_AMOLED -> ObsidianColorScheme
         DarkThemeStyle.SEPIA_READING -> SepiaColorScheme
+        DarkThemeStyle.FUTURISTIC -> FuturisticColorScheme
     }
 
     val extended = when (themeStyle) {
@@ -439,6 +467,25 @@ fun MyUpscJourneyTheme(
             heroGradientStart = Color(0xFF5C2D12),
             heroGradientEnd = Color(0xFF8B4513)
         )
+        DarkThemeStyle.FUTURISTIC -> UpscExtendedColors(
+            cardSurface = Color(0xFF0B1226),
+            cardElevated = Color(0xFF101A34),
+            cardBorder = Color(0xFF1E3A66),
+            primaryPurple = Color(0xFF7C6CFF),
+            brightViolet = Color(0xFFB58AFF),
+            lavenderAccent = Color(0xFF22D3EE),
+            lavenderCardBg = Color(0xFF0E1730),
+            lavenderCardHeading = Color(0xFFEAF4FF),
+            lavenderCardSubtitle = Color(0xFF93A9D6),
+            gold = Color(0xFFFFD166),
+            emerald = Color(0xFF2DD4A7),
+            coral = Color(0xFFFF6B8A),
+            cyan = Color(0xFF38E1FF),
+            pink = Color(0xFFFF7AE0),
+            textMuted = Color(0xFF8FA3C8),
+            heroGradientStart = Color(0xFF0A1030),
+            heroGradientEnd = Color(0xFF001A2E)
+        )
     }
 
     val currentDensity = LocalDensity.current
@@ -449,6 +496,7 @@ fun MyUpscJourneyTheme(
 
     CompositionLocalProvider(
         LocalUpscColors provides extended,
+        LocalDarkThemeStyle provides themeStyle,
         LocalDensity provides scaledDensity
     ) {
         MaterialTheme(

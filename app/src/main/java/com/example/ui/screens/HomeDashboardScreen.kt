@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
@@ -361,6 +363,56 @@ fun HomeDashboardScreen(
                             Text("સમય ઉમેરો", color = Color.White)
                         }
                     }
+                }
+            }
+        }
+
+        // 2.4 Live 3D Mind-Map hub — everything driven from one 3D map
+        item {
+            DarkCard(
+                onClick = { onNavigateRoute("mind_map") },
+                elevated = true,
+                accentBorder = ext.cyan.copy(alpha = 0.55f),
+                modifier = Modifier.testTag("home_mind_map_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ext.cyan.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.AccountTree,
+                            contentDescription = null,
+                            tint = ext.cyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "3D માઇન્ડ મેપ (Live)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "એક્ઝામ → વિષય → માઇક્રોથીમ → બધા મોડ્યુલ • ડ્રેગ-ઝૂમ-ટેપ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = ext.cyan,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
