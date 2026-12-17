@@ -15,6 +15,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 class AppCheckFailureException(
     message: String,
@@ -56,6 +57,85 @@ object GeminiDirectFallbackClient {
         "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite"
     )
+
+    private const val COOLDOWN_404_MS = 10L * 60_000L
+    private const val COOLDOWN_429_MS = 90_000L
+    private const val COOLDOWN_TRANSIENT_MS = 45_000L
+
+    private val modelCooldownUntilMs = ConcurrentHashMap<String, Long>()
+    @Volatile
+    private var lastHealthyModel: String? = null
+
+    fun resetModelHealthForTesting() {
+        modelCooldownUntilMs.clear()
+        lastHealthyModel = null
+    }
+
+    fun recordModelSuccess(modelName: String) {
+        if (modelName.isBlank()) return
+        modelCooldownUntilMs.remove(modelName)
+        lastHealthyModel = modelName
+    }
+
+    fun recordModelFailure(modelName: String, statusCode: Int? = null, message: String = "", nowMs: Long = System.currentTimeMillis()) {
+        if (modelName.isBlank()) return
+        val lower = message.lowercase()
+        val cooldown = when {
+            statusCode == 404 || "not found" in lower -> COOLDOWN_404_MS
+            statusCode == 429 || "rate limit" in lower || "quota" in lower -> COOLDOWN_429_MS
+            statusCode != null && isTransientHttpStatus(statusCode) -> COOLDOWN_TRANSIENT_MS
+            "timeout" in lower || "high demand" in lower || "overloaded" in lower || "unavailable" in lower -> COOLDOWN_TRANSIENT_MS
+            else -> return
+        }
+        modelCooldownUntilMs[modelName] = nowMs + cooldown
+        if (lastHealthyModel == modelName) {
+            lastHealthyModel = null
+        }
+    }
+
+    /**
+     * Orders candidate models so:
+     * 1. The most recently healthy model runs first (zero wasted dead-model timeouts across multi-page PDFs).
+     * 2. Models NOT in cooldown run before models currently in cooldown.
+     * 3. Models still in cooldown stay at the tail (sorted by earliest expiry) as a last resort.
+     */
+    fun orderModelsWithHealth(models: List<String>, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val unique = models.distinct().ifEmpty { DEFAULT_FALLBACK_MODELS }
+        val healthy = mutableListOf<String>()
+        val cooling = mutableListOf<Pair<String, Long>>()
+        for (m in unique) {
+            val until = modelCooldownUntilMs[m] ?: 0L
+            if (until > nowMs) cooling.add(m to until) else healthy.add(m)
+        }
+        val sticky = lastHealthyModel
+        if (sticky != null && sticky in healthy && healthy.firstOrNull() != sticky) {
+            healthy.remove(sticky)
+            healthy.add(0, sticky)
+        }
+        cooling.sortBy { it.second }
+        return healthy + cooling.map { it.first }
+    }
+
+    /**
+     * Strips markdown code fences (```json ... ```) and extracts the outer JSON object {...}
+     * safely so JSONObject(...) never crashes on fenced or slightly padded AI responses.
+     */
+    fun extractJsonObject(raw: String): String {
+        val trimmed = raw.trim()
+        val unfenced = if (trimmed.startsWith("```")) {
+            trimmed
+                .removePrefix("```json")
+                .removePrefix("```JSON")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        } else {
+            trimmed
+        }
+        val start = unfenced.indexOf('{')
+        val end = unfenced.lastIndexOf('}')
+        return if (start >= 0 && end > start) unfenced.substring(start, end + 1) else unfenced
+    }
 
     fun isTransientHttpStatus(code: Int): Boolean =
         code == 429 || code == 500 || code == 502 || code == 503 || code == 504
@@ -154,11 +234,11 @@ object GeminiDirectFallbackClient {
         temperature: Float = 0.1f,
         maxOutputTokens: Int = 8192,
         responseMimeType: String? = "application/json",
-        timeoutMs: Long = 120_000L,
+        timeoutMs: Long = 70_000L,
         onStatusProgress: (String) -> Unit = {}
     ): Result<DirectApiResult> = executeModelFallback(
         models = models,
-        retryDelayMs = 2_500L,
+        retryDelayMs = 1_500L,
         onStatusProgress = onStatusProgress
     ) { modelName ->
         generateContent(
@@ -176,16 +256,16 @@ object GeminiDirectFallbackClient {
 
     internal suspend fun executeModelFallback(
         models: List<String> = DEFAULT_FALLBACK_MODELS,
-        retryDelayMs: Long = 2_500L,
+        retryDelayMs: Long = 1_500L,
         onStatusProgress: (String) -> Unit = {},
         invoke: suspend (modelName: String) -> Result<String>
     ): Result<DirectApiResult> {
-        val uniqueModels = models.distinct().ifEmpty { DEFAULT_FALLBACK_MODELS }
+        val uniqueModels = orderModelsWithHealth(models)
         var lastError: Throwable? = null
         val transientCandidates = mutableListOf<String>()
         var triedCount = 0
 
-        // Round 1: fail over fast across distinct model serving pools.
+        // Round 1: fail over fast across distinct model serving pools (healthy model first).
         for ((idx, modelName) in uniqueModels.withIndex()) {
             triedCount++
             val res = try {
@@ -196,6 +276,7 @@ object GeminiDirectFallbackClient {
                 Result.failure(t)
             }
             if (res.isSuccess) {
+                recordModelSuccess(modelName)
                 return Result.success(DirectApiResult(text = res.getOrThrow(), modelUsed = modelName))
             }
             val err = res.exceptionOrNull()
@@ -206,6 +287,7 @@ object GeminiDirectFallbackClient {
                         IllegalStateException(formatDirectApiErrorMessage(err, triedCount), err)
                     )
                 }
+                recordModelFailure(modelName, err.statusCode, err.rawMessage)
                 if (err.statusCode == 404) {
                     continue
                 }
@@ -221,6 +303,7 @@ object GeminiDirectFallbackClient {
             // Treat timeouts / transient errors as eligible for failover
             val lower = err?.message.orEmpty().lowercase()
             if ("timeout" in lower || "high demand" in lower || "unavailable" in lower || "overloaded" in lower) {
+                recordModelFailure(modelName, message = lower)
                 transientCandidates.add(modelName)
             }
         }
@@ -239,6 +322,7 @@ object GeminiDirectFallbackClient {
                     Result.failure(t)
                 }
                 if (res.isSuccess) {
+                    recordModelSuccess(modelName)
                     return Result.success(DirectApiResult(text = res.getOrThrow(), modelUsed = modelName))
                 }
                 val err = res.exceptionOrNull()
@@ -296,8 +380,8 @@ object GeminiDirectFallbackClient {
                 val url = URL("$GEMINI_API_BASE/$modelName:generateContent?key=$cleanKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 20_000
-                    readTimeout = timeoutMs.toInt().coerceIn(30_000, 150_000)
+                    connectTimeout = 12_000
+                    readTimeout = timeoutMs.toInt().coerceIn(25_000, 95_000)
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 }

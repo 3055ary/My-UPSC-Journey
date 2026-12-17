@@ -118,6 +118,7 @@ object TranslatedPdfExporter {
                 else -> line
             }
                 .replace("**", "")
+                .replace("`", "")
                 .replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
             if (i > 0) sb.append('\n')
             sb.append(cleaned)
