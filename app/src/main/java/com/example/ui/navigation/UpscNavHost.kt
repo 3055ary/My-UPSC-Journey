@@ -544,6 +544,8 @@ fun UpscAppShell(app: UpscApplication) {
                                 modulesState = modulesState,
                                 translatorState = translatorState,
                                 evalState = evalState,
+                                studyPlanVm = studyPlanVm,
+                                studyPlanState = studyPlanState,
                                 cloudState = cloudState,
                                 currentUser = currentUser,
                                 onRefreshAuthUser = { currentUser = Firebase.auth.currentUser },
@@ -597,6 +599,8 @@ private fun UpscNavGraph(
     modulesState: com.example.ui.viewmodel.ModulesUiState,
     translatorState: com.example.ui.viewmodel.DocumentTranslatorUiState,
     evalState: com.example.ui.viewmodel.MainsEvaluatorUiState,
+    studyPlanVm: StudyPlanViewModel,
+    studyPlanState: com.example.ui.viewmodel.StudyPlanUiState,
     cloudState: MainsCloudUiState?,
     currentUser: FirebaseUser?,
     onRefreshAuthUser: () -> Unit,
@@ -979,7 +983,7 @@ private fun UpscNavGraph(
             MindMapScreen(
                 homeState = homeState,
                 onBack = { navController.popBackStack() },
-                onNavigateRoute = navigateByKey,
+                onNavigateRoute = onNavigateKey,
                 onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
                 onOpenMicrotheme = { id -> navController.navigate(MicrothemeDetailRoute(id)) }
             )

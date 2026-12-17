@@ -410,7 +410,7 @@ fun StudyPlanningScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text("નામ બદલો", style = MaterialTheme.typography.labelMedium) }
                             TextButton(
-                                onClick = { onAddAllMissingSubjects(box.id) },
+                                onClick = { onAddAllMissing(box.id) },
                                 modifier = Modifier.weight(1f)
                             ) { Text("બધા સબ્જેક્ટ", style = MaterialTheme.typography.labelMedium) }
                             TextButton(
@@ -757,7 +757,7 @@ fun StudyPlanningScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    onAddAllMissingSubjects(box.id)
+                    onAddAllMissing(box.id)
                     showAddSubjectDialog = false
                 }) { Text("બધા ઉમેરો") }
             },
