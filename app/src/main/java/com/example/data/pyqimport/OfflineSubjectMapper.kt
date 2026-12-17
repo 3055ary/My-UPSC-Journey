@@ -60,7 +60,6 @@ object OfflineSubjectMapper {
         if (subjects.isEmpty()) return null to cleanedExplicit
 
         if (cleanedExplicit.isNotBlank()) {
-            val lowerExp = cleanedExplicit.lowercase()
             val direct = subjects.find {
                 it.name.equals(cleanedExplicit, true) ||
                     it.gujaratiName.equals(cleanedExplicit, true) ||
@@ -68,6 +67,13 @@ object OfflineSubjectMapper {
             }
             if (direct != null) return direct.id to direct.name
 
+            // Strict mode: NEVER substitute, fuzzy-match, or guess another subject name when
+            // allowKeywordGuess is false — preserve only what the file literally wrote.
+            if (!allowKeywordGuess) {
+                return null to cleanedExplicit
+            }
+
+            val lowerExp = cleanedExplicit.lowercase()
             val targetTokens: List<String>? = when {
                 lowerExp.contains("modern") || lowerExp.contains("freedom") || lowerExp.contains("આધુનિક") ->
                     listOf("modern", "આધુનિક")
@@ -109,15 +115,21 @@ object OfflineSubjectMapper {
             }
             subjects.find { it.matchesSearch(cleanedExplicit) }
                 ?.let { return it.id to it.name }
-
-            if (!allowKeywordGuess) {
-                return null to cleanedExplicit
-            }
         } else if (!allowKeywordGuess) {
             return null to ""
         }
 
         val combined = "$cleanedExplicit $questionAndContext".lowercase()
+        fun matchesKeyword(text: String, keyword: String): Boolean {
+            val kw = keyword.trim()
+            if (kw.isEmpty()) return false
+            val isPlainAscii = kw.all { it.code < 128 && (it.isLetterOrDigit() || it == '-' || it == ' ') }
+            return if (isPlainAscii) {
+                Regex("\\b${Regex.escape(kw)}\\b").containsMatchIn(text)
+            } else {
+                text.contains(kw)
+            }
+        }
         val keywordRules = listOf(
             listOf("polity", "રાજવ્યવસ્થા") to listOf("constitution", "article ", "parliament", "fundamental right", "dpsp", "president", "governor", "panchayat", "supreme court", "writ", "amendment", "lok sabha", "rajya sabha", "schedule", "કલમ", "બંધારણ", "સંસદ", "સર્વોચ્ચ", "મૂળભૂત", "संविधान", "अनुच्छेद", "संसद", "राज्यपाल", "न्यायालय"),
             listOf("econ", "અર્થ") to listOf("rbi", "inflation", "gdp", "fiscal", "monetary", "repo", "gst", "bond", "sebi", "fdi", "bop", "currency", "banking", "budget", "ફુગાવો", "બેંક", "નાણાકીય", "અર્થતંત્ર", "મુદ્રા", "मुद्रास्फीति", "बैंक", "राजकोषीय", "जीडीपी", "आरबीआई"),
@@ -135,7 +147,7 @@ object OfflineSubjectMapper {
         var bestSubjectTokens: List<String>? = null
         var bestScore = 0
         keywordRules.forEach { (subjTokens, keywords) ->
-            val score = keywords.count { combined.contains(it) }
+            val score = keywords.count { matchesKeyword(combined, it) }
             if (score > bestScore) {
                 bestScore = score
                 bestSubjectTokens = subjTokens

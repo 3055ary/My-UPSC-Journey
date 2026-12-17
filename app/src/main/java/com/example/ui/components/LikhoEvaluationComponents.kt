@@ -224,10 +224,15 @@ fun EvaluationStep1PaperSettingsView(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isSignedIn) {
-                            "$remainingQuota Evaluations Left ($quotaUsed/${quotaLimit.coerceAtLeast(DEFAULT_DAILY_AI_LIMIT)})"
-                        } else {
-                            "Direct AI Evaluation • Offline Safe"
+                        text = when {
+                            com.example.data.mains.UNLIMITED_AI_EVALUATIONS && isSignedIn ->
+                                "Unlimited AI Evaluations (∞)"
+                            com.example.data.mains.UNLIMITED_AI_EVALUATIONS ->
+                                "Unlimited AI Evaluations • Offline Safe"
+                            isSignedIn ->
+                                "$remainingQuota Evaluations Left ($quotaUsed/${quotaLimit.coerceAtLeast(DEFAULT_DAILY_AI_LIMIT)})"
+                            else ->
+                                "Direct AI Evaluation • Offline Safe"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = LikhoPalette.DeepTeal,

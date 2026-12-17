@@ -308,7 +308,8 @@ class OfflinePdfTextExtractor(private val context: Context) {
                 subjects = subjects,
                 microthemes = microthemes,
                 existingQuestions = existingQuestions,
-                importMode = "PDF_TEXT"
+                importMode = "PDF_TEXT",
+                preserveVerbatim = true
             ).mapIndexed { i, d ->
                 d.copy(tempId = "pdf_${d.pageNumber}_${i}_${UUID.randomUUID().toString().take(5)}")
             }

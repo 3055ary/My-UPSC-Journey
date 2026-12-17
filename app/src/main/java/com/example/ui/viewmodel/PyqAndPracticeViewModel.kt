@@ -625,6 +625,7 @@ class PyqAndPracticeViewModel(
                         microthemes = microthemes,
                         existingQuestions = existing,
                         importMode = "BULK_TEXT",
+                        preserveVerbatim = true,
                         onProgress = { cur, tot ->
                             val safeTot = tot.coerceAtLeast(1)
                             val lbl = "પ્રશ્ન $cur / $safeTot પાર્સ થઈ રહ્યા છે..."

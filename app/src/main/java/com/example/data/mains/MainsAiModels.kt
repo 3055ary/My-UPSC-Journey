@@ -8,6 +8,7 @@ import com.google.firebase.firestore.ServerTimestamp
 import kotlinx.serialization.Serializable
 
 const val MAINS_EVAL_PROMPT_VERSION = "v3.0-topper-benchmark-2026"
+const val UNLIMITED_AI_EVALUATIONS = true
 const val DEFAULT_DAILY_AI_LIMIT = 30
 const val ADMIN_PRIMARY_EMAIL = "vairuajaykumar@gmail.com"
 const val MAX_EVAL_PDF_BYTES = 50L * 1024L * 1024L // 50 MB PDF limit
