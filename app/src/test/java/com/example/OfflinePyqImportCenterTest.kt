@@ -161,14 +161,14 @@ class OfflinePyqImportCenterTest {
 
         val first = drafts[0]
         assertEquals("GPSC", first.examCategory)
-        assertEquals("Modern History", first.subjectName)
+        assertEquals("History", first.subjectName) // Strictly preserves explicit SUBJECT tag from file
         assertEquals("E", first.extraOptions.firstOrNull()?.label)
         assertEquals("", first.correctOption) // Never fabricated!
         assertEquals(DraftStatus.MISSING_ANSWER, first.status)
         assertEquals("Check official provisional key.", first.additionalNotes)
 
         val second = drafts[1]
-        assertEquals("Economics", second.subjectName)
+        assertEquals("Economy", second.subjectName) // Strictly preserves explicit SUBJECT tag from file
         assertEquals("A", second.correctOption)
         assertEquals(DraftStatus.SUCCESSFULLY_PARSED, second.status)
     }
@@ -267,7 +267,7 @@ class OfflinePyqImportCenterTest {
         assertEquals(1, outcome.drafts.size)
         assertEquals("PDF_TEXT", outcome.drafts[0].importMode)
         assertEquals("B", outcome.drafts[0].correctOption)
-        assertEquals("Polity", outcome.drafts[0].subjectName)
+        assertEquals("", outcome.drafts[0].subjectName) // No auto-added subject when file omits SUBJECT tag
 
         // 2) Scanned/image-only (blank selectable text layer) PDF -> must warn and return 0 drafts without OCR
         val scannedBytes = buildMinimalPdf(listOf(""))
