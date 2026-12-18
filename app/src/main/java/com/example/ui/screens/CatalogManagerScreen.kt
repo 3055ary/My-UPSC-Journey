@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +68,9 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
 import com.example.data.mains.MainsPyqRecord
+import com.example.ui.components.BulkPyqEditDialog
+import com.example.ui.components.BulkPyqMoveDialog
+import com.example.ui.components.BulkSelectionBar
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.CurrentAffairEditorDialog
 import com.example.ui.components.DarkCard
@@ -114,6 +118,8 @@ fun CatalogManagerScreen(
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit,
     onDeletePyq: (PyqQuestionEntity) -> Unit,
     onDeleteAllPyqs: () -> Unit = {},
+    onDeletePyqsByIds: (List<Long>) -> Unit = {},
+    onToggleBookmarkPyq: (PyqQuestionEntity) -> Unit = {},
     // --- Everything tab: all content across the app in one place ---
     topics: List<TopicEntity> = emptyList(),
     onSaveTopic: (TopicEntity) -> Unit = {},
@@ -143,6 +149,13 @@ fun CatalogManagerScreen(
     var collapsedSections by remember { mutableStateOf(setOf<String>()) }
     var everythingLimit by remember { mutableIntStateOf(30) }
     var pyqSource by remember { mutableStateOf("LOCAL") } // LOCAL | MAINS_CLOUD | MAINS_ANSWER
+
+    // Multi-select bulk mode for local PYQ rows (tab3 + tab4 share it)
+    var pyqSelectMode by remember { mutableStateOf(false) }
+    var selectedPyqIds by remember { mutableStateOf(setOf<Long>()) }
+    var showBulkPyqDelete by remember { mutableStateOf(false) }
+    var showBulkPyqMove by remember { mutableStateOf(false) }
+    var showBulkPyqEdit by remember { mutableStateOf(false) }
 
     // Dialog states
     var showExamEditor by remember { mutableStateOf(false) }
@@ -189,6 +202,7 @@ fun CatalogManagerScreen(
     val linksByMicro = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupingBy { it.microthemeId }.eachCount()
     }
+    val microMap = remember(state.microthemes) { state.microthemes.associateBy { it.id } }
 
     val tabTitles = listOf("પરીક્ષા", "વિષયો", "માઇક્રોથીમ", "PYQs", "બધું")
 
@@ -310,6 +324,48 @@ fun CatalogManagerScreen(
                             label = "વર્ષ ${filterYear} ✕",
                             selected = true,
                             onClick = { filterYear = null }
+                        )
+                    }
+                }
+                // Multi-select bulk controls (tab3 PYQ list + tab4 local source)
+                if (activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterPill(
+                            label = "☑ મલ્ટિ-સિલેક્ટ",
+                            selected = pyqSelectMode,
+                            onClick = {
+                                pyqSelectMode = !pyqSelectMode
+                                if (!pyqSelectMode) selectedPyqIds = emptySet()
+                            }
+                        )
+                        if (pyqSelectMode && state.questions.isNotEmpty()) {
+                            val allSelected = selectedPyqIds.size == state.questions.size
+                            FilterPill(
+                                label = if (allSelected) "કોઈ નહીં" else "બધા પસંદ",
+                                selected = allSelected,
+                                onClick = {
+                                    selectedPyqIds =
+                                        if (allSelected) emptySet()
+                                        else state.questions.map { it.id }.toSet()
+                                }
+                            )
+                        }
+                    }
+                    if (pyqSelectMode && selectedPyqIds.isNotEmpty()) {
+                        BulkSelectionBar(
+                            count = selectedPyqIds.size,
+                            onClear = { selectedPyqIds = emptySet() },
+                            onDelete = { showBulkPyqDelete = true },
+                            onMove = { showBulkPyqMove = true },
+                            onEdit = { showBulkPyqEdit = true },
+                            onBookmark = {
+                                state.questions
+                                    .filter { it.id in selectedPyqIds && !it.isBookmarked }
+                                    .forEach { q -> onToggleBookmarkPyq(q.copy(isBookmarked = true)) }
+                            }
                         )
                     }
                 }
@@ -508,8 +564,36 @@ fun CatalogManagerScreen(
                             items(filteredQuestions, key = { it.id }) { q ->
                                 val subjName = q.subjectId?.let { subjectMap[it]?.gujaratiName } ?: "સામાન્ય"
                                 val exLabel = q.examName.ifBlank { q.examCategory }
-                                DarkCard(onClick = { onOpenPyqDetail(q.id) }) {
+                                val isSelectedRow = q.id in selectedPyqIds
+                                val metaExtras = listOfNotNull(
+                                    q.topicName.takeIf { it.isNotBlank() },
+                                    linksByQuestion[q.id].orEmpty()
+                                        .mapNotNull { mId -> microMap[mId]?.name }
+                                        .take(2)
+                                        .joinToString(", ")
+                                        .takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                DarkCard(
+                                    onClick = {
+                                        if (pyqSelectMode) {
+                                            selectedPyqIds =
+                                                if (isSelectedRow) selectedPyqIds - q.id else selectedPyqIds + q.id
+                                        } else {
+                                            onOpenPyqDetail(q.id)
+                                        }
+                                    },
+                                    accentBorder = if (isSelectedRow) ext.cyan.copy(alpha = 0.7f) else null
+                                ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (pyqSelectMode) {
+                                            Checkbox(
+                                                checked = isSelectedRow,
+                                                onCheckedChange = {
+                                                    selectedPyqIds =
+                                                        if (isSelectedRow) selectedPyqIds - q.id else selectedPyqIds + q.id
+                                                }
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 "$exLabel ${if (q.examYear > 0) q.examYear else ""} • $subjName",
@@ -524,15 +608,26 @@ fun CatalogManagerScreen(
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            if (metaExtras.isNotBlank()) {
+                                                Text(
+                                                    metaExtras,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.textMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
-                                        IconButton(onClick = { editingPyq = q; showPyqEditor = true }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "સંપાદિત કરો", tint = ext.lavenderAccent)
-                                        }
-                                        IconButton(onClick = { movingPyq = q }) {
-                                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો/લિંક બદલો", tint = ext.cyan)
-                                        }
-                                        IconButton(onClick = { deletingPyq = q }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral)
+                                        if (!pyqSelectMode) {
+                                            IconButton(onClick = { editingPyq = q; showPyqEditor = true }) {
+                                                Icon(Icons.Default.Edit, contentDescription = "સંપાદિત કરો", tint = ext.lavenderAccent)
+                                            }
+                                            IconButton(onClick = { movingPyq = q }) {
+                                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો/લિંક બદલો", tint = ext.cyan)
+                                            }
+                                            IconButton(onClick = { deletingPyq = q }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral)
+                                            }
                                         }
                                     }
                                 }
@@ -794,10 +889,26 @@ fun CatalogManagerScreen(
                                             (filterYear == null || q.examYear == filterYear)
                                     }
                                     items(rows.take(everythingLimit), key = { "q_${it.id}" }) { q ->
+                                        val metaExtras = listOfNotNull(
+                                            q.topicName.takeIf { it.isNotBlank() },
+                                            linksByQuestion[q.id].orEmpty()
+                                                .mapNotNull { mId -> microMap[mId]?.name }
+                                                .take(2)
+                                                .joinToString(", ")
+                                                .takeIf { it.isNotBlank() }
+                                        ).joinToString(" • ")
                                         EverythingLocalPyqRow(
                                             q = q,
                                             subjectName = q.subjectId?.let { subjectMap[it]?.gujaratiName } ?: "સામાન્ય",
                                             ext = ext,
+                                            selectionMode = pyqSelectMode,
+                                            isSelected = q.id in selectedPyqIds,
+                                            meta = metaExtras,
+                                            onToggleSelect = {
+                                                selectedPyqIds =
+                                                    if (q.id in selectedPyqIds) selectedPyqIds - q.id
+                                                    else selectedPyqIds + q.id
+                                            },
                                             onOpen = { onOpenPyqDetail(q.id) },
                                             onEdit = { editingPyq = q; showPyqEditor = true },
                                             onMove = { movingPyq = q },
@@ -1163,6 +1274,52 @@ fun CatalogManagerScreen(
             onConfirm = { onDeleteCurrentAffair(ca) }
         )
     }
+
+    // ---- Multi-select bulk actions (local PYQs) ----
+    if (showBulkPyqDelete) {
+        ConfirmDeleteDialog(
+            title = "${selectedPyqIds.size} પ્રશ્ન ડિલીટ?",
+            message = "પસંદ કરેલા બધા ${selectedPyqIds.size} PYQ અને તેમની લિંક્સ કાયમી રીતે ડિલીટ થશે.",
+            onDismiss = { showBulkPyqDelete = false },
+            onConfirm = {
+                onDeletePyqsByIds(selectedPyqIds.toList())
+                selectedPyqIds = emptySet()
+                pyqSelectMode = false
+                showBulkPyqDelete = false
+            }
+        )
+    }
+    if (showBulkPyqMove) {
+        BulkPyqMoveDialog(
+            exams = state.exams,
+            subjects = state.subjects,
+            count = selectedPyqIds.size,
+            onDismiss = { showBulkPyqMove = false },
+            onConfirm = { exId, subId ->
+                state.questions.filter { it.id in selectedPyqIds }.forEach { q ->
+                    onMovePyq(q.id, exId, subId, null)
+                }
+            }
+        )
+    }
+    if (showBulkPyqEdit) {
+        BulkPyqEditDialog(
+            count = selectedPyqIds.size,
+            onDismiss = { showBulkPyqEdit = false },
+            onConfirm = { year, verification, bookmark ->
+                state.questions.filter { it.id in selectedPyqIds }.forEach { q ->
+                    onSaveFullPyq(
+                        q.copy(
+                            examYear = year ?: q.examYear,
+                            verificationStatus = verification ?: q.verificationStatus,
+                            isBookmarked = bookmark ?: q.isBookmarked
+                        ),
+                        linksByQuestion[q.id].orEmpty()
+                    )
+                }
+            }
+        )
+    }
 }
 
 /** Pure helper: PYQ counts grouped by exam year, newest first (testable). */
@@ -1195,13 +1352,23 @@ private fun EverythingLocalPyqRow(
     q: PyqQuestionEntity,
     subjectName: String,
     ext: com.example.ui.theme.UpscExtendedColors,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    meta: String = "",
+    onToggleSelect: () -> Unit = {},
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit
 ) {
-    DarkCard(onClick = onOpen) {
+    DarkCard(
+        onClick = { if (selectionMode) onToggleSelect() else onOpen() },
+        accentBorder = if (isSelected) ext.cyan.copy(alpha = 0.7f) else null
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode) {
+                Checkbox(checked = isSelected, onCheckedChange = { onToggleSelect() })
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else ""} • $subjectName",
@@ -1218,15 +1385,26 @@ private fun EverythingLocalPyqRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (meta.isNotBlank()) {
+                    Text(
+                        meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "એડિટ", modifier = Modifier.size(16.dp), tint = ext.lavenderAccent)
-            }
-            IconButton(onClick = onMove, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", modifier = Modifier.size(16.dp), tint = ext.cyan)
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", modifier = Modifier.size(16.dp), tint = ext.coral)
+            if (!selectionMode) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "એડિટ", modifier = Modifier.size(16.dp), tint = ext.lavenderAccent)
+                }
+                IconButton(onClick = onMove, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", modifier = Modifier.size(16.dp), tint = ext.cyan)
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", modifier = Modifier.size(16.dp), tint = ext.coral)
+                }
             }
         }
     }
