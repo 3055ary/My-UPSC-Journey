@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.MainsAnswerEntity
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.EmptyStateCard
@@ -93,6 +94,7 @@ fun MainsScreen(
     val ext = LocalUpscColors.current
     var selectedPaper by remember { mutableStateOf("GS1") }
     var editingAnswer by remember { mutableStateOf<MainsAnswerEntity?>(null) }
+    var confirmingDeleteAnswer by remember { mutableStateOf<MainsAnswerEntity?>(null) }
 
     val filteredAnswers = remember(state.mainsAnswers, selectedPaper) {
         state.mainsAnswers.filter { it.paperType == selectedPaper }
@@ -234,7 +236,7 @@ fun MainsScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (ans.isDraft) ext.gold else ext.emerald
                                 )
-                                IconButton(onClick = { onDeleteAnswer(ans) }, modifier = Modifier.size(28.dp)) {
+                                IconButton(onClick = { confirmingDeleteAnswer = ans }, modifier = Modifier.size(28.dp)) {
                                     Icon(Icons.Default.Delete, contentDescription = "કાઢો", tint = ext.coral, modifier = Modifier.size(16.dp))
                                 }
                             }
@@ -275,6 +277,7 @@ fun MainsScreen(
         var notes by remember(initial) { mutableStateOf(initial.personalNotes) }
         var subjectId by remember(initial) { mutableStateOf(initial.subjectId) }
         var linkedPyqId by remember(initial) { mutableStateOf(initial.linkedPyqId) }
+        var paper by remember(initial) { mutableStateOf(initial.paperType) }
         var secondsElapsed by remember(initial) { mutableIntStateOf(initial.timeSpentMinutes * 60) }
         var timerRunning by remember { mutableStateOf(false) }
 
@@ -300,7 +303,7 @@ fun MainsScreen(
         AlertDialog(
             onDismissRequest = { editingAnswer = null },
             containerColor = ext.cardElevated,
-            title = { Text("${initial.paperType} જવાબ સંપાદક") },
+            title = { Text("$paper જવાબ સંપાદક") },
             text = {
                 LazyColumn(modifier = Modifier.height(420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
@@ -314,6 +317,14 @@ fun MainsScreen(
                                 Icon(if (timerRunning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(if (timerRunning) "રોકો" else "ટાયમર")
+                            }
+                        }
+                    }
+                    item {
+                        Text("પેપર (ખસેડવા/બદલવા માટે):", style = MaterialTheme.typography.labelMedium, color = ext.lavenderAccent)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("GS1", "GS2", "GS3", "GS4", "ESSAY", "OPTIONAL").forEach { p ->
+                                FilterPill(p, paper == p, { paper = p })
                             }
                         }
                     }
@@ -366,6 +377,7 @@ fun MainsScreen(
                     OutlinedButton(onClick = {
                         onSaveAnswer(
                             initial.copy(
+                                paperType = paper,
                                 questionPrompt = prompt.trim(),
                                 answerBody = body,
                                 wordCount = words,
@@ -383,6 +395,7 @@ fun MainsScreen(
                     Button(onClick = {
                         onSaveAnswer(
                             initial.copy(
+                                paperType = paper,
                                 questionPrompt = prompt.trim(),
                                 answerBody = body,
                                 wordCount = words,
@@ -406,6 +419,7 @@ fun MainsScreen(
                         onClick = {
                             onSaveAnswer(
                                 initial.copy(
+                                    paperType = paper,
                                     questionPrompt = prompt.trim(),
                                     answerBody = body,
                                     wordCount = words,
@@ -418,7 +432,6 @@ fun MainsScreen(
                                     isDraft = true
                                 )
                             )
-                            val paper = initial.paperType
                             val q = prompt.trim()
                             val a = body
                             editingAnswer = null
@@ -432,6 +445,18 @@ fun MainsScreen(
                         Text("AI ફીડબેક")
                     }
                 }
+            }
+        )
+    }
+
+    confirmingDeleteAnswer?.let { ans ->
+        ConfirmDeleteDialog(
+            title = "પ્રશ્ન/જવાબ ડિલીટ કરો?",
+            message = "\"${ans.questionPrompt.take(70)}\" — આ કાયમી રીતે ડિલીટ થશે.",
+            onDismiss = { confirmingDeleteAnswer = null },
+            onConfirm = {
+                onDeleteAnswer(ans)
+                confirmingDeleteAnswer = null
             }
         )
     }

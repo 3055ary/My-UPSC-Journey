@@ -374,7 +374,7 @@ fun UpscAppShell(app: UpscApplication) {
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
-            "catalog_manager" -> navController.navigate(CatalogManagerRoute(0))
+            "catalog_manager" -> navController.navigate(CatalogManagerRoute(4))
             else -> navController.navigate(MoreHubRoute)
         }
     }
@@ -1288,7 +1288,26 @@ private fun UpscNavGraph(
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,
-                onDeleteAllPyqs = pyqVm::deleteAllPyqs
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                // --- Everything tab: everything from across the app ---
+                topics = homeState.topics,
+                onSaveTopic = homeVm::saveTopic,
+                onMoveTopic = homeVm::moveTopicToSubject,
+                onDeleteTopic = homeVm::deleteTopic,
+                mainsAnswers = modulesState.mainsAnswers,
+                onSaveMainsAnswer = modulesVm::saveMainsAnswer,
+                onDeleteMainsAnswer = modulesVm::deleteMainsAnswer,
+                cloudMainsPyqs = cloudState?.mainsPyqs ?: emptyList(),
+                isCloudAdmin = cloudState?.isAdmin ?: false,
+                onSaveCloudMainsPyq = { pyq -> cloudVm?.saveAdminMainsPyq(pyq) },
+                onDeleteCloudMainsPyq = { pyqId -> cloudVm?.deleteAdminMainsPyq(pyqId) },
+                onMovePyqsExamYear = pyqVm::movePyqsExamYear,
+                onDeletePyqsByYear = pyqVm::deletePyqsByExamYear,
+                onDeleteOmrSheet = pyqVm::deleteOmrSheet,
+                onOpenOmrSheet = { sheetId -> navController.navigate(OmrSheetRoute(sheetId)) },
+                currentAffairs = modulesState.currentAffairs,
+                onSaveCurrentAffair = modulesVm::saveCurrentAffair,
+                onDeleteCurrentAffair = modulesVm::deleteCurrentAffair
             )
         }
     }

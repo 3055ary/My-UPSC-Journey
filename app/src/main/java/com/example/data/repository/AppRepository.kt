@@ -958,6 +958,11 @@ class AppRepository(
         }
     }
 
+    /** Bulk year management for the Everything tab (links cascade automatically). */
+    suspend fun deletePyqsByExamYear(year: Int) = pyqDao.deleteQuestionsByExamYear(year)
+
+    suspend fun movePyqsExamYear(fromYear: Int, toYear: Int) = pyqDao.moveQuestionsExamYear(fromYear, toYear)
+
     suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
 
     /**
