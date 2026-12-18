@@ -793,6 +793,7 @@ private fun UpscNavGraph(
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,
                 onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                onDeletePyqsByIds = pyqVm::deletePyqsByIds,
                 onRepairPyqs = pyqVm::repairPyqs
             )
         }
@@ -1289,6 +1290,8 @@ private fun UpscNavGraph(
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,
                 onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                onDeletePyqsByIds = pyqVm::deletePyqsByIds,
+                onToggleBookmarkPyq = pyqVm::updateQuestion,
                 // --- Everything tab: everything from across the app ---
                 topics = homeState.topics,
                 onSaveTopic = homeVm::saveTopic,

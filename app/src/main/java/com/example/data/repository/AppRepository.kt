@@ -932,7 +932,7 @@ class AppRepository(
                 examId = targetExam?.id ?: q.examId,
                 examName = targetExam?.name ?: q.examName,
                 examCategory = targetExam?.shortCode?.ifBlank { targetExam.name } ?: q.examCategory,
-                subjectId = targetSubjectId
+                subjectId = targetSubjectId ?: q.subjectId
             )
             pyqDao.updateQuestion(updated)
             if (moveMicrothemePair != null) {

@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
+import com.example.ui.components.BulkPyqEditDialog
+import com.example.ui.components.BulkPyqMoveDialog
+import com.example.ui.components.BulkSelectionBar
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
@@ -91,6 +94,24 @@ internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson:
         }
     }.getOrDefault(emptyList())
 }
+
+/** Distinct topic options across questions — (topicId, displayName), alphabetical. */
+fun pyqTopicOptions(pyqs: List<PyqQuestionEntity>): List<Pair<Long, String>> =
+    pyqs.filter { it.topicId != null && it.topicId != 0L }
+        .groupBy { it.topicId!! }
+        .mapNotNull { (id, list) ->
+            val name = list.firstNotNullOfOrNull { t -> t.topicName.takeIf { n -> n.isNotBlank() } }
+                ?: return@mapNotNull null
+            id to name
+        }
+        .sortedBy { it.second.lowercase() }
+
+/**
+ * "અન્ય" bucket: questions not attached to any subject and without
+ * microtheme links — the misc/unlinked pile of the bank.
+ */
+fun isOtherUnlinkedPyq(q: PyqQuestionEntity, linkedMicroIds: Collection<Long>): Boolean =
+    q.subjectId == null && linkedMicroIds.isEmpty()
 
 @Composable
 fun PyqHubScreen(
@@ -162,7 +183,7 @@ fun PyqHubScreen(
         item {
             HubActionCard(
                 title = "પરીક્ષા • વિષય • માઇક્રોથીમ મેનેજર",
-                subtitle = "નવી પરીક્ષા, વિષયો, માઇક્રોથીમ અને PYQ ઉમેરો, નામ બદલો, લિંક/ખસેડો કે ડિલીટ કરો",
+                subtitle = "બધું એક જગ્યાએ — પરીક્ષા, વર્ષ, વિષય, માઇક્રોથીમ, ટોપિક, PYQ અને અન્ય; મલ્ટિ-સિલેક્ટ કરી એકસાથે ડિલીટ/ખસેડો/એડિટ",
                 icon = Icons.Default.Tune,
                 accent = ext.lavenderAccent,
                 onClick = { onOpenCatalogManager(0) },
@@ -184,7 +205,7 @@ fun PyqHubScreen(
         item {
             HubActionCard(
                 title = "PYQ બેંક (Question Bank)",
-                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા અને બુકમાર્ક ફિલ્ટર્સ સાથે બધા PYQs",
+                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, ટોપિક, સાચા/ખોટા, બુકમાર્ક અને અન્ય ફિલ્ટર્સ + મલ્ટિ-સિલેક્ટથી એકસાથે ડિલીટ/ખસેડો/એડિટ",
                 icon = Icons.Default.Quiz,
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = onOpenPyqBank,
@@ -341,6 +362,7 @@ fun PyqBankScreen(
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit = { _, _, _, _ -> },
     onDeletePyq: (PyqQuestionEntity) -> Unit = {},
     onDeleteAllPyqs: () -> Unit = {},
+    onDeletePyqsByIds: (List<Long>) -> Unit = {},
     onRepairPyqs: (List<String>) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
@@ -348,9 +370,17 @@ fun PyqBankScreen(
     var selectedExamId by remember { mutableStateOf<Long?>(null) }
     var selectedSubjectId by remember { mutableStateOf(-1L) }
     var selectedMicrothemeId by remember { mutableStateOf(-1L) }
+    var selectedTopicId by remember { mutableStateOf<Long?>(null) }
     var selectedYear by remember { mutableStateOf(-1) }
-    var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
     var sortAscending by remember { mutableStateOf(false) }
+
+    // Multi-select bulk mode
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showBulkDelete by remember { mutableStateOf(false) }
+    var showBulkMove by remember { mutableStateOf(false) }
+    var showBulkEdit by remember { mutableStateOf(false) }
 
     var showPyqEditor by remember { mutableStateOf(false) }
     var editingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
@@ -366,10 +396,12 @@ fun PyqBankScreen(
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
+    val microNameMap = remember(state.microthemes) { state.microthemes.associateBy { it.id } }
+    val topicOptions = remember(state.questions) { pyqTopicOptions(state.questions) }
 
     val filtered = remember(
         state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
-        selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap
+        selectedTopicId, selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap
     ) {
         val list = state.questions.filter { q ->
             val matchExam = selectedExamId == null || q.examId == selectedExamId ||
@@ -381,6 +413,7 @@ fun PyqBankScreen(
                 q.explanation.contains(searchQuery, true)
             val matchSubject = selectedSubjectId == -1L || q.subjectId == selectedSubjectId
             val matchMicro = selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
+            val matchTopic = selectedTopicId == null || q.topicId == selectedTopicId
             val matchYear = selectedYear == -1 || q.examYear == selectedYear
             val attempt = state.latestAttemptMap[q.id]
             val matchStatus = when (statusFilter) {
@@ -390,9 +423,10 @@ fun PyqBankScreen(
                 "INCORRECT" -> attempt?.isCorrect == false
                 "BOOKMARKED" -> q.isBookmarked
                 "NEEDS_REVIEW" -> q.needsReview || q.verificationStatus != "VERIFIED"
+                "OTHERS" -> isOtherUnlinkedPyq(q, qMicroMap[q.id].orEmpty())
                 else -> true
             }
-            matchExam && matchQuery && matchSubject && matchMicro && matchYear && matchStatus
+            matchExam && matchQuery && matchSubject && matchMicro && matchTopic && matchYear && matchStatus
         }
         if (sortAscending) list.sortedBy { it.examYear } else list.sortedByDescending { it.examYear }
     }
@@ -401,29 +435,50 @@ fun PyqBankScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             UpscTopBar(
-                title = "PYQ બેંક (${filtered.size})",
-                subtitle = "કુલ ${state.questions.size} વાસ્તવિક પ્રશ્નો",
+                title = if (selectionMode) "સિલેક્ટ (${selectedIds.size})" else "PYQ બેંક (${filtered.size})",
+                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ ${state.questions.size} વાસ્તવિક પ્રશ્નો",
                 onBack = onBack,
                 actions = {
-                    if (state.questions.isNotEmpty()) {
-                        IconButton(
-                            onClick = { showRepairDialog = true },
-                            modifier = Modifier.testTag("repair_pyqs_btn")
+                    if (selectionMode) {
+                        TextButton(
+                            onClick = {
+                                val ids = filtered.map { it.id }.toSet()
+                                selectedIds = if (selectedIds == ids) emptySet() else ids
+                            },
+                            modifier = Modifier.testTag("select_all_pyqs_btn")
                         ) {
-                            Icon(Icons.Default.Tune, contentDescription = "4-ઓપ્શન & વોટરમાર્ક સાફ કરો", tint = ext.cyan)
+                            Text(if (selectedIds.size == filtered.size && filtered.isNotEmpty()) "કોઈ નહીં" else "બધા")
                         }
-                        IconButton(
-                            onClick = { showDeleteAllConfirm = true },
-                            modifier = Modifier.testTag("delete_all_pyqs_btn")
+                        TextButton(onClick = { selectionMode = false; selectedIds = emptySet() }) {
+                            Text("રદ")
+                        }
+                    } else {
+                        if (state.questions.isNotEmpty()) {
+                            IconButton(
+                                onClick = { showRepairDialog = true },
+                                modifier = Modifier.testTag("repair_pyqs_btn")
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = "4-ઓપ્શન & વોટરમાર્ક સાફ કરો", tint = ext.cyan)
+                            }
+                            IconButton(
+                                onClick = { showDeleteAllConfirm = true },
+                                modifier = Modifier.testTag("delete_all_pyqs_btn")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "બધા PYQ ડિલીટ કરો", tint = ext.coral)
+                            }
+                        }
+                        IconButton(onClick = { editingPyq = null; showPyqEditor = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "નવો PYQ ઉમેરો", tint = ext.lavenderAccent)
+                        }
+                        TextButton(
+                            onClick = { selectionMode = true; selectedIds = emptySet() },
+                            modifier = Modifier.testTag("toggle_pyq_select_mode")
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "બધા PYQ ડિલીટ કરો", tint = ext.coral)
+                            Text("સિલેક્ટ")
                         }
-                    }
-                    IconButton(onClick = { editingPyq = null; showPyqEditor = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "નવો PYQ ઉમેરો", tint = ext.lavenderAccent)
-                    }
-                    TextButton(onClick = { sortAscending = !sortAscending }) {
-                        Text(if (sortAscending) "વર્ષ ↑" else "વર્ષ ↓")
+                        TextButton(onClick = { sortAscending = !sortAscending }) {
+                            Text(if (sortAscending) "વર્ષ ↑" else "વર્ષ ↓")
+                        }
                     }
                 }
             )
@@ -478,6 +533,15 @@ fun PyqBankScreen(
                 }
             }
 
+            if (topicOptions.isNotEmpty()) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterPill("બધા ટોપિક", selectedTopicId == null, { selectedTopicId = null })
+                    topicOptions.forEach { (tId, tName) ->
+                        FilterPill(tName, selectedTopicId == tId, { selectedTopicId = if (selectedTopicId == tId) null else tId })
+                    }
+                }
+            }
+
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterPill("બધા વર્ષ", selectedYear == -1, { selectedYear = -1 })
                 years.forEach { y ->
@@ -493,10 +557,25 @@ fun PyqBankScreen(
                     "CORRECT" to "સાચા",
                     "INCORRECT" to "ખોટા",
                     "BOOKMARKED" to "બુકમાર્ક",
-                    "NEEDS_REVIEW" to "ચકાસણી"
+                    "NEEDS_REVIEW" to "ચકાસણી",
+                    "OTHERS" to "અન્ય"
                 ).forEach { (key, label) ->
                     FilterPill(label, statusFilter == key, { statusFilter = key })
                 }
+            }
+
+            if (selectionMode) {
+                BulkSelectionBar(
+                    count = selectedIds.size,
+                    onClear = { selectedIds = emptySet() },
+                    onDelete = { if (selectedIds.isNotEmpty()) showBulkDelete = true },
+                    onMove = { if (selectedIds.isNotEmpty()) showBulkMove = true },
+                    onEdit = { if (selectedIds.isNotEmpty()) showBulkEdit = true },
+                    onBookmark = {
+                        val targets = state.questions.filter { it.id in selectedIds && !it.isBookmarked }
+                        targets.forEach { q -> onToggleBookmark(q.copy(isBookmarked = true)) }
+                    }
+                )
             }
 
             Button(
@@ -526,8 +605,23 @@ fun PyqBankScreen(
                     items(filtered, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
                         val attempt = state.latestAttemptMap[q.id]
+                        val isSelectedRow = q.id in selectedIds
+                        val linkedMicroNames = qMicroMap[q.id].orEmpty()
+                            .mapNotNull { mId -> microNameMap[mId]?.name }
+                            .take(2)
+                            .joinToString(", ")
+                        val topicLabel = q.topicName.takeIf { it.isNotBlank() }
+                        val metaExtras = listOfNotNull(topicLabel, linkedMicroNames.takeIf { it.isNotBlank() })
+                            .joinToString(" • ")
                         DarkCard(
-                            onClick = { onOpenQuestionDetail(q.id) },
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                } else {
+                                    onOpenQuestionDetail(q.id)
+                                }
+                            },
+                            accentBorder = if (isSelectedRow) ext.cyan.copy(alpha = 0.7f) else null,
                             modifier = Modifier.testTag("pyq_item_${q.id}")
                         ) {
                             Row(
@@ -535,37 +629,47 @@ fun PyqBankScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (selectionMode) {
+                                    Checkbox(
+                                        checked = isSelectedRow,
+                                        onCheckedChange = {
+                                            selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                        }
+                                    )
+                                }
                                 Text(
                                     text = "${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else "N/A"} • $subjName • પૃ. ${q.sourcePageNumber}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.gold,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (attempt != null) {
-                                        Text(
-                                            text = if (attempt.isCorrect) "સાચો ✓" else "ખોટો ✗",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (attempt.isCorrect) ext.emerald else ext.coral
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                    }
-                                    IconButton(onClick = { editingPyq = q; showPyqEditor = true }, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.Default.Edit, contentDescription = "સંપાદિત", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
-                                    }
-                                    IconButton(onClick = { movingPyq = q }, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
-                                    }
-                                    IconButton(onClick = { deletingPyq = q }, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
-                                    }
-                                    IconButton(onClick = { onToggleBookmark(q.copy(isBookmarked = !q.isBookmarked)) }, modifier = Modifier.size(28.dp)) {
-                                        Icon(
-                                            if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                            contentDescription = "બુકમાર્ક",
-                                            tint = if (q.isBookmarked) ext.gold else ext.textMuted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                if (!selectionMode) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (attempt != null) {
+                                            Text(
+                                                text = if (attempt.isCorrect) "સાચો ✓" else "ખોટો ✗",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (attempt.isCorrect) ext.emerald else ext.coral
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        IconButton(onClick = { editingPyq = q; showPyqEditor = true }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Default.Edit, contentDescription = "સંપાદિત", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { movingPyq = q }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { deletingPyq = q }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { onToggleBookmark(q.copy(isBookmarked = !q.isBookmarked)) }, modifier = Modifier.size(28.dp)) {
+                                            Icon(
+                                                if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                                contentDescription = "બુકમાર્ક",
+                                                tint = if (q.isBookmarked) ext.gold else ext.textMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -577,7 +681,11 @@ fun PyqBankScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "સ્થિતિ: ${q.verificationStatus} • ${q.sourcePdfName.take(28)}",
+                                text = buildString {
+                                    append("સ્થિતિ: ${q.verificationStatus}")
+                                    if (metaExtras.isNotBlank()) append(" • $metaExtras")
+                                    append(" • ${q.sourcePdfName.take(24)}")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
                             )
@@ -631,6 +739,52 @@ fun PyqBankScreen(
             onConfirm = {
                 onDeleteAllPyqs()
                 showDeleteAllConfirm = false
+            }
+        )
+    }
+
+    // -------- multi-select bulk actions --------
+    if (showBulkDelete) {
+        ConfirmDeleteDialog(
+            title = "${selectedIds.size} પ્રશ્ન ડિલીટ?",
+            message = "પસંદ કરેલા બધા ${selectedIds.size} PYQ અને તેમની લિંક્સ કાયમી રીતે ડિલીટ થશે.",
+            onDismiss = { showBulkDelete = false },
+            onConfirm = {
+                onDeletePyqsByIds(selectedIds.toList())
+                selectedIds = emptySet()
+                selectionMode = false
+                showBulkDelete = false
+            }
+        )
+    }
+    if (showBulkMove) {
+        BulkPyqMoveDialog(
+            exams = state.exams,
+            subjects = state.subjects,
+            count = selectedIds.size,
+            onDismiss = { showBulkMove = false },
+            onConfirm = { exId, subId ->
+                state.questions.filter { it.id in selectedIds }.forEach { q ->
+                    onMovePyq(q.id, exId, subId, null)
+                }
+            }
+        )
+    }
+    if (showBulkEdit) {
+        BulkPyqEditDialog(
+            count = selectedIds.size,
+            onDismiss = { showBulkEdit = false },
+            onConfirm = { year, verification, bookmark ->
+                state.questions.filter { it.id in selectedIds }.forEach { q ->
+                    onSaveFullPyq(
+                        q.copy(
+                            examYear = year ?: q.examYear,
+                            verificationStatus = verification ?: q.verificationStatus,
+                            isBookmarked = bookmark ?: q.isBookmarked
+                        ),
+                        qMicroMap[q.id].orEmpty()
+                    )
+                }
             }
         )
     }
