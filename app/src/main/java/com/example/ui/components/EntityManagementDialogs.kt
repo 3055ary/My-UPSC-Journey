@@ -776,3 +776,331 @@ fun ConfirmDeleteDialog(
         }
     )
 }
+
+// ---------------------------------------------------------------------------
+// Everything-tab dialogs (Topics, Mains PYQs, Mains answers, Years, CA)
+// ---------------------------------------------------------------------------
+
+@Composable
+fun TopicEditorDialog(
+    initial: TopicEntity?,
+    subjects: List<SubjectEntity>,
+    defaultSubjectId: Long?,
+    onDismiss: () -> Unit,
+    onSave: (TopicEntity) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
+    var subjectId by remember(initial) {
+        mutableStateOf(initial?.subjectId ?: defaultSubjectId ?: subjects.firstOrNull()?.id ?: 1L)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text(if (initial == null) "નવો ટોપિક" else "ટોપિક એડિટ", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("ટોપિકનું નામ *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("વિષય:", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    subjects.forEach { s ->
+                        FilterPill(
+                            label = s.gujaratiName,
+                            selected = subjectId == s.id,
+                            onClick = { subjectId = s.id }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    onSave(
+                        (initial ?: TopicEntity(id = 0L, subjectId = subjectId, name = name.trim()))
+                            .copy(subjectId = subjectId, name = name.trim())
+                    )
+                    onDismiss()
+                }
+            ) { Text("સેવ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
+    )
+}
+
+@Composable
+fun MainsPyqEditorDialog(
+    initial: com.example.data.mains.MainsPyqRecord?,
+    onDismiss: () -> Unit,
+    onSave: (com.example.data.mains.MainsPyqRecord) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var paper by remember(initial) { mutableStateOf(initial?.paperType ?: "GS1") }
+    var yearText by remember(initial) { mutableStateOf((initial?.year ?: 2024).toString()) }
+    var topic by remember(initial) { mutableStateOf(initial?.topic ?: "") }
+    var hint by remember(initial) { mutableStateOf(initial?.microthemeHint ?: "") }
+    var question by remember(initial) { mutableStateOf(initial?.questionText ?: "") }
+    var marksText by remember(initial) { mutableStateOf((initial?.maxMarks ?: 15.0).toInt().toString()) }
+    var wordsText by remember(initial) { mutableStateOf((initial?.wordLimit ?: 250).toString()) }
+    var source by remember(initial) { mutableStateOf(initial?.source ?: "UPSC CSE Mains") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text(if (initial == null) "નવો Mains PYQ" else "Mains PYQ એડિટ", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.example.data.mains.MainsPaperType.entries.forEach { p ->
+                        FilterPill(p.code, paper == p.code, { paper = p.code })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = yearText,
+                        onValueChange = { yearText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("વર્ષ") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = marksText,
+                        onValueChange = { marksText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("ગુણ") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = wordsText,
+                        onValueChange = { wordsText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("શબ્દો") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("વિષય / ટોપિક *") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = hint, onValueChange = { hint = it }, label = { Text("માઇક્રોથીમ હિન્ટ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text("પ્રશ્ન *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = source, onValueChange = { source = it }, label = { Text("સ્રોત *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = topic.isNotBlank() && question.isNotBlank() && source.isNotBlank(),
+                onClick = {
+                    val base = initial ?: com.example.data.mains.MainsPyqRecord()
+                    onSave(
+                        base.copy(
+                            year = yearText.toIntOrNull() ?: base.year,
+                            paperType = paper,
+                            topic = topic.trim(),
+                            microthemeHint = hint.trim(),
+                            questionText = question.trim(),
+                            maxMarks = (marksText.toDoubleOrNull() ?: 15.0).coerceIn(1.0, 250.0),
+                            wordLimit = (wordsText.toIntOrNull() ?: 250).coerceIn(50, 2500),
+                            source = source.trim()
+                        )
+                    )
+                    onDismiss()
+                }
+            ) { Text("સેવ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
+    )
+}
+
+@Composable
+fun MainsAnswerEditorDialog(
+    initial: com.example.data.db.MainsAnswerEntity,
+    papers: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (com.example.data.db.MainsAnswerEntity) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var paper by remember(initial) { mutableStateOf(initial.paperType) }
+    var prompt by remember(initial) { mutableStateOf(initial.questionPrompt) }
+    var body by remember(initial) { mutableStateOf(initial.answerBody) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text("મેઇન્સ પ્રશ્ન/જવાબ એડિટ", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    papers.forEach { p -> FilterPill(p, paper == p, { paper = p }) }
+                }
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("પ્રશ્ન") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("જવાબ") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(initial.copy(paperType = paper, questionPrompt = prompt, answerBody = body))
+                    onDismiss()
+                }
+            ) { Text("સેવ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
+    )
+}
+
+@Composable
+fun PaperPickerDialog(
+    title: String,
+    papers: List<String>,
+    current: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var selected by remember(current) { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                papers.forEach { p ->
+                    val isSelected = selected == p
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selected = p },
+                        color = if (isSelected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
+                        border = BorderStroke(1.dp, if (isSelected) ext.primaryPurple else ext.cardBorder)
+                    ) {
+                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(p, modifier = Modifier.weight(1f), fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                            if (isSelected) Icon(Icons.Default.Check, null, tint = ext.emerald)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selected != current,
+                onClick = {
+                    onConfirm(selected)
+                    onDismiss()
+                }
+            ) { Text("ખસેડો") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
+    )
+}
+
+@Composable
+fun YearMoveDialog(
+    fromYear: Int,
+    questionCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var yearText by remember { mutableStateOf("") }
+    val target = yearText.toIntOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text("વર્ષ ખસેડો", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "વર્ષ $fromYear ના $questionCount PYQ બીજા વર્ષમાં ખસેડો.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ext.textMuted
+                )
+                OutlinedTextField(
+                    value = yearText,
+                    onValueChange = { yearText = it.filter(Char::isDigit).take(4) },
+                    label = { Text("નવું વર્ષ (1990–2100)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = target != null && target in 1990..2100 && target != fromYear,
+                onClick = {
+                    onConfirm(target!!)
+                    onDismiss()
+                }
+            ) { Text("ખસેડો") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
+    )
+}
+
+@Composable
+fun CurrentAffairEditorDialog(
+    initial: com.example.data.db.CurrentAffairsEntity?,
+    onDismiss: () -> Unit,
+    onSave: (com.example.data.db.CurrentAffairsEntity) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    var title by remember(initial) { mutableStateOf(initial?.title ?: "") }
+    var description by remember(initial) { mutableStateOf(initial?.description ?: "") }
+    var source by remember(initial) { mutableStateOf(initial?.source ?: "") }
+    var dateIso by remember(initial) {
+        mutableStateOf(initial?.dateIso ?: com.example.ui.components.DateTimeUtils.todayIso())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text(if (initial == null) "નવી નોંધ" else "નોંધ એડિટ", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("શીર્ષક *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("વિગત") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = source, onValueChange = { source = it }, label = { Text("સ્રોત") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = dateIso, onValueChange = { dateIso = it }, label = { Text("તારીખ yyyy-MM-dd") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.isNotBlank(),
+                onClick = {
+                    val base = initial ?: com.example.data.db.CurrentAffairsEntity(
+                        id = 0L, title = title.trim(), description = description.trim(), dateIso = dateIso
+                    )
+                    onSave(base.copy(title = title.trim(), description = description.trim(), source = source.trim(), dateIso = dateIso))
+                    onDismiss()
+                }
+            ) { Text("સેવ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
+    )
+}

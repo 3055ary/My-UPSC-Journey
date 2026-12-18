@@ -1,6 +1,7 @@
 package com.example.data.mains
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
@@ -24,13 +25,51 @@ import kotlinx.coroutines.tasks.await
 class DailyQuotaExceededException(val used: Int, val limit: Int) :
     IllegalStateException("દૈનિક AI મર્યાદા પૂરી થઈ ગઈ છે ($used/$limit). આવતીકાલે ફરી પ્રયાસ કરો.")
 
+/**
+ * Pure merge of cloud Mains PYQs with the bundled seed bank.
+ * Seed questions are added only when they are neither present in the cloud
+ * nor tombstoned ([deletedIds] = ids the admin deleted) — this is what keeps a
+ * deleted official question from resurrecting on the next snapshot.
+ */
+fun mergeMainsPyqCloudWithSeed(
+    cloud: List<MainsPyqRecord>,
+    seed: List<MainsPyqRecord>,
+    deletedIds: Set<String> = emptySet()
+): List<MainsPyqRecord> {
+    if (cloud.isEmpty() && deletedIds.isEmpty()) {
+        return seed.sortedByDescending { it.year }
+    }
+    val cloudIds = cloud.map { it.id }.toSet()
+    val extraSeed = seed.filter { it.id !in cloudIds && it.id !in deletedIds }
+    return (cloud + extraSeed).sortedByDescending { it.year }
+}
+
 class MainsFirestoreRepository(private val db: FirebaseFirestore) {
+
+    private var tombstonePrefs: SharedPreferences? = null
 
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
-    )
+    ) {
+        tombstonePrefs = context.applicationContext.getSharedPreferences(
+            "mains_pyq_tombstones",
+            Context.MODE_PRIVATE
+        )
+    }
+
+    /** Admin-deleted Mains PYQ ids — blocks seed-bank resurrection. */
+    private fun markMainsPyqDeleted(pyqId: String) {
+        runCatching { tombstonePrefs?.edit()?.putBoolean(pyqId, true)?.apply() }
+    }
+
+    private fun deletedMainsPyqIds(): Set<String> {
+        val prefs = tombstonePrefs ?: return emptySet()
+        return runCatching {
+            prefs.all.filterValues { it == true }.keys
+        }.getOrDefault(emptySet())
+    }
 
     private val auth = Firebase.auth
 
@@ -600,9 +639,11 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                         doc.toObject(MainsPyqRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                             ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
                     }
-                    val cloudIds = cloud.map { it.id }.toSet()
-                    val merged = cloud + MainsPyqSeedBank.officialQuestions.filter { it.id !in cloudIds }
-                    merged.sortedByDescending { it.year }
+                    mergeMainsPyqCloudWithSeed(
+                        cloud = cloud,
+                        seed = MainsPyqSeedBank.officialQuestions,
+                        deletedIds = deletedMainsPyqIds()
+                    )
                 }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
@@ -686,6 +727,8 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         val docRef = db.collection("mains_pyqs").document(pyqId)
         return try {
             docRef.delete().await()
+            // Tombstone so bundled seed questions with the same id never resurrect.
+            markMainsPyqDeleted(pyqId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

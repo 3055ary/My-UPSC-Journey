@@ -1395,6 +1395,19 @@ class PyqAndPracticeViewModel(
         statusMsg.value = "એપમાંથી બધા PYQs ડિલીટ થયા"
     }
 
+    /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ બીજા વર્ષમાં ખસેડો. */
+    fun movePyqsExamYear(fromYear: Int, toYear: Int) = viewModelScope.launch {
+        if (fromYear == toYear || toYear !in 1990..2100) return@launch
+        repository.movePyqsExamYear(fromYear, toYear)
+        statusMsg.value = "વર્ષ $fromYear ના બધા PYQ → $toYear ખસેડાયા"
+    }
+
+    /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ કાયમી ડિલીટ કરો. */
+    fun deletePyqsByExamYear(year: Int) = viewModelScope.launch {
+        repository.deletePyqsByExamYear(year)
+        statusMsg.value = "વર્ષ $year ના બધા PYQ ડિલીટ થયા"
+    }
+
     fun repairPyqs(customNoisePhrases: List<String> = emptyList()) = viewModelScope.launch(Dispatchers.IO) {
         val report = runCatching { repository.repairExistingPyqs(customNoisePhrases) }
             .onFailure { statusMsg.value = "રિપેર નિષ્ફળ: ${it.message}" }

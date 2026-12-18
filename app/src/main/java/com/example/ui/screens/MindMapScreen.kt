@@ -81,17 +81,35 @@ private data class MindMapDestination(
     val color: String
 )
 
-private val mindMapDestinations = listOf(
+// Hub 1 — અભ્યાસ કેન્દ્ર (every study module in the app)
+private val studyHubDestinations = listOf(
     MindMapDestination("pyq", "PYQ બેંક", "PYQ", "pyq_hub", "#22D3EE"),
     MindMapDestination("mains", "મેઇન્સ", "MA", "mains", "#FF7AE0"),
-    MindMapDestination("planner", "પ્લાનર", "PL", "planner", "#FFD166"),
+    MindMapDestination("mains_pyq", "મેઇન્સ PYQ", "MP", "mains_pyq", "#FF9AE8"),
+    MindMapDestination("mock", "મોક ટેસ્ટ", "MK", "mains_mock_test", "#FFD166"),
+    MindMapDestination("mains_eval", "AI મૂલ્યાંકન", "AI", "mains_ai_evaluator", "#38E1FF"),
     MindMapDestination("revisions", "રિવિઝન", "RV", "revisions", "#2DD4A7"),
-    MindMapDestination("notes", "સ્માર્ટ નોટ્સ", "NT", "smart_notes", "#818CF8"),
+    MindMapDestination("planner", "પ્લાનર", "PL", "planner", "#FFD166"),
+    MindMapDestination("study_plan", "સ્ટડી પ્લાન", "SP", "study_plan", "#818CF8"),
     MindMapDestination("flash", "ફ્લેશકાર્ડ", "FC", "flashcards", "#FF6B8A"),
-    MindMapDestination("analytics", "પ્રગતિ", "AN", "analytics", "#38E1FF"),
+    MindMapDestination("micro", "માઇક્રોથીમ", "MC", "microthemes", "#2DD4A7"),
+    MindMapDestination("mcq", "MCQ ટેસ્ટ", "MQ", "mcq_test", "#22D3EE"),
+    MindMapDestination("omr", "OMR શીટ", "OM", "omr_sheet", "#FFD166"),
+    MindMapDestination("linked", "લિંક્ડ PYQ", "LP", "linked_pyq", "#B58AFF"),
+    MindMapDestination("practice", "પ્રેક્ટિસ", "PR", "pyq_practice", "#38E1FF"),
+    MindMapDestination("pyq_import", "ઇમ્પોર્ટ", "IM", "pyq_import", "#FF7AE0")
+)
+
+// Hub 2 — સાધન કેન્દ્ર (tools, library, settings & analysis)
+private val toolHubDestinations = listOf(
+    MindMapDestination("notes", "સ્માર્ટ નોટ્સ", "NT", "smart_notes", "#818CF8"),
     MindMapDestination("translator", "ટ્રાન્સલેટર", "TR", "doc_translator", "#B58AFF"),
     MindMapDestination("library", "લાઇબ્રેરી", "LB", "library", "#22D3EE"),
-    MindMapDestination("ca", "કરંટ અફેર્સ", "CA", "current_affairs", "#FFD166")
+    MindMapDestination("ca", "કરંટ અફેર્સ", "CA", "current_affairs", "#FFD166"),
+    MindMapDestination("analytics", "પ્રગતિ", "AN", "analytics", "#38E1FF"),
+    MindMapDestination("mains_history", "AI ઇતિહાસ", "AH", "mains_ai_history", "#FF7AE0"),
+    MindMapDestination("catalog", "મેનેજર", "CM", "catalog_manager", "#2DD4A7"),
+    MindMapDestination("settings", "સેટિંગ્સ", "ST", "settings", "#B58AFF")
 )
 
 private fun parseColor(hex: String, fallback: Color): Color = runCatching {
@@ -116,13 +134,18 @@ fun MindMapScreen(
     val unitPx = remember(density) { with(density) { 1.dp.toPx() } }
     val textMeasurer = rememberTextMeasurer()
 
-    var selectedSubjectId by remember { mutableStateOf<Long?>(null) }
+    // Multi-expand: several subjects can be open at once (capped at build time).
+    var selectedSubjectIds by remember { mutableStateOf(setOf<Long>()) }
     var orbitX by remember { mutableFloatStateOf(-0.35f) }
     var orbitY by remember { mutableFloatStateOf(-0.55f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var autoRotate by remember { mutableStateOf(false) }
+    // Screen-space pan (single-finger drag by default; toggle to orbit instead).
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
+    var orbitDrag by remember { mutableStateOf(false) }
     // ------------------------------------------------------------ node model
-    val nodes = remember(homeState.subjects, homeState.microthemes, homeState.exams, selectedSubjectId) {
+    val nodes = remember(homeState.subjects, homeState.microthemes, homeState.exams, homeState.topics, selectedSubjectIds) {
         buildList {
             val examName = homeState.exams.firstOrNull()?.name ?: "UPSC CSE"
             add(
@@ -134,15 +157,27 @@ fun MindMapScreen(
                     colorHex = "#22D3EE"
                 )
             )
+            // Two hubs in ring 1: every app item hangs under one of them.
             add(
                 MindMapNode(
-                    id = "hub",
-                    label = "મોડ્યુલ્સ",
+                    id = "hub_study",
+                    label = "અભ્યાસ કેન્દ્ર",
                     level = MindMapLevel.DESTINATION,
                     parentId = "exam",
                     colorHex = "#7C6CFF"
                 )
             )
+            add(
+                MindMapNode(
+                    id = "hub_tools",
+                    label = "સાધન કેન્દ્ર",
+                    level = MindMapLevel.DESTINATION,
+                    parentId = "exam",
+                    colorHex = "#22D3EE"
+                )
+            )
+            // Multi-expand: at most 4 subjects × 6 microthemes at a time.
+            var expandedCount = 0
             homeState.subjects.forEach { subject ->
                 val topicCount = homeState.topics.count { it.subjectId == subject.id }
                 add(
@@ -156,11 +191,13 @@ fun MindMapScreen(
                         count = topicCount
                     )
                 )
-                if (subject.id == selectedSubjectId) {
+                val expandThis = subject.id in selectedSubjectIds && expandedCount < 4
+                if (expandThis) {
+                    expandedCount++
                     homeState.microthemes
                         .filter { it.subjectId == subject.id }
                         .sortedBy { it.srNo }
-                        .take(8)
+                        .take(6)
                         .forEach { mt ->
                             add(
                                 MindMapNode(
@@ -177,13 +214,25 @@ fun MindMapScreen(
                         }
                 }
             }
-            mindMapDestinations.forEach { d ->
+            studyHubDestinations.forEach { d ->
                 add(
                     MindMapNode(
                         id = "dst_${d.id}",
                         label = d.label,
                         level = MindMapLevel.DESTINATION,
-                        parentId = "hub",
+                        parentId = "hub_study",
+                        routeKey = d.routeKey,
+                        colorHex = d.color
+                    )
+                )
+            }
+            toolHubDestinations.forEach { d ->
+                add(
+                    MindMapNode(
+                        id = "dst_${d.id}",
+                        label = d.label,
+                        level = MindMapLevel.DESTINATION,
+                        parentId = "hub_tools",
                         routeKey = d.routeKey,
                         colorHex = d.color
                     )
@@ -220,9 +269,10 @@ fun MindMapScreen(
     // Screen-space cache for hit testing (plain map — no recomposition).
     val hitCache = remember { mutableMapOf<String, Triple<Float, Float, Float>>() }
 
-    val selectedSubject = homeState.subjects.firstOrNull { it.id == selectedSubjectId }
-    val selectedMicrothemeCount = selectedSubjectId?.let { sid ->
-        homeState.microthemes.count { it.subjectId == sid }
+    val selectedSubject = homeState.subjects.firstOrNull { it.id in selectedSubjectIds }
+    val expandedSubjectCount = homeState.subjects.count { it.id in selectedSubjectIds }
+    val selectedMicrothemeCount = selectedSubject?.let { sel ->
+        homeState.microthemes.count { it.subjectId == sel.id }
     } ?: 0
 
     // Colors used inside the draw loop (draw scope is not a composable context).
@@ -235,13 +285,23 @@ fun MindMapScreen(
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, gestureZoom, _ ->
-                        zoom = (zoom * gestureZoom).coerceIn(0.45f, 2.6f)
-                        orbitX += pan.x * 0.004f
-                        orbitY = (orbitY - pan.y * 0.003f).coerceIn(-1.2f, 0.4f)
+                        zoom = (zoom * gestureZoom).coerceIn(0.25f, 4f)
+                        if (orbitDrag) {
+                            orbitX += pan.x * 0.004f
+                            orbitY = (orbitY - pan.y * 0.003f).coerceIn(-1.2f, 0.4f)
+                        } else {
+                            panX = (panX + pan.x).coerceIn(-1600f, 1600f)
+                            panY = (panY + pan.y).coerceIn(-1600f, 1600f)
+                        }
                     }
                 }
                 .pointerInput(layout.nodes) {
-                    detectTapGestures { offset ->
+                    detectTapGestures(
+                        onDoubleTap = {
+                            val next = zoom * 1.35f
+                            zoom = if (next > 4f) 0.25f else next.coerceIn(0.25f, 4f)
+                        }
+                    ) { offset ->
                         val hit = hitCache.entries.minByOrNull { (_, triple) ->
                             hypot(triple.first - offset.x, triple.second - offset.y) - triple.third
                         } ?: return@detectTapGestures
@@ -251,14 +311,19 @@ fun MindMapScreen(
                             ?: return@detectTapGestures
                         when (node.level) {
                             MindMapLevel.EXAM -> {
-                                selectedSubjectId = null
+                                selectedSubjectIds = emptySet()
                                 orbitX = -0.35f
                                 orbitY = -0.55f
                                 zoom = 1f
+                                panX = 0f
+                                panY = 0f
                             }
                             MindMapLevel.SUBJECT -> {
-                                selectedSubjectId =
-                                    if (selectedSubjectId == node.subjectId) null else node.subjectId
+                                val sid = node.subjectId ?: return@detectTapGestures
+                                selectedSubjectIds =
+                                    if (sid in selectedSubjectIds) selectedSubjectIds - sid
+                                    else if (selectedSubjectIds.size >= 4) selectedSubjectIds
+                                    else selectedSubjectIds + sid
                             }
                             MindMapLevel.MICROTHEME -> node.microthemeId?.let(onOpenMicrotheme)
                             MindMapLevel.DESTINATION -> node.routeKey?.let(onNavigateRoute)
@@ -268,6 +333,9 @@ fun MindMapScreen(
         ) {
             val cx = size.width / 2f
             val cy = size.height / 2f
+            // Pan offset: everything in the map (grid, edges, nodes) follows it.
+            val ox = cx + panX
+            val oy = cy + panY
             val effectiveZoom = zoom
 
             // ---- background depth glow
@@ -294,14 +362,14 @@ fun MindMapScreen(
                 val b2 = project3d(gridRange, g, orbitX, orbitY, effectiveZoom * unitPx)
                 drawLine(
                     color = gridColor,
-                    start = Offset(cx + a.first, cy + a.second),
-                    end = Offset(cx + b.first, cy + b.second),
+                    start = Offset(ox + a.first, oy + a.second),
+                    end = Offset(ox + b.first, oy + b.second),
                     strokeWidth = 1f
                 )
                 drawLine(
                     color = gridColor,
-                    start = Offset(cx + a2.first, cy + a2.second),
-                    end = Offset(cx + b2.first, cy + b2.second),
+                    start = Offset(ox + a2.first, oy + a2.second),
+                    end = Offset(ox + b2.first, oy + b2.second),
                     strokeWidth = 1f
                 )
                 g += gridStep
@@ -312,7 +380,7 @@ fun MindMapScreen(
 
             val screenNodes = layout.nodes.map { p ->
                 val proj = project3d(p.x, p.y, orbitX, orbitY, effectiveZoom * unitPx)
-                ScreenNode(p, cx + proj.first, cy + proj.second, proj.third)
+                ScreenNode(p, ox + proj.first, oy + proj.second, proj.third)
             }
             val byId = screenNodes.associateBy { it.p.node.id }
 
@@ -361,15 +429,17 @@ fun MindMapScreen(
             hitCache.clear()
             screenNodes.sortedBy { it.p.depth }.forEach { sn ->
                 val node = sn.p.node
-                val baseR = when (node.level) {
-                    MindMapLevel.EXAM -> 46f
-                    MindMapLevel.SUBJECT -> 30f
-                    MindMapLevel.DESTINATION -> if (node.id == "hub") 26f else 22f
-                    MindMapLevel.MICROTHEME -> 15f
+                val isHub = node.id.startsWith("hub")
+                val baseR = when {
+                    node.level == MindMapLevel.EXAM -> 46f
+                    node.level == MindMapLevel.SUBJECT -> 30f
+                    isHub -> 30f
+                    node.level == MindMapLevel.DESTINATION -> 17f
+                    else -> 15f
                 }
                 val r = baseR * effectiveZoom * sn.scale
                 val color = parseColor(node.colorHex, ext.primaryPurple)
-                val isSelected = node.subjectId != null && node.subjectId == selectedSubjectId
+                val isSelected = node.subjectId != null && node.subjectId in selectedSubjectIds
 
                 // depth shadow (3D lift)
                 drawCircle(
@@ -378,7 +448,7 @@ fun MindMapScreen(
                     center = Offset(sn.sx + 3f * effectiveZoom, sn.sy + 4f * effectiveZoom)
                 )
                 // glow halo
-                if (node.level == MindMapLevel.EXAM || isSelected || node.level == MindMapLevel.MICROTHEME) {
+                if (node.level == MindMapLevel.EXAM || isSelected || node.level == MindMapLevel.MICROTHEME || isHub) {
                     val halo = r + (7f + 3f * kotlin.math.sin(pulse.value * 6.283f)) * effectiveZoom
                     drawCircle(
                         color = color.copy(alpha = if (isSelected) 0.45f else 0.22f),
@@ -420,7 +490,7 @@ fun MindMapScreen(
                 // glyph / count inside node
                 val inner = when {
                     node.level == MindMapLevel.EXAM -> "🎯"
-                    node.id == "hub" -> "◆"
+                    isHub -> "◆"
                     node.level == MindMapLevel.DESTINATION -> node.label.take(2)
                     node.count > 0 && node.level == MindMapLevel.SUBJECT -> "${node.count}"
                     else -> ""
@@ -485,6 +555,23 @@ fun MindMapScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(
                     shape = RoundedCornerShape(50),
+                    color = if (orbitDrag) ext.gold.copy(alpha = 0.20f) else ext.cardSurface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (orbitDrag) ext.gold else ext.cardBorder
+                    ),
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { orbitDrag = !orbitDrag }
+                ) {
+                    Text(
+                        if (orbitDrag) "🔄 ફેરવો" else "🖐 ખસેડો",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (orbitDrag) ext.gold else ext.textMuted
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
                     color = if (autoRotate) ext.cyan.copy(alpha = 0.22f) else ext.cardSurface,
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
@@ -504,7 +591,9 @@ fun MindMapScreen(
                     orbitX = -0.35f
                     orbitY = -0.55f
                     zoom = 1f
-                    selectedSubjectId = null
+                    panX = 0f
+                    panY = 0f
+                    selectedSubjectIds = emptySet()
                 }) {
                     Icon(Icons.Default.Refresh, contentDescription = "રીસેટ", tint = ext.textMuted)
                 }
@@ -541,7 +630,10 @@ fun MindMapScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "$selectedMicrothemeCount માઇક્રોથીમ • ${homeState.topics.count { it.subjectId == selectedSubject.id }} ટોપિક",
+                                buildString {
+                                    append("$selectedMicrothemeCount માઇક્રોથીમ • ${homeState.topics.count { it.subjectId == selectedSubject.id }} ટોપિક")
+                                    if (expandedSubjectCount > 1) append(" • $expandedSubjectCount વિષય ખુલ્લા")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
                             )
@@ -580,7 +672,7 @@ fun MindMapScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(homeState.subjects, key = { it.id }) { subject ->
-                    val active = subject.id == selectedSubjectId
+                    val active = subject.id in selectedSubjectIds
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -593,7 +685,10 @@ fun MindMapScreen(
                                 RoundedCornerShape(50)
                             )
                             .clickable {
-                                selectedSubjectId = if (active) null else subject.id
+                                selectedSubjectIds =
+                                    if (active) selectedSubjectIds - subject.id
+                                    else if (selectedSubjectIds.size >= 4) selectedSubjectIds
+                                    else selectedSubjectIds + subject.id
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
@@ -607,8 +702,64 @@ fun MindMapScreen(
                     }
                 }
             }
+
+            // -------- zoom slider (full zoom control) --------
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ext.cardSurface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ext.cardBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { zoom = (zoom / 1.35f).coerceIn(0.25f, 4f) }
+                ) {
+                    Text(
+                        "−",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.cyan
+                    )
+                }
+                androidx.compose.material3.Slider(
+                    value = zoom,
+                    onValueChange = { zoom = it.coerceIn(0.25f, 4f) },
+                    valueRange = 0.25f..4f,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ext.cardSurface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ext.cardBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { zoom = (zoom * 1.35f).coerceIn(0.25f, 4f) }
+                ) {
+                    Text(
+                        "+",
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.cyan
+                    )
+                }
+                Text(
+                    "${(zoom * 100).toInt()}%",
+                    modifier = Modifier.width(48.dp),
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.textMuted
+                )
+            }
             Text(
-                "ખેંચો → 3D ફેરવો • પિંચ → ઝૂમ • ટેપ → ખોલો",
+                "ખસેડો → પેન • 🔄 → 3D ફેરવો • પિંચ/સ્લાઇડર → ઝૂમ (0.25–4x) • ડબલ-ટેપ → ઝૂમ • ટેપ → ખોલો (એકથી વધારે વિષય ખુલ્લા)",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp),
