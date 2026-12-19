@@ -487,17 +487,17 @@ class DocumentTranslatorViewModel(
                         includeBilingual = bilingual,
                         validateOutput = false
                     ).map { created ->
+                        val report = TranslatedPdfValidator.validateGeneratedPdf(
+                            context = app,
+                            file = created,
+                            record = record,
+                            requireVisualValidation = true
+                        )
+                        if (!report.isValid) {
+                            runCatching { created.delete() }
+                            error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
+                        }
                         if (!bilingual) {
-                            val report = TranslatedPdfValidator.validateGeneratedPdf(
-                                context = app,
-                                file = created,
-                                record = record,
-                                requireVisualValidation = true
-                            )
-                            if (!report.isValid) {
-                                runCatching { created.delete() }
-                                error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
-                            }
                             val updated = record.copy(
                                 savedPdfPath = created.absolutePath,
                                 pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION,
