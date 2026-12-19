@@ -84,7 +84,14 @@ object TranslatedPdfExporter {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "PDF ખોલો"))
+        // This utility can be called with the Application context from the ViewModel.
+        // The NEW_TASK flag on the inner ACTION_VIEW intent is not reliably propagated to
+        // Android's chooser, so it must also be set on the chooser itself.
+        val chooser = Intent.createChooser(intent, "PDF ખોલો").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
     }
 
     fun sharePdfFile(context: Context, file: File, title: String): Result<Unit> = runCatching {
