@@ -114,7 +114,9 @@ fun PyqEditorDialog(
     }
     var selectedExamId by remember(initial) { mutableStateOf(initialSelectedExam?.id) }
     var customExamName by remember(initial) { mutableStateOf(initial?.examName ?: initialSelectedExam?.name ?: "UPSC") }
-    var examYearText by remember(initial) { mutableStateOf(if ((initial?.examYear ?: 0) > 0) initial!!.examYear.toString() else "2024") }
+    var examYearText by remember(initial) {
+        mutableStateOf((initial?.examYear ?: 0).takeIf { it > 0 }?.toString() ?: "2024")
+    }
     var paper by remember(initial) { mutableStateOf(initial?.paper ?: "Prelims") }
     var topicName by remember(initial) { mutableStateOf(initial?.topicName.orEmpty()) }
     var sourceName by remember(initial) { mutableStateOf(initial?.sourcePdfName ?: "Manual Entry") }

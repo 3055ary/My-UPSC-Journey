@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.MainsAnswerEntity
+import com.example.data.firebase.currentFirebaseUserOrNull
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.EvaluationWorkStatus
 import com.example.data.mains.MainsAiService
@@ -18,8 +19,6 @@ import com.example.data.mains.MainsVisionOcrService
 import com.example.data.mains.UserQuotaProfile
 import com.example.data.repository.AppRepository
 import com.example.ui.components.DateTimeUtils
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
@@ -62,11 +61,15 @@ data class MainsEvaluatorUiState(
 class MainsEvaluatorViewModel(
     private val app: Application,
     private val repository: AppRepository,
-    private val firestoreRepo: MainsFirestoreRepository,
+    firestoreRepoProvider: () -> MainsFirestoreRepository,
     private val aiService: MainsAiService
 ) : ViewModel() {
 
-    private val _authUid = MutableStateFlow(Firebase.auth.currentUser?.uid)
+    // Direct evaluation works offline. Do not initialize Firestore until a signed-in user
+    // actually needs cloud quota, history, or synchronization.
+    private val firestoreRepo: MainsFirestoreRepository by lazy { firestoreRepoProvider() }
+
+    private val _authUid = MutableStateFlow(currentFirebaseUserOrNull()?.uid)
     private val _localEvaluations = MutableStateFlow<List<MainsEvaluationRecord>>(emptyList())
     private val _directStatus = MutableStateFlow<DirectEvalUiStatus>(DirectEvalUiStatus.Idle)
     private val _activeResult = MutableStateFlow<MainsEvaluationRecord?>(null)
@@ -134,11 +137,11 @@ class MainsEvaluatorViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MainsEvaluatorUiState(isSignedIn = Firebase.auth.currentUser != null)
+        initialValue = MainsEvaluatorUiState(isSignedIn = currentFirebaseUserOrNull() != null)
     )
 
     fun refreshAuthState() {
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = currentFirebaseUserOrNull()?.uid
         _authUid.value = uid
         if (!uid.isNullOrBlank()) {
             viewModelScope.launch { firestoreRepo.ensureUserProfile() }
@@ -226,7 +229,7 @@ class MainsEvaluatorViewModel(
         }
         viewModelScope.launch {
             _ocrState.value = _ocrState.value.copy(isRunning = true, error = null)
-            val uid = Firebase.auth.currentUser?.uid
+            val uid = currentFirebaseUserOrNull()?.uid
             if (!uid.isNullOrBlank()) {
                 val quota = firestoreRepo.checkAndConsumeDailyAiQuota(incrementEvalCounter = false)
                 if (quota.isFailure) {
@@ -331,7 +334,7 @@ class MainsEvaluatorViewModel(
         }
 
         viewModelScope.launch {
-            val uid = Firebase.auth.currentUser?.uid
+            val uid = currentFirebaseUserOrNull()?.uid
             val evalId = UUID.randomUUID().toString()
             val targetLang = languageOverride ?: MainsScoringMath.detectAnswerLanguage(cleanedAnswer)
             val safeMax = maxMarks.coerceIn(1.0, 250.0)
@@ -457,7 +460,7 @@ class MainsEvaluatorViewModel(
             _activeResult.value = null
             _directStatus.value = DirectEvalUiStatus.Idle
         }
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = currentFirebaseUserOrNull()?.uid
         if (!uid.isNullOrBlank()) {
             viewModelScope.launch { firestoreRepo.deleteMainsEvaluation(evalId) }
         }

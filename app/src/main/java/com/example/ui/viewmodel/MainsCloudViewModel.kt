@@ -16,6 +16,7 @@ import com.example.data.mains.MainsMockQuestionItem
 import com.example.data.mains.MainsMockSessionRecord
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsPyqRecord
+import com.example.data.mains.MainsPyqSeedBank
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
 import com.example.data.mains.PyqModelAnswerRecord
@@ -149,7 +150,11 @@ class MainsCloudViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MainsCloudUiState(userId = currentUserId)
+        initialValue = MainsCloudUiState(
+            userId = currentUserId,
+            // Show the bundled bank immediately while Firestore is loading or offline.
+            mainsPyqs = MainsPyqSeedBank.officialQuestions
+        )
     )
 
     init {

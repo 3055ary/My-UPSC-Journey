@@ -3,10 +3,9 @@ package com.example.data.mains
 import android.content.Context
 import com.example.R
 import com.example.data.firebase.OperationType
+import com.example.data.firebase.firebaseAuthOrNull
 import com.example.data.firebase.handleFirestoreError
 import com.example.ui.components.DateTimeUtils
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -32,14 +31,14 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         )
     )
 
-    private val auth = Firebase.auth
+    private val auth get() = firebaseAuthOrNull()
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid
+        auth?.currentUser?.uid
             ?: throw IllegalStateException("કૃપા કરીને પહેલા Google વડે સાઇન ઇન કરો.")
 
     fun isSignedInAsAdmin(): Boolean {
-        val user = auth.currentUser ?: return false
+        val user = auth?.currentUser ?: return false
         return user.email.equals(ADMIN_PRIMARY_EMAIL, ignoreCase = true) && user.isEmailVerified
     }
 
@@ -58,7 +57,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun ensureUserProfile(): Result<UserQuotaProfile> {
-        val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
+        val user = auth?.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
         val uid = user.uid
         val docRef = db.collection("users").document(uid)
         val today = DateTimeUtils.todayIso()
@@ -162,7 +161,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.GET, path)
                     }
                     emit(null)
@@ -181,7 +180,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     emit(emptyList())
@@ -363,7 +362,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     emit(emptyList())
@@ -445,7 +444,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     emit(emptyList())
@@ -511,7 +510,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     emit(MainsPyqSeedBank.officialQuestions)
@@ -611,7 +610,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     emit(emptyMap())
@@ -655,7 +654,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
+                    if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     emit(emptyList())
@@ -672,7 +671,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         errorMessage: String = "",
         latencyMs: Long = 0L
     ) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         val logRef = db.collection("users").document(uid).collection("ai_usage_logs").document()
         try {
             logRef.set(

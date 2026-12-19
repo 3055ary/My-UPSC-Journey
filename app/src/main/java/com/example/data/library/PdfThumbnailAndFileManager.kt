@@ -218,19 +218,19 @@ object PdfThumbnailAndFileManager {
             }
         }
 
-        if (resolvedLocal == null) return@withContext file
+        val localPdf = resolvedLocal ?: return@withContext file
 
-        if (resolvedSize <= 0L) resolvedSize = resolvedLocal!!.length()
+        if (resolvedSize <= 0L) resolvedSize = localPdf.length()
 
         val thumbKey = "${resolvedHash.ifBlank { "id_${file.id}" }.take(16)}_${file.id}"
         val (renderedPath, renderedPages) = if (hasValidThumb && file.pageCount > 0) {
             file.thumbnailPath to file.pageCount
         } else {
-            renderFirstPageThumbnail(context, resolvedLocal!!, thumbKey)
+            renderFirstPageThumbnail(context, localPdf, thumbKey)
         }
 
         file.copy(
-            localFilePath = resolvedLocal!!.absolutePath,
+            localFilePath = localPdf.absolutePath,
             thumbnailPath = renderedPath.ifBlank { file.thumbnailPath },
             fileSizeBytes = resolvedSize,
             pageCount = if (renderedPages > 0) renderedPages else file.pageCount,
@@ -333,7 +333,7 @@ object PdfThumbnailAndFileManager {
 
     private fun openStreamForUri(context: Context, uri: Uri) =
         if ("file".equals(uri.scheme, ignoreCase = true) && !uri.path.isNullOrBlank()) {
-            File(uri.path!!).takeIf { it.exists() }?.inputStream()
+            uri.path?.let(::File)?.takeIf { it.exists() }?.inputStream()
         } else {
             context.contentResolver.openInputStream(uri)
         }

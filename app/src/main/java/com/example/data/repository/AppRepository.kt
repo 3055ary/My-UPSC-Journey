@@ -133,6 +133,19 @@ class AppRepository(
                 }
                 preferencesRepository.updateInitialCatalogSeeded(true)
             }
+            // Correct the old, inaccurate prelims bank claim without overwriting a user's
+            // custom tile title, visibility, order, or other built-in customizations.
+            db.withTransaction {
+                val legacyPyqTile = analyticsDao.getAllDashboardTilesSync().firstOrNull {
+                    it.tileKey == "pyq_bank" && !it.isCustom &&
+                        it.subtitle == "2013–24 પ્રશ્નો • PDF ઇમ્પોર્ટ"
+                }
+                if (legacyPyqTile != null) {
+                    val currentSubtitle = MicrothemeSeedData.defaultDashboardTiles
+                        .first { it.tileKey == "pyq_bank" }.subtitle
+                    analyticsDao.upsertDashboardTile(legacyPyqTile.copy(subtitle = currentSubtitle))
+                }
+            }
             val hasUnlocalizedLegacyRows = syllabusDao.getAllSubjectsSync().any { !it.isCustom && it.englishAlias.isBlank() } ||
                 syllabusDao.getAllMicrothemesSync().any { !it.isCustom && it.englishAlias.isBlank() }
             if (hasUnlocalizedLegacyRows) {
@@ -1256,31 +1269,29 @@ class AppRepository(
             val parent = all.find { it.categoryGroup == "SUBJECT_ROOT" }
                 ?: run {
                     val rootOrder = (all.filter { it.parentFolderId == null }.maxOfOrNull { it.sortOrder } ?: 0) + 1
-                    val rootId = libraryDao.upsertFolder(
-                        LibraryFolderEntity(
-                            name = "વિષયવાર અભ્યાસ (Subjects)",
-                            parentFolderId = null,
-                            isSystemDefault = false,
-                            sortOrder = rootOrder,
-                            categoryGroup = "SUBJECT_ROOT",
-                            description = "તમામ UPSC વિષયોના PDFs અને નોંધ"
-                        )
+                    val rootFolder = LibraryFolderEntity(
+                        name = "વિષયવાર અભ્યાસ (Subjects)",
+                        parentFolderId = null,
+                        isSystemDefault = false,
+                        sortOrder = rootOrder,
+                        categoryGroup = "SUBJECT_ROOT",
+                        description = "તમામ UPSC વિષયોના PDFs અને નોંધ"
                     )
-                    libraryDao.getFolderByIdSync(rootId)!!
+                    val rootId = libraryDao.upsertFolder(rootFolder)
+                    rootFolder.copy(id = rootId)
                 }
             val subOrder = (all.filter { it.parentFolderId == parent.id }.maxOfOrNull { it.sortOrder } ?: 0) + 1
-            val createdId = libraryDao.upsertFolder(
-                LibraryFolderEntity(
-                    name = subject.gujaratiName.ifBlank { subject.name },
-                    parentFolderId = parent.id,
-                    subjectId = subject.id,
-                    isSystemDefault = false,
-                    sortOrder = subOrder,
-                    categoryGroup = "SUBJECT",
-                    description = subject.paperTag
-                )
+            val subjectFolder = LibraryFolderEntity(
+                name = subject.gujaratiName.ifBlank { subject.name },
+                parentFolderId = parent.id,
+                subjectId = subject.id,
+                isSystemDefault = false,
+                sortOrder = subOrder,
+                categoryGroup = "SUBJECT",
+                description = subject.paperTag
             )
-            libraryDao.getFolderByIdSync(createdId)!!
+            val createdId = libraryDao.upsertFolder(subjectFolder)
+            subjectFolder.copy(id = createdId)
         }
     }
 

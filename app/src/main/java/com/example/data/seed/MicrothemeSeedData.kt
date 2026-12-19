@@ -306,7 +306,7 @@ object MicrothemeSeedData {
     val defaultDashboardTiles: List<DashboardTileConfigEntity> = listOf(
         DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (225)", "12 વિષયો • 2008–26", "microthemes", 1, true, false, "#38BDF8"),
         DashboardTileConfigEntity(2L, "flashcards", "ફ્લેશ કાર્ડ્સ", "લાઇટનર • અંતરાલ પુનરાવર્તન", "flashcards", 2, true, false, "#8A6BFF"),
-        DashboardTileConfigEntity(3L, "pyq_bank", "PYQ બેંક & પ્રેક્ટિસ", "2013–24 પ્રશ્નો • PDF ઇમ્પોર્ટ", "pyq_bank", 3, true, false, "#F5A623"),
+        DashboardTileConfigEntity(3L, "pyq_bank", "PYQ બેંક & પ્રેક્ટિસ", "PDF/bulk ઇમ્પોર્ટ • તમારું પ્રશ્ન બેંક", "pyq_bank", 3, true, false, "#F5A623"),
         DashboardTileConfigEntity(4L, "planner", "સ્ટડી પ્લાનર", "કેલેન્ડર • રિવિઝન શેડ્યૂલ", "planner", 4, true, false, "#10B981"),
         DashboardTileConfigEntity(5L, "mcq_test", "MCQ ટેસ્ટ સેન્ટર", "કસ્ટમ ટેસ્ટ • પરિણામ વિશ્લેષણ", "mcq_test", 5, true, false, "#EC4899"),
         DashboardTileConfigEntity(6L, "linked_pyq", "લિંક્ડ PYQs", "પ્રશ્ન જોડાણ & નોંધ", "linked_pyq", 6, true, false, "#A855F7"),

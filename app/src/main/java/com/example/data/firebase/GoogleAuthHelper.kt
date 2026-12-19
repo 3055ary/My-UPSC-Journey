@@ -47,9 +47,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -88,7 +86,7 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (currentFirebaseUserOrNull() != null) {
         onAuthSuccess()
         return
     }
@@ -103,18 +101,27 @@ fun attemptAutoSignIn(
         return
     }
 
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
-
     scope.launch {
         try {
+            val auth = firebaseAuthOrNull() ?: run {
+                onUnauthenticated()
+                return@launch
+            }
+            if (auth.currentUser != null) {
+                onAuthSuccess()
+                return@launch
+            }
+
+            // Option/request construction can also fail on unsupported devices, so keep the
+            // entire sign-in path inside the guarded coroutine.
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(true)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(true)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
             val credential = credentialManager
                 .getCredential(activity, request)
                 .credential
@@ -127,7 +134,7 @@ fun attemptAutoSignIn(
                     .createFrom(credential.data)
                     .idToken
 
-                Firebase.auth.signInWithCredential(
+                auth.signInWithCredential(
                     GoogleAuthProvider.getCredential(token, null)
                 ).await()
 
@@ -167,16 +174,18 @@ fun onGoogleSignInClicked(
         return
     }
 
-    val signInOption = GetSignInWithGoogleOption.Builder(
-        serverClientId = clientId
-    ).build()
-
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
-
     scope.launch {
         try {
+            val auth = firebaseAuthOrNull() ?: run {
+                onAuthError("Firebase उपलब्ध નથી. ઑફલાઇન ફીચર્સનો ઉપયોગ કરી શકો છો.")
+                return@launch
+            }
+            val signInOption = GetSignInWithGoogleOption.Builder(
+                serverClientId = clientId
+            ).build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
             val credential = credentialManager
                 .getCredential(activity, request)
                 .credential
@@ -189,7 +198,7 @@ fun onGoogleSignInClicked(
                     .createFrom(credential.data)
                     .idToken
 
-                Firebase.auth.signInWithCredential(
+                auth.signInWithCredential(
                     GoogleAuthProvider.getCredential(token, null)
                 ).await()
 
@@ -222,14 +231,14 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutUser(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(
+                credentialManager?.clearCredentialState(
                     ClearCredentialStateRequest()
                 )
             } catch (e: Exception) {
@@ -238,7 +247,7 @@ fun signOutUser(
                     "Failed to clear credential state: ${e.message}"
                 )
             } finally {
-                Firebase.auth.signOut()
+                firebaseAuthOrNull()?.signOut()
                 onSignOutComplete()
             }
         }
@@ -256,7 +265,7 @@ fun GoogleSignInButton(
     val scope = rememberCoroutineScope()
 
     val credentialManager = remember(context) {
-        CredentialManager.create(context)
+        createCredentialManagerOrNull(context)
     }
 
     var isLoading by remember {
@@ -265,11 +274,16 @@ fun GoogleSignInButton(
 
     Button(
         onClick = {
+            val manager = credentialManager
+            if (manager == null) {
+                onAuthError("Google Sign-In આ ડિવાઇસમાં ઉપલબ્ધ નથી. ઑફલાઇન ફીચર્સ વાપરી શકો છો.")
+                return@Button
+            }
             isLoading = true
 
             onGoogleSignInClicked(
                 context = context,
-                credentialManager = credentialManager,
+                credentialManager = manager,
                 onAuthSuccess = {
                     isLoading = false
                     onAuthSuccess()

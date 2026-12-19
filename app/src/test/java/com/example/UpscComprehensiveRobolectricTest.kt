@@ -117,6 +117,28 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    fun offlineMainsPyqBankLaunchesWithoutSignIn() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_hub_list").performScrollToNode(
+            hasTestTag("more_item_mains_pyq")
+        )
+        composeRule.onNodeWithTag("more_item_mains_pyq").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mains_pyq_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("20 સત્તાવાર પ્રશ્નો (GS 1–4 & Essay)").assertIsDisplayed()
+        composeRule.onNodeWithTag("mains_pyq_list").performScrollToNode(
+            hasTestTag("mains_pyq_item_upsc_2024_gs1_1")
+        )
+        composeRule.onNodeWithText(
+            "Underline the changes in the field of society and economy from the Rig Vedic to the later Vedic period.",
+            substring = true
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun microthemesSeedExactCountsFromPdf() = runBlocking {
         repository.ensureInitialSeedData()
 
