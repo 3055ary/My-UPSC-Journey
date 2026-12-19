@@ -7,8 +7,9 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,23 +54,32 @@ class PyqLargeBankTest {
             val loaded = repository.getAllPyqQuestionsSync()
             assertEquals(rows.size, loaded.size)
             assertTrue(loaded.any { it.questionText.startsWith("Question 1185 ") })
-            assertEquals(rows.size, repository.pyqQuestionsFlow.first().size)
 
-            db.pyqDao().insertQuestionIgnore(
-                PyqQuestionEntity(
-                    questionText = "A newly added question that must remain visible",
-                    optionA = "A",
-                    optionB = "B",
-                    optionC = "C",
-                    optionD = "D",
-                    examYear = 2025,
-                    contentHash = "large-bank-new-question"
-                )
+            val newQuestion = PyqQuestionEntity(
+                questionText = "A newly added question that must remain visible",
+                optionA = "A",
+                optionB = "B",
+                optionC = "C",
+                optionD = "D",
+                examYear = 2025,
+                contentHash = "large-bank-new-question"
             )
+            val emissions = mutableListOf<List<PyqQuestionEntity>>()
+            withTimeout(10_000) {
+                repository.pyqQuestionsFlow.take(2).collect { value ->
+                    emissions += value
+                    if (emissions.size == 1) {
+                        // Insert while this same subscriber is active; a fresh first()
+                        // would not prove that the existing list refreshes after import.
+                        db.pyqDao().insertQuestionIgnore(newQuestion)
+                    }
+                }
+            }
 
-            val refreshed = repository.pyqQuestionsFlow.first()
-            assertEquals(rows.size + 1, refreshed.size)
-            assertTrue(refreshed.any { it.contentHash == "large-bank-new-question" })
+            assertEquals(2, emissions.size)
+            assertEquals(rows.size, emissions[0].size)
+            assertEquals(rows.size + 1, emissions[1].size)
+            assertTrue(emissions[1].any { it.contentHash == "large-bank-new-question" })
         } finally {
             db.close()
             prefsFile.delete()
