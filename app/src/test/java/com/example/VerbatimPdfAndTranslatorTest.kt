@@ -7,6 +7,7 @@ import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.translator.DocumentTranslationRecord
 import com.example.data.translator.DocumentTranslatorService
 import com.example.data.translator.TranslatedPageBlock
+import com.example.data.translator.TranslatedPdfValidator
 import com.example.ui.theme.DarkThemeStyle
 import com.example.ui.theme.isDarkTheme
 import org.junit.Assert.assertEquals
@@ -816,6 +817,51 @@ class VerbatimPdfAndTranslatorTest {
         assertTrue(missing.contains("60"))
         assertTrue(missing.contains("2024"))
         assertFalse(missing.contains("46"))
+    }
+
+    @Test
+    fun renderedNumericValidationDoesNotHideMissingMarkerBehindAnotherPage() {
+        val record = DocumentTranslationRecord(
+            id = "numeric-test",
+            title = "Numeric test",
+            sourceType = "PDF",
+            pages = listOf(
+                TranslatedPageBlock(
+                    pageNumber = 1,
+                    printedPageNumber = "46",
+                    sourceText = "Article 2024",
+                    translatedText = "અનુચ્છેદ 2024"
+                ),
+                TranslatedPageBlock(
+                    pageNumber = 2,
+                    printedPageNumber = "47",
+                    sourceText = "Article 2024",
+                    translatedText = "અનુચ્છેદ 2024"
+                )
+            )
+        )
+        val extractedPages = listOf(
+            "પૃષ્ઠ 46\nઅનુચ્છેદ 2024\nPage 1",
+            "પૃષ્ઠ 47\nPage 2"
+        )
+        val missing = TranslatedPdfValidator.missingRenderedNumericMarkers(record, extractedPages)
+        assertTrue(missing.contains("p2:2024"))
+        assertFalse(missing.contains("p1:2024"))
+
+        val fallback = TranslatedPdfValidator.missingRenderedNumericMarkers(
+            record,
+            listOf("2024")
+        )
+        assertTrue(fallback.contains("rendered:2024"))
+    }
+
+    @Test
+    fun translationCompletenessCountsRepeatedNumericMarkers() {
+        val missing = DocumentTranslatorService.missingNumericMarkers(
+            "Values 2024 and 2024",
+            "મૂલ્ય 2024"
+        )
+        assertEquals(1, missing.count { it == "2024" })
     }
 
     @Test

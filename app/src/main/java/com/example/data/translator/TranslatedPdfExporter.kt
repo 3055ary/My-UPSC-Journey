@@ -821,6 +821,29 @@ object TranslatedPdfExporter {
                 markContent()
             }
 
+            val headerHeight = rowHeight(makeRowLayouts(normalizedHeaders, isHeader = true))
+            val firstRowHeight = rows.firstOrNull()?.let {
+                rowHeight(makeRowLayouts(it, isHeader = false))
+            } ?: 0f
+            if (rows.isNotEmpty() && headerHeight + firstRowHeight > fullContentHeight()) {
+                // The header and first row cannot share even a fresh page. Use labeled prose
+                // rather than leaving a header-only page or clipping the row.
+                rows.forEach { row ->
+                    row.forEachIndexed { column, cell ->
+                        if (cell.isNotBlank()) {
+                            val label = normalizedHeaders.getOrNull(column).orEmpty()
+                            drawTextBlock(if (label.isBlank()) cell else "$label: $cell", bodyPaint, spacingAfter = 3f)
+                        }
+                    }
+                }
+                y += 6f
+                return
+            }
+            if (rows.isNotEmpty() && y + headerHeight + firstRowHeight > bottom() && pageHasContent) {
+                // Keep the initial header with the first row instead of creating a header-only
+                // page before the row's continuation logic runs.
+                startPage(geometry, currentBackground, currentSourcePage)
+            }
             drawRow(normalizedHeaders, isHeader = true)
             rows.forEach { drawRow(it, isHeader = false) }
             y += 6f

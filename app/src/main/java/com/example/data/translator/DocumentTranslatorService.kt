@@ -398,14 +398,14 @@ class DocumentTranslatorService(
         fun currentRecord() = DocumentTranslationRecord(
             id = recordId,
             title = recordTitle,
-                    sourceType = "IMAGE",
-                    sourceLanguage = detectedSrcLang,
-                    targetLanguage = target.code,
-                    pages = blocks.toList(),
-                    glossary = allGlossary.values.take(30),
-                    failedPages = failedPages.toList(),
-                    pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
-                )
+            sourceType = "IMAGE",
+            sourceLanguage = detectedSrcLang,
+            targetLanguage = target.code,
+            pages = blocks.toList(),
+            glossary = allGlossary.values.take(30),
+            failedPages = failedPages.toList(),
+            pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
+        )
 
         // Load & recycle ONE image at a time to prevent OutOfMemory crashes on large photo batches.
         for ((idx, uri) in uris.withIndex()) {
@@ -514,14 +514,14 @@ class DocumentTranslatorService(
         fun currentRecord() = DocumentTranslationRecord(
             id = recordId,
             title = resolvedTitle,
-                    sourceType = "TEXT",
-                    sourceLanguage = detectedSrcLang,
-                    targetLanguage = target.code,
-                    pages = blocks.toList(),
-                    glossary = allGlossary.values.take(30),
-                    failedPages = failedPages.toList(),
-                    pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
-                )
+            sourceType = "TEXT",
+            sourceLanguage = detectedSrcLang,
+            targetLanguage = target.code,
+            pages = blocks.toList(),
+            glossary = allGlossary.values.take(30),
+            failedPages = failedPages.toList(),
+            pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
+        )
 
         val completedCounter = AtomicInteger(0)
         val fatalRef = AtomicReference<Throwable?>(null)
@@ -963,9 +963,21 @@ class DocumentTranslatorService(
                     (index == lines.indexOfFirst { it.isNotEmpty() } || index == lines.indexOfLast { it.isNotEmpty() })
                 !isEdgeFolio
             }
-            val sourceNumbers = numericTokens(contentLines.joinToString("\n")).toSet()
-            val translatedNumbers = numericTokens(translated).toSet()
-            return sourceNumbers.filter { it !in translatedNumbers }.sorted()
+            val sourceNumbers = numericTokens(contentLines.joinToString("\n"))
+            val translatedNumbers = numericTokens(translated)
+            return missingNumericTokens(sourceNumbers, translatedNumbers)
+        }
+
+        /** Returns each missing occurrence, rather than hiding duplicates in a set. */
+        internal fun missingNumericTokens(expected: List<String>, actual: List<String>): List<String> {
+            val available = actual.groupingBy { it }.eachCount().toMutableMap()
+            return expected.mapNotNull { marker ->
+                val count = available[marker] ?: 0
+                if (count > 0) {
+                    available[marker] = count - 1
+                    null
+                } else marker
+            }.sorted()
         }
 
         /** Canonical numeric tokens shared by translation retries and generated-PDF validation. */
