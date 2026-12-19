@@ -110,7 +110,11 @@ object OfflinePyqParsers {
                     val qNumInt = rawNum.toIntOrNull()
                     val sequential = qNumInt != null &&
                         qNumInt in (lastConfirmedNum + 1)..(lastConfirmedNum + 2)
-                    if (!isAfterStatementHeader && hasOptionMarkers &&
+                    // A numbered previous line means this candidate is a sibling
+                    // statement item, not a question start.
+                    val prevIsNumberedLine = Regex("^\\s*\\d{1,3}[.)]\\s")
+                        .containsMatchIn(prevLastLine)
+                    if (!isAfterStatementHeader && hasOptionMarkers && !prevIsNumberedLine &&
                         (prevEndsQuestionBlock || prevEndsSentence) && sequential
                     ) {
                         confirmedIndices.add(startIdx to rawNum)

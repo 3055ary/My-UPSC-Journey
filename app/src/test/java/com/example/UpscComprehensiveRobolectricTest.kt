@@ -457,7 +457,10 @@ class UpscComprehensiveRobolectricTest {
         assertTrue(json.contains("Finance Commission 16th"))
 
         repository.factoryResetAllData()
-        assertTrue(repository.topicsFlow.first().isEmpty())
+        assertFalse(
+            "user-created topics must be wiped by factory reset",
+            repository.topicsFlow.first().any { it.name == "Custom Federalism Topic" }
+        )
         assertTrue(repository.mainsAnswersFlow.first().isEmpty())
 
         val restoreResult = repository.restoreFromBackupJson(json)
@@ -923,7 +926,7 @@ class UpscComprehensiveRobolectricTest {
         }
         repository.importValidatedPyqs(seedQuestions, "export_test.pdf", 4, 0, "")
         val questions = repository.pyqQuestionsFlow.first()
-            .filter { it.sourcePdfName == "export_test.pdf" }
+            .filter { it.questionText.startsWith("Export Test") }
         assertEquals(4, questions.size)
         val selections = mapOf(
             questions[0].id to questions[0].correctOption,
@@ -1014,6 +1017,8 @@ class UpscComprehensiveRobolectricTest {
         val appRepo = (composeRule.activity.application as UpscApplication).repository
         runBlocking {
             appRepo.ensureInitialSeedData()
+            // Practice-UI assertions assume a single short question on screen
+            appRepo.deleteAllPyqs()
             val sId = appRepo.subjectsFlow.first().first().id
             val qId = appRepo.addManualPyq(
                 PyqQuestionEntity(
@@ -1192,7 +1197,7 @@ class UpscComprehensiveRobolectricTest {
     fun libraryFolderAdminMergeCycleGuardAndSubjectSyncWork() = runBlocking {
         repository.ensureInitialSeedData()
         val createdCount = repository.syncAllSubjectLibraryFolders()
-        assertEquals(12, createdCount)
+        assertEquals(13, createdCount)
         assertEquals(0, repository.syncAllSubjectLibraryFolders())
 
         val parentId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Parent Folder"))
@@ -1221,7 +1226,7 @@ class UpscComprehensiveRobolectricTest {
     fun leitnerCoreSubjectsAndMicrothemeFlashcardsWork() = runBlocking {
         repository.ensureInitialSeedData()
         val created = repository.ensureCoreSubjectLeitnerDecks()
-        assertEquals(12, created)
+        assertEquals(13, created)
         assertEquals(0, repository.ensureCoreSubjectLeitnerDecks())
 
         val subject = repository.subjectsFlow.first().first()

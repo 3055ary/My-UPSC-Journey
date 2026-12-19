@@ -222,7 +222,8 @@ object PyqOptionAndNoiseSanitizer {
             if (line.isEmpty()) continue
 
             val low = line.lowercase()
-            if (low in extraLower || isLikelyNoiseOrWatermarkLine(line)) {
+            val protectedDigitLine = protectPureDigitValue && standalonePagePatterns[1].matches(line)
+            if (low in extraLower || (isLikelyNoiseOrWatermarkLine(line) && !protectedDigitLine)) {
                 changed = true
                 // If the previous kept line ends with a bare page marker like "केवल दो 61)", strip "61)" now!
                 if (kept.isNotEmpty()) {
@@ -251,7 +252,10 @@ object PyqOptionAndNoiseSanitizer {
                     changed = true
                 }
             }
-            if (updatedLine.lowercase() in extraLower || isLikelyNoiseOrWatermarkLine(updatedLine)) {
+            val protectedUpdatedDigit = protectPureDigitValue && standalonePagePatterns[1].matches(updatedLine)
+            if (updatedLine.lowercase() in extraLower ||
+                (isLikelyNoiseOrWatermarkLine(updatedLine) && !protectedUpdatedDigit)
+            ) {
                 changed = true
                 continue
             }
