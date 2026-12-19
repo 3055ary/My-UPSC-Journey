@@ -2,15 +2,49 @@ package com.example.data.mains
 
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import kotlinx.serialization.Serializable
 
-const val MAINS_EVAL_PROMPT_VERSION = "v1.0-upsc-2026"
+const val MAINS_EVAL_PROMPT_VERSION = "v3.0-topper-benchmark-2026"
+const val UNLIMITED_AI_EVALUATIONS = true
 const val DEFAULT_DAILY_AI_LIMIT = 30
 const val ADMIN_PRIMARY_EMAIL = "vairuajaykumar@gmail.com"
+const val MAX_EVAL_PDF_BYTES = 50L * 1024L * 1024L // 50 MB PDF limit
+
+enum class EvaluationExamType(val code: String, val label: String) {
+    UPSC("UPSC", "UPSC"),
+    GPSC("GPSC", "GPSC"),
+    OTHER("OTHER", "State PCS / Other");
+
+    companion object {
+        fun fromCode(code: String?): EvaluationExamType =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: UPSC
+    }
+}
+
+enum class PaperCategory(val code: String, val label: String) {
+    GS("GS", "General Studies"),
+    ESSAY("ESSAY", "Essay"),
+    OPTIONAL("OPTIONAL", "Optional");
+
+    companion object {
+        fun fromCode(code: String?): PaperCategory =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: GS
+    }
+}
+
+enum class EvaluationScope(val code: String, val label: String, val pillLabel: String) {
+    SINGLE("SINGLE", "One Question", "Single Answer"),
+    MULTIPLE("MULTIPLE", "Multiple Questions", "Multiple Questions"),
+    FULL_PAPER("FULL_PAPER", "Full Paper", "Full Paper");
+
+    companion object {
+        fun fromCode(code: String?): EvaluationScope =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: SINGLE
+    }
+}
 
 enum class MainsPaperType(val code: String, val label: String, val defaultMarks: Double, val defaultWordLimit: Int) {
     GS1("GS1", "GS-1 (ઇતિહાસ, સમાજ, ભૂગોળ)", 15.0, 250),
@@ -29,6 +63,92 @@ enum class AnswerLanguage(val code: String, val displayLabel: String, val prompt
         fun fromCode(code: String?): AnswerLanguage =
             entries.find { it.code.equals(code, ignoreCase = true) } ?: EN
     }
+}
+
+/**
+ * All 15 OCR & Evaluation languages shown in the Step-1 setup wizard.
+ * `firestoreFallback` keeps older deployed Firestore rules (`['GU','HI','EN']`) satisfied.
+ */
+data class ScriptLanguageOption(
+    val code: String,
+    val englishName: String,
+    val nativeLabel: String,
+    val isPrimary: Boolean = false,
+    val firestoreFallback: AnswerLanguage = AnswerLanguage.EN
+) {
+    companion object {
+        val ALL: List<ScriptLanguageOption> = listOf(
+            ScriptLanguageOption("EN", "English", "English", isPrimary = true, firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("HI", "Hindi", "हिन्दी", isPrimary = true, firestoreFallback = AnswerLanguage.HI),
+            ScriptLanguageOption("GU", "Gujarati", "ગુજરાતી", isPrimary = true, firestoreFallback = AnswerLanguage.GU),
+            ScriptLanguageOption("MR", "Marathi", "मराठी", firestoreFallback = AnswerLanguage.HI),
+            ScriptLanguageOption("BN", "Bengali", "বাংলা", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("TA", "Tamil", "தமிழ்", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("TE", "Telugu", "తెలుగు", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("KN", "Kannada", "ಕನ್ನಡ", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("ML", "Malayalam", "മലയാളം", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("PA", "Punjabi", "ਪੰਜਾਬੀ", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("OR", "Odia", "ଓଡ଼ିଆ", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("AS", "Assamese", "অসমীয়া", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("UR", "Urdu", "اردو", firestoreFallback = AnswerLanguage.EN),
+            ScriptLanguageOption("SA", "Sanskrit", "संस्कृतम्", firestoreFallback = AnswerLanguage.HI),
+            ScriptLanguageOption("NE", "Nepali", "नेपाली", firestoreFallback = AnswerLanguage.HI)
+        )
+
+        val PRIMARY: List<ScriptLanguageOption> = ALL.filter { it.isPrimary }
+        val OTHERS: List<ScriptLanguageOption> = ALL.filterNot { it.isPrimary }
+
+        fun fromCode(code: String?): ScriptLanguageOption =
+            ALL.find { it.code.equals(code, ignoreCase = true) } ?: ALL.first()
+
+        fun fromAnswerLanguage(lang: AnswerLanguage): ScriptLanguageOption =
+            fromCode(lang.code)
+    }
+}
+
+data class EvaluationSetupConfig(
+    val examType: EvaluationExamType = EvaluationExamType.UPSC,
+    val paperCategory: PaperCategory = PaperCategory.GS,
+    val paperType: MainsPaperType = MainsPaperType.GS1,
+    val optionalSubject: String = "",
+    val scope: EvaluationScope = EvaluationScope.SINGLE,
+    val languageCode: String = "GU"
+) {
+    val languageOption: ScriptLanguageOption
+        get() = ScriptLanguageOption.fromCode(languageCode)
+
+    val contextBadge: String
+        get() {
+            val prefix = if (examType == EvaluationExamType.GPSC) "GPSC " else ""
+            val paperLabel = when (paperCategory) {
+                PaperCategory.ESSAY -> "Essay"
+                PaperCategory.OPTIONAL -> optionalSubject.trim().ifBlank { "Optional" }
+                PaperCategory.GS -> paperType.code
+            }
+            return "$prefix$paperLabel • ${scope.pillLabel}"
+        }
+
+    val effectivePaperTypeForFirestore: MainsPaperType
+        get() = when (paperCategory) {
+            PaperCategory.ESSAY -> MainsPaperType.ESSAY
+            PaperCategory.OPTIONAL -> MainsPaperType.GS1
+            PaperCategory.GS -> paperType
+        }
+
+    val defaultMarks: Double
+        get() = when {
+            paperCategory == PaperCategory.ESSAY -> 125.0
+            examType == EvaluationExamType.GPSC -> 20.0
+            paperType == MainsPaperType.GS4 -> 20.0
+            else -> 15.0
+        }
+
+    val defaultWordLimit: Int
+        get() = when {
+            paperCategory == PaperCategory.ESSAY -> 1000
+            examType == EvaluationExamType.GPSC -> 300
+            else -> 250
+        }
 }
 
 enum class EvaluationWorkStatus(val code: String) {
@@ -64,11 +184,71 @@ data class InlineAnnotation(
 )
 
 @Serializable
+data class ScoreBreakdown4Part(
+    val introScore: Double = 0.0,
+    val introMax: Double = 2.0,
+    val bodyScore: Double = 0.0,
+    val bodyMax: Double = 13.0,
+    val structureScore: Double = 0.0,
+    val structureMax: Double = 3.0,
+    val conclusionScore: Double = 0.0,
+    val conclusionMax: Double = 2.0
+) {
+    val totalScore: Double get() = introScore + bodyScore + structureScore + conclusionScore
+    val totalMax: Double get() = introMax + bodyMax + structureMax + conclusionMax
+}
+
+@Serializable
+data class PageAnnotation(
+    val pageNumber: Int = 1,
+    val side: String = "RIGHT", // LEFT or RIGHT
+    val yStartPct: Float = 0.12f,
+    val yEndPct: Float = 0.28f,
+    val type: String = "IMPROVE", // STRENGTH, WEAKNESS, IMPROVE, FACT_CHECK
+    val label: String = "",
+    val comment: String = ""
+)
+
+@Serializable
+data class AnswerAnalysisSummary(
+    val strengthsHighlights: List<String> = emptyList(),
+    val weaknessesHighlights: List<String> = emptyList(),
+    val valueAdditions: List<String> = emptyList(),
+    val wordLimitStatus: String = "OPTIMAL", // EXCEEDED, OPTIMAL, UNDER
+    val presentationRating: Int = 60,
+    val relevanceRating: Int = 65,
+    val hasIntroduction: Boolean = true,
+    val hasSubheadings: Boolean = true,
+    val hasDataOrArticles: Boolean = false,
+    val hasExamplesOrDiagrams: Boolean = false,
+    val hasConclusion: Boolean = true,
+    val suggestions: List<String> = emptyList(),
+    val finalVerdict: String = "",
+    // Authentic UPSC Topper-Benchmark Evaluation fields (v3.0 — backward-compatible defaults)
+    val directiveWord: String = "",
+    val directiveCompliance: String = "", // FULL, PARTIAL, MISSED
+    val directiveFeedback: String = "",
+    val topperScoreLow: Double = 0.0,
+    val topperScoreHigh: Double = 0.0,
+    val topperGapNote: String = "",
+    val beforeAfterUpgrades: List<String> = emptyList(),
+    val diagramSuggestion: String = "",
+    val recommendedTimeMinutes: Int = 0
+)
+
+@Serializable
 data class MainsEvaluationResult(
     val isOffTopicOrBlank: Boolean = false,
     val detectedLanguage: String = "EN",
+    val answerLanguageCode: String = "EN",
+    val detectedQuestion: String = "",
+    val detectedWordCount: Int = 0,
+    val detectedMaxMarks: Double = 0.0,
+    val questionNumber: Int = 1,
+    val extractedAnswerText: String = "",
     val scoreOutOf100: Double = 0.0,
     val scaledMarks: Double = 0.0,
+    val breakdown4Part: ScoreBreakdown4Part? = null,
     val rubricItems: List<RubricItem> = emptyList(),
     val demandAnswered: List<String> = emptyList(),
     val demandMissed: List<String> = emptyList(),
@@ -76,6 +256,8 @@ data class MainsEvaluationResult(
     val body: SectionFeedback = SectionFeedback(maxScore = 70),
     val conclusion: SectionFeedback = SectionFeedback(maxScore = 15),
     val annotations: List<InlineAnnotation> = emptyList(),
+    val pageAnnotations: List<PageAnnotation> = emptyList(),
+    val analysisSummary: AnswerAnalysisSummary? = null,
     val strengths: List<String> = emptyList(),
     val gaps: List<String> = emptyList(),
     val topImprovements: List<String> = emptyList(),
@@ -99,7 +281,7 @@ data class MainsEvaluationResult(
 @Keep
 @IgnoreExtraProperties
 data class UserQuotaProfile(
-    @DocumentId val uid: String = "",
+    val uid: String = "",
     val displayName: String = "",
     val email: String = "",
     val photoUrl: String = "",
@@ -114,19 +296,26 @@ data class UserQuotaProfile(
 @Keep
 @IgnoreExtraProperties
 data class MainsEvaluationRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val paperType: String = "GS2",
+    val examType: String = "UPSC",
+    val paperCategory: String = "GS",
+    val optionalSubject: String = "",
+    val evalScope: String = "SINGLE",
     val questionText: String = "",
     val topicTag: String = "",
     val maxMarks: Double = 15.0,
     val wordLimit: Int = 250,
+    val wordCount: Int = 0,
     val language: String = "EN",
+    val answerLanguageCode: String = "",
     val answerText: String = "",
     val inputMode: String = "TYPED",
     val ocrConfidenceNote: String = "",
     val scoreOutOf100: Double = 0.0,
     val scaledMarks: Double = 0.0,
+    val breakdownJson: String = "{}",
     val rubricJson: String = "[]",
     val demandAnswered: List<String> = emptyList(),
     val demandMissed: List<String> = emptyList(),
@@ -134,6 +323,8 @@ data class MainsEvaluationRecord(
     val bodyJson: String = "{}",
     val conclusionJson: String = "{}",
     val annotationsJson: String = "[]",
+    val pageAnnotationsJson: String = "[]",
+    val analysisJson: String = "{}",
     val strengths: List<String> = emptyList(),
     val gaps: List<String> = emptyList(),
     val topImprovements: List<String> = emptyList(),
@@ -148,6 +339,11 @@ data class MainsEvaluationRecord(
     val keywordsFeedback: String = "",
     val keywordsUsed: List<String> = emptyList(),
     val keywordsMissing: List<String> = emptyList(),
+    val fairnessVote: String = "", // TOO_STRICT, JUST_RIGHT, TOO_GENEROUS
+    val fairnessStars: Int = 0,    // 1..5
+    val localPagePathsJson: String = "[]",
+    val questionGroupId: String = "",
+    val questionNumber: Int = 1,
     val promptVersion: String = MAINS_EVAL_PROMPT_VERSION,
     val modelUsed: String = "",
     val promptTokens: Int = 0,
@@ -159,7 +355,24 @@ data class MainsEvaluationRecord(
     val pyqId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun resolvedLanguageCode(): String =
+        answerLanguageCode.ifBlank { language }.ifBlank { "EN" }
+
+    fun resolvedPaperDisplay(): String {
+        val prefix = if (examType.equals("GPSC", ignoreCase = true)) "GPSC " else ""
+        return when {
+            paperCategory.equals("OPTIONAL", ignoreCase = true) ->
+                "$prefix${optionalSubject.ifBlank { "Optional" }}"
+            paperCategory.equals("ESSAY", ignoreCase = true) ->
+                "${prefix}Essay"
+            else -> "$prefix$paperType"
+        }
+    }
+
+    fun resolvedWordCount(): Int =
+        if (wordCount > 0) wordCount else MainsScoringMath.countWords(answerText)
+}
 
 @Serializable
 data class MainsMockQuestionItem(
@@ -174,7 +387,7 @@ data class MainsMockQuestionItem(
 @Keep
 @IgnoreExtraProperties
 data class MainsMockSessionRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val paperType: String = "GS2",
@@ -203,7 +416,7 @@ data class SmartNoteSource(
 @Keep
 @IgnoreExtraProperties
 data class SmartNoteRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val topic: String = "",
@@ -220,7 +433,7 @@ data class SmartNoteRecord(
 @Keep
 @IgnoreExtraProperties
 data class MainsPyqRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val year: Int = 2024,
     val paperType: String = "GS2",
     val topic: String = "",
@@ -238,7 +451,7 @@ data class MainsPyqRecord(
 @Keep
 @IgnoreExtraProperties
 data class PyqModelAnswerRecord(
-    @DocumentId val pyqId: String = "",
+    val pyqId: String = "",
     val userId: String = "",
     val language: String = "EN",
     val answerText: String = "",
@@ -252,7 +465,7 @@ data class PyqModelAnswerRecord(
 @Keep
 @IgnoreExtraProperties
 data class AiUsageLogRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val dateIso: String = "",
     val featureType: String = "EVALUATE",

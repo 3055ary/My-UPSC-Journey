@@ -932,7 +932,7 @@ class AppRepository(
                 examId = targetExam?.id ?: q.examId,
                 examName = targetExam?.name ?: q.examName,
                 examCategory = targetExam?.shortCode?.ifBlank { targetExam.name } ?: q.examCategory,
-                subjectId = targetSubjectId
+                subjectId = targetSubjectId ?: q.subjectId
             )
             pyqDao.updateQuestion(updated)
             if (moveMicrothemePair != null) {
@@ -958,7 +958,71 @@ class AppRepository(
         }
     }
 
+    /** Bulk year management for the Everything tab (links cascade automatically). */
+    suspend fun deletePyqsByExamYear(year: Int) = pyqDao.deleteQuestionsByExamYear(year)
+
+    suspend fun movePyqsExamYear(fromYear: Int, toYear: Int) = pyqDao.moveQuestionsExamYear(fromYear, toYear)
+
     suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
+
+    /**
+     * Scans all stored PYQ questions and safely repairs:
+     * 1. Merged side-by-side 2-option rows like "(A) X (b) Y" / "(C) Z (d) W" into 4 options (A/B/C/D)
+     * 2. Coaching/publication watermarks, URLs/telegram promos, bare trailing page numbers (e.g. "61)")
+     * 3. Repeated option-overflow watermark lines across >= 3 questions (plus optional custom phrases)
+     * Preserves question IDs, contentHash (no UNIQUE crash), practice history, links, bookmarks, notes, and correctOption.
+     */
+    suspend fun repairExistingPyqs(
+        customNoisePhrases: List<String> = emptyList()
+    ): com.example.data.pyqimport.PyqSanitizeReport {
+        val all = pyqDao.getAllQuestionsSync()
+        if (all.isEmpty()) return com.example.data.pyqimport.PyqSanitizeReport()
+        val repeatedLines = com.example.data.pyqimport.PyqOptionAndNoiseSanitizer.detectDbWatermarkLines(all)
+        var repaired = 0
+        var splitCount = 0
+        var watermarkCount = 0
+        val toUpdate = mutableListOf<PyqQuestionEntity>()
+        for (q in all) {
+            val (fixed, result) = com.example.data.pyqimport.PyqOptionAndNoiseSanitizer.repairEntity(
+                entity = q,
+                extraNoiseLines = repeatedLines,
+                customNoisePhrases = customNoisePhrases
+            )
+            if (fixed != q && result.changed) {
+                val entryParts = mutableListOf<String>()
+                if (result.optionsSplit) entryParts.add("split-4-options")
+                if (result.watermarkCleaned) entryParts.add("cleaned-watermark")
+                if (result.duplicateQuestionNumberCleaned) entryParts.add("dedup-qnum")
+                val entry = "${DateTimeUtils.todayIso()}: Auto-repair (${entryParts.joinToString(",")})"
+                val existingHist = q.editHistoryJson.trim()
+                val escaped = "\"${entry.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+                val appendedHist = if (existingHist.startsWith("[") && existingHist.endsWith("]")) {
+                    val inner = existingHist.removePrefix("[").removeSuffix("]").trim()
+                    if (inner.isBlank()) "[$escaped]" else "[$inner,$escaped]"
+                } else {
+                    "[$escaped]"
+                }
+                toUpdate.add(fixed.copy(editHistoryJson = appendedHist))
+                repaired++
+                if (result.optionsSplit) splitCount++
+                if (result.watermarkCleaned) watermarkCount++
+            }
+        }
+        if (toUpdate.isNotEmpty()) {
+            db.withTransaction {
+                for (q in toUpdate) {
+                    pyqDao.updateQuestion(q)
+                }
+            }
+        }
+        return com.example.data.pyqimport.PyqSanitizeReport(
+            scannedCount = all.size,
+            repairedCount = repaired,
+            optionsSplitCount = splitCount,
+            watermarkCleanedCount = watermarkCount,
+            repeatedNoiseLinesDetected = repeatedLines.toList().sorted()
+        )
+    }
 
     suspend fun updateQuestionPreservingHistory(updated: PyqQuestionEntity) {
         val old = pyqDao.getQuestionById(updated.id)

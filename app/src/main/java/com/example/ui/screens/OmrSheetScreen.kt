@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -625,7 +626,9 @@ fun OmrSheetScreen(
                 val allQNos = remember(sheet.startQuestionNumber, sheet.questionCount) {
                     (sheet.startQuestionNumber until (sheet.startQuestionNumber + sheet.questionCount)).toList()
                 }
-                val filledCount = allQNos.count { !responses[it].isNullOrBlank() }
+                val filledCount by remember(allQNos) {
+                    derivedStateOf { allQNos.count { !responses[it].isNullOrBlank() } }
+                }
                 val blankCount = allQNos.size - filledCount
                 val totalSecs = sheet.durationMinutes.coerceAtLeast(1) * 60L
                 val remainingSecs = (totalSecs - elapsedSeconds).coerceAtLeast(0L)
@@ -640,11 +643,13 @@ fun OmrSheetScreen(
                     else -> ext.cyan
                 }
 
-                val visibleQNos = remember(allQNos, fillingFilter, responses.toMap(), flaggedQuestions) {
-                    when (fillingFilter) {
-                        "UNFILLED" -> allQNos.filter { responses[it].isNullOrBlank() }
-                        "FLAGGED" -> allQNos.filter { it in flaggedQuestions }
-                        else -> allQNos
+                val visibleQNos by remember(allQNos, fillingFilter, flaggedQuestions) {
+                    derivedStateOf {
+                        when (fillingFilter) {
+                            "UNFILLED" -> allQNos.filter { responses[it].isNullOrBlank() }
+                            "FLAGGED" -> allQNos.filter { it in flaggedQuestions }
+                            else -> allQNos
+                        }
                     }
                 }
 
@@ -807,23 +812,27 @@ fun OmrSheetScreen(
                 val allQNos = remember(sheet.startQuestionNumber, sheet.questionCount) {
                     (sheet.startQuestionNumber until (sheet.startQuestionNumber + sheet.questionCount)).toList()
                 }
-                val summary = remember(sheet, responses.toMap(), answerKey.toMap()) {
-                    OmrCodecAndScorer.evaluate(sheet, responses.toMap(), answerKey.toMap())
+                val summary by remember(sheet) {
+                    derivedStateOf {
+                        OmrCodecAndScorer.evaluate(sheet, responses, answerKey)
+                    }
                 }
                 val avgSecsPerQ = if (summary.attemptedCount > 0) elapsedSeconds / summary.attemptedCount else 0L
 
-                val filteredReviewQNos = remember(allQNos, reviewFilter, responses.toMap(), answerKey.toMap(), flaggedQuestions) {
-                    allQNos.filter { qNo ->
-                        val resp = responses[qNo].orEmpty()
-                        val key = answerKey[qNo].orEmpty()
-                        val isSkippedE = sheet.includeOptionE && sheet.treatEAsUnattempted && resp == "E"
-                        val attempted = resp.isNotBlank() && !isSkippedE
-                        when (reviewFilter) {
-                            "WRONG" -> attempted && key.isNotBlank() && key != "*" && !resp.equals(key, true)
-                            "CORRECT" -> attempted && key.isNotBlank() && key != "*" && resp.equals(key, true)
-                            "BLANK" -> !attempted
-                            "FLAGGED" -> qNo in flaggedQuestions
-                            else -> true
+                val filteredReviewQNos by remember(allQNos, reviewFilter, flaggedQuestions) {
+                    derivedStateOf {
+                        allQNos.filter { qNo ->
+                            val resp = responses[qNo].orEmpty()
+                            val key = answerKey[qNo].orEmpty()
+                            val isSkippedE = sheet.includeOptionE && sheet.treatEAsUnattempted && resp == "E"
+                            val attempted = resp.isNotBlank() && !isSkippedE
+                            when (reviewFilter) {
+                                "WRONG" -> attempted && key.isNotBlank() && key != "*" && !resp.equals(key, true)
+                                "CORRECT" -> attempted && key.isNotBlank() && key != "*" && resp.equals(key, true)
+                                "BLANK" -> !attempted
+                                "FLAGGED" -> qNo in flaggedQuestions
+                                else -> true
+                            }
                         }
                     }
                 }

@@ -153,9 +153,11 @@ class PyqPdfImporter(private val context: Context) {
     }
 
     private fun looksGarbledDevanagari(text: String): Boolean {
-        // Legacy PageMaker/CorelDraw Mukta CMap produces patterns like "्ा", "रक", "शिलरावरास्ु"
-        val badCombos = Regex("्[ािीुूेैोौ]|[क-ह]्\\s").findAll(text).count()
-        return badCombos >= 4
+        // Legacy PageMaker/CorelDraw Mukta CMap produces impossible virama+matra sequences like "्ा", "्ि", "्ु"
+        val brokenCombos = Regex("्[ािीुूेैोौ]|્[ાિીુૂેૈોૌ]").findAll(text).count()
+        val replacementChars = text.count { it == '\uFFFD' }
+        val nonWs = text.count { !it.isWhitespace() }.coerceAtLeast(1)
+        return brokenCombos >= 4 || (replacementChars >= 6 && replacementChars.toFloat() / nonWs > 0.05f)
     }
 
     private fun detectYearHeader(text: String): Int {
