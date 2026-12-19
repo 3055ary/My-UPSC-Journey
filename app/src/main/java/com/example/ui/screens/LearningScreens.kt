@@ -660,7 +660,7 @@ fun SubjectWiseQuizzesScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(row.subject.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(row.subject.englishAlias.ifBlank { row.subject.description }, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                Text(row.subject.englishAlias.ifBlank { row.subject.paperTag }, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                             }
                             Text("${row.questionCount} પ્રશ્નો", style = MaterialTheme.typography.labelMedium, color = ext.primaryPurple)
                         }
