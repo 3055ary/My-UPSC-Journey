@@ -1,8 +1,6 @@
 package com.example.data.seed
 
 import android.content.Context
-import com.example.data.db.PyqQuestionEntity
-import com.example.data.repository.AppRepository
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -18,52 +16,34 @@ data class PyqSeedRecord(
     val examYear: Int,
     val subjectId: Long,
     val microthemeIds: List<Long>,
+    val referenceOrdinal: Int,
     val sourcePdfName: String,
     val sourcePageNumber: Int,
     val verificationStatus: String
-)
+) {
+    val introducedIn: Int get() = if (sourcePdfName == "Geography 2013-2024.pdf") 7 else 5
+}
+
+@Serializable
+data class SeedSource(val hash: String, val name: String, val page: Int)
 
 object PyqSeedLoader {
-    const val CURRENT_SEED_VERSION = 4
+    const val CURRENT_SEED_VERSION = 7
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun seedVerifiedPyqsIfPresent(context: Context, repository: AppRepository) {
-        val raw = runCatching {
-            context.assets.open("upsc_pyq_seed.json").bufferedReader().use { it.readText() }
-        }.getOrNull() ?: return
+    fun sourceVariants(context: Context): Map<String, List<SeedSource>> {
+        val raw = context.assets.open("pyq_variants.json").bufferedReader().use { it.readText() }
+        return json.decodeFromString<List<List<SeedSource>>>(raw)
+            .flatMap { group -> group.map { it.hash to group } }.toMap()
+    }
 
-        val items = runCatching {
-            json.decodeFromString<List<PyqSeedRecord>>(raw)
-        }.getOrNull() ?: return
-
-        if (items.isEmpty()) return
-
-        val toImport = items.map { rec ->
-            val entity = PyqQuestionEntity(
-                questionText = rec.questionText,
-                optionA = rec.optionA,
-                optionB = rec.optionB,
-                optionC = rec.optionC,
-                optionD = rec.optionD,
-                correctOption = rec.correctOption,
-                explanation = rec.explanation,
-                examYear = rec.examYear,
-                subjectId = rec.subjectId,
-                sourcePdfName = rec.sourcePdfName,
-                sourcePageNumber = rec.sourcePageNumber,
-                verificationStatus = rec.verificationStatus,
-                needsReview = rec.verificationStatus != "VERIFIED",
-                contentHash = repository.computeQuestionHash(rec.questionText, rec.optionA, rec.optionB)
-            )
-            entity to rec.microthemeIds
-        }
-
-        repository.importValidatedPyqs(
-            questionsWithMicrothemes = toImport,
-            sourcePdfName = items.first().sourcePdfName,
-            totalDetected = items.size,
-            requiringReview = items.count { it.verificationStatus != "VERIFIED" },
-            failedPagesCsv = ""
-        )
+    fun readGroups(context: Context): List<List<PyqSeedRecord>> {
+        val raw = context.assets.open("upsc_pyq_seed.json").bufferedReader().use { it.readText() }
+        val items = json.decodeFromString<List<PyqSeedRecord>>(raw)
+        // Ordinals refer to the full 1,994-question PDF, not the local number within a theme.
+        // Zero means a thematic match only, so never collapse unrelated zero entries.
+        return items.withIndex().groupBy { (index, item) ->
+            item.referenceOrdinal.takeIf { it > 0 } ?: -(index + 1)
+        }.values.map { group -> group.map { it.value } }
     }
 }

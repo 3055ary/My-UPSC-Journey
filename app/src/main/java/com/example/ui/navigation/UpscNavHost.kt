@@ -607,6 +607,7 @@ private fun UpscNavGraph(
 
         composable<PyqHubRoute> {
             PyqHubScreen(
+                onRestoreMissing = pyqVm::restoreMissingPyqs,
                 state = pyqState,
                 onOpenPyqBank = { navController.navigate(PyqBankRoute) },
                 onOpenPracticeMode = { tab -> navController.navigate(PyqPracticeRoute(practiceTab = tab)) },

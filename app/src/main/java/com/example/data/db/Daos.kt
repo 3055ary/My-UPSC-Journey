@@ -190,6 +190,9 @@ interface PyqDao {
     @Query("UPDATE pyq_questions SET examId = NULL WHERE examId = :examId")
     suspend fun clearExamIdOnQuestions(examId: Long)
 
+    @Query("UPDATE pyq_questions SET subjectId = :subjectId WHERE id = :id")
+    suspend fun setBundledSubject(id: Long, subjectId: Long)
+
     @Query("UPDATE pyq_questions SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
     suspend fun reassignQuestionsSubject(fromSubjectId: Long, toSubjectId: Long?)
 

@@ -41,6 +41,7 @@ import com.example.data.seed.PyqSeedLoader
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
@@ -80,7 +81,13 @@ class AppRepository(
     val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes()
     val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress()
 
-    val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = pyqDao.observeAllQuestions()
+    // Keep every historical row (notes, attempts and bookmarks) intact on a v5 upgrade.
+    private val variants by lazy { PyqSeedLoader.sourceVariants(context) }
+    val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = pyqDao.observeAllQuestions().map { rows ->
+        rows.distinctBy { question ->
+            variants[question.contentHash]?.first()?.hash ?: question.contentHash.ifBlank { "id:${question.id}" }
+        }
+    }
     val questionMicrothemeLinksFlow: Flow<List<QuestionMicrothemeCrossRef>> = pyqDao.observeAllQuestionMicrothemeLinks()
     val pyqLinksFlow: Flow<List<PyqLinkEntity>> = pyqDao.observeAllPyqLinks()
     val pyqImportReportsFlow: Flow<List<PyqImportReportEntity>> = pyqDao.observeImportReports()
@@ -139,9 +146,95 @@ class AppRepository(
                 syncBuiltInGujaratiLabels()
             }
             if (prefs.pyqSeedVersion < PyqSeedLoader.CURRENT_SEED_VERSION) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    applyBundledThemes(prefs.pyqSeedVersion)
+                }
                 preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
             }
         }
+    }
+
+    // Explicit recovery only: a normal restart must respect intentional deletions.
+    suspend fun restoreMissingPyqs(): Int = seedMutex.withLock {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            applyBundledThemes(previousVersion = 0, missingOnly = true)
+        }
+    }
+
+    private suspend fun applyBundledThemes(previousVersion: Int, missingOnly: Boolean = false): Int {
+        // A source shared with the older bank is an alternate page, not a new question.
+        val groups = PyqSeedLoader.readGroups(context)
+        val (additions, older) = groups.partition { group -> group.all { it.introducedIn > previousVersion } }
+        val catalog = MicrothemeSeedData.microthemes.associateBy { it.id }
+        val required = additions.map { catalog.getValue(it.first().microthemeIds.single()) }.distinctBy { it.id }
+        // Version 5 already had the original records but no microtheme links.
+        val linkOnly = if (previousVersion == 5) older else emptyList()
+        return db.withTransaction {
+            val subjects = resolveSeedSubjects(required.map { it.subjectId }.toSet())
+            syllabusDao.insertMicrothemesIgnore(required.map { it.copy(subjectId = subjects.getValue(it.subjectId)) })
+            val themes = syllabusDao.getAllMicrothemesSync().filterNot { it.isCustom }.associateBy { it.id }
+            val existing = pyqDao.getAllQuestionsSync().associateBy { it.contentHash }
+            val pending = mutableListOf<Pair<PyqQuestionEntity, List<Long>>>()
+            for (group in additions + linkOnly) {
+                val rec = group.first()
+                val theme = themes[rec.microthemeIds.single()]
+                val hashes = group.map { computeQuestionHash(it.questionText, it.optionA, it.optionB) }
+                val matches = hashes.mapNotNull { existing[it] }.distinctBy { it.id }
+                if (matches.isNotEmpty() || group.any { it.introducedIn <= previousVersion }) {
+                    // Never reinsert a deleted or edited question when upgrading the original bank.
+                    // Use the same first row as the bank flow, so secondary sources do not
+                    // inflate linked counts. Do not delete the secondary row or its history.
+                    val row = matches.minByOrNull { it.id }
+                    if (theme != null && row != null) {
+                        val source = group.firstOrNull { it.sourcePdfName == row.sourcePdfName &&
+                            it.sourcePageNumber == row.sourcePageNumber && it.questionText == row.questionText }
+                        if (source != null && row.subjectId == source.subjectId) {
+                            pyqDao.setBundledSubject(row.id, theme.subjectId)
+                        }
+                        pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(row.id, theme.id))
+                    }
+                    continue
+                }
+                val subject = theme?.subjectId ?: subjects.getValue(catalog.getValue(rec.microthemeIds.single()).subjectId)
+                val entity = PyqQuestionEntity(
+                    questionText = rec.questionText, originalLanguage = "HI",
+                    sourceBook = "Knowledge India Publication • Study IAS with Dharmendra Jakhar",
+                    sourceChapter = rec.sourcePdfName.substringBefore(" 2013"),
+                    optionA = rec.optionA, optionB = rec.optionB, optionC = rec.optionC, optionD = rec.optionD,
+                    correctOption = rec.correctOption, explanation = rec.explanation, examYear = rec.examYear,
+                    subjectId = subject, sourcePdfName = rec.sourcePdfName, sourcePageNumber = rec.sourcePageNumber,
+                    verificationStatus = rec.verificationStatus, needsReview = rec.verificationStatus != "VERIFIED",
+                    contentHash = hashes.first()
+                )
+                pending.add(entity to listOfNotNull(theme?.id))
+            }
+            if (pending.isEmpty()) return@withTransaction 0
+            importValidatedPyqs(
+                questionsWithMicrothemes = pending, sourcePdfName = "UPSC Prelims • 2013–2024 (Hindi)",
+                totalDetected = pending.size, requiringReview = pending.count { it.first.needsReview }, failedPagesCsv = ""
+            ).importedCount
+        }
+    }
+
+    // Older installations may have assigned a new built-in ID to a custom subject.
+    private suspend fun resolveSeedSubjects(ids: Set<Long>): Map<Long, Long> = db.withTransaction {
+        val existing = syllabusDao.getAllSubjectsSync()
+        var nextId = maxOf(existing.maxOfOrNull { it.id } ?: 0L, MicrothemeSeedData.subjects.maxOf { it.id })
+        val pending = mutableListOf<SubjectEntity>()
+        val mapping = ids.associateWith { id ->
+            val seed = MicrothemeSeedData.subjects.single { it.id == id }
+            val match = existing.find { !it.isCustom && it.id == id }
+                ?: existing.find { !it.isCustom && it.englishAlias == seed.englishAlias }
+            if (match != null) {
+                match.id
+            } else {
+                val resolved = if (existing.any { it.id == id }) ++nextId else id
+                pending.add(seed.copy(id = resolved))
+                resolved
+            }
+        }
+        if (pending.isNotEmpty()) syllabusDao.insertSubjectsIgnore(pending)
+        mapping
     }
 
     private suspend fun syncBuiltInGujaratiLabels() {

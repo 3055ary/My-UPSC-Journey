@@ -94,6 +94,7 @@ internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson:
 
 @Composable
 fun PyqHubScreen(
+    onRestoreMissing: () -> Unit,
     state: PyqModuleUiState,
     onOpenPyqBank: () -> Unit,
     onOpenPracticeMode: (String) -> Unit,
@@ -111,6 +112,19 @@ fun PyqHubScreen(
     val correctCount = state.latestAttemptMap.values.count { it.isCorrect }
     var showAddPyqDialog by remember { mutableStateOf(false) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
+
+    var confirmRestore by remember { mutableStateOf(false) }
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("ખૂટતા PYQ પાછા લાવવા છે?") },
+            text = { Text("2013–2024ના 992 પ્રશ્નોમાંથી ખૂટતા પ્રશ્નો ઉમેરાશે. તમે ડિલીટ કરેલા પ્રશ્નો પણ પાછા આવશે. હાલની નોંધો અને પ્રયાસો બદલાશે નહીં.") },
+            confirmButton = {
+                TextButton(onClick = { confirmRestore = false; onRestoreMissing() }) { Text("પાછા લાવો") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("રદ કરો") } }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -161,6 +175,20 @@ fun PyqHubScreen(
 
         item {
             HubActionCard(
+                title = "PYQ બેંક (Question Bank)",
+                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા અને બુકમાર્ક ફિલ્ટર્સ સાથે બધા PYQs",
+                icon = Icons.Default.Quiz,
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenPyqBank,
+                tag = "open_pyq_bank_btn"
+            )
+            TextButton(onClick = { confirmRestore = true }, modifier = Modifier.testTag("restore_bundled_pyqs")) {
+                Text("ખૂટતા PYQ પાછા લાવો (2013–2024)")
+            }
+        }
+
+        item {
+            HubActionCard(
                 title = "પરીક્ષા • વિષય • માઇક્રોથીમ મેનેજર",
                 subtitle = "નવી પરીક્ષા, વિષયો, માઇક્રોથીમ અને PYQ ઉમેરો, નામ બદલો, લિંક/ખસેડો કે ડિલીટ કરો",
                 icon = Icons.Default.Tune,
@@ -178,17 +206,6 @@ fun PyqHubScreen(
                 accent = ext.gold,
                 onClick = onOpenMicrothemeAnalysis,
                 tag = "open_microtheme_analysis_btn"
-            )
-        }
-
-        item {
-            HubActionCard(
-                title = "PYQ બેંક (Question Bank)",
-                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા અને બુકમાર્ક ફિલ્ટર્સ સાથે બધા PYQs",
-                icon = Icons.Default.Quiz,
-                accent = MaterialTheme.colorScheme.primary,
-                onClick = onOpenPyqBank,
-                tag = "open_pyq_bank_btn"
             )
         }
 
@@ -493,11 +510,26 @@ fun PyqBankScreen(
                 Text("ફિલ્ટર કરેલ ${filtered.size} PYQs ની પ્રેક્ટિસ કરો")
             }
 
-            if (filtered.isEmpty()) {
+            if (filtered.isEmpty() && state.questions.isNotEmpty()) {
                 EmptyStateCard(
                     icon = Icons.Default.Quiz,
                     title = "આ ફિલ્ટરમાં કોઈ PYQ નથી",
-                    subtitle = "ફિલ્ટર બદલો, PDF ઇમ્પોર્ટ કરો અથવા નવો PYQ ઉમેરો.",
+                    subtitle = "બેંકમાં કુલ ${state.questions.size} પ્રશ્નો છે.",
+                    actionLabel = "બધા પ્રશ્નો જુઓ",
+                    onAction = {
+                        searchQuery = ""
+                        selectedExamId = null
+                        selectedSubjectId = -1L
+                        selectedMicrothemeId = -1L
+                        selectedYear = -1
+                        statusFilter = "ALL"
+                    }
+                )
+            } else if (filtered.isEmpty()) {
+                EmptyStateCard(
+                    icon = Icons.Default.Quiz,
+                    title = "PYQ બેંક ખાલી છે",
+                    subtitle = "PYQ સેન્ટરમાં ‘ખૂટતા PYQ પાછા લાવો’ પસંદ કરો અથવા નવો પ્રશ્ન ઉમેરો.",
                     actionLabel = "+ નવો PYQ ઉમેરો",
                     onAction = { editingPyq = null; showPyqEditor = true }
                 )
@@ -760,6 +792,7 @@ fun PyqDetailScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.cyan
                     )
+                    BundledSources(question.contentHash, question.sourcePdfName, question.sourcePageNumber)
                     if (question.sourceBook.isNotBlank() || question.paper.isNotBlank() || question.topicName.isNotBlank()) {
                         Text(
                             listOf(question.paper, question.topicName, question.sourceBook).filter { it.isNotBlank() }.joinToString(" • "),

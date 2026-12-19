@@ -29,7 +29,8 @@ object MicrothemeSeedData {
         SubjectEntity(9L, "કલા અને સંસ્કૃતિ", "કલા અને સંસ્કૃતિ", "GS-I • Prelims", "#EAB308", 9, false, 34, 179, englishAlias = "Art & Culture, Arts & Culture"),
         SubjectEntity(10L, "વિજ્ઞાન અને ટેક્નોલોજી", "વિજ્ઞાન અને ટેક્નોલોજી", "GS-III • Prelims", "#0EA5E9", 10, false, 23, 231, englishAlias = "Science & Technology"),
         SubjectEntity(11L, "અન્ય વિષયો", "અન્ય વિષયો", "Prelims", "#94A3B8", 11, false, 8, 61, englishAlias = "Off Topics"),
-        SubjectEntity(12L, "નૈતિકતા", "નૈતિકતા", "GS-IV • Prelims", "#64748B", 12, false, 3, 3, englishAlias = "Ethics")
+        SubjectEntity(12L, "નૈતિકતા", "નૈતિકતા", "GS-IV • Prelims", "#64748B", 12, false, 3, 3, englishAlias = "Ethics"),
+        SubjectEntity(13L, "કરંટ અફેર્સ", "કરંટ અફેર્સ", "Prelims", "#0891B2", 13, false, 0, 0, englishAlias = "Current Affairs")
     )
 
     private fun m(id: Long, subjectId: Long, srNo: Int, gujaratiName: String, qs: Int, englishAlias: String) =

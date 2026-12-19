@@ -941,6 +941,25 @@ class PyqAndPracticeViewModel(
         statusMsg.value = "${ids.size} PYQ ડિલીટ થયા"
     }
 
+    private var recoveryJob: Job? = null
+
+    fun restoreMissingPyqs() {
+        if (recoveryJob?.isActive == true) return
+        recoveryJob = viewModelScope.launch {
+            statusMsg.value = "ઓફલાઇન પ્રશ્નબેંક તપાસી રહ્યા છીએ…"
+            try {
+                val count = repository.restoreMissingPyqs()
+                statusMsg.value = if (count == 0) "બધા ઉપલબ્ધ પ્રશ્નો પહેલેથી જ છે."
+                    else "$count પ્રશ્નો પુનઃસ્થાપિત થયા. PYQ બેંક ખોલો."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("PyqRecovery", "Bundled question recovery failed", e)
+                statusMsg.value = "પ્રશ્નો પુનઃસ્થાપિત ન થયા. ફરી પ્રયાસ કરો."
+            }
+        }
+    }
+
     fun deleteAllPyqs() = viewModelScope.launch {
         repository.deleteAllPyqs()
         statusMsg.value = "એપમાંથી બધા PYQs ડિલીટ થયા"

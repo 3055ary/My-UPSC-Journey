@@ -123,7 +123,7 @@ class UpscComprehensiveRobolectricTest {
         val subjects = repository.subjectsFlow.first()
         val microthemes = repository.microthemesFlow.first()
 
-        assertEquals(12, subjects.size)
+        assertEquals(13, subjects.size)
         assertEquals(225, microthemes.size)
         assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
 
@@ -139,7 +139,8 @@ class UpscComprehensiveRobolectricTest {
             "કલા અને સંસ્કૃતિ" to (34 to 179),
             "વિજ્ઞાન અને ટેક્નોલોજી" to (23 to 231),
             "અન્ય વિષયો" to (8 to 61),
-            "નૈતિકતા" to (3 to 3)
+            "નૈતિકતા" to (3 to 3),
+            "કરંટ અફેર્સ" to (0 to 0)
         )
 
         subjects.forEach { subj ->
@@ -151,18 +152,65 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
-    fun verifiedPyqSeedsAndPracticeSessionSavesResults() = runBlocking {
+    fun recoveryRestoresOnlyMissingRows() = runBlocking {
+        repository.ensureInitialSeedData()
+        val before = repository.pyqQuestionsFlow.first()
+        val kept = before.first().copy(personalNotes = "મારી નોંધ", isBookmarked = true)
+        repository.updateQuestion(kept)
+        db.pyqDao().deleteQuestionsByIds(before.takeLast(2).map { it.id })
+        assertEquals(2, repository.restoreMissingPyqs())
+        assertEquals(0, repository.restoreMissingPyqs())
+        assertEquals(kept, db.pyqDao().getQuestionById(kept.id))
+        assertEquals(992, repository.pyqQuestionsFlow.first().size)
+    }
+
+    @Test
+    fun geographyUpgradeOnlyInsertsNewQuestions() = runBlocking {
+        repository.ensureInitialSeedData()
+        val rows = repository.pyqQuestionsFlow.first()
+        val (geography, original) = rows.partition { it.sourcePdfName == "Geography 2013-2024.pdf" }
+        assertEquals(136, geography.size)
+        // Simulate a v6 bank with one intentionally deleted original question.
+        val removed = original.first()
+        db.pyqDao().deleteQuestionsByIds(geography.map { it.id } + removed.id)
+        repository.preferencesRepository.updatePyqSeedVersion(6)
+        repository.ensureInitialSeedData()
+        val upgraded = repository.pyqQuestionsFlow.first()
+        assertEquals(991, upgraded.size)
+        assertEquals(original.drop(1), upgraded.filterNot { it.sourcePdfName == "Geography 2013-2024.pdf" })
+        assertEquals(geography.map { it.contentHash }.toSet(), upgraded.filter {
+            it.sourcePdfName == "Geography 2013-2024.pdf"
+        }.map { it.contentHash }.toSet())
+    }
+
+    @Test
+    fun bundledPyqSeedsAndPracticeSessionSavesResults() = runBlocking {
         repository.ensureInitialSeedData()
 
-        // Pre-bundled PYQs were removed; fresh DB starts with 0 PYQs
-        assertEquals(0, repository.pyqQuestionsFlow.first().size)
+        val bundled = repository.pyqQuestionsFlow.first()
+        assertEquals(992, bundled.size)
+        assertEquals(6, bundled.count { it.correctOption.isBlank() })
+        assertEquals((2013..2024).toSet(), bundled.map { it.examYear }.toSet())
+        val links = repository.questionMicrothemeLinksFlow.first()
+        val themes = repository.microthemesFlow.first().associateBy { it.id }
+        assertEquals(992, links.size)
+        assertEquals(151, links.map { it.microthemeId }.distinct().size)
+        bundled.forEach { row ->
+            val link = links.single { it.questionId == row.id }
+            assertEquals(row.subjectId, themes.getValue(link.microthemeId).subjectId)
+        }
+        // Reapplying the v5-to-v7 link migration must not add rows or change any text.
+        repository.preferencesRepository.updatePyqSeedVersion(5)
+        repository.ensureInitialSeedData()
+        assertEquals(bundled, repository.pyqQuestionsFlow.first())
+        assertEquals(links.toSet(), repository.questionMicrothemeLinksFlow.first().toSet())
 
         val subjects = repository.subjectsFlow.first()
         val micros = repository.microthemesFlow.first()
         val s1 = subjects.first()
         val m1 = micros.first { it.subjectId == s1.id }
 
-        // Add user PYQs after seed version 4 and verify re-running ensureInitialSeedData preserves them
+        // Add user PYQs after seeding and verify re-running ensureInitialSeedData preserves them
         repository.importValidatedPyqs(
             questionsWithMicrothemes = listOf(
                 PyqQuestionEntity(
@@ -194,12 +242,12 @@ class UpscComprehensiveRobolectricTest {
             failedPagesCsv = ""
         )
 
-        val questions = repository.pyqQuestionsFlow.first()
+        val questions = repository.pyqQuestionsFlow.first().filter { it.questionText.startsWith("Test PYQ ") }
         assertEquals(2, questions.size)
 
-        // Verify re-running ensureInitialSeedData at v4 preserves user-added PYQs
+        // Verify re-running ensureInitialSeedData preserves user-added PYQs
         repository.ensureInitialSeedData()
-        assertEquals(2, repository.pyqQuestionsFlow.first().size)
+        assertEquals(bundled.size + 2, repository.pyqQuestionsFlow.first().size)
 
         val q1 = questions[0]
         val q2 = questions[1]
@@ -232,6 +280,7 @@ class UpscComprehensiveRobolectricTest {
 
         // Verify deleteAllPyqs deletes all PYQs cleanly when explicitly requested in-app
         repository.deleteAllPyqs()
+        repository.ensureInitialSeedData()
         assertEquals(0, repository.pyqQuestionsFlow.first().size)
 
         // Verify newly added PYQs are NEVER auto-deleted across seed version / app upgrade checks
@@ -252,7 +301,9 @@ class UpscComprehensiveRobolectricTest {
         assertEquals(1, repository.pyqQuestionsFlow.first().size)
         repository.preferencesRepository.updatePyqSeedVersion(3)
         repository.ensureInitialSeedData()
-        assertEquals(1, repository.pyqQuestionsFlow.first().size)
+        val upgraded = repository.pyqQuestionsFlow.first()
+        assertEquals(bundled.size + 1, upgraded.size)
+        assertTrue(upgraded.any { it.questionText == "User Added PYQ" })
 
         // Verify user renames and deletions on built-in subjects/microthemes survive re-running seed/upgrade
         val renamedSubj = s1.copy(name = "Custom Renamed Polity", gujaratiName = "Custom Renamed Polity")
@@ -303,7 +354,7 @@ class UpscComprehensiveRobolectricTest {
             requiringReview = 0,
             failedPagesCsv = ""
         )
-        val questions = repository.pyqQuestionsFlow.first()
+        val questions = repository.pyqQuestionsFlow.first().filter { it.questionText.startsWith("Link Test Q") }
         val existingLinks = repository.questionMicrothemeLinksFlow.first()
         val q1 = questions[0]
         val q2 = questions[1]
