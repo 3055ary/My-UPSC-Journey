@@ -184,7 +184,11 @@ class AppUpdateVerifierTest {
         val corruptApk = File(updateDir, "old.apk").apply { writeText("not an apk") }
         try {
             val removed = ApkInstallerUtils.cleanupStaleCachedApks(context)
-            assertTrue(removed >= 2)
+            val remaining = updateDir.listFiles()?.map { it.name }.orEmpty()
+            assertTrue(
+                "removed=$removed, tmpExists=${tmpFile.exists()}, corruptExists=${corruptApk.exists()}, remaining=$remaining",
+                removed >= 2
+            )
             assertFalse(tmpFile.exists())
             assertFalse(corruptApk.exists())
         } finally {
