@@ -19,11 +19,11 @@ service cloud.firestore {
     }
 
     function validPaperType(p) {
-      return p in ['GS1', 'GS2', 'GS3', 'GS4', 'ESSAY'];
+      return p in ['GS1', 'GS2', 'GS3', 'GS4', 'ESSAY', 'OPTIONAL'];
     }
 
     function validLanguage(lang) {
-      return lang in ['GU', 'HI', 'EN'];
+      return lang in ['GU', 'HI', 'EN', 'MR', 'BN', 'TA', 'TE', 'KN', 'ML', 'PA', 'OR', 'AS', 'UR', 'SA', 'NE'];
     }
 
     // User profile & daily AI quota tracking (PII strictly private to owner)

@@ -1,18 +1,63 @@
 
 package com.example.data.update
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 object ApkInstallerUtils {
+
+    private const val STREAM_BUFFER_BYTES = 256 * 1024
+
+    private data class CachedVerification(
+        val path: String,
+        val length: Long,
+        val lastModified: Long,
+        val pkgInfo: PackageInfo
+    )
+
+    private val verificationCache = AtomicReference<CachedVerification?>(null)
+
+    fun clearVerificationCache() {
+        verificationCache.set(null)
+    }
+
+    /**
+     * Deletes stale/already-installed APKs and leftover temp files inside cacheDir/updates
+     * so PackageManager and storage stay clean.
+     */
+    fun cleanupStaleCachedApks(context: Context): Int {
+        val updateDir = File(context.cacheDir, "updates")
+        if (!updateDir.exists()) return 0
+        val installedCode = getCurrentVersionCode(context)
+        var removed = 0
+        val files = updateDir.listFiles().orEmpty()
+        for (file in files) {
+            if (!file.isFile) continue
+            val isTemp = file.name.endsWith(".tmp") || file.name.endsWith(".part")
+            val isAlreadyInstalled = file.name.endsWith(".apk") && runCatching {
+                val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+                info == null || getArchiveVersionCode(info) <= installedCode
+            }.getOrDefault(true)
+            if (isTemp || isAlreadyInstalled) {
+                if (file.delete()) removed++
+            }
+        }
+        if (removed > 0) clearVerificationCache()
+        return removed
+    }
 
     fun getCurrentVersionCode(context: Context): Int {
         return try {
@@ -195,7 +240,25 @@ object ApkInstallerUtils {
     ): Result<PackageInfo> = runCatching {
 
         if (!apkFile.exists() || apkFile.length() < 1024L) {
+            clearVerificationCache()
             throw Exception("APK ફાઇલ અધૂરી અથવા કરપ્ટ થયેલ છે.")
+        }
+
+        val length = apkFile.length()
+        val lastMod = apkFile.lastModified()
+        val cached = verificationCache.get()
+        if (cached != null &&
+            cached.path == apkFile.absolutePath &&
+            cached.length == length &&
+            cached.lastModified == lastMod
+        ) {
+            val archiveCode = getArchiveVersionCode(cached.pkgInfo)
+            val installedCode = getCurrentVersionCode(context)
+            if (archiveCode > installedCode &&
+                (expectedMinVersionCode == null || archiveCode >= expectedMinVersionCode)
+            ) {
+                return@runCatching cached.pkgInfo
+            }
         }
 
         if (!GitHubUpdateChecker.isValidApkMagicHeader(apkFile)) {
@@ -263,7 +326,87 @@ object ApkInstallerUtils {
             )
         }
 
+        verificationCache.set(
+            CachedVerification(
+                path = apkFile.absolutePath,
+                length = length,
+                lastModified = lastMod,
+                pkgInfo = pkgInfo
+            )
+        )
+
         pkgInfo
+    }
+
+    /**
+     * Streams the APK directly into Android's [PackageInstaller.Session] API with exact pre-allocated
+     * size, 256 KB buffered writes, and INSTALL_SCENARIO_FAST (API 31+) — eliminating the extra
+     * FileProvider IPC + staging copy performed by legacy ACTION_VIEW installs.
+     */
+    suspend fun installWithPackageInstallerSession(
+        context: Context,
+        apkFile: File,
+        expectedMinVersionCode: Int? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            verifyDownloadedApk(context, apkFile, expectedMinVersionCode).getOrThrow()
+
+            val installer = context.packageManager.packageInstaller
+            // Abandon any orphaned staging sessions from prior interrupted installs.
+            runCatching {
+                for (sessionInfo in installer.mySessions) {
+                    if (sessionInfo.appPackageName == context.packageName) {
+                        runCatching { installer.abandonSession(sessionInfo.sessionId) }
+                    }
+                }
+            }
+
+            val apkSize = apkFile.length()
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(apkSize)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setInstallReason(PackageManager.INSTALL_REASON_USER)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setInstallScenario(PackageManager.INSTALL_SCENARIO_FAST)
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    setRequestUpdateOwnership(false)
+                }
+            }
+
+            val sessionId = installer.createSession(params)
+            val session = installer.openSession(sessionId)
+            try {
+                session.openWrite("base.apk", 0L, apkSize).use { outStream ->
+                    apkFile.inputStream().buffered(STREAM_BUFFER_BYTES).use { inStream ->
+                        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+                        while (true) {
+                            val read = inStream.read(buffer)
+                            if (read == -1) break
+                            outStream.write(buffer, 0, read)
+                        }
+                    }
+                    session.fsync(outStream)
+                }
+
+                val callbackIntent = Intent(context, InstallResultReceiver::class.java)
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags)
+                session.commit(pendingIntent.intentSender)
+            } catch (t: Throwable) {
+                runCatching { session.abandon() }
+                throw t
+            } finally {
+                session.close()
+            }
+        }
     }
 
     fun buildInstallIntent(

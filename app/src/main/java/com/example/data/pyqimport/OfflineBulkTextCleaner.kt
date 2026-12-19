@@ -17,7 +17,7 @@ object OfflineBulkTextCleaner {
             "|[A-Fa-f][.)]\\s+" +
             "|(?:ક|ખ|ગ|ઘ)[.)]\\s+" +
             "|(?:Statement|Statements|List\\s*-?\\s*I+|Assertion|Reason|Note|Passage|Directions?|Code|વિધાન|સૂચિ|કથન|કારણ|ગદ્યખંડ|નોંધ|सूची|कथन|कारण|परिच्छेद)" +
-            "|(?:Ans\\.?|Answer(?:\\s*Key)?|Correct\\s*Answer|Exp\\.?|Explanation|Solution|જવાબ|સમજૂતી|સ્પષ્ટીકરણ|उत्तर|व्याख्या)\\s*[:.\\-–]?" +
+            "|(?:Correct\\s*Answer|Answer(?:\\s*Key)?|Ans\\.?|Explanation|Solution|Exp\\.?|જવાબ|સમજૂતી|સ્પષ્ટીકરણ|उत्तर|व्याख्या)\\s*[:.\\-–]?" +
             "|(?:I{1,3}|IV|V|VI)\\.\\s+" +
             "|\\d+\\.\\s+" +
             ")",
@@ -31,7 +31,7 @@ object OfflineBulkTextCleaner {
      * - Splits inline packed options like "(a) X (b) Y (c) Z (d) W"
      * - Joins broken mid-sentence line wraps while keeping options, statements, and answers on clean lines
      */
-    fun cleanBulkText(raw: String): String {
+    fun cleanBulkText(raw: String, additionalRepeatedNoise: Set<String> = emptySet()): String {
         val normalizedNewlines = raw
             .replace("\r\n", "\n")
             .replace("\r", "\n")
@@ -46,7 +46,9 @@ object OfflineBulkTextCleaner {
             .filter { it.length in 5..80 && !structuralBoundaryRegex.containsMatchIn(it) }
             .groupingBy { it.lowercase() }
             .eachCount()
-        val repeatedNoise = lineFreq.filterValues { it >= 3 }.keys
+        val repeatedNoise = (lineFreq.filterValues { it >= 3 }.keys +
+            additionalRepeatedNoise.map { it.trim().lowercase() }.filter { it.length >= 5 })
+            .toSet()
 
         val cleanedLines = mutableListOf<String>()
         for (line in rawLines) {
@@ -58,12 +60,14 @@ object OfflineBulkTextCleaner {
             }
             if (line.lowercase() in repeatedNoise) continue
             if (pageFooterOrNoisePatterns.any { it.matches(line) }) continue
+            if (PyqOptionAndNoiseSanitizer.isLikelyNoiseOrWatermarkLine(line)) continue
 
             // Split single-line packed options: "(a) Foo (b) Bar (c) Baz (d) Qux"
             val unpacked = splitInlineOptions(line)
             for (subLine in unpacked.lines()) {
                 val trimmed = subLine.trim()
                 if (trimmed.isEmpty()) continue
+                if (PyqOptionAndNoiseSanitizer.isLikelyNoiseOrWatermarkLine(trimmed)) continue
                 val prev = cleanedLines.lastOrNull()
                 val isBoundary = structuralBoundaryRegex.containsMatchIn(trimmed)
                 val prevEndsComplete = prev == null || prev.isEmpty() ||
@@ -91,20 +95,24 @@ object OfflineBulkTextCleaner {
     }
 
     fun splitInlineOptions(line: String): String {
-        if (Regex("(?i)^\\s*(?:Ans\\.?|Answer|Correct\\s*Answer|Exp\\.?|Explanation|Solution|જવાબ|સાચો\\s*જવાબ|સમજૂતી|उत्तर|व्याख्या)\\s*[:.\\-–]").containsMatchIn(line)) {
-            return line
+        val normLine = line.replace('\u00A0', ' ').replace('\u200B', ' ')
+        if (Regex("(?i)^\\s*(?:Correct\\s*Answer|Answer|Ans\\.?|Explanation|Solution|Exp\\.?|સાચો\\s*જવાબ|જવાબ|સમજૂતી|उत्तर|व्याख्या)\\s*[:.\\-–]").containsMatchIn(normLine)) {
+            return normLine
         }
-        // Matches inline (a)...(b)... or (A)...(B)... or a)...b)... when preceded by whitespace
-        val inlineParen = Regex("(?<=\\s)\\(([a-fA-Fકખગઘ])\\)\\s+")
-        val result = inlineParen.replace(line) { m ->
-            "\n(${m.groupValues[1]}) "
+        // Matches inline (a)...(b)... or (A)...(b)... (mixed case) or (क)...(ख)... when preceded by whitespace
+        val inlineParen = Regex("(?<=[ \\t])\\(([a-fA-Fકખગઘकखगघ])\\)(?:[ \\t]+|(?=[^\\sA-Za-z0-9]))")
+        val afterParen = inlineParen.replace(normLine) { m ->
+            val before = normLine.substring(0, m.range.first).trimEnd()
+            val after = normLine.substring(m.range.last + 1).trimStart()
+            // Avoid splitting prose like "Both (a) and (b) are correct"
+            val skipBefore = Regex("(?i)(?:\\b(?:and|or|both|neither|either|statement|assertion|reason|article|section|part|clause|option|list)|[,/&]|અને|અથવા|બંને|और|या|दोनों)$")
+                .containsMatchIn(before)
+            val skipAfter = Regex("(?i)^(?:and|or|is|are|was|were|only\\s*[,.)]|correct|incorrect|true|false)(?:\\s|$)").containsMatchIn(after)
+            if (skipBefore || skipAfter) m.value else "\n(${m.groupValues[1]}) "
         }
-        val inlineDot = Regex("(?<=\\s)([A-F])[.)]\\s+(?=[^\\s])")
-        return if (result.contains(Regex("(?m)^\\s*\\(?[aA]\\)"))) {
-            result
-        } else {
-            inlineDot.replace(result) { m -> "\n${m.groupValues[1]}. " }
-        }
+        // Also split 2+-space/tab separated "B. ...  C. ..." or "b) ...  d) ..."
+        val inlineDot = Regex("(?<=[ \\t]{2}|\\t)([A-Fa-fકખગઘकखगघ])[.)][ \\t]+(?=[^\\s])")
+        return inlineDot.replace(afterParen) { m -> "\n${m.groupValues[1]}. " }
     }
 
     fun normalizeIndicDigits(input: String): String {

@@ -25,7 +25,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
 data class UserPreferences(
     val userName: String = "વિદ્યાર્થી",
     val languageMode: String = "GU", // GU (Gujarati primary) or GU_EN (Gujarati + English)
-    val darkThemeStyle: DarkThemeStyle = DarkThemeStyle.INDIGO_NIGHT,
+    val darkThemeStyle: DarkThemeStyle = DarkThemeStyle.UPSC_HERITAGE,
     val dailyStudyTargetMinutes: Int = 240,
     val dailyFlashcardTarget: Int = 25,
     val dailyPyqTarget: Int = 20,
@@ -96,8 +96,8 @@ class UserPreferencesRepository internal constructor(
     }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
-        val themeName = prefs[Keys.DARK_THEME_STYLE] ?: DarkThemeStyle.INDIGO_NIGHT.name
-        val style = runCatching { DarkThemeStyle.valueOf(themeName) }.getOrDefault(DarkThemeStyle.INDIGO_NIGHT)
+        val themeName = prefs[Keys.DARK_THEME_STYLE] ?: DarkThemeStyle.UPSC_HERITAGE.name
+        val style = runCatching { DarkThemeStyle.valueOf(themeName) }.getOrDefault(DarkThemeStyle.UPSC_HERITAGE)
         UserPreferences(
             userName = prefs[Keys.USER_NAME] ?: "વિદ્યાર્થી",
             languageMode = prefs[Keys.LANGUAGE_MODE] ?: "GU",

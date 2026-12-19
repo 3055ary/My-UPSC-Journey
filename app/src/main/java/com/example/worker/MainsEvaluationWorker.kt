@@ -50,7 +50,7 @@ class MainsEvaluationWorker(
         }
 
         val firestoreRepo = MainsFirestoreRepository(applicationContext)
-        val aiService = MainsAiService()
+        val aiService = MainsAiService(applicationContext)
         val startMs = System.currentTimeMillis()
 
         val record = try {

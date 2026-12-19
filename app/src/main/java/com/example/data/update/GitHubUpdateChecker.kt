@@ -439,7 +439,7 @@ object GitHubUpdateChecker {
                 throw IOException("ડાઉનલોડ થયેલ APK ફાઇલનું કદ ખૂબ જ નાનું છે.")
             }
 
-            val bufferSize = 64 * 1024
+            val bufferSize = 256 * 1024
             val data = ByteArray(bufferSize)
             var totalBytesRead = 0L
             var lastProgress = -1

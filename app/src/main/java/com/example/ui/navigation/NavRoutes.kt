@@ -54,6 +54,10 @@ import kotlinx.serialization.Serializable
 
 @Serializable object MoreHubRoute
 
+@Serializable object MindMapRoute
+
+@Serializable object StudyPlanningRoute
+
 @Serializable object PyqMicrothemeAnalysisRoute
 
 @Serializable data class CatalogManagerRoute(val initialTab: Int = 0)
@@ -78,4 +82,6 @@ import kotlinx.serialization.Serializable
 @Serializable object MainsMockTestRoute
 
 @Serializable object SmartNotesRoute
+
+@Serializable object DocumentTranslatorRoute
 
