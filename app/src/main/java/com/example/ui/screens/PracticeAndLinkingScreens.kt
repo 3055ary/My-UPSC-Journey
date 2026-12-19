@@ -105,6 +105,8 @@ fun PyqPracticeScreen(
     initialYear: Int,
     initialFilterMode: String,
     initialPracticeTab: String = "MIX",
+    initialPaper: String = "",
+    initialExamId: Long = -1L,
     state: PyqModuleUiState,
     onBack: () -> Unit,
     onSubmitSession: (
@@ -129,6 +131,8 @@ fun PyqPracticeScreen(
     val hasExplicitPreFilter = initialSubjectId != -1L ||
         initialMicrothemeId != -1L ||
         initialYear != -1 ||
+        initialPaper.isNotBlank() ||
+        initialExamId != -1L ||
         initialFilterMode != "ALL"
 
     val qMicroMap = remember(state.questionMicrothemeLinks) {
@@ -149,13 +153,16 @@ fun PyqPracticeScreen(
         mutableStateOf(
             when {
                 initialMicrothemeId != -1L -> "SUBJECT"
-                initialYear != -1 -> "YEAR"
+                initialYear != -1 || initialPaper.isNotBlank() -> "YEAR"
                 initialSubjectId != -1L -> "SUBJECT"
                 else -> initialPracticeTab
             }
         )
     }
-    var selectedExamId by remember { mutableStateOf<Long?>(null) }
+    var selectedExamId by remember(initialExamId) {
+        mutableStateOf(if (initialExamId != -1L) initialExamId else null)
+    }
+    var selectedPaper by remember(initialPaper) { mutableStateOf(initialPaper) }
     var selectedSubjectId by remember(initialSubjectId, initialMicro) {
         mutableLongStateOf(
             if (initialSubjectId != -1L) initialSubjectId
@@ -186,6 +193,7 @@ fun PyqPracticeScreen(
         state.questions,
         selectedExamId,
         selectedExamObj,
+        selectedPaper,
         practiceTab,
         selectedSubjectId,
         selectedMicrothemeId,
@@ -200,6 +208,7 @@ fun PyqPracticeScreen(
                 q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
                 q.examCategory.equals(selectedExamObj.shortCode, ignoreCase = true) ||
                 q.examCategory.equals(selectedExamObj.name, ignoreCase = true)
+            val mPaper = selectedPaper.isBlank() || paperNameForQuestion(q) == selectedPaper
             val mSubj = when (practiceTab) {
                 "SUBJECT" -> selectedSubjectId == -1L || q.subjectId == selectedSubjectId
                 else -> initialSubjectId == -1L || q.subjectId == initialSubjectId
@@ -217,7 +226,7 @@ fun PyqPracticeScreen(
                 "NEEDS_REVIEW" -> q.needsReview
                 else -> true
             }
-            mExam && mSubj && mMicro && mYear && mMode
+            mExam && mPaper && mSubj && mMicro && mYear && mMode
         }
         if (filtered.isNotEmpty() || selectedMicrothemeId == -1L) {
             filtered
@@ -270,7 +279,7 @@ fun PyqPracticeScreen(
         val examPrefix = selectedExamObj?.let { "${it.shortCode.ifBlank { it.name }} " } ?: ""
         return when {
             targetMicro != null -> "$examPrefix${targetMicro.name} માઇક્રોથીમ પ્રેક્ટિસ"
-            practiceTab == "YEAR" -> if (selectedYear != -1) "${examPrefix.ifBlank { "PYQ " }}$selectedYear વર્ષવાર પ્રેક્ટિસ" else "${examPrefix}બધા વર્ષ PYQ પ્રેક્ટિસ"
+            practiceTab == "YEAR" -> if (selectedYear != -1) "${examPrefix.ifBlank { "PYQ " }}$selectedYear ${selectedPaper.ifBlank { "" }} વર્ષવાર પ્રેક્ટિસ" else "${examPrefix}બધા વર્ષ ${selectedPaper.ifBlank { "PYQ" }} પ્રેક્ટિસ"
             practiceTab == "SUBJECT" -> {
                 val sName = subjectMap[selectedSubjectId]?.name ?: "બધા વિષયો"
                 "$examPrefix$sName વિષયવાર પ્રેક્ટિસ"

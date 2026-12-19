@@ -165,6 +165,10 @@ fun AnalyticsScreen(
         }
 
         item {
+            PreparationAnalyticsOverview(state)
+        }
+
+        item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterPill("સમગ્ર", tab == "OVERALL", { tab = "OVERALL" }, Modifier.weight(1f))
                 FilterPill("પ્રિલિમ્સ", tab == "PRELIMS", { tab = "PRELIMS" }, Modifier.weight(1f))
@@ -900,6 +904,9 @@ fun MoreHubScreen(
                 items = listOf(
                     HubModuleItem("AI PDF & ફોટો ટ્રાન્સલેટર", "English → ગુજરાતી / हिन्दी • Bilingual Reader • PDF Export & Glossary", "doc_translator", Icons.Default.Translate),
                     HubModuleItem("PYQ Import Center (AI Exact + Offline)", "PDF/Photo અક્ષરેઅક્ષર સચોટ PYQ • Bulk Text • Structured Import", "pyq_import", Icons.Default.PictureAsPdf),
+                    HubModuleItem("ગત વર્ષના પેપર", "વર્ષ, GS Paper-1 અને CSAT • વાસ્તવિક PYQ ડેટા", "previous_papers", Icons.Default.Book),
+                    HubModuleItem("વિષયવાર ક્વિઝ", "વિષય based પ્રેક્ટિસ અને ચોકસાઈ", "subject_quizzes", Icons.Default.Quiz),
+                    HubModuleItem("મિસટેક નોટબુક", "ખોટા જવાબોની ફરી પ્રેક્ટિસ", "mistake_notebook", Icons.Default.EditNote),
                     HubModuleItem("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet", Icons.Default.GridView),
                     HubModuleItem("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq", Icons.Default.Link),
                     HubModuleItem("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes", Icons.Default.School)
@@ -919,13 +926,16 @@ fun MoreHubScreen(
                     HubModuleItem("3D માઇન્ડ મેપ (Live)", "એક્ઝામ → વિષય → માઇક્રોથીમ → મોડ્યુલ • ડ્રેગ-ઝૂમ-ટેપ", "mind_map", Icons.Default.AccountTree),
                     HubModuleItem("સ્ટડી પ્લાનિંગ • બોક્સ", "બોક્સ + સબ્જેક્ટ + એક્ઝામ તારીખ → એવરેજે દિવસો +/−", "study_plan", Icons.Default.Inbox),
                     HubModuleItem("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner", Icons.Default.CalendarMonth),
-                    HubModuleItem("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions", Icons.Default.Schedule)
+                    HubModuleItem("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions", Icons.Default.Schedule),
+                    HubModuleItem("ફોકસ ટાઇમર", "અભ્યાસ સમય શરૂ/થાંભો અને ઑફલાઇન સાચવો", "focus_timer", Icons.Default.Schedule),
+                    HubModuleItem("હિસ્ટરી કૅપ્સ્યૂલ", "ફ્રી/પ્રીમિયમ લેબલ • બધા/અવાંચ્યું/વાંચ્યું", "capsules", Icons.Default.History)
                 )
             ),
             HubCategoryGroup(
                 categoryTitle = "5. કેટલોગ મેનેજર & સેટિંગ્સ",
                 items = listOf(
                     HubModuleItem("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager", Icons.Default.Tune),
+                    HubModuleItem("મારી પ્રોફાઇલ", "નામ, દૈનિક લક્ષ્ય, સ્ટ્રીક અને પ્રગતિ", "profile", Icons.Default.Settings),
                     HubModuleItem("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings", Icons.Default.Settings)
                 )
             )

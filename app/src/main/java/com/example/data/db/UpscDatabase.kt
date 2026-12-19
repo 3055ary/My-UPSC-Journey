@@ -289,6 +289,29 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `capsules` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `summary` TEXT NOT NULL,
+                    `content` TEXT NOT NULL,
+                    `subjectId` INTEGER,
+                    `isPremium` INTEGER NOT NULL,
+                    `isRead` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsules_subjectId` ON `capsules` (`subjectId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsules_isRead` ON `capsules` (`isRead`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsules_updatedAt` ON `capsules` (`updatedAt`)")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -297,7 +320,8 @@ object DatabaseMigrations {
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
-        MIGRATION_8_9
+        MIGRATION_8_9,
+        MIGRATION_9_10
     )
 }
 
@@ -319,6 +343,7 @@ object DatabaseMigrations {
         PracticeSessionEntity::class,
         UserQuestionResponseEntity::class,
         MainsAnswerEntity::class,
+        CapsuleEntity::class,
         CurrentAffairsEntity::class,
         LibraryFolderEntity::class,
         LibraryFileEntity::class,
@@ -328,7 +353,7 @@ object DatabaseMigrations {
         DashboardTileConfigEntity::class,
         OmrSheetEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

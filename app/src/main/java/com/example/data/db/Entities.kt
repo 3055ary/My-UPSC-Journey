@@ -457,6 +457,23 @@ data class MainsAnswerEntity(
 
 @Serializable
 @Entity(
+    tableName = "capsules",
+    indices = [Index("subjectId"), Index("isRead"), Index("updatedAt")]
+)
+data class CapsuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val summary: String = "",
+    val content: String,
+    val subjectId: Long? = null,
+    val isPremium: Boolean = false,
+    val isRead: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
     tableName = "current_affairs",
     indices = [Index("dateIso"), Index("subjectId"), Index("microthemeId")]
 )

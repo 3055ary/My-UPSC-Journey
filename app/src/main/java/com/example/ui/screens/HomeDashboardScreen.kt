@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.db.CapsuleEntity
 import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.TargetExamEntity
@@ -122,7 +123,8 @@ fun HomeDashboardScreen(
     onRenameTile: (DashboardTileConfigEntity, String, String) -> Unit,
     onDeleteOrHideTile: (DashboardTileConfigEntity) -> Unit,
     onAddCustomTile: (String, String, String) -> Unit,
-    onRestoreTiles: () -> Unit
+    onRestoreTiles: () -> Unit,
+    capsules: List<CapsuleEntity> = emptyList()
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
@@ -186,7 +188,9 @@ fun HomeDashboardScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .combinedClickable(onClick = { onNavigateRoute("profile") })
                 ) {
                     Box(
                         modifier = Modifier
@@ -248,6 +252,19 @@ fun HomeDashboardScreen(
                     )
                 }
             }
+        }
+
+        // Reference-style mission snapshot. The existing hero and all lower cards remain below it.
+        item {
+            DashboardMissionCard(
+                state = state,
+                capsuleCount = capsules.size,
+                onOpenAnalytics = { onNavigateRoute("analytics") },
+                onOpenCapsules = { onNavigateRoute("capsules") },
+                onOpenPreviousPapers = { onNavigateRoute("previous_papers") },
+                onOpenSubjectQuizzes = { onNavigateRoute("subject_quizzes") },
+                onOpenFocusTimer = { onNavigateRoute("focus_timer") }
+            )
         }
 
         // 2. Hero Motivational & Daily Target Card

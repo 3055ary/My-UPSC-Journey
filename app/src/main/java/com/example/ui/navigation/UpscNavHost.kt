@@ -104,8 +104,11 @@ import com.example.ui.screens.DocumentTranslatorScreen
 import com.example.ui.screens.FlashcardStudyScreen
 import com.example.ui.screens.FlashcardsScreen
 import com.example.ui.screens.HomeDashboardScreen
+import com.example.ui.screens.CapsulesScreen
+import com.example.ui.screens.FocusTimerScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LinkedPyqsScreen
+import com.example.ui.screens.MistakeNotebookScreen
 import com.example.ui.screens.MainsEvaluatorScreen
 import com.example.ui.screens.MainsHistoryScreen
 import com.example.ui.screens.MainsMockTestScreen
@@ -124,6 +127,8 @@ import com.example.ui.screens.PyqHubScreen
 import com.example.ui.screens.PyqImportScreen
 import com.example.ui.screens.PyqMicrothemeAnalysisScreen
 import com.example.ui.screens.PyqPracticeScreen
+import com.example.ui.screens.PreviousPapersScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
@@ -131,6 +136,7 @@ import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
 import com.example.ui.screens.MindMapScreen
 import com.example.ui.screens.StudyPlanningScreen
+import com.example.ui.screens.SubjectWiseQuizzesScreen
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.DocumentTranslatorViewModel
 import com.example.ui.viewmodel.FlashcardViewModel
@@ -384,6 +390,12 @@ fun UpscAppShell(app: UpscApplication) {
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
+            "capsules" -> navController.navigate(CapsulesRoute)
+            "previous_papers" -> navController.navigate(PreviousPapersRoute)
+            "subject_quizzes" -> navController.navigate(SubjectQuizzesRoute)
+            "profile" -> navController.navigate(ProfileRoute)
+            "focus_timer" -> navController.navigate(FocusTimerRoute)
+            "mistake_notebook" -> navController.navigate(MistakeNotebookRoute)
             "catalog_manager" -> navController.navigate(CatalogManagerRoute(4))
             else -> navController.navigate(MoreHubRoute)
         }
@@ -638,7 +650,8 @@ private fun UpscNavGraph(
                 onRenameTile = homeVm::renameDashboardTile,
                 onDeleteOrHideTile = homeVm::deleteOrHideDashboardTile,
                 onAddCustomTile = homeVm::addCustomDashboardTile,
-                onRestoreTiles = homeVm::restoreAllDefaultTiles
+                onRestoreTiles = homeVm::restoreAllDefaultTiles,
+                capsules = modulesState.capsules
             )
         }
 
@@ -834,6 +847,8 @@ private fun UpscNavGraph(
                 initialYear = args.year,
                 initialFilterMode = args.filterMode,
                 initialPracticeTab = args.practiceTab,
+                initialPaper = args.paper,
+                initialExamId = args.examId,
                 state = pyqState,
                 onBack = { navController.popBackStack() },
                 onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
@@ -1245,6 +1260,64 @@ private fun UpscNavGraph(
                 onMoveFile = modulesVm::moveFileToFolder,
                 onSaveFile = modulesVm::saveFile,
                 onDeleteFile = modulesVm::deleteFile
+            )
+        }
+
+        composable<CapsulesRoute> {
+            CapsulesScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onSaveCapsule = modulesVm::saveCapsule,
+                onToggleRead = modulesVm::toggleCapsuleRead,
+                onDeleteCapsule = modulesVm::deleteCapsule
+            )
+        }
+
+        composable<PreviousPapersRoute> {
+            PreviousPapersScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenQuestion = { questionId -> navController.navigate(PyqDetailRoute(questionId)) },
+                onStartPractice = { year, paper, examId ->
+                    navController.navigate(PyqPracticeRoute(year = year, paper = paper, examId = examId))
+                },
+                onImport = { navController.navigate(PyqImportRoute) }
+            )
+        }
+
+        composable<SubjectQuizzesRoute> {
+            SubjectWiseQuizzesScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenMicrothemes = { subjectId -> navController.navigate(MicrothemeListRoute(subjectId)) },
+                onStartPractice = { subjectId -> navController.navigate(PyqPracticeRoute(subjectId = subjectId)) }
+            )
+        }
+
+        composable<ProfileRoute> {
+            ProfileScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate(SettingsRoute) },
+                onOpenPlanner = { navController.navigate(PlannerRoute) },
+                onOpenAnalytics = { navController.navigate(AnalyticsRoute) },
+                onUpdateUserName = homeVm::updateUserName
+            )
+        }
+
+        composable<FocusTimerRoute> {
+            FocusTimerScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onSave = homeVm::logStudySession
+            )
+        }
+
+        composable<MistakeNotebookRoute> {
+            MistakeNotebookScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenQuestion = { questionId -> navController.navigate(PyqDetailRoute(questionId)) }
             )
         }
 
