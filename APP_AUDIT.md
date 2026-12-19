@@ -4,7 +4,7 @@ Scan date: 2026-12-19
 
 Branch: `arena/e5217a4c-my-upsc-journey`
 
-Status: working-tree audit/fix. The last verified published release remains `v1.0.81`; this change set has not been published as a new release.
+Status: the current branch contains the audit/fix. The last verified published release remains `v1.0.81`; this change set has not been published as a new release.
 
 ## Content found
 
@@ -62,5 +62,6 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 
 - Previously verified debug CI run `50500372297`, job `155822167022`: tests, debug APK assembly and artifact upload passed.
 - Previously verified signed release run `50500882076`, workflow #81, job `155823743219`: tests, signing, APK verification, metadata creation and private/public publishing passed.
-- Current working-tree changes: CI verification is pending; local Java/Android SDK/device verification is unavailable in this environment.
+- Current branch CI run `50503508661`, job `155831833188`, commit `df153f4878841a83d9d266258bdbe572f8b27bc8`: **success**; unit/Robolectric tests, debug APK assembly and artifact upload all passed.
+- Local Java/Android SDK/device verification is unavailable in this environment; the CI result above is the verified build/test path for these changes.
 - No device/emulator crash has been reproduced. Firebase, Credential Manager and navigation issues remain audit leads rather than proven crashes.
