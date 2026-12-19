@@ -15,17 +15,14 @@ import androidx.core.content.FileProvider
 import com.example.data.mains.MainsAnnotatedSheetRenderer
 import java.io.File
 import java.io.OutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 object TranslatedPdfExporter {
 
     private const val PAGE_W = 595
     private const val PAGE_H = 842
     private const val MARGIN_X = 36f
-    private const val TOP_MARGIN = 40f
-    private const val BOTTOM_MARGIN = 42f
+    private const val TOP_MARGIN = 24f
+    private const val BOTTOM_MARGIN = 28f
     private const val CONTENT_W = (PAGE_W - MARGIN_X * 2).toInt()
     private const val PDF_DIR_NAME = "translated_pdfs"
 
@@ -112,8 +109,35 @@ object TranslatedPdfExporter {
 
     /** Strips markdown headings/bold markers cleanly for PDF rendering. */
     fun cleanMarkdownForPdf(raw: String): String {
-        val sb = StringBuilder()
-        raw.replace("\r\n", "\n").lines().forEachIndexed { i, line ->
+        val lines = raw.replace("\r\n", "\n").lines()
+        val output = mutableListOf<String>()
+        var index = 0
+        while (index < lines.size) {
+            val line = lines[index]
+            val next = lines.getOrNull(index + 1).orEmpty()
+            val isTableHeader = line.trim().startsWith("|") && next.trim().startsWith("|") &&
+                next.contains(Regex("-{3,}"))
+            if (isTableHeader) {
+                val headers = splitMarkdownTableRow(line)
+                index += 2 // skip header and markdown separator row
+                while (index < lines.size && lines[index].trim().startsWith("|")) {
+                    val cells = splitMarkdownTableRow(lines[index])
+                    if (cells.isNotEmpty() && cells.any(String::isNotBlank)) {
+                        val fields = cells.mapIndexedNotNull { cellIndex, value ->
+                            value.trim().takeIf(String::isNotBlank)?.let { cell ->
+                                if (cellIndex == 0) "• $cell" else {
+                                    val label = headers.getOrNull(cellIndex).orEmpty().trim()
+                                    if (label.isBlank()) cell else "$label: $cell"
+                                }
+                            }
+                        }
+                        output += fields.joinToString("  |  ")
+                    }
+                    index++
+                }
+                continue
+            }
+
             val trimmed = line.trimStart()
             val cleaned = when {
                 trimmed.startsWith("#### ") -> trimmed.removePrefix("#### ")
@@ -127,11 +151,14 @@ object TranslatedPdfExporter {
                 .replace("**", "")
                 .replace("`", "")
                 .replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
-            if (i > 0) sb.append('\n')
-            sb.append(cleaned)
+            output += cleaned
+            index++
         }
-        return sb.toString()
+        return output.joinToString("\n")
     }
+
+    private fun splitMarkdownTableRow(row: String): List<String> =
+        row.trim().removePrefix("|").removeSuffix("|").split('|').map(String::trim)
 
     private fun renderPdfToStream(
         context: Context,
@@ -160,11 +187,6 @@ object TranslatedPdfExporter {
                 color = Color.parseColor("#CBD5E1")
                 strokeWidth = 1f
             }
-            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#0F172A")
-                textSize = 15.5f
-                typeface = headerTf
-            }
             val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#475569")
                 textSize = 8.8f
@@ -172,12 +194,12 @@ object TranslatedPdfExporter {
             }
             val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#0F766E")
-                textSize = 10.5f
+                textSize = 9.5f
                 typeface = headerTf
             }
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#1E293B")
-                textSize = 10.2f
+                textSize = 9.0f
                 typeface = bodyTf
             }
             val warnPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -257,32 +279,6 @@ object TranslatedPdfExporter {
                 }
             }
 
-            // Cover Header Banner
-            bgPaint.color = Color.parseColor("#EEF2FF")
-            val bannerRect = RectF(MARGIN_X, y, PAGE_W - MARGIN_X, y + 72f)
-            canvas.drawRoundRect(bannerRect, 8f, 8f, bgPaint)
-            bgPaint.color = Color.parseColor("#0F766E")
-            canvas.drawRoundRect(RectF(MARGIN_X, y, MARGIN_X + 5f, y + 72f), 4f, 4f, bgPaint)
-
-            val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(record.createdAtMillis))
-            val modeLabel = if (includeBilingual) "Bilingual (મૂળ + ભાષાંતર)" else "Translated PDF"
-            val titleLayout = StaticLayout.Builder.obtain(record.title, 0, record.title.length, titlePaint, CONTENT_W - 24)
-                .setMaxLines(2)
-                .build()
-            canvas.save()
-            canvas.translate(MARGIN_X + 14f, y + 12f)
-            titleLayout.draw(canvas)
-            canvas.restore()
-
-            val failedNote = if (record.failedPages.isNotEmpty()) "  •  બાકી પૃષ્ઠો: ${record.failedPages.joinToString(",")}" else ""
-            canvas.drawText(
-                "${record.sourceLanguage} → ${record.targetLanguage}  •  $modeLabel  •  ${record.pages.size} પૃષ્ઠ  •  $dateStr$failedNote",
-                MARGIN_X + 14f,
-                y + 60f,
-                metaPaint
-            )
-            y += 88f
-
             // Warning note if some pages failed
             if (record.failedPages.isNotEmpty()) {
                 val warnMsg = "નોંધ: પૃષ્ઠ ${record.failedPages.joinToString(", ")} નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો છે."
@@ -298,10 +294,16 @@ object TranslatedPdfExporter {
 
             // Translated Pages
             record.pages.forEachIndexed { idx, block ->
+                // Keep each source PDF page together as a section instead of flowing the next
+                // source page into the remaining space. This mirrors the original study-note layout.
+                if (idx > 0) newPage()
                 if (y + 54f > PAGE_H - BOTTOM_MARGIN) newPage()
-                val label = if (record.sourceType == "TEXT") "ભાગ ${block.pageNumber}" else "પૃષ્ઠ ${block.pageNumber}"
-                val ocrTag = if (block.usedVisionOcr) "  (Vision OCR)" else ""
-                canvas.drawText("$label$ocrTag", MARGIN_X, y + 11f, sectionPaint)
+                val printedPage = block.sourceText.lineSequence()
+                    .map(String::trim)
+                    .firstOrNull { it.matches(Regex("\\d{1,3}")) }
+                val pageNumber = printedPage ?: block.pageNumber.toString()
+                val label = if (record.sourceType == "TEXT") "ભાગ $pageNumber" else "પૃષ્ઠ $pageNumber"
+                canvas.drawText(label, MARGIN_X, y + 11f, sectionPaint)
                 y += 17f
                 canvas.drawLine(MARGIN_X, y, PAGE_W - MARGIN_X, y, linePaint)
                 y += 9f
@@ -334,13 +336,11 @@ object TranslatedPdfExporter {
                     drawStaticLayout(cleanedBody, bodyPaint, extraLineSpacing = 1.32f)
                 }
 
-                if (idx < record.pages.lastIndex) {
-                    y += 14f
-                }
             }
 
-            // Key Terms Glossary
-            if (record.glossary.isNotEmpty()) {
+            // Keep the glossary in the bilingual/reference export, not in a clean translated
+            // PDF. The standalone Gujarati copy should remain close to the source document length.
+            if (includeBilingual && record.glossary.isNotEmpty()) {
                 y += 16f
                 if (y + 60f > PAGE_H - BOTTOM_MARGIN) newPage()
                 canvas.drawText("મહત્વપૂર્ણ શબ્દાવલિ (Key UPSC Terms Glossary)", MARGIN_X, y + 12f, sectionPaint)
