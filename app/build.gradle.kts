@@ -60,6 +60,10 @@ android {
     debug {
       isMinifyEnabled = false
       isShrinkResources = false
+      // Allow the x86_64 CI emulator to run debug/instrumentation tests. Release keeps the ARM filters.
+      ndk {
+        abiFilters.add("x86_64")
+      }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
