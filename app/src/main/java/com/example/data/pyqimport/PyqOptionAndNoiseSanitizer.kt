@@ -485,7 +485,10 @@ object PyqOptionAndNoiseSanitizer {
                 cleanQ = rescued.first
                 for ((k, v) in rescued.second) {
                     if (preCleaned[k].isNullOrBlank()) {
-                        val (cv, ch) = cleanNoiseFromText(v, extraNoiseLines, customNoisePhrases, stripTrailingBarePageParen = true)
+                        val (cv, ch) = cleanNoiseFromText(
+                        v, extraNoiseLines, customNoisePhrases,
+                        stripTrailingBarePageParen = true, protectPureDigitValue = true
+                    )
                         if (ch) watermarkCleaned = true
                         preCleaned[k] = cv
                     }
@@ -512,7 +515,8 @@ object PyqOptionAndNoiseSanitizer {
                         raw = sv,
                         extraNoiseLines = extraNoiseLines,
                         customNoisePhrases = customNoisePhrases,
-                        stripTrailingBarePageParen = true
+                        stripTrailingBarePageParen = true,
+                        protectPureDigitValue = true
                     )
                     if (chSv) watermarkCleaned = true
                     finalMap[sk] = cleanSv
@@ -524,7 +528,8 @@ object PyqOptionAndNoiseSanitizer {
                     raw = singleVal,
                     extraNoiseLines = extraNoiseLines,
                     customNoisePhrases = customNoisePhrases,
-                    stripTrailingBarePageParen = true
+                    stripTrailingBarePageParen = true,
+                    protectPureDigitValue = true
                 )
                 if (chSv && cleanSv != v) watermarkCleaned = true
                 if (singleVal != v && !v.startsWith("($k)", ignoreCase = true) && !v.startsWith("$k.", ignoreCase = true)) {
