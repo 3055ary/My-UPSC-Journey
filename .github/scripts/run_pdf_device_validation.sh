@@ -19,15 +19,26 @@ fi
 
 # run-as can read the app-private reports even when adb pull cannot copy them.
 # Print text evidence directly so CI annotations retain the complete failure details.
-if adb shell run-as "$PACKAGE" test -d "$DEVICE_REPORT_ROOT"; then
-  while IFS= read -r remote_report; do
-    case "$remote_report" in
-      *.json|*.txt|*.xml)
-        echo "::warning::Device report: $remote_report"
-        adb shell run-as "$PACKAGE" cat "$remote_report" 2>/dev/null | sed 's/^/::warning::/' | head -n 120
-        ;;
-    esac
-  done < <(adb shell run-as "$PACKAGE" find "$DEVICE_REPORT_ROOT" -type f 2>/dev/null | tr -d '\r')
+adb shell run-as "$PACKAGE" id 2>&1 | sed 's/^/::warning::Run-as identity: /'
+adb shell run-as "$PACKAGE" ls -ld "$DEVICE_REPORT_ROOT" 2>&1 | sed 's/^/::warning::Device report directory: /'
+DEVICE_FILE_LIST=$(adb shell run-as "$PACKAGE" find "$DEVICE_REPORT_ROOT" -type f 2>&1)
+DEVICE_FIND_STATUS=$?
+DEVICE_FILE_LIST=$(printf '%s' "$DEVICE_FILE_LIST" | tr -d '\r')
+echo "::warning::Device find status: $DEVICE_FIND_STATUS"
+printf '%s\n' "$DEVICE_FILE_LIST" | sed 's/^/::warning::Device file: /'
+while IFS= read -r remote_report; do
+  case "$remote_report" in
+    *.json|*.txt|*.xml)
+      echo "::warning::Device report: $remote_report"
+      adb shell run-as "$PACKAGE" cat "$remote_report" 2>/dev/null | sed 's/^/::warning::/' | head -n 120
+      ;;
+  esac
+done <<< "$DEVICE_FILE_LIST"
+
+if [ -d pdf_device_validation ]; then
+  find pdf_device_validation -type f -print | sed 's/^/::warning::Pulled file: /'
+else
+  echo "::warning::No local pdf_device_validation directory was produced"
 fi
 
 # Keep the PYQ comparison visible even when the PDF tests pass; artifact downloads
@@ -40,6 +51,31 @@ if [ -f pdf_device_validation/pyq/report.json ]; then
     echo "::warning::PYQ database comparison: pdf_device_validation/pyq/report.json"
   fi
 fi
+
+# Report the actual Android suite/test inventory on both passing and failing runs.
+python3 - <<'PY'
+import glob
+import xml.etree.ElementTree as ET
+
+paths = glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)
+if not paths:
+    print("::warning::No Android test result XML files were produced")
+for path in paths[:20]:
+    try:
+        root = ET.parse(path).getroot()
+    except Exception as error:
+        print(f"::warning::Could not parse {path}: {error}")
+        continue
+    suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+    for suite in suites:
+        print("::warning::Android suite " + " ".join(
+            f"{key}={suite.attrib.get(key, '')}" for key in ("name", "tests", "failures", "errors", "skipped")
+        ))
+    for case in root.iter("testcase"):
+        print("::warning::Android testcase " + " ".join(
+            f"{key}={case.attrib.get(key, '')}" for key in ("classname", "name", "time")
+        ))
+PY
 
 if [ "$TEST_STATUS" -ne 0 ]; then
   echo "Device tests failed with status $TEST_STATUS; collecting readable failure evidence"
