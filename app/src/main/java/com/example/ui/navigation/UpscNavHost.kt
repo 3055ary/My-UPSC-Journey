@@ -1,11 +1,20 @@
 package com.example.ui.navigation
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,7 +35,9 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -74,6 +85,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.UpscApplication
+import com.example.data.background.AppBackgroundTask
+import com.example.data.background.BackgroundTaskManager
+import com.example.data.studyplan.StudyPlanBoxStore
 import com.example.data.firebase.CloudAuthGateCard
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.signOutUser
@@ -82,6 +96,7 @@ import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CatalogManagerScreen
 import com.example.ui.screens.CurrentAffairsScreen
+import com.example.ui.screens.DocumentTranslatorScreen
 import com.example.ui.screens.FlashcardStudyScreen
 import com.example.ui.screens.FlashcardsScreen
 import com.example.ui.screens.HomeDashboardScreen
@@ -110,7 +125,10 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
+import com.example.ui.screens.MindMapScreen
+import com.example.ui.screens.StudyPlanningScreen
 import com.example.ui.theme.LocalUpscColors
+import com.example.ui.viewmodel.DocumentTranslatorViewModel
 import com.example.ui.viewmodel.FlashcardViewModel
 import com.example.ui.viewmodel.HomeAndSyllabusViewModel
 import com.example.ui.viewmodel.MainsCloudUiState
@@ -118,6 +136,7 @@ import com.example.ui.viewmodel.MainsCloudViewModel
 import com.example.ui.viewmodel.MainsEvaluatorViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
+import com.example.ui.viewmodel.StudyPlanViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -147,16 +166,79 @@ fun UpscAppShell(app: UpscApplication) {
     val flashVm: FlashcardViewModel = viewModel(factory = factory)
     val pyqVm: PyqAndPracticeViewModel = viewModel(factory = factory)
     val modulesVm: PlannerAndModulesViewModel = viewModel(factory = factory)
+    val translatorVm: DocumentTranslatorViewModel = viewModel(
+        key = "doc_translator_vm",
+        factory = viewModelFactory {
+            initializer {
+                DocumentTranslatorViewModel(
+                    app = app,
+                    repository = app.repository
+                )
+            }
+        }
+    )
+    val evalVm: MainsEvaluatorViewModel = viewModel(
+        key = "mains_direct_evaluator",
+        factory = viewModelFactory {
+            initializer {
+                MainsEvaluatorViewModel(
+                    app = app,
+                    repository = app.repository,
+                    firestoreRepo = app.mainsFirestoreRepository,
+                    aiService = app.mainsAiService
+                )
+            }
+        }
+    )
+    val studyPlanVm: StudyPlanViewModel = viewModel(
+        key = "study_plan_vm",
+        factory = viewModelFactory {
+            initializer {
+                StudyPlanViewModel(
+                    store = StudyPlanBoxStore(
+                        java.io.File(app.filesDir, "study_plan_boxes.json")
+                    ),
+                    repository = app.repository
+                )
+            }
+        }
+    )
 
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
+    val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
+    val evalState by evalVm.uiState.collectAsStateWithLifecycle()
+    val studyPlanState by studyPlanVm.state.collectAsStateWithLifecycle()
+    val activeBackgroundTasks by app.backgroundTaskManager.activeTasks.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
+
+    val cloudVm: MainsCloudViewModel? = currentUser?.let { user ->
+        viewModel(
+            key = "mains_cloud_${user.uid}",
+            factory = viewModelFactory {
+                initializer {
+                    MainsCloudViewModel(
+                        app = app,
+                        currentUserId = user.uid,
+                        firestoreRepo = app.mainsFirestoreRepository,
+                        aiService = app.mainsAiService
+                    )
+                }
+            }
+        )
+    }
+    val cloudState = cloudVm?.uiState?.collectAsStateWithLifecycle()?.value
+
+    LaunchedEffect(currentUser?.uid) {
+        evalVm.refreshAuthState()
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -206,6 +288,45 @@ fun UpscAppShell(app: UpscApplication) {
         }
     }
 
+    LaunchedEffect(translatorState.statusMessage, translatorState.errorMessage) {
+        val msg = translatorState.errorMessage ?: translatorState.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            translatorVm.clearMessages()
+        }
+    }
+
+    LaunchedEffect(evalState.statusMessage, evalState.errorMessage) {
+        val msg = evalState.errorMessage ?: evalState.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            evalVm.clearMessages()
+        }
+    }
+
+    LaunchedEffect(cloudState?.statusMessage, cloudState?.errorMessage) {
+        val msg = cloudState?.errorMessage ?: cloudState?.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            cloudVm?.clearMessages()
+        }
+    }
+
+    val currentRouteKey = remember(currentDest) { resolveRouteKey(currentDest) }
+    val bannerTask = remember(activeBackgroundTasks, currentRouteKey) {
+        BackgroundTaskManager.resolvePrimaryVisibleBannerTask(activeBackgroundTasks, currentRouteKey)
+    }
+    val atRootDestination = remember(backStackEntry) { navController.previousBackStackEntry == null }
+
+    BackHandler(enabled = activeBackgroundTasks.isNotEmpty() && atRootDestination && activity != null) {
+        Toast.makeText(
+            context,
+            "બેકગ્રાઉન્ડમાં કાર્ય ચાલુ છે — પૂર્ણ થતા નોટિફિકેશન મળશે.",
+            Toast.LENGTH_SHORT
+        ).show()
+        activity?.moveTaskToBack(true)
+    }
+
     val showTopLevelNav = currentDest?.let { dest ->
         dest.hasRoute<HomeRoute>() ||
             dest.hasRoute<SyllabusRoute>() ||
@@ -240,6 +361,8 @@ fun UpscAppShell(app: UpscApplication) {
             "mcq_test" -> navController.navigate(McqTestRoute)
             "omr_sheet" -> navController.navigate(OmrSheetRoute())
             "planner" -> navController.navigate(PlannerRoute)
+            "study_plan" -> navController.navigate(StudyPlanningRoute)
+            "mind_map" -> navController.navigate(MindMapRoute)
             "revisions" -> navController.navigate(RevisionScheduleRoute)
             "mains" -> navController.navigate(MainsRoute)
             "mains_ai_evaluator" -> navController.navigate(MainsEvaluatorRoute())
@@ -247,10 +370,11 @@ fun UpscAppShell(app: UpscApplication) {
             "mains_pyq" -> navController.navigate(MainsPyqRoute)
             "mains_mock_test" -> navController.navigate(MainsMockTestRoute)
             "smart_notes" -> navController.navigate(SmartNotesRoute)
+            "doc_translator" -> navController.navigate(DocumentTranslatorRoute)
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
-            "catalog_manager" -> navController.navigate(CatalogManagerRoute(0))
+            "catalog_manager" -> navController.navigate(CatalogManagerRoute(4))
             else -> navController.navigate(MoreHubRoute)
         }
     }
@@ -310,7 +434,7 @@ fun UpscAppShell(app: UpscApplication) {
                                             .clickable { navigateTopTab(tab.route) }
                                             .testTag(tab.tag),
                                         shape = RoundedCornerShape(20.dp),
-                                        color = if (selected) ext.primaryPurple else Color.Transparent
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(
@@ -323,7 +447,7 @@ fun UpscAppShell(app: UpscApplication) {
                                             Icon(
                                                 imageVector = tab.icon,
                                                 contentDescription = tab.label,
-                                                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             if (selected) {
@@ -332,7 +456,7 @@ fun UpscAppShell(app: UpscApplication) {
                                                     text = tab.label,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
                                                     maxLines = 1
                                                 )
                                             }
@@ -363,9 +487,9 @@ fun UpscAppShell(app: UpscApplication) {
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label, maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = androidx.compose.ui.graphics.Color.White,
-                                    selectedTextColor = ext.primaryPurple,
-                                    indicatorColor = ext.primaryPurple,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -381,34 +505,61 @@ fun UpscAppShell(app: UpscApplication) {
                         .fillMaxHeight(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 840.dp)
                     ) {
-                        UpscNavGraph(
-                            app = app,
-                            navController = navController,
-                            homeVm = homeVm,
-                            flashVm = flashVm,
-                            pyqVm = pyqVm,
-                            modulesVm = modulesVm,
-                            homeState = homeState,
-                            flashState = flashState,
-                            pyqState = pyqState,
-                            modulesState = modulesState,
-                            currentUser = currentUser,
-                            onRefreshAuthUser = { currentUser = Firebase.auth.currentUser },
-                            onSignOut = {
-                                signOutUser(
-                                    credentialManager = credentialManager,
-                                    scope = scope,
-                                    onSignOutComplete = { currentUser = null }
+                        AnimatedVisibility(
+                            visible = bannerTask != null,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            bannerTask?.let { task ->
+                                ActiveBackgroundTaskBanner(
+                                    task = task,
+                                    extraCount = (activeBackgroundTasks.size - 1).coerceAtLeast(0),
+                                    onOpen = {
+                                        if (task.routeKey.isNotBlank() && task.routeKey != currentRouteKey) {
+                                            navigateByKey(task.routeKey)
+                                        }
+                                    }
                                 )
-                            },
-                            snackbarHostState = snackbarHostState,
-                            onNavigateKey = navigateByKey
-                        )
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            UpscNavGraph(
+                                app = app,
+                                navController = navController,
+                                homeVm = homeVm,
+                                flashVm = flashVm,
+                                pyqVm = pyqVm,
+                                modulesVm = modulesVm,
+                                translatorVm = translatorVm,
+                                evalVm = evalVm,
+                                cloudVm = cloudVm,
+                                homeState = homeState,
+                                flashState = flashState,
+                                pyqState = pyqState,
+                                modulesState = modulesState,
+                                translatorState = translatorState,
+                                evalState = evalState,
+                                studyPlanVm = studyPlanVm,
+                                studyPlanState = studyPlanState,
+                                cloudState = cloudState,
+                                currentUser = currentUser,
+                                onRefreshAuthUser = { currentUser = Firebase.auth.currentUser },
+                                onSignOut = {
+                                    signOutUser(
+                                        credentialManager = credentialManager,
+                                        scope = scope,
+                                        onSignOutComplete = { currentUser = null }
+                                    )
+                                },
+                                snackbarHostState = snackbarHostState,
+                                onNavigateKey = navigateByKey
+                            )
+                        }
                     }
                 }
             }
@@ -439,10 +590,18 @@ private fun UpscNavGraph(
     flashVm: FlashcardViewModel,
     pyqVm: PyqAndPracticeViewModel,
     modulesVm: PlannerAndModulesViewModel,
+    translatorVm: DocumentTranslatorViewModel,
+    evalVm: MainsEvaluatorViewModel,
+    cloudVm: MainsCloudViewModel?,
     homeState: com.example.ui.viewmodel.HomeSyllabusUiState,
     flashState: com.example.ui.viewmodel.FlashcardsUiState,
     pyqState: com.example.ui.viewmodel.PyqModuleUiState,
     modulesState: com.example.ui.viewmodel.ModulesUiState,
+    translatorState: com.example.ui.viewmodel.DocumentTranslatorUiState,
+    evalState: com.example.ui.viewmodel.MainsEvaluatorUiState,
+    studyPlanVm: StudyPlanViewModel,
+    studyPlanState: com.example.ui.viewmodel.StudyPlanUiState,
+    cloudState: MainsCloudUiState?,
     currentUser: FirebaseUser?,
     onRefreshAuthUser: () -> Unit,
     onSignOut: () -> Unit,
@@ -517,7 +676,7 @@ private fun UpscNavGraph(
                 pendingDuplicatePdf = modulesState.pendingDuplicatePdf,
                 onUploadSubjectPdf = { uri ->
                     val targetSubj = subj ?: return@SubjectDetailScreen
-                    scope.launch {
+                    app.applicationScope.launch {
                         val folder = app.repository.getOrCreateSubjectLibraryFolder(targetSubj)
                         modulesVm.importPdfToFolder(folder.id, uri, subjectId = targetSubj.id)
                     }
@@ -634,7 +793,9 @@ private fun UpscNavGraph(
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,
-                onDeleteAllPyqs = pyqVm::deleteAllPyqs
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                onDeletePyqsByIds = pyqVm::deletePyqsByIds,
+                onRepairPyqs = pyqVm::repairPyqs
             )
         }
 
@@ -690,7 +851,9 @@ private fun UpscNavGraph(
                 onParseBulkText = pyqVm::parseBulkTextOffline,
                 onUpdateStructuredInputs = pyqVm::updateStructuredInputs,
                 onLoadStructuredSample = pyqVm::loadStructuredSample,
+                onLoadStructuredTextFile = pyqVm::loadTextFileIntoStructured,
                 onParseStructuredBulk = pyqVm::parseStructuredBulkOffline,
+                onStructureWithAiUnlimited = pyqVm::structureRawTextWithAiUnlimited,
                 onUpdateDraft = pyqVm::updateOfflineDraft,
                 onRemoveDraft = pyqVm::removeOfflineDraft,
                 onSelectAllDrafts = pyqVm::setAllOfflineSelected,
@@ -700,7 +863,54 @@ private fun UpscNavGraph(
                 onSaveSelectedDrafts = pyqVm::saveSelectedOfflineDrafts,
                 onDiscardDrafts = pyqVm::discardOfflineDrafts,
                 onResumeRecoverableJob = pyqVm::resumeRecoverableOfflineJob,
-                onDiscardRecoverableJob = pyqVm::discardRecoverableOfflineJob
+                onDiscardRecoverableJob = pyqVm::discardRecoverableOfflineJob,
+                onExtractPdfsVerbatim = pyqVm::extractSelectedPdfsVerbatim,
+                onExtractImagesVerbatim = pyqVm::extractImagesVerbatim,
+                onSetVerbatimForceVision = pyqVm::setVerbatimForceVision,
+                onCancelBatch = pyqVm::cancelActiveImportBatch,
+                onOpenTranslator = { navController.navigate(DocumentTranslatorRoute) },
+                onOpenMainsEvaluator = { paper, question, topic, maxMarks, wordLimit ->
+                    navController.navigate(
+                        MainsEvaluatorRoute(
+                            paper = paper,
+                            question = question,
+                            topic = topic,
+                            maxMarks = maxMarks,
+                            wordLimit = wordLimit
+                        )
+                    )
+                }
+            )
+        }
+
+        composable<DocumentTranslatorRoute> {
+            DocumentTranslatorScreen(
+                state = translatorState,
+                onBack = { navController.popBackStack() },
+                onSelectSourceMode = translatorVm::setSourceMode,
+                onSelectTargetLanguage = translatorVm::setTargetLanguage,
+                onKeepEnglishTermsChange = translatorVm::setKeepEnglishTerms,
+                onAutoCreatePdfChange = translatorVm::setAutoCreatePdf,
+                onForceVisionChange = translatorVm::setForceVisionOcr,
+                onBilingualViewChange = translatorVm::setBilingualView,
+                onPageRangeChange = translatorVm::setPageRange,
+                onRawTextChange = translatorVm::setRawTextInput,
+                onPickPdfUri = translatorVm::setSelectedPdf,
+                onClearPdf = translatorVm::clearSelectedPdf,
+                onAddImageUris = translatorVm::addImageUris,
+                onRemoveImageAt = translatorVm::removeImageAt,
+                onClearImages = translatorVm::clearImages,
+                onStartTranslate = translatorVm::startTranslation,
+                onCancelTranslate = translatorVm::cancelTranslation,
+                onOpenHistoryRecord = translatorVm::openHistoryRecord,
+                onClearActiveResult = translatorVm::clearActiveResult,
+                onDeleteHistoryRecord = translatorVm::deleteHistoryRecord,
+                onAdjustFontSize = translatorVm::setReaderFontSize,
+                onExportPdf = translatorVm::exportActivePdf,
+                onOpenOrSharePdf = translatorVm::openOrSharePdf,
+                onClearMessages = translatorVm::clearMessages,
+                onSaveGlossaryToFlashcards = translatorVm::saveGlossaryToFlashcards,
+                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
             )
         }
 
@@ -744,7 +954,40 @@ private fun UpscNavGraph(
                 onCheckOverlap = modulesVm::checkOverlap,
                 onSaveTask = modulesVm::saveTask,
                 onToggleTask = modulesVm::toggleTaskCompleted,
-                onDeleteTask = modulesVm::deleteTask
+                onDeleteTask = modulesVm::deleteTask,
+                onOpenStudyPlan = { navController.navigate(StudyPlanningRoute) }
+            )
+        }
+
+        composable<StudyPlanningRoute> {
+            StudyPlanningScreen(
+                state = studyPlanState,
+                onBack = { navController.popBackStack() },
+                onCreateBox = studyPlanVm::createBox,
+                onRenameBox = studyPlanVm::renameBox,
+                onDeleteBox = studyPlanVm::deleteBox,
+                onSetExamDate = studyPlanVm::setExamDate,
+                onSetBuffer = studyPlanVm::setRevisionBuffer,
+                onRedistribute = studyPlanVm::redistribute,
+                onAddSubject = studyPlanVm::addSubject,
+                onAddAllMissing = studyPlanVm::addAllMissingSubjects,
+                onRemoveSubject = studyPlanVm::removeSubject,
+                onAdjustDays = studyPlanVm::adjustDays,
+                onToggleLock = studyPlanVm::toggleLock,
+                onCycleProgress = studyPlanVm::cycleProgress,
+                onMoveItem = studyPlanVm::moveItem,
+                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onClearStatus = studyPlanVm::clearStatus
+            )
+        }
+
+        composable<MindMapRoute> {
+            MindMapScreen(
+                homeState = homeState,
+                onBack = { navController.popBackStack() },
+                onNavigateRoute = onNavigateKey,
+                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onOpenMicrotheme = { id -> navController.navigate(MicrothemeDetailRoute(id)) }
             )
         }
 
@@ -783,30 +1026,6 @@ private fun UpscNavGraph(
 
         composable<MainsEvaluatorRoute> { entry ->
             val args = entry.toRoute<MainsEvaluatorRoute>()
-            val evalVm: MainsEvaluatorViewModel = viewModel(
-                key = "mains_direct_evaluator",
-                factory = viewModelFactory {
-                    initializer {
-                        MainsEvaluatorViewModel(
-                            app = app,
-                            repository = app.repository,
-                            firestoreRepo = app.mainsFirestoreRepository,
-                            aiService = app.mainsAiService
-                        )
-                    }
-                }
-            )
-            val evalState by evalVm.uiState.collectAsStateWithLifecycle()
-            LaunchedEffect(currentUser?.uid) {
-                evalVm.refreshAuthState()
-            }
-            LaunchedEffect(evalState.statusMessage, evalState.errorMessage) {
-                val msg = evalState.errorMessage ?: evalState.statusMessage
-                if (!msg.isNullOrBlank()) {
-                    snackbarHostState.showSnackbar(msg)
-                    evalVm.clearMessages()
-                }
-            }
             MainsEvaluatorScreen(
                 state = evalState,
                 initialPaper = args.paper,
@@ -827,6 +1046,12 @@ private fun UpscNavGraph(
                 onRunOcr = evalVm::runHandwrittenOcr,
                 onSaveDraft = evalVm::saveDraftLocally,
                 onEvaluateDirect = evalVm::evaluateAnswerDirect,
+                onSubmitHandwritten = evalVm::submitHandwrittenForEvaluation,
+                onHardRefresh = evalVm::hardRefreshEvaluation,
+                onGenerateModelAnswer = evalVm::generateModelAnswerForRecord,
+                onFairnessChanged = evalVm::saveFairnessFeedback,
+                onExportPdf = evalVm::exportEvaluationPdf,
+                onDeleteEvaluation = evalVm::deleteEvaluation,
                 onClearResult = evalVm::clearActiveResult,
                 onSelectResult = evalVm::selectResult,
                 onOpenCloudHistory = { navController.navigate(MainsHistoryRoute) },
@@ -837,18 +1062,17 @@ private fun UpscNavGraph(
         composable<MainsResultRoute> { entry ->
             val args = entry.toRoute<MainsResultRoute>()
             AuthenticatedCloudHost(
-                app = app,
-                currentUser = currentUser,
-                snackbarHostState = snackbarHostState,
+                cloudVm = cloudVm,
+                cloudState = cloudState,
                 gateTitle = "Mains AI પરિણામ",
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() }
-            ) { cloudVm, cloudState ->
+            ) { vm, st ->
                 MainsResultScreen(
                     evalId = args.evalId,
-                    state = cloudState,
+                    state = st,
                     onBack = { navController.popBackStack() },
-                    onRetry = cloudVm::retryEvaluation,
+                    onRetry = vm::retryEvaluation,
                     onReattempt = { prev ->
                         navController.navigate(
                             MainsEvaluatorRoute(
@@ -863,26 +1087,29 @@ private fun UpscNavGraph(
                             )
                         )
                     },
-                    onDelete = cloudVm::deleteEvaluation
+                    onDelete = vm::deleteEvaluation,
+                    onExportPdf = vm::exportEvaluationPdf,
+                    onGenerateModelAnswer = vm::generateModelAnswerForEvaluation,
+                    onFairnessChanged = vm::saveEvaluationFairness,
+                    onCopiedMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                 )
             }
         }
 
         composable<MainsHistoryRoute> {
             AuthenticatedCloudHost(
-                app = app,
-                currentUser = currentUser,
-                snackbarHostState = snackbarHostState,
+                cloudVm = cloudVm,
+                cloudState = cloudState,
                 gateTitle = "Mains AI મૂલ્યાંકન ઇતિહાસ",
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() }
-            ) { cloudVm, cloudState ->
+            ) { vm, st ->
                 MainsHistoryScreen(
-                    state = cloudState,
+                    state = st,
                     onBack = { navController.popBackStack() },
                     onOpenResult = { evalId -> navController.navigate(MainsResultRoute(evalId)) },
-                    onRetry = cloudVm::retryEvaluation,
-                    onDelete = cloudVm::deleteEvaluation,
+                    onRetry = vm::retryEvaluation,
+                    onDelete = vm::deleteEvaluation,
                     onStartNewEvaluation = { navController.navigate(MainsEvaluatorRoute()) }
                 )
             }
@@ -890,15 +1117,14 @@ private fun UpscNavGraph(
 
         composable<MainsPyqRoute> {
             AuthenticatedCloudHost(
-                app = app,
-                currentUser = currentUser,
-                snackbarHostState = snackbarHostState,
+                cloudVm = cloudVm,
+                cloudState = cloudState,
                 gateTitle = "Mains PYQ બેંક",
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() }
-            ) { cloudVm, cloudState ->
+            ) { vm, st ->
                 MainsPyqScreen(
-                    state = cloudState,
+                    state = st,
                     onBack = { navController.popBackStack() },
                     onAttemptPyq = { pyq ->
                         navController.navigate(
@@ -912,30 +1138,29 @@ private fun UpscNavGraph(
                             )
                         )
                     },
-                    onGenerateAiModelAnswer = cloudVm::generatePyqModelAnswer,
-                    onSaveAdminPyq = cloudVm::saveAdminMainsPyq,
-                    onSeedOfficialPyqs = cloudVm::seedOfficialPyqsToCloud,
-                    onDeleteAdminPyq = cloudVm::deleteAdminMainsPyq
+                    onGenerateAiModelAnswer = vm::generatePyqModelAnswer,
+                    onSaveAdminPyq = vm::saveAdminMainsPyq,
+                    onSeedOfficialPyqs = vm::seedOfficialPyqsToCloud,
+                    onDeleteAdminPyq = vm::deleteAdminMainsPyq
                 )
             }
         }
 
         composable<MainsMockTestRoute> {
             AuthenticatedCloudHost(
-                app = app,
-                currentUser = currentUser,
-                snackbarHostState = snackbarHostState,
+                cloudVm = cloudVm,
+                cloudState = cloudState,
                 gateTitle = "Mains મોક ટેસ્ટ",
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() }
-            ) { cloudVm, cloudState ->
+            ) { vm, st ->
                 MainsMockTestScreen(
-                    state = cloudState,
+                    state = st,
                     onBack = { navController.popBackStack() },
-                    onCreateSession = cloudVm::createMockTestSession,
-                    onAutosaveSession = cloudVm::autosaveMockSession,
-                    onSubmitSession = cloudVm::submitMockTestForBatchEvaluation,
-                    onDeleteSession = cloudVm::deleteMockSession,
+                    onCreateSession = vm::createMockTestSession,
+                    onAutosaveSession = vm::autosaveMockSession,
+                    onSubmitSession = vm::submitMockTestForBatchEvaluation,
+                    onDeleteSession = vm::deleteMockSession,
                     onOpenEvaluationResult = { evalId -> navController.navigate(MainsResultRoute(evalId)) }
                 )
             }
@@ -943,20 +1168,19 @@ private fun UpscNavGraph(
 
         composable<SmartNotesRoute> {
             AuthenticatedCloudHost(
-                app = app,
-                currentUser = currentUser,
-                snackbarHostState = snackbarHostState,
+                cloudVm = cloudVm,
+                cloudState = cloudState,
                 gateTitle = "AI સ્માર્ટ નોટ્સ",
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() }
-            ) { cloudVm, cloudState ->
+            ) { vm, st ->
                 SmartNotesScreen(
-                    state = cloudState,
+                    state = st,
                     onBack = { navController.popBackStack() },
-                    onGenerateNote = cloudVm::generateSmartNote,
-                    onSaveNote = cloudVm::saveEditedSmartNote,
-                    onDeleteNote = cloudVm::deleteSmartNote,
-                    onExportPdf = cloudVm::exportSmartNotePdf
+                    onGenerateNote = vm::generateSmartNote,
+                    onSaveNote = vm::saveEditedSmartNote,
+                    onDeleteNote = vm::deleteSmartNote,
+                    onExportPdf = vm::exportSmartNotePdf
                 )
             }
         }
@@ -1012,80 +1236,32 @@ private fun UpscNavGraph(
         }
 
         composable<SettingsRoute> {
-            if (currentUser != null) {
-                key(currentUser.uid) {
-                    val cloudVm: MainsCloudViewModel = viewModel(
-                        key = "mains_cloud_${currentUser.uid}",
-                        factory = viewModelFactory {
-                            initializer {
-                                MainsCloudViewModel(
-                                    app = app,
-                                    currentUserId = currentUser.uid,
-                                    firestoreRepo = app.mainsFirestoreRepository,
-                                    aiService = app.mainsAiService
-                                )
-                            }
-                        }
-                    )
-                    val cloudState by cloudVm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(cloudState.statusMessage, cloudState.errorMessage) {
-                        val msg = cloudState.errorMessage ?: cloudState.statusMessage
-                        if (!msg.isNullOrBlank()) {
-                            snackbarHostState.showSnackbar(msg)
-                            cloudVm.clearMessages()
-                        }
-                    }
-                    SettingsScreen(
-                        state = modulesState,
-                        onBack = { navController.popBackStack() },
-                        onUpdateLanguage = modulesVm::updateLanguage,
-                        onUpdateTheme = modulesVm::updateDarkTheme,
-                        onUpdateFontScale = modulesVm::updateFontScale,
-                        onUpdateTargets = modulesVm::updateTargets,
-                        onUpdateIntervals = modulesVm::updateRevisionIntervals,
-                        onUpdateNotifications = modulesVm::updateNotifications,
-                        onUpdateDashboardVisibility = modulesVm::updateDashboardVisibility,
-                        onUpdateFatal5 = modulesVm::updateFatal5Criteria,
-                        onExportJsonString = modulesVm::exportBackupJson,
-                        onSaveBackupToUri = modulesVm::exportBackupToUri,
-                        onRestoreFromUri = modulesVm::restoreFromUri,
-                        onRestoreFromJson = modulesVm::restoreFromJsonString,
-                        onResetDaily = modulesVm::resetDailyProgress,
-                        onResetPlans = modulesVm::resetStudyPlans,
-                        onFactoryReset = modulesVm::factoryReset,
-                        currentUser = currentUser,
-                        dailyAiCallsUsed = cloudState.profile?.dailyAiUsedCount ?: 0,
-                        dailyAiLimit = cloudState.profile?.dailyAiLimit ?: DEFAULT_DAILY_AI_LIMIT,
-                        onSignInSuccess = onRefreshAuthUser,
-                        onSignOut = onSignOut,
-                        onDeleteAllCloudAiData = { cloudVm.deleteAllCloudAiData() },
-                        onDeleteAllPyqs = modulesVm::deleteAllPyqs
-                    )
-                }
-            } else {
-                SettingsScreen(
-                    state = modulesState,
-                    onBack = { navController.popBackStack() },
-                    onUpdateLanguage = modulesVm::updateLanguage,
-                    onUpdateTheme = modulesVm::updateDarkTheme,
-                    onUpdateFontScale = modulesVm::updateFontScale,
-                    onUpdateTargets = modulesVm::updateTargets,
-                    onUpdateIntervals = modulesVm::updateRevisionIntervals,
-                    onUpdateNotifications = modulesVm::updateNotifications,
-                    onUpdateDashboardVisibility = modulesVm::updateDashboardVisibility,
-                    onUpdateFatal5 = modulesVm::updateFatal5Criteria,
-                    onExportJsonString = modulesVm::exportBackupJson,
-                    onSaveBackupToUri = modulesVm::exportBackupToUri,
-                    onRestoreFromUri = modulesVm::restoreFromUri,
-                    onRestoreFromJson = modulesVm::restoreFromJsonString,
-                    onResetDaily = modulesVm::resetDailyProgress,
-                    onResetPlans = modulesVm::resetStudyPlans,
-                    onFactoryReset = modulesVm::factoryReset,
-                    currentUser = null,
-                    onSignInSuccess = onRefreshAuthUser,
-                    onDeleteAllPyqs = modulesVm::deleteAllPyqs
-                )
-            }
+            SettingsScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onUpdateLanguage = modulesVm::updateLanguage,
+                onUpdateTheme = modulesVm::updateDarkTheme,
+                onUpdateFontScale = modulesVm::updateFontScale,
+                onUpdateTargets = modulesVm::updateTargets,
+                onUpdateIntervals = modulesVm::updateRevisionIntervals,
+                onUpdateNotifications = modulesVm::updateNotifications,
+                onUpdateDashboardVisibility = modulesVm::updateDashboardVisibility,
+                onUpdateFatal5 = modulesVm::updateFatal5Criteria,
+                onExportJsonString = modulesVm::exportBackupJson,
+                onSaveBackupToUri = modulesVm::exportBackupToUri,
+                onRestoreFromUri = modulesVm::restoreFromUri,
+                onRestoreFromJson = modulesVm::restoreFromJsonString,
+                onResetDaily = modulesVm::resetDailyProgress,
+                onResetPlans = modulesVm::resetStudyPlans,
+                onFactoryReset = modulesVm::factoryReset,
+                currentUser = currentUser,
+                dailyAiCallsUsed = cloudState?.profile?.dailyAiUsedCount ?: 0,
+                dailyAiLimit = cloudState?.profile?.dailyAiLimit ?: DEFAULT_DAILY_AI_LIMIT,
+                onSignInSuccess = onRefreshAuthUser,
+                onSignOut = onSignOut,
+                onDeleteAllCloudAiData = { cloudVm?.deleteAllCloudAiData() },
+                onDeleteAllPyqs = modulesVm::deleteAllPyqs
+            )
         }
 
         composable<MoreHubRoute> {
@@ -1114,7 +1290,28 @@ private fun UpscNavGraph(
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,
-                onDeleteAllPyqs = pyqVm::deleteAllPyqs
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                onDeletePyqsByIds = pyqVm::deletePyqsByIds,
+                onToggleBookmarkPyq = pyqVm::updateQuestion,
+                // --- Everything tab: everything from across the app ---
+                topics = homeState.topics,
+                onSaveTopic = homeVm::saveTopic,
+                onMoveTopic = homeVm::moveTopicToSubject,
+                onDeleteTopic = homeVm::deleteTopic,
+                mainsAnswers = modulesState.mainsAnswers,
+                onSaveMainsAnswer = modulesVm::saveMainsAnswer,
+                onDeleteMainsAnswer = modulesVm::deleteMainsAnswer,
+                cloudMainsPyqs = cloudState?.mainsPyqs ?: emptyList(),
+                isCloudAdmin = cloudState?.isAdmin ?: false,
+                onSaveCloudMainsPyq = { pyq -> cloudVm?.saveAdminMainsPyq(pyq) },
+                onDeleteCloudMainsPyq = { pyqId -> cloudVm?.deleteAdminMainsPyq(pyqId) },
+                onMovePyqsExamYear = pyqVm::movePyqsExamYear,
+                onDeletePyqsByYear = pyqVm::deletePyqsByExamYear,
+                onDeleteOmrSheet = pyqVm::deleteOmrSheet,
+                onOpenOmrSheet = { sheetId -> navController.navigate(OmrSheetRoute(sheetId)) },
+                currentAffairs = modulesState.currentAffairs,
+                onSaveCurrentAffair = modulesVm::saveCurrentAffair,
+                onDeleteCurrentAffair = modulesVm::deleteCurrentAffair
             )
         }
     }
@@ -1122,15 +1319,14 @@ private fun UpscNavGraph(
 
 @Composable
 private fun AuthenticatedCloudHost(
-    app: UpscApplication,
-    currentUser: FirebaseUser?,
-    snackbarHostState: SnackbarHostState,
+    cloudVm: MainsCloudViewModel?,
+    cloudState: MainsCloudUiState?,
     gateTitle: String,
     onAuthSuccess: () -> Unit,
     onBack: () -> Unit,
     content: @Composable (MainsCloudViewModel, MainsCloudUiState) -> Unit
 ) {
-    if (currentUser == null) {
+    if (cloudVm == null || cloudState == null) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = { UpscTopBar(title = gateTitle, onBack = onBack) }
@@ -1147,29 +1343,97 @@ private fun AuthenticatedCloudHost(
         }
         return
     }
+    content(cloudVm, cloudState)
+}
 
-    key(currentUser.uid) {
-        val cloudVm: MainsCloudViewModel = viewModel(
-            key = "mains_cloud_${currentUser.uid}",
-            factory = viewModelFactory {
-                initializer {
-                    MainsCloudViewModel(
-                        app = app,
-                        currentUserId = currentUser.uid,
-                        firestoreRepo = app.mainsFirestoreRepository,
-                        aiService = app.mainsAiService
+@Composable
+private fun ActiveBackgroundTaskBanner(
+    task: AppBackgroundTask,
+    extraCount: Int,
+    onOpen: () -> Unit
+) {
+    val ext = LocalUpscColors.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpen)
+            .testTag("active_background_task_banner"),
+        shape = RoundedCornerShape(14.dp),
+        color = ext.cardElevated,
+        border = BorderStroke(1.dp, ext.cyan.copy(alpha = 0.55f)),
+        shadowElevation = 4.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = ext.cyan
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    val countSuffix = if (extraCount > 0) " (+$extraCount)" else ""
+                    Text(
+                        text = "${task.title}$countSuffix",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = task.detail.ifBlank { "બેકગ્રાઉન્ડમાં ચાલુ છે..." },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Text(
+                    text = "ખોલો ›",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
             }
-        )
-        val cloudState by cloudVm.uiState.collectAsStateWithLifecycle()
-        LaunchedEffect(cloudState.statusMessage, cloudState.errorMessage) {
-            val msg = cloudState.errorMessage ?: cloudState.statusMessage
-            if (!msg.isNullOrBlank()) {
-                snackbarHostState.showSnackbar(msg)
-                cloudVm.clearMessages()
+            if (task.progressTotal > 0 && task.progressCurrent > 0) {
+                LinearProgressIndicator(
+                    progress = { (task.progressCurrent.toFloat() / task.progressTotal.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = ext.cyan,
+                    trackColor = ext.cardBorder
+                )
             }
         }
-        content(cloudVm, cloudState)
     }
+}
+
+private fun resolveRouteKey(dest: androidx.navigation.NavDestination?): String? {
+    if (dest == null) return null
+    return when {
+        dest.hasRoute<DocumentTranslatorRoute>() -> "doc_translator"
+        dest.hasRoute<MainsEvaluatorRoute>() -> "mains_ai_evaluator"
+        dest.hasRoute<MainsHistoryRoute>() || dest.hasRoute<MainsResultRoute>() -> "mains_ai_history"
+        dest.hasRoute<MainsPyqRoute>() -> "mains_pyq"
+        dest.hasRoute<SmartNotesRoute>() -> "smart_notes"
+        dest.hasRoute<PyqImportRoute>() -> "pyq_import"
+        dest.hasRoute<LibraryRoute>() -> "library"
+        dest.hasRoute<SettingsRoute>() -> "settings"
+        dest.hasRoute<StudyPlanningRoute>() -> "study_plan"
+        dest.hasRoute<MindMapRoute>() -> "mind_map"
+        else -> null
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

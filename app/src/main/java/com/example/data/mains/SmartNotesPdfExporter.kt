@@ -23,6 +23,7 @@ object SmartNotesPdfExporter {
 
     internal fun buildFormattedExportText(note: SmartNoteRecord): String {
         val sources = MainsScoringMath.decodeSmartNoteSources(note.sourcesJson)
+        val cleanedBody = com.example.data.translator.TranslatedPdfExporter.cleanMarkdownForPdf(note.contentMarkdown)
         return buildString {
             append(note.title)
             append("\n")
@@ -31,13 +32,7 @@ object SmartNotesPdfExporter {
                 append("Tags: ${note.tags.joinToString(", ")}\n")
             }
             append("────────────────────────────────────────\n\n")
-            append(
-                note.contentMarkdown
-                    .replace("**", "")
-                    .replace("### ", "")
-                    .replace("## ", "")
-                    .replace("# ", "")
-            )
+            append(cleanedBody)
             if (sources.isNotEmpty()) {
                 append("\n\n────────── Verified Sources ──────────\n")
                 sources.forEachIndexed { i, src ->
@@ -54,10 +49,12 @@ object SmartNotesPdfExporter {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val fullBody = buildFormattedExportText(note)
+            val bodyTypeface = MainsAnnotatedSheetRenderer.resolveTypeface(context, fullBody, note.language)
 
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#111827")
                 textSize = 11.5f
+                typeface = bodyTypeface
             }
             val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#6B7280")

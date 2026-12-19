@@ -130,7 +130,7 @@ fun MainsMockTestScreen(
                 var questionCount by remember { mutableIntStateOf(3) }
                 var customTitle by remember { mutableStateOf("") }
 
-                val candidateQuestions = remember(state.mainsPyqs, selectedPaper, mode) {
+                val candidateQuestions = remember(state.mainsPyqs, selectedPaper, mode, questionCount) {
                     val pool = if (mode == "FULL") {
                         state.mainsPyqs.filter { it.paperType == selectedPaper.code }
                             .ifEmpty { state.mainsPyqs }

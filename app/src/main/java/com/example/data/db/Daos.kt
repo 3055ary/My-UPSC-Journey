@@ -172,6 +172,12 @@ interface PyqDao {
     @Query("DELETE FROM pyq_questions")
     suspend fun deleteAllQuestions()
 
+    @Query("DELETE FROM pyq_questions WHERE examYear = :year")
+    suspend fun deleteQuestionsByExamYear(year: Int)
+
+    @Query("UPDATE pyq_questions SET examYear = :toYear WHERE examYear = :fromYear")
+    suspend fun moveQuestionsExamYear(fromYear: Int, toYear: Int)
+
     @Query(
         """
         UPDATE pyq_questions

@@ -1,0 +1,363 @@
+package com.example.data.translator
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.core.content.FileProvider
+import com.example.data.mains.MainsAnnotatedSheetRenderer
+import java.io.File
+import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object TranslatedPdfExporter {
+
+    private const val PAGE_W = 595
+    private const val PAGE_H = 842
+    private const val MARGIN_X = 36f
+    private const val TOP_MARGIN = 40f
+    private const val BOTTOM_MARGIN = 42f
+    private const val CONTENT_W = (PAGE_W - MARGIN_X * 2).toInt()
+    private const val PDF_DIR_NAME = "translated_pdfs"
+
+    fun buildSafeFileName(title: String, targetCode: String, includeBilingual: Boolean): String {
+        val base = title
+            .replace(Regex("[^A-Za-z0-9_\\- ]"), "_")
+            .trim()
+            .replace(Regex("\\s+"), "_")
+            .take(48)
+            .ifBlank { "Translated_Doc" }
+        val mode = if (includeBilingual) "Bilingual" else "Translated"
+        return "${base}_${targetCode}_${mode}.pdf"
+    }
+
+    /**
+     * Generates a clean, script-aware A4 PDF inside `filesDir/translated_pdfs/` so it can be
+     * opened or shared immediately after translation completes — and reopened anytime from History.
+     */
+    fun exportTranslatedPdfToFile(
+        context: Context,
+        record: DocumentTranslationRecord,
+        includeBilingual: Boolean = false,
+        targetFile: File? = null
+    ): Result<File> = runCatching {
+        val dir = File(context.filesDir, PDF_DIR_NAME).apply { mkdirs() }
+        val modeTag = if (includeBilingual) "bilingual" else "translated"
+        val outFile = targetFile ?: File(
+            dir,
+            "${record.id}_${modeTag}.pdf"
+        )
+        outFile.outputStream().use { out ->
+            renderPdfToStream(context, record, includeBilingual, out)
+        }
+        outFile
+    }
+
+    fun exportTranslatedPdf(
+        context: Context,
+        record: DocumentTranslationRecord,
+        outputUri: Uri,
+        includeBilingual: Boolean
+    ): Result<Unit> = runCatching {
+        context.contentResolver.openOutputStream(outputUri)?.use { out ->
+            renderPdfToStream(context, record, includeBilingual, out)
+        } ?: error("PDF ફાઇલ લખવા માટે આઉટપુટ સ્ટ્રીમ ખોલી શકાઈ નહીં.")
+    }
+
+    fun buildShareableUri(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+
+    fun openPdfFile(context: Context, file: File): Result<Unit> = runCatching {
+        require(file.exists() && file.length() > 0L) { "PDF ફાઇલ મળી નથી." }
+        val uri = buildShareableUri(context, file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        // This utility can be called with the Application context from the ViewModel.
+        // The NEW_TASK flag on the inner ACTION_VIEW intent is not reliably propagated to
+        // Android's chooser, so it must also be set on the chooser itself.
+        val chooser = Intent.createChooser(intent, "PDF ખોલો").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+    }
+
+    fun sharePdfFile(context: Context, file: File, title: String): Result<Unit> = runCatching {
+        require(file.exists() && file.length() > 0L) { "PDF ફાઇલ મળી નથી." }
+        val uri = buildShareableUri(context, file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, "$title — My UPSC Journey Translator PDF")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "PDF શેર કરો").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    /** Strips markdown headings/bold markers cleanly for PDF rendering. */
+    fun cleanMarkdownForPdf(raw: String): String {
+        val sb = StringBuilder()
+        raw.replace("\r\n", "\n").lines().forEachIndexed { i, line ->
+            val trimmed = line.trimStart()
+            val cleaned = when {
+                trimmed.startsWith("#### ") -> trimmed.removePrefix("#### ")
+                trimmed.startsWith("### ") -> trimmed.removePrefix("### ")
+                trimmed.startsWith("## ") -> trimmed.removePrefix("## ")
+                trimmed.startsWith("# ") -> trimmed.removePrefix("# ")
+                trimmed.startsWith("- ") -> "• " + trimmed.removePrefix("- ")
+                trimmed.startsWith("* ") -> "• " + trimmed.removePrefix("* ")
+                else -> line
+            }
+                .replace("**", "")
+                .replace("`", "")
+                .replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
+            if (i > 0) sb.append('\n')
+            sb.append(cleaned)
+        }
+        return sb.toString()
+    }
+
+    private fun renderPdfToStream(
+        context: Context,
+        record: DocumentTranslationRecord,
+        includeBilingual: Boolean,
+        outputStream: OutputStream
+    ) {
+        val doc = PdfDocument()
+        try {
+            val langSample = record.pages.joinToString(" ") { it.translatedText.take(200) }
+            val sourceSample = record.pages.joinToString(" ") { it.sourceText.take(200) }
+            val bodyTf = MainsAnnotatedSheetRenderer.resolveTypeface(
+                context = context,
+                textSample = langSample,
+                languageCode = record.targetLanguage
+            )
+            val sourceTf = MainsAnnotatedSheetRenderer.resolveTypeface(
+                context = context,
+                textSample = sourceSample,
+                languageCode = record.sourceLanguage
+            )
+            val headerTf = Typeface.create(bodyTf, Typeface.BOLD)
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#CBD5E1")
+                strokeWidth = 1f
+            }
+            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0F172A")
+                textSize = 15.5f
+                typeface = headerTf
+            }
+            val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#475569")
+                textSize = 8.8f
+                typeface = bodyTf
+            }
+            val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0F766E")
+                textSize = 10.5f
+                typeface = headerTf
+            }
+            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#1E293B")
+                textSize = 10.2f
+                typeface = bodyTf
+            }
+            val warnPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#92400E")
+                textSize = 9.4f
+                typeface = bodyTf
+            }
+            val srcPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#475569")
+                textSize = 9.0f
+                typeface = sourceTf
+            }
+            val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#64748B")
+                textSize = 7.8f
+                typeface = Typeface.DEFAULT
+            }
+
+            var pageIdx = 1
+            var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageIdx).create())
+            var canvas = page.canvas
+            var y = TOP_MARGIN
+
+            fun finishCurrentPage() {
+                canvas.drawText(
+                    "My UPSC Journey • AI Study Translator (${record.sourceLanguage} → ${record.targetLanguage})",
+                    MARGIN_X,
+                    PAGE_H - 18f,
+                    footerPaint
+                )
+                val pStr = "Page $pageIdx"
+                val pw = footerPaint.measureText(pStr)
+                canvas.drawText(pStr, PAGE_W - MARGIN_X - pw, PAGE_H - 18f, footerPaint)
+                doc.finishPage(page)
+            }
+
+            fun newPage() {
+                finishCurrentPage()
+                pageIdx++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageIdx).create())
+                canvas = page.canvas
+                y = TOP_MARGIN
+            }
+
+            fun drawStaticLayout(text: String, paint: TextPaint, width: Int = CONTENT_W, indentX: Float = 0f, extraLineSpacing: Float = 1.28f) {
+                if (text.isBlank()) return
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(0f, extraLineSpacing)
+                    .build()
+
+                var startLine = 0
+                while (startLine < layout.lineCount) {
+                    if (y + 24f > PAGE_H - BOTTOM_MARGIN) newPage()
+                    val availableH = (PAGE_H - BOTTOM_MARGIN - y).coerceAtLeast(24f)
+                    var endLine = startLine
+                    var blockH = 0f
+                    while (endLine < layout.lineCount) {
+                        val lh = (layout.getLineBottom(endLine) - layout.getLineTop(endLine)).toFloat()
+                        if (endLine > startLine && blockH + lh > availableH) break
+                        blockH += lh
+                        endLine++
+                    }
+                    val startChar = layout.getLineStart(startLine)
+                    val endChar = layout.getLineEnd(endLine - 1)
+                    val subText = text.substring(startChar, endChar)
+                    val subLayout = StaticLayout.Builder.obtain(subText, 0, subText.length, paint, width)
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setLineSpacing(0f, extraLineSpacing)
+                        .build()
+                    canvas.save()
+                    canvas.translate(MARGIN_X + indentX, y)
+                    subLayout.draw(canvas)
+                    canvas.restore()
+                    y += subLayout.height + 4f
+                    startLine = endLine
+                }
+            }
+
+            // Cover Header Banner
+            bgPaint.color = Color.parseColor("#EEF2FF")
+            val bannerRect = RectF(MARGIN_X, y, PAGE_W - MARGIN_X, y + 72f)
+            canvas.drawRoundRect(bannerRect, 8f, 8f, bgPaint)
+            bgPaint.color = Color.parseColor("#0F766E")
+            canvas.drawRoundRect(RectF(MARGIN_X, y, MARGIN_X + 5f, y + 72f), 4f, 4f, bgPaint)
+
+            val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(record.createdAtMillis))
+            val modeLabel = if (includeBilingual) "Bilingual (મૂળ + ભાષાંતર)" else "Translated PDF"
+            val titleLayout = StaticLayout.Builder.obtain(record.title, 0, record.title.length, titlePaint, CONTENT_W - 24)
+                .setMaxLines(2)
+                .build()
+            canvas.save()
+            canvas.translate(MARGIN_X + 14f, y + 12f)
+            titleLayout.draw(canvas)
+            canvas.restore()
+
+            val failedNote = if (record.failedPages.isNotEmpty()) "  •  બાકી પૃષ્ઠો: ${record.failedPages.joinToString(",")}" else ""
+            canvas.drawText(
+                "${record.sourceLanguage} → ${record.targetLanguage}  •  $modeLabel  •  ${record.pages.size} પૃષ્ઠ  •  $dateStr$failedNote",
+                MARGIN_X + 14f,
+                y + 60f,
+                metaPaint
+            )
+            y += 88f
+
+            // Warning note if some pages failed
+            if (record.failedPages.isNotEmpty()) {
+                val warnMsg = "નોંધ: પૃષ્ઠ ${record.failedPages.joinToString(", ")} નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો છે."
+                val wl = StaticLayout.Builder.obtain(warnMsg, 0, warnMsg.length, warnPaint, CONTENT_W - 20).build()
+                bgPaint.color = Color.parseColor("#FEF3C7")
+                canvas.drawRoundRect(RectF(MARGIN_X, y, PAGE_W - MARGIN_X, y + wl.height + 14f), 6f, 6f, bgPaint)
+                canvas.save()
+                canvas.translate(MARGIN_X + 10f, y + 7f)
+                wl.draw(canvas)
+                canvas.restore()
+                y += wl.height + 24f
+            }
+
+            // Translated Pages
+            record.pages.forEachIndexed { idx, block ->
+                if (y + 54f > PAGE_H - BOTTOM_MARGIN) newPage()
+                val label = if (record.sourceType == "TEXT") "ભાગ ${block.pageNumber}" else "પૃષ્ઠ ${block.pageNumber}"
+                val ocrTag = if (block.usedVisionOcr) "  (Vision OCR)" else ""
+                canvas.drawText("$label$ocrTag", MARGIN_X, y + 11f, sectionPaint)
+                y += 17f
+                canvas.drawLine(MARGIN_X, y, PAGE_W - MARGIN_X, y, linePaint)
+                y += 9f
+
+                if (includeBilingual && block.sourceText.isNotBlank()) {
+                    val srcHdr = "મૂળ ટેક્સ્ટ (${record.sourceLanguage}):"
+                    canvas.drawText(srcHdr, MARGIN_X + 4f, y + 9f, metaPaint)
+                    y += 14f
+                    val srcClean = cleanMarkdownForPdf(block.sourceText)
+                    drawStaticLayout(srcClean, srcPaint, width = CONTENT_W - 14, indentX = 10f, extraLineSpacing = 1.22f)
+                    y += 5f
+                    val trHdr = "અનુવાદ (${record.targetLanguage}):"
+                    canvas.drawText(trHdr, MARGIN_X + 4f, y + 9f, metaPaint)
+                    y += 14f
+                }
+
+                val isWarnBlock = block.translatedText.trimStart().startsWith("[⚠️")
+                val cleanedBody = cleanMarkdownForPdf(block.translatedText)
+                if (isWarnBlock) {
+                    val wl = StaticLayout.Builder.obtain(cleanedBody, 0, cleanedBody.length, warnPaint, CONTENT_W - 20).build()
+                    if (y + wl.height + 16f > PAGE_H - BOTTOM_MARGIN) newPage()
+                    bgPaint.color = Color.parseColor("#FEF3C7")
+                    canvas.drawRoundRect(RectF(MARGIN_X, y, PAGE_W - MARGIN_X, y + wl.height + 14f), 6f, 6f, bgPaint)
+                    canvas.save()
+                    canvas.translate(MARGIN_X + 10f, y + 7f)
+                    wl.draw(canvas)
+                    canvas.restore()
+                    y += wl.height + 20f
+                } else {
+                    drawStaticLayout(cleanedBody, bodyPaint, extraLineSpacing = 1.32f)
+                }
+
+                if (idx < record.pages.lastIndex) {
+                    y += 14f
+                }
+            }
+
+            // Key Terms Glossary
+            if (record.glossary.isNotEmpty()) {
+                y += 16f
+                if (y + 60f > PAGE_H - BOTTOM_MARGIN) newPage()
+                canvas.drawText("મહત્વપૂર્ણ શબ્દાવલિ (Key UPSC Terms Glossary)", MARGIN_X, y + 12f, sectionPaint)
+                y += 19f
+                canvas.drawLine(MARGIN_X, y, PAGE_W - MARGIN_X, y, linePaint)
+                y += 9f
+                record.glossary.forEach { item ->
+                    val note = if (item.contextNote.isNotBlank()) " — ${item.contextNote}" else ""
+                    drawStaticLayout("• ${item.term}  →  ${item.translation}$note", bodyPaint, extraLineSpacing = 1.24f)
+                    y += 2f
+                }
+            }
+
+            finishCurrentPage()
+            doc.writeTo(outputStream)
+        } finally {
+            doc.close()
+        }
+    }
+}

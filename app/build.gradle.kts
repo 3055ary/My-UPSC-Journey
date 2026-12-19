@@ -51,7 +51,7 @@ android {
     release {
       isCrunchPngs = true
       isMinifyEnabled = true
-      isShrinkResources = false
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -65,7 +65,19 @@ android {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+  androidResources {
+    // Strip ~75 unused library locales (cuts resources.arsc & speeds PackageManager install)
+    localeFilters += listOf("en", "gu", "hi")
+  }
   packaging {
+    jniLibs {
+      // Keep native .so libs uncompressed & page-aligned so Android skips install-time extraction
+      useLegacyPackaging = false
+    }
+    dex {
+      // Keep dex uncompressed so ART can mmap directly instead of extracting during install
+      useLegacyPackaging = false
+    }
     resources {
       excludes += listOf(
         "META-INF/DEPENDENCIES",
@@ -79,6 +91,10 @@ android {
         "META-INF/*.kotlin_module",
         "META-INF/INDEX.LIST",
         "META-INF/*.version",
+        "META-INF/*.properties",
+        "META-INF/versions/**",
+        "kotlin-tooling-metadata.json",
+        "DebugProbesKt.bin",
         "org/bouncycastle/pqc/**"
       )
     }

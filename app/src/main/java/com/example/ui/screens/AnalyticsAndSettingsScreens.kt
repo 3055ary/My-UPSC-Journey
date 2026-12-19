@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.NoteAlt
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -438,7 +441,11 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "આજનો AI ઉપયોગ: $dailyAiCallsUsed / $dailyAiLimit કૉલ્સ",
+                            text = if (com.example.data.mains.UNLIMITED_AI_EVALUATIONS) {
+                                "AI Evaluations: અનલિમિટેડ (∞)"
+                            } else {
+                                "આજનો AI ઉપયોગ: $dailyAiCallsUsed / $dailyAiLimit કૉલ્સ"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.cyan
                         )
@@ -499,6 +506,20 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterPill(
+                                label = "UPSC Heritage ★",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.UPSC_HERITAGE,
+                                onClick = { onUpdateTheme(DarkThemeStyle.UPSC_HERITAGE) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterPill(
+                                label = "Civil Night ★",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.CIVIL_NIGHT,
+                                onClick = { onUpdateTheme(DarkThemeStyle.CIVIL_NIGHT) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
                                 label = "Modern Gradient",
                                 selected = state.preferences.darkThemeStyle == DarkThemeStyle.MODERN_GRADIENT,
                                 onClick = { onUpdateTheme(DarkThemeStyle.MODERN_GRADIENT) },
@@ -536,6 +557,14 @@ fun SettingsScreen(
                                 label = "Sepia Reading",
                                 selected = state.preferences.darkThemeStyle == DarkThemeStyle.SEPIA_READING,
                                 onClick = { onUpdateTheme(DarkThemeStyle.SEPIA_READING) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
+                                label = "⚡ Futuristic 3D",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.FUTURISTIC,
+                                onClick = { onUpdateTheme(DarkThemeStyle.FUTURISTIC) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -867,9 +896,10 @@ fun MoreHubScreen(
                 )
             ),
             HubCategoryGroup(
-                categoryTitle = "2. Prelims, PYQ બેંક & OMR",
+                categoryTitle = "2. Prelims, PYQ બેંક & Translator",
                 items = listOf(
-                    HubModuleItem("PYQ Import Center (Offline)", "PDF Upload • Bulk Text Paste • Structured Import (100% ઓફલાઇન)", "pyq_import", Icons.Default.PictureAsPdf),
+                    HubModuleItem("AI PDF & ફોટો ટ્રાન્સલેટર", "English → ગુજરાતી / हिन्दी • Bilingual Reader • PDF Export & Glossary", "doc_translator", Icons.Default.Translate),
+                    HubModuleItem("PYQ Import Center (AI Exact + Offline)", "PDF/Photo અક્ષરેઅક્ષર સચોટ PYQ • Bulk Text • Structured Import", "pyq_import", Icons.Default.PictureAsPdf),
                     HubModuleItem("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet", Icons.Default.GridView),
                     HubModuleItem("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq", Icons.Default.Link),
                     HubModuleItem("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes", Icons.Default.School)
@@ -886,6 +916,8 @@ fun MoreHubScreen(
                 categoryTitle = "4. પ્લાનર, રિવિઝન & ફ્લેશકાર્ડ્સ",
                 items = listOf(
                     HubModuleItem("ફ્લેશ કાર્ડ્સ (Leitner 5-Box)", "12 વિષય ડેક્સ, માઇક્રોથીમ કાર્ડ્સ, સ્પેસ્ડ રિપીટિશન", "flashcards", Icons.Default.Style),
+                    HubModuleItem("3D માઇન્ડ મેપ (Live)", "એક્ઝામ → વિષય → માઇક્રોથીમ → મોડ્યુલ • ડ્રેગ-ઝૂમ-ટેપ", "mind_map", Icons.Default.AccountTree),
+                    HubModuleItem("સ્ટડી પ્લાનિંગ • બોક્સ", "બોક્સ + સબ્જેક્ટ + એક્ઝામ તારીખ → એવરેજે દિવસો +/−", "study_plan", Icons.Default.Inbox),
                     HubModuleItem("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner", Icons.Default.CalendarMonth),
                     HubModuleItem("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions", Icons.Default.Schedule)
                 )

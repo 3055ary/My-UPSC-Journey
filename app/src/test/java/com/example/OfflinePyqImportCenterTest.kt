@@ -161,14 +161,14 @@ class OfflinePyqImportCenterTest {
 
         val first = drafts[0]
         assertEquals("GPSC", first.examCategory)
-        assertEquals("Modern History", first.subjectName)
+        assertEquals("History", first.subjectName) // Strictly preserves explicit SUBJECT tag from file
         assertEquals("E", first.extraOptions.firstOrNull()?.label)
         assertEquals("", first.correctOption) // Never fabricated!
         assertEquals(DraftStatus.MISSING_ANSWER, first.status)
         assertEquals("Check official provisional key.", first.additionalNotes)
 
         val second = drafts[1]
-        assertEquals("Economics", second.subjectName)
+        assertEquals("Economy", second.subjectName) // Strictly preserves explicit SUBJECT tag from file
         assertEquals("A", second.correctOption)
         assertEquals(DraftStatus.SUCCESSFULLY_PARSED, second.status)
     }
@@ -267,7 +267,7 @@ class OfflinePyqImportCenterTest {
         assertEquals(1, outcome.drafts.size)
         assertEquals("PDF_TEXT", outcome.drafts[0].importMode)
         assertEquals("B", outcome.drafts[0].correctOption)
-        assertEquals("Polity", outcome.drafts[0].subjectName)
+        assertEquals("", outcome.drafts[0].subjectName) // No auto-added subject when file omits SUBJECT tag
 
         // 2) Scanned/image-only (blank selectable text layer) PDF -> must warn and return 0 drafts without OCR
         val scannedBytes = buildMinimalPdf(listOf(""))
@@ -280,6 +280,37 @@ class OfflinePyqImportCenterTest {
         assertEquals(listOf(1), scannedOutcome.scannedOrEmptyPages)
         assertTrue(scannedOutcome.drafts.isEmpty())
         assertTrue(scannedOutcome.statusMessage.contains("OCR"))
+    }
+
+    @Test
+    fun offlinePdfEncodingDetectorAvoidsFalsePositivesOnCleanPagesAndStripsIsolatedReplacementChars() = runBlocking {
+        // 1) Valid Hindi word-final halant words (संसद्, अर्थात्, जगत्, महत्, परिषद्, भगवत्) must NOT be flagged
+        val validHindi = "भारतीय संसद् और परिषद् अर्थात् जगत् महत् भगवत् तथा अन्य संवैधानिक प्रावधानों के अंतर्गत विचार करें।"
+        assertFalse(OfflinePdfTextExtractor.looksGarbledEncoding(validHindi))
+
+        // 2) Large readable English page containing 9 isolated \uFFFD bullets (< 5%) must NOT be rejected
+        val readableEnglishWithBullets = buildString {
+            append("Consider the following statements regarding the Constitution of India. ".repeat(20))
+            append("\uFFFD ".repeat(9))
+        }
+        assertFalse(OfflinePdfTextExtractor.looksGarbledEncoding(readableEnglishWithBullets))
+
+        // 3) Genuine broken virama+matra CMap or dense \uFFFD junk MUST be detected
+        assertTrue(OfflinePdfTextExtractor.looksGarbledEncoding("शिल्ा ्ा ्ि ्ी ्ु ्े ्ै legacy"))
+        assertTrue(OfflinePdfTextExtractor.looksGarbledEncoding("bad \uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD text"))
+
+        // 4) combinePagesAndParse strips isolated \uFFFD glyphs while extracting question cleanly
+        val outcome = OfflinePdfTextExtractor.combinePagesAndParse(
+            rawPageTexts = listOf(
+                1 to "Q1. \uFFFD Which body conducts UPSC exams?\n(a) UPSC (b) RBI (c) SEBI (d) CAG\nAns: A"
+            ),
+            sourceName = "bullets.pdf",
+            subjects = testSubjects,
+            microthemes = testMicrothemes
+        )
+        assertEquals(1, outcome.drafts.size)
+        assertFalse(outcome.drafts[0].questionText.contains('\uFFFD'))
+        assertEquals("A", outcome.drafts[0].correctOption)
     }
 
     @Test
