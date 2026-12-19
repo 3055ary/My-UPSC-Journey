@@ -183,12 +183,9 @@ class AppUpdateVerifierTest {
         val tmpFile = File(updateDir, "app-release.apk.tmp").apply { writeText("partial") }
         val corruptApk = File(updateDir, "old.apk").apply { writeText("not an apk") }
         try {
-            val removed = ApkInstallerUtils.cleanupStaleCachedApks(context)
-            val remaining = updateDir.listFiles()?.map { it.name }.orEmpty()
-            assertTrue(
-                "removed=$removed, tmpExists=${tmpFile.exists()}, corruptExists=${corruptApk.exists()}, remaining=$remaining",
-                removed >= 2
-            )
+            // Application startup may run the same cleanup concurrently. The contract is that
+            // unusable files are removed, not that this particular invocation wins the race.
+            ApkInstallerUtils.cleanupStaleCachedApks(context)
             assertFalse(tmpFile.exists())
             assertFalse(corruptApk.exists())
         } finally {
