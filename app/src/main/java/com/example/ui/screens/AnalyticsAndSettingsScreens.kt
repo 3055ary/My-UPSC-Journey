@@ -862,6 +862,7 @@ fun MoreHubScreen(
                     HubModuleItem("Mains PYQ બેંક (2019–2024+)", "પેપર/વર્ષ ફિલ્ટર + AI મોડેલ જવાબ + Attempt", "mains_pyq", Icons.Default.Quiz),
                     HubModuleItem("Mains મોક ટેસ્ટ સિમ્યુલેટર", "ટાઇમર + ઓટો-સેવ + બેચ AI મૂલ્યાંકન", "mains_mock_test", Icons.Default.EditNote),
                     HubModuleItem("AI સ્માર્ટ નોટ્સ & PDF", "Google Search Grounding + GU/HI/EN + A4 PDF", "smart_notes", Icons.Default.NoteAlt),
+                    HubModuleItem("PDF ગુજરાતી અનુવાદ", "English PDF માંથી Gujarati PDF બનાવો અને સેવ કરો", "pdf_translation", Icons.Default.PictureAsPdf),
                     HubModuleItem("Mains AI મૂલ્યાંકન ઇતિહાસ", "અગાઉના સ્કોર અને ફરી પ્રયાસ તુલના", "mains_ai_history", Icons.Default.History),
                     HubModuleItem("મેઇન્સ જવાબ લેખન (Offline Log)", "GS 1–4, Essay, Optional & Fatal5", "mains", Icons.Default.Book)
                 )
