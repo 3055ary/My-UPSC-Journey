@@ -23,6 +23,7 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +152,7 @@ class DocumentTranslatorService(
                 val blocks = mutableListOf<TranslatedPageBlock>()
                 val failedPages = mutableListOf<Int>()
                 val allGlossary = linkedMapOf<String, TranslationGlossaryItem>()
+                val pageVisualPaths = linkedMapOf<Int, String>()
                 var detectedSrcLang = "EN"
                 var fatalStopError: Throwable? = null
 
@@ -162,11 +164,17 @@ class DocumentTranslatorService(
                     targetLanguage = target.code,
                     pages = blocks.toList(),
                     glossary = allGlossary.values.take(30),
-                    failedPages = failedPages.toList()
+                    failedPages = failedPages.toList(),
+                    pageVisualPaths = pageVisualPaths.toMap()
                 )
 
                 for (pageNum in first..last) {
                     val idx = pageNum - first + 1
+                    if (pdDoc != null && pageNum !in pageVisualPaths) {
+                        extractLargestPageIllustration(ctx, pdDoc, pageNum, recordId)?.let {
+                            pageVisualPaths[pageNum] = it
+                        }
+                    }
                     val rawText = if (pdDoc != null) {
                         runCatching {
                             PDFTextStripper().apply {
@@ -798,6 +806,39 @@ class DocumentTranslatorService(
         }
         return Result.failure(lastError ?: IllegalStateException("Translation failed"))
     }
+
+    /** Extracts a prominent landscape image (typically a map/diagram) for inclusion with its translated page. */
+    private fun extractLargestPageIllustration(
+        ctx: Context,
+        document: PDDocument,
+        pageNumber: Int,
+        recordId: String
+    ): String? = runCatching {
+        val resources = document.getPage(pageNumber - 1).resources ?: return@runCatching null
+        val image = resources.xObjectNames
+            .mapNotNull { name -> runCatching { resources.getXObject(name) as? PDImageXObject }.getOrNull() }
+            .filter { candidate ->
+                val width = candidate.width
+                val height = candidate.height
+                val ratio = width.toFloat() / height.coerceAtLeast(1)
+                width >= 700 && height >= 450 &&
+                    width.toLong() * height in 350_000L..12_000_000L && ratio in 0.95f..2.15f
+            }
+            .maxByOrNull { it.width.toLong() * it.height }
+            ?: return@runCatching null
+
+        val bitmap = image.image ?: return@runCatching null
+        val targetDir = File(ctx.filesDir, "translated_assets/$recordId").apply { mkdirs() }
+        val output = File(targetDir, "page_${pageNumber}_figure.jpg")
+        try {
+            output.outputStream().use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)) { "Figure image compression failed" }
+            }
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        output.absolutePath
+    }.getOrNull()
 
     private fun renderPdfPage(renderer: PdfRenderer, pageIndex: Int): Bitmap? {
         if (pageIndex < 0 || pageIndex >= renderer.pageCount) return null

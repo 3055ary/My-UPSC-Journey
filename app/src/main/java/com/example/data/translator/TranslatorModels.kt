@@ -45,7 +45,9 @@ data class DocumentTranslationRecord(
     val glossary: List<TranslationGlossaryItem> = emptyList(),
     val createdAtMillis: Long = System.currentTimeMillis(),
     val failedPages: List<Int> = emptyList(),
-    val savedPdfPath: String = ""
+    val savedPdfPath: String = "",
+    /** Extracted maps/figures from the original PDF, keyed by 1-based PDF page number. */
+    val pageVisualPaths: Map<Int, String> = emptyMap()
 ) {
     val combinedTranslatedText: String
         get() = pages.joinToString("\n\n") { block ->

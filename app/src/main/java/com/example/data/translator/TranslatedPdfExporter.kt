@@ -2,6 +2,7 @@ package com.example.data.translator
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
@@ -336,6 +337,33 @@ object TranslatedPdfExporter {
                     drawStaticLayout(cleanedBody, bodyPaint, extraLineSpacing = 1.32f)
                 }
 
+                // Preserve a prominent map/diagram from the source page instead of replacing it
+                // with OCR-generated label bullets. Captions stay in the translated text above.
+                val figurePath = record.pageVisualPaths[block.pageNumber]
+                if (!figurePath.isNullOrBlank()) {
+                    val figure = BitmapFactory.decodeFile(figurePath)
+                    if (figure != null) {
+                        try {
+                            val scale = minOf(
+                                CONTENT_W.toFloat() / figure.width,
+                                350f / figure.height
+                            )
+                            val drawW = figure.width * scale
+                            val drawH = figure.height * scale
+                            if (y + drawH > PAGE_H - BOTTOM_MARGIN) newPage()
+                            val left = MARGIN_X + (CONTENT_W - drawW) / 2f
+                            canvas.drawBitmap(
+                                figure,
+                                null,
+                                RectF(left, y, left + drawW, y + drawH),
+                                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                            )
+                            y += drawH + 10f
+                        } finally {
+                            figure.recycle()
+                        }
+                    }
+                }
             }
 
             // Keep the glossary in the bilingual/reference export, not in a clean translated
