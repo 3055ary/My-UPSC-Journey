@@ -4,7 +4,7 @@ Scan date: 2026-12-19
 
 Branch: `arena/e5217a4c-my-upsc-journey`
 
-Status: the current branch contains the audit/fix and a non-destructive restoration merge from `v1.0.79`. Release `v1.0.82` was published from commit `c732927242e639c882b216daf1e42cb20889ac2c`; the restoration has not been published as a new release, and subsequent documentation-only updates do not change a published APK.
+Status: the current branch contains the audit/fix and a non-destructive restoration merge from `v1.0.79`. Restoration release `v1.0.83` was published from commit `a93d0aa57056974ae2018c808c8e42afe6f592ad`; subsequent documentation-only updates do not change the published APK.
 
 ## Content found
 
@@ -56,13 +56,15 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
   - API: `https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest`
   - Metadata: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json`
   - APK: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk`
-- Verified public `v1.0.82` metadata reports `versionCode: 82` and `versionName: "1.0.82"`. The verified signed release run was `50505225191` (job `155837170261`) at commit `c732927242e639c882b216daf1e42cb20889ac2c`.
-- Private release: `https://github.com/3055ary/My-UPSC-Journey/releases/tag/v1.0.82`. Public Updates release: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/tag/v1.0.82`. Both report APK size 8,302,290 bytes and SHA-256 `9cf70bc3d8b6a102447e538b328ed1cbdae7b82985de5f07ca728f967ac9680a`.
+- Current public `v1.0.83` metadata reports `versionCode: 83` and `versionName: "1.0.83"`. The verified signed release run was `50511733770` (job `155857322890`, workflow #83) at commit `a93d0aa57056974ae2018c808c8e42afe6f592ad`.
+- Current private release: `https://github.com/3055ary/My-UPSC-Journey/releases/tag/v1.0.83`. Public Updates release: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/tag/v1.0.83`. Both API records report APK size 8,662,878 bytes and SHA-256 `08d324fa589f8d095ff4d644a9ef612cc219cb32bf98ae9be1c6dd81424abe61`; `version.json` is 261 bytes with SHA-256 `34e8356768efdf38e1488ec771d398d35304bb9b613d34beba236ead99262245`.
+- Previous public `v1.0.82` metadata reported `versionCode: 82` and `versionName: "1.0.82"`; its signed release run was `50505225191` at commit `c732927242e639c882b216daf1e42cb20889ac2c`.
 - The tracked root `version.json` still contains the stale legacy values `versionCode: 20` / `versionName: "1.0.20"`; `app/applet/version.json` contains `1` / `"1.0.1"`. The legacy `app/applet` updater references the raw root URL. These are stale legacy snapshots, **not** the active app's update source. They were not used to alter the active updater or its release assets.
-- The release workflow generates `version.json` from the built APK and uploads it to the private and public release repositories. `v1.0.82` was published through run `50505225191`; the later audit-documentation commit does not alter that release.
+- The release workflow generates `version.json` from the built APK and uploads it to the private and public release repositories. `v1.0.83` was published through run `50511733770`; the tag points to the exact built commit `a93d0aa57056974ae2018c808c8e42afe6f592ad`, and a later audit-documentation commit does not alter that release.
 
 ## Verification
 
+- Published restoration release run `50511733770`, job `155857322890`, commit `a93d0aa57056974ae2018c808c8e42afe6f592ad` (`v1.0.83`): **success**; unit/Robolectric tests, signed release build, APK signature/version verification, metadata creation and private/public publishing all passed. Public `version.json` was independently fetched and confirmed as code `83` / name `"1.0.83"`.
 - Restoration debug CI run `50509357144`, job `155849970614`, commit `974947c692f0c6e5df3c2ae3e7f73b6bed636604`: **success**; all 151 unit/Robolectric tests, debug APK assembly and artifact upload passed. The restoration merge is commit `0857a2f`; follow-up commits only fixed restored updater cleanup/test SDK compatibility and added test diagnostics.
 - Previously verified debug CI run `50500372297`, job `155822167022`: tests, debug APK assembly and artifact upload passed.
 - Previously verified signed release run `50500882076`, workflow #81, job `155823743219` (`v1.0.81`): tests, signing, APK verification, metadata creation and private/public publishing passed.
