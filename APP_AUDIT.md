@@ -4,7 +4,7 @@ Scan date: 2026-12-19
 
 Branch: `arena/e5217a4c-my-upsc-journey`
 
-Status: the current branch contains the audit/fix. The last verified published release remains `v1.0.81`; this change set has not been published as a new release.
+Status: the current branch contains the audit/fix. Release `v1.0.82` was published from commit `c732927242e639c882b216daf1e42cb20889ac2c`; subsequent documentation-only updates do not change the published APK.
 
 ## Content found
 
@@ -54,14 +54,16 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
   - API: `https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest`
   - Metadata: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json`
   - APK: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk`
-- Verified public `v1.0.81` metadata reports `versionCode: 81` and `versionName: "1.0.81"`. The verified signed release run was `50500882076` (job `155823743219`) at commit `28564f182c36e5b4410f877463c8d5fee7e2065a`; the debug run was `50500372297` (job `155822167022`).
-- The tracked root `version.json` still contains the stale legacy values `versionCode: 20` / `versionName: "1.0.20"`; `app/applet/version.json` contains `1` / `"1.0.1"`. The legacy `app/applet` updater references the raw root URL. These are stale legacy snapshots, **not** the active app's update source. They were not used to alter the verified `v1.0.81` updater or its assets.
-- The release workflow generates `version.json` from the built APK and uploads it to the private and public release repositories. No new release was requested or published for the current working-tree changes.
+- Verified public `v1.0.82` metadata reports `versionCode: 82` and `versionName: "1.0.82"`. The verified signed release run was `50505225191` (job `155837170261`) at commit `c732927242e639c882b216daf1e42cb20889ac2c`.
+- Private release: `https://github.com/3055ary/My-UPSC-Journey/releases/tag/v1.0.82`. Public Updates release: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/tag/v1.0.82`. Both report APK size 8,302,290 bytes and SHA-256 `9cf70bc3d8b6a102447e538b328ed1cbdae7b82985de5f07ca728f967ac9680a`.
+- The tracked root `version.json` still contains the stale legacy values `versionCode: 20` / `versionName: "1.0.20"`; `app/applet/version.json` contains `1` / `"1.0.1"`. The legacy `app/applet` updater references the raw root URL. These are stale legacy snapshots, **not** the active app's update source. They were not used to alter the active updater or its release assets.
+- The release workflow generates `version.json` from the built APK and uploads it to the private and public release repositories. `v1.0.82` was published through run `50505225191`; the later audit-documentation commit does not alter that release.
 
 ## Verification
 
 - Previously verified debug CI run `50500372297`, job `155822167022`: tests, debug APK assembly and artifact upload passed.
-- Previously verified signed release run `50500882076`, workflow #81, job `155823743219`: tests, signing, APK verification, metadata creation and private/public publishing passed.
-- Current branch CI run `50503508661`, job `155831833188`, commit `df153f4878841a83d9d266258bdbe572f8b27bc8`: **success**; unit/Robolectric tests, debug APK assembly and artifact upload all passed.
-- Local Java/Android SDK/device verification is unavailable in this environment; the CI result above is the verified build/test path for these changes.
+- Previously verified signed release run `50500882076`, workflow #81, job `155823743219` (`v1.0.81`): tests, signing, APK verification, metadata creation and private/public publishing passed.
+- Current branch debug CI run `50503508661`, job `155831833188`, commit `df153f4878841a83d9d266258bdbe572f8b27bc8`: **success**; unit/Robolectric tests, debug APK assembly and artifact upload all passed.
+- Published release run `50505225191`, job `155837170261`, commit `c732927242e639c882b216daf1e42cb20889ac2c`: **success**; tests, signing, APK verification, metadata creation and private/public publishing all passed for `v1.0.82`.
+- Local Java/Android SDK/device verification is unavailable in this environment; the CI results above are the verified build/test path for these changes.
 - No device/emulator crash has been reproduced. Firebase, Credential Manager and navigation issues remain audit leads rather than proven crashes.
