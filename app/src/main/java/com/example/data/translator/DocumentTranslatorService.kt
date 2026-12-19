@@ -152,6 +152,7 @@ class DocumentTranslatorService(
                 val allGlossary = linkedMapOf<String, TranslationGlossaryItem>()
                 val pageVisualPaths = linkedMapOf<Int, String>()
                 val pageVisualAssets = mutableListOf<TranslatedVisualAsset>()
+                val visualWarnings = mutableListOf<String>()
                 var detectedSrcLang = "EN"
                 var fatalStopError: Throwable? = null
                 var inferredPrintedPage: Int? = null
@@ -167,8 +168,9 @@ class DocumentTranslatorService(
                     failedPages = failedPages.toList(),
                     pageVisualPaths = pageVisualPaths.toMap(),
                     pageVisualAssets = pageVisualAssets.toList(),
+                    validationWarnings = visualWarnings.toList(),
                     expectedPageNumbers = (first..last).toList(),
-                    pdfGeneratorVersion = 2
+                    pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
                 )
 
                 for (pageNum in first..last) {
@@ -178,7 +180,12 @@ class DocumentTranslatorService(
                     val sourceHeight = sourcePage?.cropBox?.height ?: 0f
                     val sourceRotation = sourcePage?.rotation ?: 0
                     if (pdDoc != null) {
-                        val visuals = SourcePdfVisualExtractor.extract(ctx, pdDoc, pageNum, recordId)
+                        val visuals = try {
+                            SourcePdfVisualExtractor.extract(ctx, pdDoc, pageNum, recordId)
+                        } catch (e: Exception) {
+                            visualWarnings += "Visual extraction failed for PDF page $pageNum: ${e.message ?: e.javaClass.simpleName}"
+                            emptyList()
+                        }
                         pageVisualAssets += visuals
                         visuals.firstOrNull { !it.backgroundCandidate && !it.decorative }?.path?.let {
                             pageVisualPaths.putIfAbsent(pageNum, it)
@@ -391,13 +398,14 @@ class DocumentTranslatorService(
         fun currentRecord() = DocumentTranslationRecord(
             id = recordId,
             title = recordTitle,
-            sourceType = "IMAGE",
-            sourceLanguage = detectedSrcLang,
-            targetLanguage = target.code,
-            pages = blocks.toList(),
-            glossary = allGlossary.values.take(30),
-            failedPages = failedPages.toList()
-        )
+                    sourceType = "IMAGE",
+                    sourceLanguage = detectedSrcLang,
+                    targetLanguage = target.code,
+                    pages = blocks.toList(),
+                    glossary = allGlossary.values.take(30),
+                    failedPages = failedPages.toList(),
+                    pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
+                )
 
         // Load & recycle ONE image at a time to prevent OutOfMemory crashes on large photo batches.
         for ((idx, uri) in uris.withIndex()) {
@@ -506,13 +514,14 @@ class DocumentTranslatorService(
         fun currentRecord() = DocumentTranslationRecord(
             id = recordId,
             title = resolvedTitle,
-            sourceType = "TEXT",
-            sourceLanguage = detectedSrcLang,
-            targetLanguage = target.code,
-            pages = blocks.toList(),
-            glossary = allGlossary.values.take(30),
-            failedPages = failedPages.toList()
-        )
+                    sourceType = "TEXT",
+                    sourceLanguage = detectedSrcLang,
+                    targetLanguage = target.code,
+                    pages = blocks.toList(),
+                    glossary = allGlossary.values.take(30),
+                    failedPages = failedPages.toList(),
+                    pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
+                )
 
         val completedCounter = AtomicInteger(0)
         val fatalRef = AtomicReference<Throwable?>(null)
@@ -958,6 +967,9 @@ class DocumentTranslatorService(
             val translatedNumbers = numericTokens(translated).toSet()
             return sourceNumbers.filter { it !in translatedNumbers }.sorted()
         }
+
+        /** Canonical numeric tokens shared by translation retries and generated-PDF validation. */
+        fun numericMarkers(text: String): List<String> = numericTokens(text)
 
         private fun numericTokens(text: String): List<String> {
             val normalized = buildString(text.length) {

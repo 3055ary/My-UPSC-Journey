@@ -607,7 +607,9 @@ class VerbatimPdfAndTranslatorTest {
         val table = com.example.data.translator.TranslatedPdfExporter.cleanMarkdownForPdf(
             "| કારણ | સમજૂતી |\n| --- | --- |\n| સામ્રાજ્યવાદી હરીફાઈ | વસાહતો માટેની સ્પર્ધાએ તણાવ વધાર્યો. |"
         )
-        assertTrue(table.contains("• સામ્રાજ્યવાદી હરીફાઈ  |  સમજૂતી: વસાહતો માટેની સ્પર્ધાએ તણાવ વધાર્યો."))
+        assertTrue(table.contains("• સામ્રાજ્યવાદી હરીફાઈ"))
+        assertTrue(table.contains("સમજૂતી: વસાહતો માટેની સ્પર્ધાએ તણાવ વધાર્યો."))
+        assertFalse(table.contains("  |  "))
         assertFalse(table.contains("| --- |"))
 
         val fileName = com.example.data.translator.TranslatedPdfExporter.buildSafeFileName(
@@ -785,6 +787,12 @@ class VerbatimPdfAndTranslatorTest {
         assertTrue(cleaned.contains("Bosnia Crisis"))
         assertTrue(cleaned.contains("1908"))
         assertTrue(cleaned.contains("Second bullet with 1914"))
+        assertFalse(cleaned.contains("• -"))
+
+        val inline = com.example.data.translator.TranslatedPdfExporter.cleanMarkdownForPdf(
+            "Text with `code`, [link](https://example.com), ~~old~~ and **bold**."
+        )
+        assertEquals("Text with code, link, old and bold.", inline)
 
         val escaped = com.example.data.translator.TranslatedPdfExporter.splitMarkdownTableRow(
             "| A \\| B | C |"

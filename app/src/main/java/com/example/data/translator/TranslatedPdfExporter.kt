@@ -56,7 +56,12 @@ object TranslatedPdfExporter {
             renderPdfToStream(context, record, includeBilingual, out)
         }
         if (validateOutput) {
-            val report = TranslatedPdfValidator.validateGeneratedPdf(context, outFile, record)
+            val report = TranslatedPdfValidator.validateGeneratedPdf(
+                context = context,
+                file = outFile,
+                record = record,
+                requireVisualValidation = true
+            )
             if (!report.isValid) {
                 runCatching { outFile.delete() }
                 error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
@@ -80,7 +85,12 @@ object TranslatedPdfExporter {
                 targetFile = temp,
                 validateOutput = false
             ).getOrThrow()
-            val report = TranslatedPdfValidator.validateGeneratedPdf(context, file, record)
+            val report = TranslatedPdfValidator.validateGeneratedPdf(
+                context = context,
+                file = file,
+                record = record,
+                requireVisualValidation = true
+            )
             if (!report.isValid) error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
             context.contentResolver.openOutputStream(outputUri)?.use { out ->
                 file.inputStream().use { input -> input.copyTo(out) }
@@ -153,13 +163,15 @@ object TranslatedPdfExporter {
                                 }
                             }
                         }
-                        output += fields.joinToString("  |  ")
+                        // Keep the labeled fields as prose when this cleaner is used outside
+                        // the table renderer; do not leak Markdown pipe syntax into the PDF.
+                        output += fields.joinToString("\n")
                     }
                     index++
                 }
                 continue
             }
-            if (isTableSeparator(line)) {
+            if (isTableSeparator(line) || line.trim().matches(Regex("(-{3,}|\\*{3,}|_{3,})"))) {
                 index++
                 continue
             }
@@ -173,47 +185,67 @@ object TranslatedPdfExporter {
 
     private fun normalizeHtml(raw: String): String {
         var value = raw.replace("\r\n", "\n").replace('\r', '\n')
+        value = value.replace(Regex("(?s)<!--.*?-->"), "")
         value = value.replace(Regex("(?i)<br\\s*/?>"), "\n")
         value = value.replace(Regex("(?i)</?(?:p|div|section|article|ul|ol|table|thead|tbody|tr)\\s*/?>"), "\n")
         value = value.replace(Regex("(?i)<li\\s*/?>"), "\n- ")
         value = value.replace(Regex("(?i)</(?:li|h[1-6]|p|div|tr|td|th)>"), "\n")
         value = value.replace(Regex("(?i)<(?:b|strong|i|em|u|span|code|small|sub|sup)\\s*/?>"), "")
         value = value.replace(Regex("(?i)</(?:b|strong|i|em|u|span|code|small|sub|sup)>"), "")
-        // Remove any residual HTML-like tag rather than painting a visible tag in the PDF.
-        value = value.replace(Regex("(?s)</?[A-Za-z][A-Za-z0-9]*(?:\\s+[^<>]*)?/?>"), "")
-        value = value.replace(Regex("&nbsp;", RegexOption.IGNORE_CASE), " ")
-        value = value.replace(Regex("&amp;", RegexOption.IGNORE_CASE), "&")
-        value = value.replace(Regex("&quot;", RegexOption.IGNORE_CASE), "\"")
-        value = value.replace(Regex("&#39;"), "'")
-        value = value.replace(Regex("&lt;", RegexOption.IGNORE_CASE), "<")
-        value = value.replace(Regex("&gt;", RegexOption.IGNORE_CASE), ">")
+        value = decodeHtmlEntities(value)
+        // Remove residual HTML-like tags rather than painting a visible tag in the PDF.
+        // Decode entities first so an encoded <br> cannot survive as visible markup.
+        value = value.replace(Regex("(?i)</?[a-z][a-z0-9]*(?:\\s+[^<>]*)?\\s*/?>"), "")
         return value
     }
+
+    private fun decodeHtmlEntities(raw: String): String =
+        raw.replace(Regex("(?i)&(?:#x([0-9a-f]+)|#([0-9]+)|(amp|lt|gt|quot|apos|nbsp));")) { match ->
+            val hex = match.groupValues[1]
+            val decimal = match.groupValues[2]
+            val named = match.groupValues[3].lowercase()
+            when {
+                hex.isNotEmpty() -> hex.toIntOrNull(16)?.let(::codePointToString).orEmpty()
+                decimal.isNotEmpty() -> decimal.toIntOrNull()?.let(::codePointToString).orEmpty()
+                named == "amp" -> "&"
+                named == "lt" -> "<"
+                named == "gt" -> ">"
+                named == "quot" -> "\""
+                named == "apos" -> "'"
+                else -> " "
+            }
+        }
+
+    private fun codePointToString(codePoint: Int): String =
+        if (codePoint in 0..0x10FFFF && codePoint !in 0xD800..0xDFFF) {
+            String(Character.toChars(codePoint))
+        } else ""
+
 
     private fun cleanInlineMarkdown(raw: String, tableCell: Boolean): String {
         var value = normalizeHtml(raw)
         if (tableCell) value = value.replace(Regex("\\n+"), " • ")
+        // Keep link/image labels but never paint Markdown destination syntax into the PDF.
         value = value
+            .replace(Regex("!\\[([^]]*)]\\([^)]*\\)"), "$1")
+            .replace(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1")
+            .replace(Regex("\\[([^]]+)]\\[[^]]*]]"), "$1")
+            .replace("```", "")
+            .replace("`", "")
+            .replace(Regex("(?s)\\*\\*(.+?)\\*\\*"), "$1")
+            .replace(Regex("(?s)__(.+?)__"), "$1")
+            .replace(Regex("(?s)~~(.+?)~~"), "$1")
+            .replace(Regex("(?s)(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
+            .replace(Regex("(?s)(?<!\\w)_([^_\\n]+)_(?!\\w)"), "$1")
+            // Malformed markers should not become visible either; underscores inside identifiers
+            // and single multiplication asterisks are left untouched.
             .replace("**", "")
             .replace("__", "")
-            .replace("`", "")
-            .replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
-        val trimmed = value.trimStart()
-        val withoutHeading = when {
-            trimmed.startsWith("#### ") -> trimmed.removePrefix("#### ")
-            trimmed.startsWith("### ") -> trimmed.removePrefix("### ")
-            trimmed.startsWith("## ") -> trimmed.removePrefix("## ")
-            trimmed.startsWith("# ") -> trimmed.removePrefix("# ")
-            else -> value
-        }
-        val withBullet = when {
-            withoutHeading.trimStart().startsWith("- ") ->
-                withoutHeading.replaceFirst(Regex("^(\\s*)- "), "$1• ")
-            withoutHeading.trimStart().startsWith("* ") ->
-                withoutHeading.replaceFirst(Regex("^(\\s*)\\* "), "$1• ")
-            else -> withoutHeading
-        }
-        return withBullet
+            .replace(Regex("\\\\([\\\\`*_\\[\\]{}()#+\\-.!|>])"), "$1")
+        value = value.replace(Regex("(•\\s*)[-+*]\\s+"), "$1")
+        value = value.replaceFirst(Regex("^(\\s*)#{1,6}\\s+"), "$1")
+        value = value.replace(Regex("(?m)^(\\s*)[-+*]\\s+"), "$1• ")
+        return value
             .replace(Regex("[\\t\\u00A0]+"), " ")
             .replace(Regex(" *\\n *"), if (tableCell) " • " else "\n")
             .trim()
@@ -351,6 +383,15 @@ object TranslatedPdfExporter {
 
         fun render(outputStream: OutputStream) {
             record.pages.forEach { block ->
+                val cleaned = cleanMarkdownForPdf(block.translatedText)
+                val hasBilingualSource = includeBilingual && block.sourceText.isNotBlank()
+                val hasVisuals = record.pageVisualAssets.any {
+                    it.pageNumber == block.pageNumber && !it.backgroundCandidate && !it.decorative
+                } || !record.pageVisualPaths[block.pageNumber].isNullOrBlank()
+                // Do not create a page containing only a source label and footer for an empty
+                // block. The validator still reports the missing translation in the record.
+                if (cleaned.isBlank() && !hasBilingualSource && !hasVisuals) return@forEach
+
                 val blockGeometry = geometryFor(block)
                 if (page == null || geometry.width != blockGeometry.width || geometry.height != blockGeometry.height) {
                     startPage(blockGeometry, backgroundFor(block), block.pageNumber)
@@ -361,12 +402,11 @@ object TranslatedPdfExporter {
                 }
                 currentSourcePage = block.pageNumber
                 drawPageLabel(block)
-                if (includeBilingual && block.sourceText.isNotBlank()) {
+                if (hasBilingualSource) {
                     drawTextBlock("મૂળ ટેક્સ્ટ (${record.sourceLanguage}):", metaPaint, spacingAfter = 2f)
                     drawTextBlock(cleanMarkdownForPdf(block.sourceText), srcPaint, indent = 10f, spacingAfter = 7f)
                     drawTextBlock("અનુવાદ (${record.targetLanguage}):", metaPaint, spacingAfter = 2f)
                 }
-                val cleaned = cleanMarkdownForPdf(block.translatedText)
                 if (block.translatedText.trimStart().startsWith("[⚠️")) {
                     drawWarning(cleaned)
                 } else {
@@ -717,7 +757,8 @@ object TranslatedPdfExporter {
             fun drawRow(cells: List<String>, isHeader: Boolean, allowBreak: Boolean = true) {
                 val layouts = makeRowLayouts(cells, isHeader)
                 val height = rowHeight(layouts)
-                if (height > fullContentHeight()) {
+
+                fun fallbackRow() {
                     // Preserve every character even for a pathological oversized row. A labeled
                     // prose fallback is safer than clipping a table cell at the page edge.
                     cells.forEachIndexed { column, cell ->
@@ -727,14 +768,36 @@ object TranslatedPdfExporter {
                         }
                     }
                     y += 5f
+                }
+
+                if (height > fullContentHeight()) {
+                    fallbackRow()
                     return
                 }
+                var startedNewPage = false
                 if (allowBreak && y + height > bottom() && pageHasContent) {
                     startPage(geometry, currentBackground, currentSourcePage)
-                    if (!isHeader) drawRow(normalizedHeaders, isHeader = true, allowBreak = false)
+                    startedNewPage = true
+                }
+                if (y + height > bottom() && pageHasContent) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                    startedNewPage = true
                 }
                 if (y + height > bottom()) {
-                    startPage(geometry, currentBackground, currentSourcePage)
+                    fallbackRow()
+                    return
+                }
+                if (!isHeader && startedNewPage) {
+                    val headerHeight = rowHeight(makeRowLayouts(normalizedHeaders, isHeader = true))
+                    if (y + headerHeight + height > bottom()) {
+                        fallbackRow()
+                        return
+                    }
+                    drawRow(normalizedHeaders, isHeader = true, allowBreak = false)
+                }
+                if (y + height > bottom()) {
+                    fallbackRow()
+                    return
                 }
                 val c = canvas ?: return
                 var x = contentLeft()
@@ -770,14 +833,16 @@ object TranslatedPdfExporter {
             if (assets.isEmpty()) {
                 // Backward compatibility for records saved before complete occurrence extraction.
                 record.pageVisualPaths[block.pageNumber]?.let { path ->
-                    drawImageFile(path, maxHeight = geometry.height * 0.42f)
+                    drawImageFile(path, maxHeight = geometry.height * 0.42f, sourceBlock = block)
                 }
                 return
             }
-            assets.forEach { asset -> drawImageFile(asset.path, maxHeight = geometry.height * 0.42f) }
+            assets.forEach { asset ->
+                drawImageFile(asset.path, maxHeight = geometry.height * 0.42f, sourceBlock = block)
+            }
         }
 
-        private fun drawImageFile(path: String, maxHeight: Float) {
+        private fun drawImageFile(path: String, maxHeight: Float, sourceBlock: TranslatedPageBlock? = null) {
             val bitmap = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
             if (bitmap == null) {
                 issues += "Figure image could not be decoded: ${File(path).name}"
@@ -785,21 +850,24 @@ object TranslatedPdfExporter {
             }
             try {
                 val availableWidth = contentWidth().toFloat()
-                val availableHeight = min(maxHeight, fullContentHeight() - 8f).coerceAtLeast(80f)
+                val availableHeight = min(maxHeight, (fullContentHeight() - 8f).coerceAtLeast(40f))
                 var scale = min(availableWidth / bitmap.width, availableHeight / bitmap.height)
                 scale = scale.coerceAtMost(1.5f)
                 var drawW = (bitmap.width * scale).coerceAtMost(availableWidth)
                 var drawH = (bitmap.height * scale).coerceAtMost(availableHeight)
                 if (y + drawH > bottom() && pageHasContent) {
                     startPage(geometry, currentBackground, currentSourcePage)
+                    if (sourceBlock != null) drawPageLabel(sourceBlock)
                 }
                 if (y + drawH > bottom()) {
-                    val available = (bottom() - y).coerceAtLeast(40f)
+                    // Fit to the real remaining space after any source label. Never use a
+                    // coerced 40f remainder that would paint beyond the page bottom.
+                    val available = (bottom() - y - 4f).coerceAtLeast(1f)
                     val fit = available / drawH.coerceAtLeast(1f)
                     drawW *= fit
                     drawH = available
-                    issues += "Figure was reduced to fit page: ${File(path).name}"
                 }
+                if (drawW <= 0f || drawH <= 0f || canvas == null) return
                 val left = contentLeft() + (contentWidth() - drawW) / 2f
                 canvas?.drawBitmap(
                     bitmap, null, RectF(left, y, left + drawW, y + drawH),

@@ -29,13 +29,13 @@ internal object SourcePdfVisualExtractor {
         document: PDDocument,
         pageNumber: Int,
         recordId: String
-    ): List<TranslatedVisualAsset> = runCatching {
+    ): List<TranslatedVisualAsset> {
         val page = document.getPage(pageNumber - 1)
         val targetDir = File(context.filesDir, "translated_assets/$recordId").apply { mkdirs() }
         val collector = ImageCollector(page, targetDir, pageNumber)
         collector.processPage(page)
-        collector.assets
-    }.getOrDefault(emptyList())
+        return collector.assets
+    }
 
     private class ImageCollector(
         private val page: PDPage,
@@ -100,7 +100,7 @@ internal object SourcePdfVisualExtractor {
                 suffix.contains("png") -> "png"
                 else -> "png"
             }
-            val output = File(targetDir, "page_${pageNumber}_image_${assets.size + savedImages.size}.${extension}")
+            val output = File(targetDir, "page_${pageNumber}_image_${savedImages.size}.${extension}")
             // DCT images can be copied without decoding a multi-megapixel bitmap. This is
             // important for arbitrary scanned PDFs and for the full-page paper backgrounds.
             if (extension == "jpg") {
@@ -151,9 +151,13 @@ internal object SourcePdfVisualExtractor {
                 for (y in 0 until small.height step max(1, small.height / 32)) {
                     for (x in 0 until small.width step max(1, small.width / 32)) {
                         val color = small.getPixel(x, y)
-                        val lum = (0.299 * android.graphics.Color.red(color) +
-                            0.587 * android.graphics.Color.green(color) +
-                            0.114 * android.graphics.Color.blue(color))
+                        // Transparent PDF masks/paper cutouts must be judged on the same white
+                        // paper as the exported page, not as black transparent pixels.
+                        val alpha = android.graphics.Color.alpha(color)
+                        val red = (android.graphics.Color.red(color) * alpha + 255 * (255 - alpha)) / 255
+                        val green = (android.graphics.Color.green(color) * alpha + 255 * (255 - alpha)) / 255
+                        val blue = (android.graphics.Color.blue(color) * alpha + 255 * (255 - alpha)) / 255
+                        val lum = 0.299 * red + 0.587 * green + 0.114 * blue
                         sum += lum
                         sumSq += lum * lum
                         if (lum < 100) dark++

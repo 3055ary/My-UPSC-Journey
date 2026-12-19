@@ -18,6 +18,7 @@ import com.example.data.translator.DocumentTranslationRecord
 import com.example.data.translator.DocumentTranslatorService
 import com.example.data.translator.TranslatedPdfExporter
 import com.example.data.translator.TranslatedPdfValidator
+import com.example.data.translator.TRANSLATED_PDF_GENERATOR_VERSION
 import com.example.data.translator.TranslationTargetLanguage
 import com.example.data.translator.TranslatorLocalStore
 import com.example.data.translator.TranslatorSourceMode
@@ -349,7 +350,12 @@ class DocumentTranslatorViewModel(
                                 includeBilingual = false,
                                 validateOutput = false
                             ).map { file ->
-                                val report = TranslatedPdfValidator.validateGeneratedPdf(app, file, rawRecord)
+                                val report = TranslatedPdfValidator.validateGeneratedPdf(
+                                    context = app,
+                                    file = file,
+                                    record = rawRecord,
+                                    requireVisualValidation = true
+                                )
                                 if (!report.isValid) {
                                     runCatching { file.delete() }
                                     error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
@@ -360,7 +366,7 @@ class DocumentTranslatorViewModel(
                         pdfRes.onSuccess { (file, report) ->
                             finalRecord = rawRecord.copy(
                                 savedPdfPath = file.absolutePath,
-                                pdfGeneratorVersion = 2,
+                                pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION,
                                 validationWarnings = rawRecord.validationWarnings + report.warnings + report.fontWarnings
                             )
                             pdfNote = if (report.hasWarnings) {
@@ -469,7 +475,7 @@ class DocumentTranslatorViewModel(
         appScope.launch {
             _uiState.value = _uiState.value.copy(isExportingPdf = true, errorMessage = null)
             val fileRes = withContext(Dispatchers.IO) {
-                val existing = if (!bilingual && record.pdfGeneratorVersion >= 2 && record.savedPdfPath.isNotBlank()) {
+                val existing = if (!bilingual && record.pdfGeneratorVersion >= TRANSLATED_PDF_GENERATOR_VERSION && record.savedPdfPath.isNotBlank()) {
                     File(record.savedPdfPath).takeIf { it.exists() && it.length() > 0L }
                 } else null
                 if (existing != null) {
@@ -482,14 +488,19 @@ class DocumentTranslatorViewModel(
                         validateOutput = false
                     ).map { created ->
                         if (!bilingual) {
-                            val report = TranslatedPdfValidator.validateGeneratedPdf(app, created, record)
+                            val report = TranslatedPdfValidator.validateGeneratedPdf(
+                                context = app,
+                                file = created,
+                                record = record,
+                                requireVisualValidation = true
+                            )
                             if (!report.isValid) {
                                 runCatching { created.delete() }
                                 error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
                             }
                             val updated = record.copy(
                                 savedPdfPath = created.absolutePath,
-                                pdfGeneratorVersion = 2,
+                                pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION,
                                 validationWarnings = record.validationWarnings + report.warnings + report.fontWarnings
                             )
                             TranslatorLocalStore.upsert(app, updated)
@@ -500,8 +511,12 @@ class DocumentTranslatorViewModel(
             }
             fileRes.onSuccess { pdfFile ->
                 val refreshed = TranslatorLocalStore.loadAll(app)
+                val persistedRecord = refreshed.find { it.id == record.id } ?: record
                 val updatedActive = if (_uiState.value.activeResult?.id == record.id && !bilingual) {
-                    record.copy(savedPdfPath = pdfFile.absolutePath, pdfGeneratorVersion = 2)
+                    persistedRecord.copy(
+                        savedPdfPath = pdfFile.absolutePath,
+                        pdfGeneratorVersion = TRANSLATED_PDF_GENERATOR_VERSION
+                    )
                 } else {
                     _uiState.value.activeResult
                 }
@@ -552,7 +567,12 @@ class DocumentTranslatorViewModel(
                         targetFile = temp,
                         validateOutput = false
                     ).map { file ->
-                        val report = TranslatedPdfValidator.validateGeneratedPdf(app, file, record)
+                        val report = TranslatedPdfValidator.validateGeneratedPdf(
+                            context = app,
+                            file = file,
+                            record = record,
+                            requireVisualValidation = true
+                        )
                         if (!report.isValid) error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
                         val output = app.contentResolver.openOutputStream(targetUri)
                             ?: error("PDF ફાઇલ લખવા માટે આઉટપુટ સ્ટ્રીમ ખોલી શકાઈ નહીં.")
