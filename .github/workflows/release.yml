@@ -253,7 +253,7 @@ jobs:
           gh api "repos/${{ github.repository }}/git/refs/tags/${TAG}" \
             -X PATCH \
             -f sha="${{ github.sha }}" \
-            -f force=true \
+            -F force=true \
             --jq '.ref' >/dev/null
 
           gh release upload "$TAG" \
