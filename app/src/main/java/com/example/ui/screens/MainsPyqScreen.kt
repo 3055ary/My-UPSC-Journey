@@ -161,6 +161,14 @@ fun MainsPyqScreen(
                 }
             }
 
+            if (state.userId.isBlank()) {
+                Text(
+                    "ઓફલાઇન બેંક: ${state.mainsPyqs.size} પસંદ કરેલા પ્રશ્નો • AI મોડેલ જવાબ માટે sign-in જરૂરી",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            }
+
             if (filtered.isEmpty()) {
                 EmptyStateCard(
                     icon = Icons.Default.Quiz,
@@ -169,6 +177,7 @@ fun MainsPyqScreen(
                 )
             } else {
                 LazyColumn(
+                    modifier = Modifier.testTag("mains_pyq_list"),
                     contentPadding = PaddingValues(bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -177,7 +186,10 @@ fun MainsPyqScreen(
                         val isGeneratingThis = state.isGeneratingModelAnswerForId == pyq.id
                         val showModel = pyq.id in expandedModelIds || cachedModel != null
 
-                        DarkCard(accentBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)) {
+                        DarkCard(
+                            accentBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                            modifier = Modifier.testTag("mains_pyq_item_${pyq.id}")
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,

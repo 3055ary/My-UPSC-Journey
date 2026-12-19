@@ -60,7 +60,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -76,8 +75,13 @@ import androidx.navigation.toRoute
 import com.example.UpscApplication
 import com.example.data.firebase.CloudAuthGateCard
 import com.example.data.firebase.attemptAutoSignIn
+import com.example.data.firebase.createCredentialManagerOrNull
+import com.example.data.firebase.currentFirebaseUserOrNull
+import com.example.data.firebase.firebaseAuthOrNull
 import com.example.data.firebase.signOutUser
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
+import com.example.data.mains.MainsPyqRecord
+import com.example.data.mains.MainsPyqSeedBank
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CatalogManagerScreen
@@ -119,10 +123,8 @@ import com.example.ui.viewmodel.MainsEvaluatorViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 private data class BottomTabItem(
@@ -155,22 +157,30 @@ fun UpscAppShell(app: UpscApplication) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    val credentialManager = remember(context) { createCredentialManagerOrNull(context) }
+    var currentUser by remember {
+        mutableStateOf<FirebaseUser?>(currentFirebaseUserOrNull())
     }
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(Unit) {
+        val auth = firebaseAuthOrNull()
+        if (auth != null) {
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
+        } else {
+            onDispose {}
+        }
+    }
+
+    LaunchedEffect(credentialManager) {
+        val manager = credentialManager ?: return@LaunchedEffect
         attemptAutoSignIn(
             context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            credentialManager = manager,
+            onAuthSuccess = { currentUser = currentFirebaseUserOrNull() },
             onUnauthenticated = {},
             scope = scope
         )
@@ -398,7 +408,7 @@ fun UpscAppShell(app: UpscApplication) {
                             pyqState = pyqState,
                             modulesState = modulesState,
                             currentUser = currentUser,
-                            onRefreshAuthUser = { currentUser = Firebase.auth.currentUser },
+                            onRefreshAuthUser = { currentUser = currentFirebaseUserOrNull() },
                             onSignOut = {
                                 signOutUser(
                                     credentialManager = credentialManager,
@@ -789,7 +799,7 @@ private fun UpscNavGraph(
                         MainsEvaluatorViewModel(
                             app = app,
                             repository = app.repository,
-                            firestoreRepo = app.mainsFirestoreRepository,
+                            firestoreRepoProvider = { app.mainsFirestoreRepository },
                             aiService = app.mainsAiService
                         )
                     }
@@ -888,29 +898,50 @@ private fun UpscNavGraph(
         }
 
         composable<MainsPyqRoute> {
+            val openPyq: (MainsPyqRecord) -> Unit = { pyq ->
+                navController.navigate(
+                    MainsEvaluatorRoute(
+                        paper = pyq.paperType,
+                        question = pyq.questionText,
+                        topic = pyq.topic,
+                        maxMarks = pyq.maxMarks,
+                        wordLimit = pyq.wordLimit,
+                        pyqId = pyq.id
+                    )
+                )
+            }
             AuthenticatedCloudHost(
                 app = app,
                 currentUser = currentUser,
                 snackbarHostState = snackbarHostState,
                 gateTitle = "Mains PYQ બેંક",
                 onAuthSuccess = onRefreshAuthUser,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                offlineState = MainsCloudUiState(
+                    mainsPyqs = MainsPyqSeedBank.officialQuestions
+                ),
+                offlineContent = { offlineState ->
+                    MainsPyqScreen(
+                        state = offlineState,
+                        onBack = { navController.popBackStack() },
+                        onAttemptPyq = openPyq,
+                        onGenerateAiModelAnswer = { _, _ ->
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "AI મોડેલ જવાબ માટે Google વડે સાઇન ઇન કરો. ઓફલાઇન PYQ બેંક ઉપલબ્ધ છે."
+                                )
+                            }
+                        },
+                        onSaveAdminPyq = {},
+                        onSeedOfficialPyqs = {},
+                        onDeleteAdminPyq = {}
+                    )
+                }
             ) { cloudVm, cloudState ->
                 MainsPyqScreen(
                     state = cloudState,
                     onBack = { navController.popBackStack() },
-                    onAttemptPyq = { pyq ->
-                        navController.navigate(
-                            MainsEvaluatorRoute(
-                                paper = pyq.paperType,
-                                question = pyq.questionText,
-                                topic = pyq.topic,
-                                maxMarks = pyq.maxMarks,
-                                wordLimit = pyq.wordLimit,
-                                pyqId = pyq.id
-                            )
-                        )
-                    },
+                    onAttemptPyq = openPyq,
                     onGenerateAiModelAnswer = cloudVm::generatePyqModelAnswer,
                     onSaveAdminPyq = cloudVm::saveAdminMainsPyq,
                     onSeedOfficialPyqs = cloudVm::seedOfficialPyqsToCloud,
@@ -1127,9 +1158,15 @@ private fun AuthenticatedCloudHost(
     gateTitle: String,
     onAuthSuccess: () -> Unit,
     onBack: () -> Unit,
+    offlineState: MainsCloudUiState? = null,
+    offlineContent: (@Composable (MainsCloudUiState) -> Unit)? = null,
     content: @Composable (MainsCloudViewModel, MainsCloudUiState) -> Unit
 ) {
     if (currentUser == null) {
+        if (offlineState != null && offlineContent != null) {
+            offlineContent(offlineState)
+            return
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = { UpscTopBar(title = gateTitle, onBack = onBack) }

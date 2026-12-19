@@ -775,9 +775,14 @@ fun LibraryScreen(
                 Button(
                     enabled = title.isNotBlank(),
                     onClick = {
+                        val noteFolderId = currentFolderId
+                        if (noteFolderId == null) {
+                            showAddNoteDialog = false
+                            return@Button
+                        }
                         onSaveFile(
                             LibraryFileEntity(
-                                folderId = currentFolderId!!,
+                                folderId = noteFolderId,
                                 title = title.trim(),
                                 fileType = "NOTE",
                                 noteContent = body.trim(),

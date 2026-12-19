@@ -125,7 +125,10 @@ object GitHubUpdateChecker {
                         return@withContext preValidationError
                     }
 
-                    val versionJsonUrl = assets.versionJsonUrl!!
+                    val versionJsonUrl = assets.versionJsonUrl?.takeIf { isValidHttpsUrl(it) }
+                        ?: return@withContext ReleaseCheckResult.Error(
+                            "Release version.json ડાઉનલોડ લિંક અમાન્ય અથવા ખૂટે છે."
+                        )
                     val versionJsonResp = fetchTextWithRetry(
                         url = appendCacheBuster(versionJsonUrl),
                         acceptHeader = "application/json"

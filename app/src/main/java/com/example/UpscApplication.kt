@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.util.Log
 import com.example.data.db.UpscDatabase
 import com.example.data.mains.MainsAiService
 import com.example.data.mains.MainsFirestoreRepository
@@ -25,13 +26,27 @@ class UpscApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         applicationScope.launch {
-            repository.ensureInitialSeedData()
-            repository.rolloverMissedRevisions()
+            // A seed/migration problem must not terminate the process through an uncaught
+            // coroutine exception. Each task is independent so one failure cannot block others.
+            runCatching { repository.ensureInitialSeedData() }.onFailure { error ->
+                Log.e(TAG, "Unable to initialize local catalog", error)
+            }
+            runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
+                Log.e(TAG, "Unable to roll over missed revisions", error)
+            }
         }
         runCatching {
             RevisionNotificationScheduler.createNotificationChannel(this)
+        }.onFailure { error -> Log.e(TAG, "Unable to create notification channel", error) }
+        runCatching {
             RevisionNotificationScheduler.scheduleDailyCheck(this)
+        }.onFailure { error -> Log.e(TAG, "Unable to schedule revision reminders", error) }
+        runCatching {
             AppUpdateWorker.schedule(this)
-        }
+        }.onFailure { error -> Log.e(TAG, "Unable to schedule update checks", error) }
+    }
+
+    private companion object {
+        const val TAG = "UpscApplication"
     }
 }

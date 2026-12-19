@@ -225,7 +225,7 @@ object ApkInstallerUtils {
             )
         } ?: throw Exception("APK પેકેજ સ્ટ્રક્ચર અમાન્ય છે.")
 
-        val pkgInfo: PackageInfo = rawPkgInfo!!
+        val pkgInfo: PackageInfo = rawPkgInfo
 
         if (pkgInfo.packageName != context.packageName) {
             throw Exception(

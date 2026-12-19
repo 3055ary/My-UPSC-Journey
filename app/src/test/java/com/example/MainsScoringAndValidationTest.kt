@@ -164,13 +164,20 @@ class MainsScoringAndValidationTest {
     @Test
     fun pyqSeedBankCovers2019To2024AcrossAllPapersWithUniqueIds() {
         val questions = com.example.data.mains.MainsPyqSeedBank.officialQuestions
-        assertTrue(questions.size >= 16)
+        assertEquals(20, questions.size)
         assertEquals(questions.size, questions.map { it.id }.toSet().size)
-        val papers = questions.map { it.paperType }.toSet()
-        assertEquals(setOf("GS1", "GS2", "GS3", "GS4", "ESSAY"), papers)
-        assertTrue(questions.any { it.year == 2019 })
-        assertTrue(questions.any { it.year == 2024 })
-        assertTrue(questions.all { it.maxMarks > 0.0 && it.wordLimit >= 100 && it.questionText.isNotBlank() })
+        assertEquals(
+            mapOf("GS1" to 5, "GS2" to 5, "GS3" to 5, "GS4" to 3, "ESSAY" to 2),
+            questions.groupingBy { it.paperType }.eachCount()
+        )
+        assertEquals(
+            mapOf(2019 to 2, 2020 to 1, 2021 to 1, 2022 to 1, 2023 to 7, 2024 to 8),
+            questions.groupingBy { it.year }.eachCount()
+        )
+        assertTrue(questions.all {
+            it.maxMarks > 0.0 && it.wordLimit >= 100 &&
+                it.questionText.isNotBlank() && it.source.isNotBlank()
+        })
     }
 
     @Test

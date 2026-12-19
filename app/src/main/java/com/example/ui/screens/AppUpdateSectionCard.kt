@@ -207,9 +207,9 @@ fun AppUpdateSectionCard(
             }
         }
 
-        if (errorMessage != null) {
+        errorMessage?.let { message ->
             Spacer(Modifier.height(4.dp))
-            Text(errorMessage!!, style = MaterialTheme.typography.bodySmall, color = ext.coral)
+            Text(message, style = MaterialTheme.typography.bodySmall, color = ext.coral)
         }
 
         if (isDownloading) {

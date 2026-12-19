@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.example.data.firebase.currentFirebaseUserOrNull
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.EvaluationWorkStatus
 import com.example.data.mains.MainsAiService
@@ -18,8 +19,6 @@ import com.example.data.mains.MainsFirestoreRepository
 import com.example.data.mains.MainsMockQuestionItem
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsScoringMath
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
@@ -38,7 +37,7 @@ class MainsEvaluationWorker(
         }
 
         // Firebase Auth may need time to restore the saved session.
-        val currentUid = Firebase.auth.currentUser?.uid
+        val currentUid = currentFirebaseUserOrNull()?.uid
 
         if (currentUid == null) {
             Log.w(TAG, "Firebase user not restored yet. Retrying evaluation.")

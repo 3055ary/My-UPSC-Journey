@@ -166,4 +166,23 @@ class MicrothemeLocalizationTest {
             .map { it.microthemeId }
         assertTrue(linkedIds.contains(101L))
     }
+
+    @Test
+    fun legacyPyqTileSubtitleIsCorrectedWithoutOverridingCustomTitle() = runBlocking {
+        repository.ensureInitialSeedData()
+        val dao = db.analyticsAndDashboardDao()
+        val tile = dao.getAllDashboardTilesSync().first { it.tileKey == "pyq_bank" }
+        val legacySubtitle = "2013–24 પ્રશ્નો • PDF ઇમ્પોર્ટ"
+        dao.upsertDashboardTile(tile.copy(title = "મારી PYQ ટાઇલ", subtitle = legacySubtitle))
+
+        repository.ensureInitialSeedData()
+
+        val updated = dao.getAllDashboardTilesSync().first { it.tileKey == "pyq_bank" }
+        assertEquals("મારી PYQ ટાઇલ", updated.title)
+        assertEquals(
+            MicrothemeSeedData.defaultDashboardTiles.first { it.tileKey == "pyq_bank" }.subtitle,
+            updated.subtitle
+        )
+        assertFalse(updated.subtitle.contains("2013–24"))
+    }
 }

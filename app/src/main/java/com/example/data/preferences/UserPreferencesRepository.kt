@@ -2,10 +2,12 @@ package com.example.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,7 +17,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "upsc_journey_prefs")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "upsc_journey_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 data class UserPreferences(
     val userName: String = "વિદ્યાર્થી",
@@ -59,7 +64,10 @@ class UserPreferencesRepository internal constructor(
     companion object {
         fun createForTesting(file: File): UserPreferencesRepository {
             return UserPreferencesRepository(
-                PreferenceDataStoreFactory.create(produceFile = { file })
+                PreferenceDataStoreFactory.create(
+                    produceFile = { file },
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+                )
             )
         }
     }

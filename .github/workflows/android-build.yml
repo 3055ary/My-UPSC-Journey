@@ -90,6 +90,9 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
+      - name: Run unit and Robolectric tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
