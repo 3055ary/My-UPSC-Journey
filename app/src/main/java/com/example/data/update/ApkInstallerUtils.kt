@@ -47,11 +47,12 @@ object ApkInstallerUtils {
         for (file in files) {
             if (!file.isFile) continue
             val isTemp = file.name.endsWith(".tmp") || file.name.endsWith(".part")
-            val isAlreadyInstalled = file.name.endsWith(".apk") && runCatching {
-                val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-                info == null || getArchiveVersionCode(info) <= installedCode
-            }.getOrDefault(true)
-            if (isTemp || isAlreadyInstalled) {
+            val isUnusableApk = file.name.endsWith(".apk") &&
+                (!GitHubUpdateChecker.isValidApkMagicHeader(file) || runCatching {
+                    val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+                    info == null || getArchiveVersionCode(info) <= installedCode
+                }.getOrDefault(true))
+            if (isTemp || isUnusableApk) {
                 if (file.delete()) removed++
             }
         }
