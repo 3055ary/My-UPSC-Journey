@@ -87,6 +87,7 @@ import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.EvaluationWorkStatus
 import com.example.data.mains.MainsEvaluationRecord
 import com.example.data.mains.MainsPaperType
+import com.example.data.mains.MAINS_SOURCE_REVIEW_PRACTICE
 import com.example.data.mains.MainsPyqSeedBank
 import com.example.data.mains.MainsScoringMath
 import com.example.ui.components.ConfirmDeleteDialog
@@ -261,7 +262,7 @@ fun MainsEvaluatorScreen(
                                 )
                             }
                             Text(
-                                "પ્રશ્ન લખો અથવા PYQ પસંદ કરો, જવાબ લખો અને Structure, Content & Keywords પર AI ફીડબેક મેળવો.",
+                                "પ્રશ્ન લખો અથવા Mains પ્રેક્ટિસ પ્રશ્ન પસંદ કરો, જવાબ લખો અને Structure, Content & Keywords પર AI ફીડબેક મેળવો.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
                             )
@@ -317,7 +318,7 @@ fun MainsEvaluatorScreen(
                         ) {
                             Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("UPSC PYQ લોડ કરો")
+                            Text("Mains પ્રેક્ટિસ પ્રશ્ન લોડ કરો")
                         }
                     }
                     Row(
@@ -729,12 +730,12 @@ fun MainsEvaluatorScreen(
 
     if (showPyqPickerDialog) {
         val paperQuestions = remember(selectedPaper) {
-            MainsPyqSeedBank.officialQuestions.filter { it.paperType.equals(selectedPaper.code, ignoreCase = true) }
+            MainsPyqSeedBank.curatedQuestions.filter { it.paperType.equals(selectedPaper.code, ignoreCase = true) }
         }
         AlertDialog(
             onDismissRequest = { showPyqPickerDialog = false },
             containerColor = ext.cardElevated,
-            title = { Text("${selectedPaper.code} UPSC Mains PYQs (${paperQuestions.size})") },
+            title = { Text("${selectedPaper.code} Mains પ્રેક્ટિસ પ્રશ્નો (${paperQuestions.size}) • સ્રોત ચકાસણી બાકી") },
             text = {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 360.dp),
@@ -763,6 +764,16 @@ fun MainsEvaluatorScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(pyq.questionText, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    if (pyq.sourceReviewStatus == MAINS_SOURCE_REVIEW_PRACTICE) {
+                                        "પ્રેક્ટિસ કેસ • સત્તાવાર UPSC PYQ નહીં"
+                                    } else {
+                                        "સ્રોત ચકાસણી બાકી • પ્રેક્ટિસ માટે"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted
+                                )
                             }
                         }
                     }

@@ -503,9 +503,8 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                 .snapshots()
                 .map { snap ->
                     val cloud = snap.toObjects(MainsPyqRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    val cloudIds = cloud.map { it.id }.toSet()
-                    val merged = cloud + MainsPyqSeedBank.officialQuestions.filter { it.id !in cloudIds }
-                    merged.sortedByDescending { it.year }
+                    // Never clear a cloud record's stored admin-verification state while merging.
+                    mergeMainsPyqRecords(cloud, MainsPyqSeedBank.curatedQuestions)
                 }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
@@ -513,28 +512,30 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                     if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
-                    emit(MainsPyqSeedBank.officialQuestions)
+                    emit(MainsPyqSeedBank.curatedQuestions)
                 }
         )
     }
 
     suspend fun saveAdminMainsPyq(pyq: MainsPyqRecord): Result<String> {
         requireUserId()
-        val pyqId = pyq.id.ifBlank { db.collection("mains_pyqs").document().id }
+        val normalized = pyq.normalizedForStorage()
+        val pyqId = normalized.id.ifBlank { db.collection("mains_pyqs").document().id }
         val docRef = db.collection("mains_pyqs").document(pyqId)
         return try {
             val payload = hashMapOf<String, Any>(
                 "id" to pyqId,
-                "year" to pyq.year.coerceIn(1990, 2100),
-                "paperType" to pyq.paperType.ifBlank { "GS2" },
-                "topic" to pyq.topic.trim(),
-                "microthemeHint" to pyq.microthemeHint.trim(),
-                "questionText" to pyq.questionText.trim(),
-                "maxMarks" to pyq.maxMarks.coerceIn(1.0, 250.0),
-                "wordLimit" to pyq.wordLimit.coerceIn(50, 2500),
-                "source" to pyq.source.trim().ifBlank { "UPSC CSE Mains ${pyq.year}" },
-                "isOfficial" to pyq.isOfficial,
-                "createdAt" to (pyq.createdAt ?: FieldValue.serverTimestamp()),
+                "year" to normalized.year.coerceIn(1990, 2100),
+                "paperType" to normalized.paperType.ifBlank { "GS2" },
+                "topic" to normalized.topic.trim(),
+                "microthemeHint" to normalized.microthemeHint.trim(),
+                "questionText" to normalized.questionText.trim(),
+                "maxMarks" to normalized.maxMarks.coerceIn(1.0, 250.0),
+                "wordLimit" to normalized.wordLimit.coerceIn(50, 2500),
+                "source" to normalized.source.trim().ifBlank { "Source verification pending" },
+                "sourceReviewStatus" to normalized.sourceReviewStatus,
+                "isOfficial" to normalized.isOfficial,
+                "createdAt" to (normalized.createdAt ?: FieldValue.serverTimestamp()),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
@@ -547,14 +548,20 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun seedOfficialPyqsAsAdmin(): Result<Int> {
+    suspend fun seedCuratedPyqsAsAdmin(): Result<Int> {
         if (!checkAdminRole(requireUserId())) {
-            return Result.failure(SecurityException("માત્ર Admin સત્તાવાર Mains PYQs ક્લાઉડમાં ઉમેરી શકે છે."))
+            return Result.failure(SecurityException("માત્ર Admin ક્યુરેટેડ Mains પ્રશ્નો ક્લાઉડમાં ઉમેરી શકે છે."))
         }
         return try {
-            var count = 0
+            // Seeding is additive only: an existing cloud record may be admin-verified.
+            val existingIds = db.collection("mains_pyqs").get().await()
+                .documents.map { it.id }.toSet()
+            val missing = MainsPyqSeedBank.curatedQuestions.filter { it.id !in existingIds }
+            if (missing.isEmpty()) return Result.success(0)
+
             val batch = db.batch()
-            MainsPyqSeedBank.officialQuestions.forEach { pyq ->
+            missing.forEach { seed ->
+                val pyq = seed.normalizedForStorage()
                 val ref = db.collection("mains_pyqs").document(pyq.id)
                 batch.set(
                     ref,
@@ -568,15 +575,15 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                         "maxMarks" to pyq.maxMarks,
                         "wordLimit" to pyq.wordLimit,
                         "source" to pyq.source,
-                        "isOfficial" to true,
+                        "sourceReviewStatus" to pyq.sourceReviewStatus,
+                        "isOfficial" to pyq.isOfficial,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                count++
             }
             batch.commit().await()
-            Result.success(count)
+            Result.success(missing.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

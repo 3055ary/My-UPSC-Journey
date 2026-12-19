@@ -21,10 +21,19 @@ class AppUpdateVerifierTest {
 
     @Test
     fun updateEndpointsPointToPublicUpdatesRepository() {
-        assertTrue(GitHubUpdateChecker.REPO_URL.endsWith("3055ary/My-UPSC-Journey-Updates"))
-        assertTrue(GitHubUpdateChecker.GITHUB_API_URL.contains("3055ary/My-UPSC-Journey-Updates/releases/latest"))
-        assertTrue(GitHubUpdateChecker.LATEST_VERSION_JSON_URL.startsWith("https://"))
-        assertTrue(GitHubUpdateChecker.LATEST_APK_URL.startsWith("https://"))
+        assertEquals("https://github.com/3055ary/My-UPSC-Journey-Updates", GitHubUpdateChecker.REPO_URL)
+        assertEquals(
+            "https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest",
+            GitHubUpdateChecker.GITHUB_API_URL
+        )
+        assertEquals(
+            "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json",
+            GitHubUpdateChecker.LATEST_VERSION_JSON_URL
+        )
+        assertEquals(
+            "https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk",
+            GitHubUpdateChecker.LATEST_APK_URL
+        )
     }
 
     @Test

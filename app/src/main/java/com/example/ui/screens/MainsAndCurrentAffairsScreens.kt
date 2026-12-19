@@ -171,7 +171,7 @@ fun MainsScreen(
                     OutlinedButton(onClick = onOpenMainsPyq, modifier = Modifier.testTag("mains_hub_open_pyq_btn")) {
                         Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Mains PYQ")
+                        Text("Mains પ્રેક્ટિસ")
                     }
                     OutlinedButton(onClick = onOpenMainsMockTest, modifier = Modifier.testTag("mains_hub_open_mock_btn")) {
                         Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))

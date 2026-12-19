@@ -23,6 +23,8 @@ import com.example.data.mains.PyqModelAnswerRecord
 import com.example.data.mains.SmartNoteRecord
 import com.example.data.mains.SmartNotesPdfExporter
 import com.example.data.mains.UserQuotaProfile
+import com.example.data.mains.hasLegacyOfficialFlag
+import com.example.data.mains.hasVerifiedOfficialStatus
 import com.example.worker.MainsEvaluationWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,7 +155,7 @@ class MainsCloudViewModel(
         initialValue = MainsCloudUiState(
             userId = currentUserId,
             // Show the bundled bank immediately while Firestore is loading or offline.
-            mainsPyqs = MainsPyqSeedBank.officialQuestions
+            mainsPyqs = MainsPyqSeedBank.curatedQuestions
         )
     )
 
@@ -382,16 +384,23 @@ class MainsCloudViewModel(
     fun saveAdminMainsPyq(pyq: MainsPyqRecord) {
         viewModelScope.launch {
             firestoreRepo.saveAdminMainsPyq(pyq)
-                .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "સત્તાવાર Mains PYQ સાચવ્યો.") }
+                .onSuccess {
+                    val message = when {
+                        pyq.hasVerifiedOfficialStatus() -> "Admin-વેરિફાઇડ Mains પ્રશ્ન સાચવ્યો."
+                        pyq.hasLegacyOfficialFlag() -> "Mains પ્રશ્ન સાચવ્યો • legacy ફ્લેગ; સ્રોત ચકાસણી જરૂરી"
+                        else -> "Mains પ્રશ્ન સાચવ્યો • સ્રોત ચકાસણી બાકી"
+                    }
+                    _busyFlags.value = _busyFlags.value.copy(statusMessage = message)
+                }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
         }
     }
 
-    fun seedOfficialPyqsToCloud() {
+    fun seedCuratedPyqsToCloud() {
         viewModelScope.launch {
-            firestoreRepo.seedOfficialPyqsAsAdmin()
+            firestoreRepo.seedCuratedPyqsAsAdmin()
                 .onSuccess { count ->
-                    _busyFlags.value = _busyFlags.value.copy(statusMessage = "$count સત્તાવાર Mains PYQs ક્લાઉડમાં અપલોડ થયા.")
+                    _busyFlags.value = _busyFlags.value.copy(statusMessage = "$count ક્યુરેટેડ Mains પ્રશ્નો અપલોડ થયા • સ્રોત ચકાસણી બાકી")
                 }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
         }

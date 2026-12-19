@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -51,8 +53,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.mains.AnswerLanguage
+import com.example.data.mains.MAINS_SOURCE_REVIEW_PRACTICE
+import com.example.data.mains.MAINS_SOURCE_REVIEW_VERIFIED
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsPyqRecord
+import com.example.data.mains.hasLegacyOfficialFlag
+import com.example.data.mains.hasVerifiedOfficialStatus
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
@@ -68,7 +74,7 @@ fun MainsPyqScreen(
     onAttemptPyq: (MainsPyqRecord) -> Unit,
     onGenerateAiModelAnswer: (MainsPyqRecord, AnswerLanguage) -> Unit,
     onSaveAdminPyq: (MainsPyqRecord) -> Unit,
-    onSeedOfficialPyqs: () -> Unit,
+    onSeedCuratedPyqs: () -> Unit,
     onDeleteAdminPyq: (String) -> Unit
 ) {
     val ext = LocalUpscColors.current
@@ -99,12 +105,12 @@ fun MainsPyqScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             UpscTopBar(
-                title = "UPSC Mains PYQ બેંક",
-                subtitle = "${filtered.size} સત્તાવાર પ્રશ્નો (GS 1–4 & Essay)",
+                title = "Mains પ્રેક્ટિસ બેંક",
+                subtitle = "${filtered.size} Mains પ્રશ્નો (GS 1–4 & Essay)",
                 onBack = onBack,
                 actions = {
                     if (state.isAdmin) {
-                        IconButton(onClick = onSeedOfficialPyqs) {
+                        IconButton(onClick = onSeedCuratedPyqs) {
                             Icon(Icons.Default.CloudUpload, contentDescription = "ક્યુરેટેડ PYQs અપલોડ કરો", tint = ext.emerald)
                         }
                     }
@@ -163,7 +169,7 @@ fun MainsPyqScreen(
 
             if (state.userId.isBlank()) {
                 Text(
-                    "ઓફલાઇન બેંક: ${state.mainsPyqs.size} પસંદ કરેલા પ્રશ્નો • AI મોડેલ જવાબ માટે sign-in જરૂરી",
+                    "ઓફલાઇન પ્રેક્ટિસ બેંક: ${state.mainsPyqs.size} પ્રશ્નો • સ્રોત ચકાસણી બાકી • AI માટે sign-in જરૂરી",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textMuted
                 )
@@ -172,7 +178,7 @@ fun MainsPyqScreen(
             if (filtered.isEmpty()) {
                 EmptyStateCard(
                     icon = Icons.Default.Quiz,
-                    title = "કોઈ Mains PYQ મળ્યો નથી",
+                    title = "કોઈ Mains પ્રશ્ન મળ્યો નથી",
                     subtitle = "ફિલ્ટર બદલો અથવા શોધ શબ્દ સુધારો."
                 )
             } else {
@@ -185,6 +191,17 @@ fun MainsPyqScreen(
                         val cachedModel = state.pyqModelAnswers[pyq.id]
                         val isGeneratingThis = state.isGeneratingModelAnswerForId == pyq.id
                         val showModel = pyq.id in expandedModelIds || cachedModel != null
+                        val verifiedOfficial = pyq.hasVerifiedOfficialStatus()
+                        val legacyOfficial = pyq.hasLegacyOfficialFlag()
+                        val provenanceLabel = when {
+                            pyq.sourceReviewStatus == MAINS_SOURCE_REVIEW_PRACTICE ->
+                                "પ્રેક્ટિસ કેસ • સત્તાવાર UPSC PYQ નહીં"
+                            verifiedOfficial -> "Admin-વેરિફાઇડ • સત્તાવાર"
+                            legacyOfficial -> "Legacy ફ્લેગ • સ્રોત ચકાસણી જરૂરી"
+                            pyq.sourceReviewStatus == MAINS_SOURCE_REVIEW_VERIFIED ->
+                                "સ્રોત ચકાસાયેલ • સત્તાવાર નહીં"
+                            else -> "સ્રોત ચકાસણી બાકી • સત્તાવાર નહીં"
+                        }
 
                         DarkCard(
                             accentBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
@@ -216,6 +233,12 @@ fun MainsPyqScreen(
                             Text(pyq.questionText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(4.dp))
                             Text("સ્રોત: ${pyq.source}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                            Text(
+                                provenanceLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (verifiedOfficial) ext.emerald else ext.textMuted,
+                                fontWeight = FontWeight.Bold
+                            )
                             Spacer(Modifier.height(10.dp))
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,14 +322,19 @@ fun MainsPyqScreen(
         var question by remember { mutableStateOf("") }
         var marksText by remember { mutableStateOf("15") }
         var wordsText by remember { mutableStateOf("250") }
-        var source by remember { mutableStateOf("UPSC CSE Mains 2024") }
+        var source by remember { mutableStateOf("") }
+        var sourceReviewed by remember { mutableStateOf(false) }
+        var adminVerified by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { showAdminAddDialog = false },
             containerColor = ext.cardElevated,
-            title = { Text("Admin: સત્તાવાર Mains PYQ ઉમેરો") },
+            title = { Text("Admin: Mains પ્રશ્ન ઉમેરો") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MainsPaperType.entries.forEach { p ->
                             FilterPill(p.code, paper == p.code, { paper = p.code })
@@ -336,8 +364,35 @@ fun MainsPyqScreen(
                         )
                     }
                     OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("વિષય / ટોપિક *") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text("સત્તાવાર પ્રશ્ન *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = source, onValueChange = { source = it }, label = { Text("સત્તાવાર સ્રોત *") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text("પ્રશ્ન *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = source, onValueChange = { source = it }, label = { Text("સ્રોત / સંદર્ભ *") }, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(
+                            checked = sourceReviewed,
+                            onCheckedChange = {
+                                sourceReviewed = it
+                                if (!it) adminVerified = false
+                            }
+                        )
+                        Text("સ્રોત ચકાસાયો", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(
+                            checked = adminVerified,
+                            enabled = sourceReviewed,
+                            onCheckedChange = { adminVerified = it }
+                        )
+                        Text(
+                            "Admin-વેરિફાઇડ • સત્તાવાર",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (sourceReviewed) ext.textMuted else ext.textMuted.copy(alpha = 0.5f)
+                        )
+                    }
+                    Text(
+                        "સ્રોત ચકાસ્યા વગર સત્તાવાર કરી શકાતું નથી.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted
+                    )
                 }
             },
             confirmButton = {
@@ -353,7 +408,12 @@ fun MainsPyqScreen(
                                 maxMarks = (marksText.toDoubleOrNull() ?: 15.0).coerceIn(1.0, 250.0),
                                 wordLimit = (wordsText.toIntOrNull() ?: 250).coerceIn(50, 2500),
                                 source = source.trim(),
-                                isOfficial = true
+                                sourceReviewStatus = if (sourceReviewed) {
+                                    MAINS_SOURCE_REVIEW_VERIFIED
+                                } else {
+                                    com.example.data.mains.MAINS_SOURCE_REVIEW_PENDING
+                                },
+                                isOfficial = adminVerified && sourceReviewed
                             )
                         )
                         showAdminAddDialog = false
