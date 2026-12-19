@@ -1,5 +1,6 @@
 package com.example.data.backup
 
+import com.example.data.db.CapsuleEntity
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.ExamEntity
@@ -51,6 +52,7 @@ data class UpscFullBackup(
     val libraryFolders: List<LibraryFolderEntity> = emptyList(),
     val libraryFiles: List<LibraryFileEntity> = emptyList(),
     val studyTimeLogs: List<StudyTimeLogEntity> = emptyList(),
+    val capsules: List<CapsuleEntity> = emptyList(),
     val pyqImportReports: List<PyqImportReportEntity> = emptyList(),
     val dashboardTiles: List<DashboardTileConfigEntity> = emptyList(),
     val omrSheets: List<OmrSheetEntity> = emptyList(),

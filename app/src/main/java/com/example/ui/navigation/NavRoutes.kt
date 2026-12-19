@@ -27,7 +27,9 @@ import kotlinx.serialization.Serializable
     val microthemeId: Long = -1L,
     val year: Int = -1,
     val filterMode: String = "ALL", // ALL, UNATTEMPTED, INCORRECT, BOOKMARKED, NEEDS_REVIEW
-    val practiceTab: String = "MIX" // MIX, YEAR, SUBJECT
+    val practiceTab: String = "MIX", // MIX, YEAR, SUBJECT
+    val paper: String = "",
+    val examId: Long = -1L
 )
 
 @Serializable object PyqImportRoute
@@ -53,6 +55,18 @@ import kotlinx.serialization.Serializable
 @Serializable object SettingsRoute
 
 @Serializable object MoreHubRoute
+
+@Serializable object CapsulesRoute
+
+@Serializable object PreviousPapersRoute
+
+@Serializable object SubjectQuizzesRoute
+
+@Serializable object ProfileRoute
+
+@Serializable object FocusTimerRoute
+
+@Serializable object MistakeNotebookRoute
 
 @Serializable object MindMapRoute
 

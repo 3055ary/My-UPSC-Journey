@@ -1073,6 +1073,21 @@ fun MicrothemeDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                MicrothemeReferenceHeader(
+                    microthemeName = micro.name,
+                    subjectName = subject?.name,
+                    historicalQuestionCount = micro.historicalQuestionCount,
+                    notes = micro.notes,
+                    stats = stats,
+                    linkedCount = linkedQuestions.size,
+                    onPractice = { onPracticeMicrotheme(micro.id) },
+                    onOpenRelatedPyq = linkedQuestions.firstOrNull()?.let { question ->
+                        { onOpenPyqDetail(question.id) }
+                    }
+                )
+            }
+
+            item {
                 DarkCard(elevated = true) {
                     Text(micro.name, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))

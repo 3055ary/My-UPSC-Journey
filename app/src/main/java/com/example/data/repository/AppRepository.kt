@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.backup.BackupJsonCodec
 import com.example.data.backup.UpscFullBackup
+import com.example.data.db.CapsuleEntity
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.ExamEntity
@@ -104,6 +105,7 @@ class AppRepository(
     val libraryFilesFlow: Flow<List<LibraryFileEntity>> = libraryDao.observeAllFiles()
 
     val studyTimeLogsFlow: Flow<List<StudyTimeLogEntity>> = analyticsDao.observeStudyTimeLogs()
+    val capsulesFlow: Flow<List<CapsuleEntity>> = analyticsDao.observeCapsules()
     val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles()
     val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets()
     val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs()
@@ -1587,6 +1589,17 @@ class AppRepository(
         )
     }
 
+    suspend fun upsertCapsule(capsule: CapsuleEntity): Long = analyticsDao.upsertCapsule(
+        capsule.copy(
+            title = capsule.title.trim(),
+            summary = capsule.summary.trim(),
+            content = capsule.content.trim(),
+            updatedAt = System.currentTimeMillis()
+        )
+    )
+
+    suspend fun deleteCapsule(capsule: CapsuleEntity) = analyticsDao.deleteCapsule(capsule)
+
     suspend fun upsertDashboardTile(tile: DashboardTileConfigEntity): Long = analyticsDao.upsertDashboardTile(tile)
 
     suspend fun deleteDashboardTile(tile: DashboardTileConfigEntity) = analyticsDao.deleteDashboardTile(tile)
@@ -1628,6 +1641,7 @@ class AppRepository(
             libraryFolders = libraryDao.getAllFoldersSync(),
             libraryFiles = libraryDao.getAllFilesSync(),
             studyTimeLogs = analyticsDao.getAllStudyTimeLogsSync(),
+            capsules = analyticsDao.getAllCapsulesSync(),
             pyqImportReports = pyqDao.getAllImportReportsSync(),
             dashboardTiles = analyticsDao.getAllDashboardTilesSync(),
             omrSheets = omrDao.getAllOmrSheetsSync(),
@@ -1661,6 +1675,7 @@ class AppRepository(
             backup.libraryFolders.sortedBy { it.parentFolderId ?: 0L }.forEach { libraryDao.upsertFolder(it); restoredRecords++ }
             backup.libraryFiles.forEach { libraryDao.upsertFile(it); restoredRecords++ }
             backup.studyTimeLogs.forEach { analyticsDao.insertStudyTimeLog(it) }
+            backup.capsules.forEach { analyticsDao.upsertCapsule(it) }
             backup.pyqImportReports.forEach { pyqDao.insertImportReport(it) }
             backup.omrSheets.forEach { omrDao.upsertOmrSheet(it); restoredRecords++ }
             backup.importJobs.forEach { importJobDao.upsertJob(it) }

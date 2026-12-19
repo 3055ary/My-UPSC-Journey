@@ -520,6 +520,18 @@ interface LibraryDao {
 
 @Dao
 interface AnalyticsAndDashboardDao {
+    @Query("SELECT * FROM capsules ORDER BY updatedAt DESC, id DESC")
+    fun observeCapsules(): Flow<List<CapsuleEntity>>
+
+    @Query("SELECT * FROM capsules")
+    suspend fun getAllCapsulesSync(): List<CapsuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCapsule(capsule: CapsuleEntity): Long
+
+    @Delete
+    suspend fun deleteCapsule(capsule: CapsuleEntity)
+
     @Query("SELECT * FROM study_time_logs ORDER BY loggedAt DESC")
     fun observeStudyTimeLogs(): Flow<List<StudyTimeLogEntity>>
 

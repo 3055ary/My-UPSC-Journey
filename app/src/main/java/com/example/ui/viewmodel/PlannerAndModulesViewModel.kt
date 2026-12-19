@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.UpscApplication
 import com.example.data.background.AppBackgroundTaskType
+import com.example.data.db.CapsuleEntity
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.ExamEntity
 import com.example.data.db.FlashcardEntity
@@ -55,6 +56,7 @@ data class ModulesUiState(
     val libraryFolders: List<LibraryFolderEntity> = emptyList(),
     val libraryFiles: List<LibraryFileEntity> = emptyList(),
     val studyTimeLogs: List<StudyTimeLogEntity> = emptyList(),
+    val capsules: List<CapsuleEntity> = emptyList(),
     val practiceSessions: List<PracticeSessionEntity> = emptyList(),
     val responses: List<UserQuestionResponseEntity> = emptyList(),
     val flashcards: List<FlashcardEntity> = emptyList(),
@@ -130,6 +132,8 @@ class PlannerAndModulesViewModel(
             pendingDuplicatePdf = pendingDup,
             statusMessage = c.e
         )
+    }.combine(repository.capsulesFlow) { base, capsules ->
+        base.copy(capsules = capsules)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -137,6 +141,24 @@ class PlannerAndModulesViewModel(
     )
 
     fun clearStatus() { statusMsg.value = null }
+
+    fun saveCapsule(capsule: CapsuleEntity) = viewModelScope.launch {
+        if (capsule.title.isBlank() || capsule.content.isBlank()) {
+            statusMsg.value = "કૅપ્સ્યૂલનું શીર્ષક અને લખાણ જરૂરી છે."
+            return@launch
+        }
+        repository.upsertCapsule(capsule)
+        statusMsg.value = "કૅપ્સ્યૂલ સાચવાયું!"
+    }
+
+    fun toggleCapsuleRead(capsule: CapsuleEntity) = viewModelScope.launch {
+        repository.upsertCapsule(capsule.copy(isRead = !capsule.isRead))
+    }
+
+    fun deleteCapsule(capsule: CapsuleEntity) = viewModelScope.launch {
+        repository.deleteCapsule(capsule)
+        statusMsg.value = "કૅપ્સ્યૂલ ડિલીટ થયું!"
+    }
 
     // --- Planner & Revisions ---
     suspend fun checkOverlap(dateIso: String, startMin: Int, durationMin: Int, excludeId: Long = 0L): Boolean {
