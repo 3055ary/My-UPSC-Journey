@@ -663,7 +663,11 @@ class UpscComprehensiveRobolectricTest {
             composeRule.waitForIdle()
 
             // Verify practice question options render
-            composeRule.onNodeWithTag("practice_option_A").assertIsDisplayed()
+            for (label in listOf("A", "B", "C", "D")) {
+                val tag = "practice_option_$label"
+                composeRule.onNodeWithTag("practice_question_list").performScrollToNode(hasTestTag(tag))
+                composeRule.onNodeWithTag(tag).assertIsDisplayed()
+            }
         } finally {
             runBlocking { appRepo.deleteAllPyqs() }
         }
@@ -1073,6 +1077,8 @@ class UpscComprehensiveRobolectricTest {
         val appRepo = (composeRule.activity.application as UpscApplication).repository
         runBlocking {
             appRepo.ensureInitialSeedData()
+            // Keep the timed exercise deterministic rather than picking a random bundled question.
+            appRepo.deleteAllPyqs()
             val sId = appRepo.subjectsFlow.first().first().id
             val qId = appRepo.addManualPyq(
                 PyqQuestionEntity(
@@ -1133,7 +1139,11 @@ class UpscComprehensiveRobolectricTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("practice_resume_btn").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("practice_option_A").assertIsDisplayed()
+            for (label in listOf("A", "B", "C", "D")) {
+                val tag = "practice_option_$label"
+                composeRule.onNodeWithTag("practice_question_list").performScrollToNode(hasTestTag(tag))
+                composeRule.onNodeWithTag(tag).assertIsDisplayed()
+            }
         } finally {
             runBlocking { appRepo.deleteAllPyqs() }
         }
@@ -1251,7 +1261,7 @@ class UpscComprehensiveRobolectricTest {
     fun libraryFolderAdminMergeCycleGuardAndSubjectSyncWork() = runBlocking {
         repository.ensureInitialSeedData()
         val createdCount = repository.syncAllSubjectLibraryFolders()
-        assertEquals(12, createdCount)
+        assertEquals(repository.subjectsFlow.first().size, createdCount)
         assertEquals(0, repository.syncAllSubjectLibraryFolders())
 
         val parentId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Parent Folder"))
@@ -1280,7 +1290,7 @@ class UpscComprehensiveRobolectricTest {
     fun leitnerCoreSubjectsAndMicrothemeFlashcardsWork() = runBlocking {
         repository.ensureInitialSeedData()
         val created = repository.ensureCoreSubjectLeitnerDecks()
-        assertEquals(12, created)
+        assertEquals(repository.subjectsFlow.first().size, created)
         assertEquals(0, repository.ensureCoreSubjectLeitnerDecks())
 
         val subject = repository.subjectsFlow.first().first()
