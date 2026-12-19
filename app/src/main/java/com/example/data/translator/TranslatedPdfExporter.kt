@@ -590,7 +590,7 @@ object TranslatedPdfExporter {
                 if (endLine <= startLine) endLine = startLine + 1
                 val lineTop = layout.getLineTop(startLine)
                 val lineBottom = layout.getLineBottom(endLine - 1)
-                val drawHeight = (lineBottom - lineTop).coerceAtLeast(1f)
+                val drawHeight = max(1, lineBottom - lineTop).toFloat()
                 val c = canvas ?: return
                 c.save()
                 c.clipRect(left, top, left + width, top + drawHeight + 1f)
