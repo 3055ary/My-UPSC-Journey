@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
@@ -65,13 +66,22 @@ class PyqLargeBankTest {
                 contentHash = "large-bank-new-question"
             )
             val emissions = mutableListOf<List<PyqQuestionEntity>>()
+            var importReport: PyqImportReportEntity? = null
             withTimeout(10_000) {
                 repository.pyqQuestionsFlow.take(2).collect { value ->
                     emissions += value
                     if (emissions.size == 1) {
-                        // Insert while this same subscriber is active; a fresh first()
+                        // Import while this same subscriber is active; a fresh first()
                         // would not prove that the existing list refreshes after import.
-                        db.pyqDao().insertQuestionIgnore(newQuestion)
+                        importReport = repository.importOfflinePyqsBatch(
+                            items = listOf(Triple(newQuestion, emptyList(), false)),
+                            sourceSummary = "large bank regression",
+                            totalDetected = 1,
+                            requiringReview = 0,
+                            skippedDuplicatesCount = 0,
+                            failedPagesCsv = "",
+                            extractionMode = "AUTO"
+                        )
                     }
                 }
             }
@@ -80,6 +90,9 @@ class PyqLargeBankTest {
             assertEquals(rows.size, emissions[0].size)
             assertEquals(rows.size + 1, emissions[1].size)
             assertTrue(emissions[1].any { it.contentHash == "large-bank-new-question" })
+            assertEquals(1, importReport?.importedCount ?: -1)
+            assertEquals(0, importReport?.duplicateCount ?: -1)
+            assertEquals(rows.size + 1, repository.getAllPyqQuestionsSync().size)
         } finally {
             db.close()
             prefsFile.delete()
