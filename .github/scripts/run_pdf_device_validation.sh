@@ -16,7 +16,9 @@ fi
 
 if [ "$TEST_STATUS" -ne 0 ]; then
   echo "Device tests failed with status $TEST_STATUS; collecting readable failure evidence"
-  adb devices
+  adb devices -l | sed 's/^/::error::Device: /'
+  adb shell getprop ro.product.cpu.abi | sed 's/^/::error::Device ABI: /'
+  adb shell getprop ro.product.cpu.abilist | sed 's/^/::error::Device ABI list: /'
   if [ -d pdf_device_validation ]; then
     while IFS= read -r report; do
       echo "::error::Device report: $report"
