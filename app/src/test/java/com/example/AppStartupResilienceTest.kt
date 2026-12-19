@@ -9,9 +9,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
@@ -46,7 +46,8 @@ class AppStartupResilienceTest {
             OperationType.GET,
             "test/path"
         )
-        assertTrue(result.contains("test network failure"))
-        assertTrue(result.contains("test/path"))
+        val payload = JSONObject(result)
+        assertEquals("test network failure", payload.getString("error"))
+        assertEquals("test/path", payload.getString("path"))
     }
 }
