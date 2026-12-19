@@ -90,7 +90,9 @@ object TranslatedPdfValidator {
         record.pages.forEach { block ->
             val translated = block.translatedText
             if (translated.isBlank()) {
-                warnings += "Source page ${block.pageNumber} has an empty translation."
+                val message = "Source page ${block.pageNumber} has an empty translation."
+                warnings += message
+                if (block.sourceText.isNotBlank()) errors += message
             }
             if (translated.trimStart().startsWith("[⚠️")) {
                 warnings += "Source page ${block.pageNumber} contains a translation error placeholder."
