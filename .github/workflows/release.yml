@@ -235,16 +235,26 @@ jobs:
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$TAG" \
               --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
               --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
               --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
               --latest
           else
             gh release create "$TAG" \
               --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
               --title "My UPSC Journey ${ACTUAL_VERSION_NAME}" \
               --notes "Official signed APK release v${ACTUAL_VERSION_NAME} (versionCode ${ACTUAL_VERSION_CODE})" \
               --latest
           fi
+
+          # gh release edit --target updates release metadata but does not move
+          # an existing Git tag. Keep the tag on the commit that built the APK.
+          gh api "repos/${{ github.repository }}/git/refs/tags/${TAG}" \
+            -X PATCH \
+            -f sha="${{ github.sha }}" \
+            -f force=true \
+            --jq '.ref' >/dev/null
 
           gh release upload "$TAG" \
             --repo "${{ github.repository }}" \
