@@ -38,6 +38,7 @@ import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.PyqSeedLoader
+import com.example.data.seed.PyqSeedRecord
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -161,6 +162,29 @@ class AppRepository(
         }
     }
 
+    // Never infer a missing choice from a similar question, or overwrite a user's edits.
+    private suspend fun repairIncompleteOptions(records: List<PyqSeedRecord>): Int {
+        val sources = records.groupBy { Triple(it.sourcePdfName, it.sourcePageNumber, it.questionText) }
+        val rows = pyqDao.getAllQuestionsSync()
+        val occupied = rows.mapTo(mutableSetOf()) { it.contentHash }
+        var repaired = 0
+        for (row in rows) {
+            val actual = listOf(row.optionA, row.optionB, row.optionC, row.optionD)
+            if (actual.none { it.isBlank() } || row.editHistoryJson != "[]" || row.richMediaJson != "{}") continue
+            val candidates = sources[Triple(row.sourcePdfName, row.sourcePageNumber, row.questionText)] ?: continue
+            val seed = candidates.singleOrNull { source ->
+                val expected = listOf(source.optionA, source.optionB, source.optionC, source.optionD)
+                source.examYear == row.examYear && actual.indices.all { actual[it].isBlank() || actual[it] == expected[it] }
+            } ?: continue
+            val hash = computeQuestionHash(seed.questionText, seed.optionA, seed.optionB)
+            if (hash != row.contentHash && !occupied.add(hash)) continue
+            pyqDao.updateQuestion(row.copy(optionA = seed.optionA, optionB = seed.optionB,
+                optionC = seed.optionC, optionD = seed.optionD, contentHash = hash))
+            repaired++
+        }
+        return repaired
+    }
+
     private suspend fun applyBundledThemes(previousVersion: Int, missingOnly: Boolean = false): Int {
         // A source shared with the older bank is an alternate page, not a new question.
         val groups = PyqSeedLoader.readGroups(context)
@@ -170,6 +194,8 @@ class AppRepository(
         // Version 5 already had the original records but no microtheme links.
         val linkOnly = if (previousVersion == 5) older else emptyList()
         return db.withTransaction {
+            val repaired = repairIncompleteOptions(groups.flatten())
+            if (additions.isEmpty() && linkOnly.isEmpty()) return@withTransaction repaired
             val subjects = resolveSeedSubjects(required.map { it.subjectId }.toSet())
             syllabusDao.insertMicrothemesIgnore(required.map { it.copy(subjectId = subjects.getValue(it.subjectId)) })
             val themes = syllabusDao.getAllMicrothemesSync().filterNot { it.isCustom }.associateBy { it.id }
@@ -208,8 +234,8 @@ class AppRepository(
                 )
                 pending.add(entity to listOfNotNull(theme?.id))
             }
-            if (pending.isEmpty()) return@withTransaction 0
-            importValidatedPyqs(
+            if (pending.isEmpty()) return@withTransaction repaired
+            repaired + importValidatedPyqs(
                 questionsWithMicrothemes = pending, sourcePdfName = "UPSC Prelims • 2013–2024 (Hindi)",
                 totalDetected = pending.size, requiringReview = pending.count { it.first.needsReview }, failedPagesCsv = ""
             ).importedCount

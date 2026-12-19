@@ -152,6 +152,23 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    fun upgradeRepairsIncompleteOptionsWithoutReplacingUserContent() = runBlocking {
+        repository.ensureInitialSeedData()
+        val rows = repository.pyqQuestionsFlow.first()
+        val expected = rows.first().copy(personalNotes = "નોંધ", isBookmarked = true)
+        repository.updateQuestion(expected.copy(optionC = "", optionD = ""))
+        repository.updateQuestion(rows[1].copy(optionD = ""))
+        val custom = rows[2].copy(optionA = "Custom", optionD = "")
+        repository.updateQuestion(custom)
+        repository.preferencesRepository.updatePyqSeedVersion(7)
+        repository.ensureInitialSeedData()
+        assertEquals(expected, db.pyqDao().getQuestionById(expected.id))
+        assertEquals(rows[1], db.pyqDao().getQuestionById(rows[1].id))
+        assertEquals(custom, db.pyqDao().getQuestionById(custom.id))
+        assertEquals(rows.size, repository.pyqQuestionsFlow.first().size)
+    }
+
+    @Test
     fun recoveryRestoresOnlyMissingRows() = runBlocking {
         repository.ensureInitialSeedData()
         val before = repository.pyqQuestionsFlow.first()

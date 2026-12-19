@@ -706,12 +706,9 @@ fun PyqBankScreen(
                                     }
                                 }
                             }
-                            Text(
-                                q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            PrintedPyq(q, "Q", q.questionText) {
+                                Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodyMedium)
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = buildString {
@@ -914,6 +911,7 @@ fun PyqDetailScreen(
     var showEditQuestionDialog by remember { mutableStateOf(false) }
     var showFullMoveDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showPrinted by remember(questionId) { mutableStateOf(true) }
     var showOriginalLanguage by remember { mutableStateOf(false) }
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
 
@@ -1026,6 +1024,11 @@ fun PyqDetailScreen(
                         color = ext.cyan
                     )
                     BundledSources(question.contentHash, question.sourcePdfName, question.sourcePageNumber)
+                    if (question.sourceBook.startsWith("Knowledge India Publication")) {
+                        TextButton(onClick = { showPrinted = !showPrinted }) {
+                            Text(if (showPrinted) "ટેક્સ્ટ સ્વરૂપે વાંચો" else "મૂળ છાપેલું લખાણ જુઓ")
+                        }
+                    }
                     if (question.sourceBook.isNotBlank() || question.paper.isNotBlank() || question.topicName.isNotBlank()) {
                         Text(
                             listOf(question.paper, question.topicName, question.sourceBook).filter { it.isNotBlank() }.joinToString(" • "),
@@ -1046,7 +1049,9 @@ fun PyqDetailScreen(
                     if (!hideQText) {
                         val displayQText = if (showOriginalLanguage && question.originalText.isNotBlank()) question.originalText else question.questionText
                         if (displayQText.isNotBlank()) {
-                            Text(displayQText, style = MaterialTheme.typography.titleMedium)
+                            PrintedPyq(question, "Q", displayQText, showPrinted && !showOriginalLanguage) {
+                                Text(displayQText, style = MaterialTheme.typography.titleMedium)
+                            }
                         }
                         if (extraStatements.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
@@ -1103,11 +1108,13 @@ fun PyqDetailScreen(
                                 modifier = Modifier.padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isAns) FontWeight.Bold else FontWeight.Normal
-                                )
+                                PrintedPyq(question, key, "($key) $opt", showPrinted && !hideOptText && key in listOf("A", "B", "C", "D")) {
+                                    Text(
+                                        text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isAns) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
                                 if (optSlot.hasImage) {
                                     ScaledMediaSlotImage(
                                         slot = optSlot,
@@ -1130,7 +1137,9 @@ fun PyqDetailScreen(
                         Spacer(Modifier.height(8.dp))
                         Text("સ્પષ્ટીકરણ:", style = MaterialTheme.typography.labelLarge, color = ext.gold)
                         if (!hideExpText && question.explanation.isNotBlank()) {
-                            Text(question.explanation, style = MaterialTheme.typography.bodySmall)
+                            PrintedPyq(question, "X", question.explanation, showPrinted) {
+                                Text(question.explanation, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         if (expSlot.hasImage) {
                             Spacer(Modifier.height(6.dp))

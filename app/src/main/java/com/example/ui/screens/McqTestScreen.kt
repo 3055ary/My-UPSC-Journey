@@ -648,7 +648,9 @@ fun McqTestScreen(
                         DarkCard(elevated = true) {
                             val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
                             if (!hideQText && q.questionText.isNotBlank()) {
-                                Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                                PrintedPyq(q, "Q", q.questionText) {
+                                    Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                             if (!hideQText) {
                                 val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
@@ -693,11 +695,15 @@ fun McqTestScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        PrintedPyq(q, key, "($key) $opt", !hideOptText && key in listOf("A", "B", "C", "D")) {
+                                            Text(
+                                                text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
                                     if (optSlot.hasImage) {
                                         IconButton(
                                             onClick = { zoomImagePath = optSlot.imagePath },
@@ -723,7 +729,9 @@ fun McqTestScreen(
                                 )
                                 if (showExplanation && q.explanation.isNotBlank()) {
                                     Spacer(Modifier.height(4.dp))
-                                    Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                    PrintedPyq(q, "X", q.explanation) {
+                                        Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                         }

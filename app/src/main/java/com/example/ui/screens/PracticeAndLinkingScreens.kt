@@ -969,7 +969,9 @@ fun PyqPracticeScreen(
                             Spacer(Modifier.height(8.dp))
                             val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
                             if (!hideQText && q.questionText.isNotBlank()) {
-                                Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                                PrintedPyq(q, "Q", q.questionText) {
+                                    Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                             if (!hideQText) {
                                 val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
@@ -1061,12 +1063,16 @@ fun PyqPracticeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (!hideOptText && text.isNotBlank()) "($key) $text" else "($key)",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (hideOptText) FontWeight.Bold else FontWeight.Normal,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        PrintedPyq(q, key, "($key) $text", !hideOptText && key in listOf("A", "B", "C", "D")) {
+                                            Text(
+                                                text = if (!hideOptText && text.isNotBlank()) "($key) $text" else "($key)",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = if (hideOptText) FontWeight.Bold else FontWeight.Normal,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
                                     if (optSlot.hasImage) {
                                         IconButton(
                                             onClick = { zoomImagePath = optSlot.imagePath },
@@ -1123,7 +1129,9 @@ fun PyqPracticeScreen(
                                     }
                                     if (!hideExpText && q.explanation.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
-                                        Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                        PrintedPyq(q, "X", q.explanation) {
+                                            Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                     if (expSlot.hasImage) {
                                         Spacer(Modifier.height(6.dp))

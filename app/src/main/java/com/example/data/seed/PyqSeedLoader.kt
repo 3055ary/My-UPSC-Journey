@@ -28,7 +28,7 @@ data class PyqSeedRecord(
 data class SeedSource(val hash: String, val name: String, val page: Int)
 
 object PyqSeedLoader {
-    const val CURRENT_SEED_VERSION = 7
+    const val CURRENT_SEED_VERSION = 8
     private val json = Json { ignoreUnknownKeys = true }
 
     fun sourceVariants(context: Context): Map<String, List<SeedSource>> {
