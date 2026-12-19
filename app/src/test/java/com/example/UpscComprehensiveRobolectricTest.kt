@@ -128,7 +128,7 @@ class UpscComprehensiveRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("mains_pyq_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("20 સત્તાવાર પ્રશ્નો (GS 1–4 & Essay)").assertIsDisplayed()
+        composeRule.onNodeWithText("20 Mains પ્રશ્નો (GS 1–4 & Essay)").assertIsDisplayed()
         composeRule.onNodeWithTag("mains_pyq_list").performScrollToNode(
             hasTestTag("mains_pyq_item_upsc_2024_gs1_1")
         )

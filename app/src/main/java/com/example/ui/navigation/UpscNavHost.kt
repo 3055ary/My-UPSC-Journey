@@ -914,11 +914,11 @@ private fun UpscNavGraph(
                 app = app,
                 currentUser = currentUser,
                 snackbarHostState = snackbarHostState,
-                gateTitle = "Mains PYQ બેંક",
+                gateTitle = "Mains પ્રેક્ટિસ બેંક",
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() },
                 offlineState = MainsCloudUiState(
-                    mainsPyqs = MainsPyqSeedBank.officialQuestions
+                    mainsPyqs = MainsPyqSeedBank.curatedQuestions
                 ),
                 offlineContent = { offlineState ->
                     MainsPyqScreen(
@@ -928,12 +928,12 @@ private fun UpscNavGraph(
                         onGenerateAiModelAnswer = { _, _ ->
                             scope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "AI મોડેલ જવાબ માટે Google વડે સાઇન ઇન કરો. ઓફલાઇન PYQ બેંક ઉપલબ્ધ છે."
+                                    "AI મોડેલ જવાબ માટે Google વડે સાઇન ઇન કરો. ઓફલાઇન Mains પ્રેક્ટિસ પ્રશ્નો ઉપલબ્ધ છે; સ્રોત ચકાસણી બાકી."
                                 )
                             }
                         },
                         onSaveAdminPyq = {},
-                        onSeedOfficialPyqs = {},
+                        onSeedCuratedPyqs = {},
                         onDeleteAdminPyq = {}
                     )
                 }
@@ -944,7 +944,7 @@ private fun UpscNavGraph(
                     onAttemptPyq = openPyq,
                     onGenerateAiModelAnswer = cloudVm::generatePyqModelAnswer,
                     onSaveAdminPyq = cloudVm::saveAdminMainsPyq,
-                    onSeedOfficialPyqs = cloudVm::seedOfficialPyqsToCloud,
+                    onSeedCuratedPyqs = cloudVm::seedCuratedPyqsToCloud,
                     onDeleteAdminPyq = cloudVm::deleteAdminMainsPyq
                 )
             }

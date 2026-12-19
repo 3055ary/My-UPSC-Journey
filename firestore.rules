@@ -183,7 +183,8 @@ service cloud.firestore {
       }
     }
 
-    // Shared Official Mains PYQ Bank (no PII; authenticated read, admin write)
+    // Shared Mains practice/question bank (no PII; authenticated read, admin write).
+    // Provenance is stored per record; clients must not infer official status from this collection.
     match /mains_pyqs/{pyqId} {
       allow get, list: if isSignedIn();
 

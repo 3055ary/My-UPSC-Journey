@@ -228,12 +228,53 @@ data class MainsPyqRecord(
     val questionText: String = "",
     val maxMarks: Double = 15.0,
     val wordLimit: Int = 250,
-    val source: String = "UPSC CSE Mains",
+    val source: String = "Source verification pending",
+    // Empty is reserved for legacy cloud documents that predate source review metadata.
+    // New unverified writes use PENDING; verified writes use VERIFIED explicitly.
+    @get:PropertyName("sourceReviewStatus") @set:PropertyName("sourceReviewStatus")
+    var sourceReviewStatus: String = "",
     @get:PropertyName("isOfficial") @set:PropertyName("isOfficial")
-    var isOfficial: Boolean = true,
+    // Conservative default: only an explicit admin verification may mark a record official.
+    var isOfficial: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+const val MAINS_SOURCE_REVIEW_PENDING = "PENDING"
+const val MAINS_SOURCE_REVIEW_VERIFIED = "VERIFIED"
+const val MAINS_SOURCE_REVIEW_PRACTICE = "PRACTICE"
+
+/** Only an explicit source review can support a verified label. */
+fun MainsPyqRecord.hasVerifiedSource(): Boolean =
+    sourceReviewStatus == MAINS_SOURCE_REVIEW_VERIFIED
+
+fun MainsPyqRecord.hasVerifiedOfficialStatus(): Boolean =
+    isOfficial && hasVerifiedSource()
+
+/** Legacy cloud flags are preserved in storage but are not presented as verified. */
+fun MainsPyqRecord.hasLegacyOfficialFlag(): Boolean =
+    isOfficial && sourceReviewStatus.isBlank()
+
+/** Normalize provenance without promoting an unverified record. */
+fun MainsPyqRecord.normalizedForStorage(): MainsPyqRecord {
+    if (sourceReviewStatus.isBlank()) {
+        // Keep a legacy cloud flag intact; it remains visibly review-required.
+        return if (isOfficial) this else copy(sourceReviewStatus = MAINS_SOURCE_REVIEW_PENDING)
+    }
+    return copy(
+        sourceReviewStatus = sourceReviewStatus,
+        isOfficial = isOfficial && sourceReviewStatus == MAINS_SOURCE_REVIEW_VERIFIED
+    )
+}
+
+/** Cloud records win by id; bundled records are only a fallback for missing ids. */
+fun mergeMainsPyqRecords(
+    cloud: List<MainsPyqRecord>,
+    bundled: List<MainsPyqRecord>
+): List<MainsPyqRecord> {
+    val cloudIds = cloud.map { it.id }.toSet()
+    return (cloud + bundled.filter { it.id !in cloudIds }).sortedByDescending { it.year }
+}
 
 @Keep
 @IgnoreExtraProperties
