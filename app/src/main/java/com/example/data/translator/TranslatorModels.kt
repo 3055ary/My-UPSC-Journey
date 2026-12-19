@@ -3,7 +3,7 @@ package com.example.data.translator
 import kotlinx.serialization.Serializable
 
 /** Increment whenever saved translated PDFs must be regenerated with a new renderer/validator. */
-const val TRANSLATED_PDF_GENERATOR_VERSION = 3
+const val TRANSLATED_PDF_GENERATOR_VERSION = 4
 
 enum class TranslatorSourceMode(val labelGu: String) {
     PDF("PDF"),

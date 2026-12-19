@@ -76,7 +76,7 @@ object TranslatedPdfValidator {
                         startPage = pageIndex
                         endPage = pageIndex
                         sortByPosition = true
-                    }.getText(document).orEmpty()
+                    }.getText(document).orEmpty().replace("\u000C", "").trimEnd()
                     extractedByPage += text
                     extractedCharacters += text.length
                     allExtracted.append('\n').append(text)
@@ -87,7 +87,6 @@ object TranslatedPdfValidator {
             errors += "PDF text extraction failed: ${error.message ?: error.javaClass.simpleName}"
         }
 
-        val outputNumbers = DocumentTranslatorService.numericMarkers(allExtracted.toString()).toSet()
         record.pages.forEach { block ->
             val translated = block.translatedText
             if (translated.isBlank()) {
@@ -96,16 +95,11 @@ object TranslatedPdfValidator {
             if (translated.trimStart().startsWith("[⚠️")) {
                 warnings += "Source page ${block.pageNumber} contains a translation error placeholder."
             }
-            // Check the translation and the rendered file separately. A number appearing in an
-            // unrelated page must not hide an omission from this source block.
-            val sourceNumbers = DocumentTranslatorService.missingNumericMarkers(block.sourceText, "").toSet()
             val missingInTranslation = DocumentTranslatorService.missingNumericMarkers(
                 block.sourceText,
                 translated
             )
-            val missingInOutput = sourceNumbers.filter { it !in outputNumbers }
-            val missing = (missingInTranslation + missingInOutput).distinct().take(12)
-            missingNumericMarkers += missing.map { "p${block.pageNumber}:$it" }
+            missingNumericMarkers += missingInTranslation.take(12).map { "p${block.pageNumber}:$it" }
             if (hasGujarati(translated) && !hasGujarati(allExtracted.toString())) {
                 val message = "Gujarati text is present in the record but not recoverable from PDF extraction (page ${block.pageNumber}); inspect font embedding/ToUnicode."
                 if (message !in fontWarnings) fontWarnings += message
@@ -115,6 +109,7 @@ object TranslatedPdfValidator {
                 if (message !in fontWarnings) fontWarnings += message
             }
         }
+        missingNumericMarkers += missingRenderedNumericMarkers(record, extractedByPage)
         if (missingNumericMarkers.isNotEmpty()) {
             errors += "Translation/PDF is missing numeric source markers: ${missingNumericMarkers.take(16).joinToString(",")}"
         }
@@ -215,6 +210,98 @@ object TranslatedPdfValidator {
         }
         return inspectedPages
     }
+
+    /**
+     * Checks numbers in the rendered text belonging to each source block. The exporter writes a
+     * source label before every block, which lets a continuation span several output pages without
+     * mixing numbers from the next block. If labels cannot be recovered, a count-aware whole-file
+     * check is used instead of the former lossy global set.
+     */
+    internal fun missingRenderedNumericMarkers(
+        record: DocumentTranslationRecord,
+        extractedByPage: List<String>
+    ): List<String> {
+        if (record.pages.isEmpty() || extractedByPage.isEmpty()) return emptyList()
+        val sections = renderedSectionsForNumericValidation(record, extractedByPage)
+        if (sections != null) {
+            return record.pages.mapIndexed { index, block ->
+                val expected = DocumentTranslatorService.missingNumericMarkers(block.sourceText, "")
+                val actual = DocumentTranslatorService.numericMarkers(
+                    stripGeneratedPdfDecorations(sections[index])
+                )
+                DocumentTranslatorService.missingNumericTokens(expected, actual)
+                    .map { "p${block.pageNumber}:$it" }
+            }.flatten()
+        }
+
+        val expected = record.pages.flatMap {
+            DocumentTranslatorService.missingNumericMarkers(it.sourceText, "")
+        }
+        val actual = DocumentTranslatorService.numericMarkers(
+            stripGeneratedPdfDecorations(extractedByPage.joinToString("\n"))
+        )
+        return DocumentTranslatorService.missingNumericTokens(expected, actual)
+            .map { "rendered:$it" }
+    }
+
+    private fun renderedSectionsForNumericValidation(
+        record: DocumentTranslationRecord,
+        extractedByPage: List<String>
+    ): List<String>? {
+        val backgroundFolios = record.pages.filter { block ->
+            record.pageVisualAssets.any {
+                it.pageNumber == block.pageNumber && it.backgroundCandidate && !it.decorative
+            }
+        }.map { it.printedPageNumber.ifBlank { it.pageNumber.toString() } }.toSet()
+        val cleanedPages = extractedByPage.map { page -> cleanExtractedPdfPage(page, backgroundFolios) }
+        val combined = cleanedPages.joinToString("\n")
+        val label = if (record.sourceType == "TEXT") "ભાગ" else "પૃષ્ઠ"
+        val events = mutableListOf<Pair<Int, Int>>()
+        var searchFrom = 0
+        for (block in record.pages) {
+            val printed = block.printedPageNumber.ifBlank { block.pageNumber.toString() }
+            val labelPattern = Regex(
+                "(?m)^[\\t \\u00A0]*${Regex.escape(label)}[\\t \\u00A0]+" +
+                    "${Regex.escape(printed)}[\\t \\u00A0]*$"
+            )
+            val match = labelPattern.find(combined, searchFrom) ?: return null
+            events += match.range.first to (match.range.last + 1)
+            searchFrom = match.range.last + 1
+        }
+        return record.pages.indices.map { index ->
+            val start = events[index].second
+            val end = if (index + 1 < events.size) events[index + 1].first else combined.length
+            var section = combined.substring(start, end)
+            // Glossary and export diagnostics are generated after all source blocks and may contain
+            // unrelated numbers. They are not evidence that a source block was rendered.
+            val generatedSuffix = listOf("મહત્વપૂર્ણ શબ્દાવલિ", "PDF ચકાસણી નોંધ:")
+                .mapNotNull { section.indexOf(it).takeIf { at -> at >= 0 } }
+                .minOrNull()
+            if (generatedSuffix != null) section = section.substring(0, generatedSuffix)
+            section
+        }
+    }
+
+    private fun cleanExtractedPdfPage(page: String, backgroundFolios: Set<String>): String {
+        val lines = page.replace("\r\n", "\n").replace('\r', '\n').lines().toMutableList()
+        val last = lines.indexOfLast { it.isNotBlank() }
+        if (last >= 0) {
+            val footer = lines[last].trim()
+            if (footer.matches(Regex("Page\\s+\\d+")) || footer in backgroundFolios) {
+                lines.removeAt(last)
+            }
+        }
+        return lines.filterNot {
+            it.trim().startsWith("My UPSC Journey • AI Study Translator")
+        }.joinToString("\n")
+    }
+
+    private fun stripGeneratedPdfDecorations(text: String): String = text.lines().filterNot { line ->
+        val trimmed = line.trim()
+        trimmed.matches(Regex("(?:પૃષ્ઠ|ભાગ)\\s+\\d+")) ||
+            trimmed.matches(Regex("Page\\s+\\d+")) ||
+            trimmed.startsWith("My UPSC Journey • AI Study Translator")
+    }.joinToString("\n")
 
     private fun containsVisibleMarkup(text: String): Boolean {
         val normalized = text.replace(Regex("\\s+"), " ")
