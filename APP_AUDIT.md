@@ -4,7 +4,7 @@ Scan date: 2026-12-19
 
 Branch: `arena/e5217a4c-my-upsc-journey`
 
-Status: the current branch contains the audit/fix. Release `v1.0.82` was published from commit `c732927242e639c882b216daf1e42cb20889ac2c`; subsequent documentation-only updates do not change the published APK.
+Status: the current branch contains the audit/fix and a non-destructive restoration merge from `v1.0.79`. Release `v1.0.82` was published from commit `c732927242e639c882b216daf1e42cb20889ac2c`; the restoration has not been published as a new release, and subsequent documentation-only updates do not change a published APK.
 
 ## Content found
 
@@ -35,6 +35,8 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 
 ## Fixes included
 
+- Restored the feature-rich `v1.0.79` tree non-destructively: document translation, live 3D mind map, box-based study planning, verbatim PDF/photo PYQ import and sanitization, background tasks/installer receiver, Gemini fallback/API-key UI, and the complete Likho evaluation workflow with annotated sheets, PDF export and local history.
+- Restored navigation/dashboard entry points and retained the newer Auth, offline, provenance and updater fixes; no `v1.0.79` file is missing from the restored tree.
 - Prevented Firebase Auth, Credential Manager and Firestore error-reporting failures from crashing offline screens.
 - Made direct Mains evaluation initialize Firestore only when a signed-in cloud operation needs it.
 - Added independent, logged startup seed/worker failure handling instead of an uncaught coroutine failure.
@@ -61,6 +63,7 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 
 ## Verification
 
+- Restoration debug CI run `50509357144`, job `155849970614`, commit `974947c692f0c6e5df3c2ae3e7f73b6bed636604`: **success**; all 151 unit/Robolectric tests, debug APK assembly and artifact upload passed. The restoration merge is commit `0857a2f`; follow-up commits only fixed restored updater cleanup/test SDK compatibility and added test diagnostics.
 - Previously verified debug CI run `50500372297`, job `155822167022`: tests, debug APK assembly and artifact upload passed.
 - Previously verified signed release run `50500882076`, workflow #81, job `155823743219` (`v1.0.81`): tests, signing, APK verification, metadata creation and private/public publishing passed.
 - Current branch debug CI run `50503508661`, job `155831833188`, commit `df153f4878841a83d9d266258bdbe572f8b27bc8`: **success**; unit/Robolectric tests, debug APK assembly and artifact upload all passed.
