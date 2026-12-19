@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Path
 import android.graphics.PointF
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.contentstream.PDFGraphicsStreamEngine
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -30,6 +31,10 @@ internal object SourcePdfVisualExtractor {
         pageNumber: Int,
         recordId: String
     ): List<TranslatedVisualAsset> {
+        // PDFBox-Android loads its glyph/encoding resources through the app AssetManager.
+        // Initialize here as well as in DocumentTranslatorService so direct callers and tests
+        // cannot fail with ExceptionInInitializerError before any PDF assertion runs.
+        PDFBoxResourceLoader.init(context.applicationContext)
         val page = document.getPage(pageNumber - 1)
         val targetDir = File(context.filesDir, "translated_assets/$recordId").apply { mkdirs() }
         val collector = ImageCollector(page, targetDir, pageNumber)

@@ -16,6 +16,7 @@ import com.example.data.translator.TRANSLATED_PDF_GENERATOR_VERSION
 import com.example.data.translator.TranslatedPdfExporter
 import com.example.data.translator.TranslatedPdfValidator
 import com.example.data.translator.TranslatedPageBlock
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import org.json.JSONArray
@@ -32,6 +33,7 @@ class TranslatedPdfDeviceValidationTest {
     @Test
     fun exportedPdfWithPaintedMapIsRenderedAndValidatedOnDevice() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context.applicationContext)
         val outputDir = File(context.filesDir, "pdf_device_validation/map").apply { deleteRecursively(); mkdirs() }
         try {
             val sourceFile = File(outputDir, "source_with_map.pdf")
