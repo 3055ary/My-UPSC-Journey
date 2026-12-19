@@ -91,7 +91,14 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit and Robolectric tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace > test-output.log 2>&1
+          TEST_STATUS=$?
+          if [ "$TEST_STATUS" -ne 0 ]; then
+            tail -n 180 test-output.log | sed 's/^/::error::/'
+          fi
+          exit "$TEST_STATUS"
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
