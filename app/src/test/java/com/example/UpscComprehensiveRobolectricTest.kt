@@ -1133,6 +1133,30 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    fun roomMigration9To10CreatesOfflineCapsulesStorage() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val v9Db = helper.writableDatabase
+
+        DatabaseMigrations.MIGRATION_9_10.migrate(v9Db)
+
+        v9Db.query("SELECT title, content, isPremium, isRead FROM capsules").use { cursor ->
+            assertEquals(0, cursor.count)
+        }
+        v9Db.query("PRAGMA index_list(capsules)").use { cursor ->
+            assertTrue(cursor.count >= 3)
+        }
+        helper.close()
+    }
+
+    @Test
     fun pdfCoverThumbnailAndOriginalFileNameSystemWorks() = runBlocking {
         repository.ensureInitialSeedData()
         val folderId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Polity Books"))

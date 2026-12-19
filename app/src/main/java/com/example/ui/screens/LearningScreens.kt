@@ -66,7 +66,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CapsuleEntity
@@ -473,18 +472,21 @@ private fun CapsuleEditorDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                onSave(
-                    (initial ?: CapsuleEntity(title = "", content = "")).copy(
-                        title = title.trim(),
-                        summary = summary.trim(),
-                        content = content.trim(),
-                        subjectId = subjectId.takeIf { it != -1L },
-                        isPremium = premium,
-                        updatedAt = System.currentTimeMillis()
+            Button(
+                enabled = title.isNotBlank() && content.isNotBlank(),
+                onClick = {
+                    onSave(
+                        (initial ?: CapsuleEntity(title = "", content = "")).copy(
+                            title = title.trim(),
+                            summary = summary.trim(),
+                            content = content.trim(),
+                            subjectId = subjectId.takeIf { it != -1L },
+                            isPremium = premium,
+                            updatedAt = System.currentTimeMillis()
+                        )
                     )
-                )
-            }) { Text("સાચવો") }
+                }
+            ) { Text("સાચવો") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
     )
@@ -548,15 +550,15 @@ fun PreviousPapersScreen(
                     EmptyStateCard(
                         icon = Icons.Default.Book,
                         title = "આ ફિલ્ટરમાં પેપર નથી",
-                        subtitle = "PYQ Import Centerથી સ્રોત સાથે પ્રશ્નો ઉમેરો. અપackaged PDFને આપમેળે official નહીં માનવામાં આવે.",
+                        subtitle = "PYQ Import Centerથી સ્રોત સાથે પ્રશ્નો ઉમેરો. પેક ન કરેલા PDFને આપમેળે official/વેરિફાઇડ નહીં માનવામાં આવે.",
                         actionLabel = "PYQ ઉમેરો",
                         onAction = onImport
                     )
                 }
             } else {
                 items(groups, key = { it.key }) { group ->
-                    val verified = group.questions.count { it.verificationStatus == "VERIFIED" }
                     val review = group.questions.count { it.verificationStatus != "VERIFIED" }
+                    val withSource = group.questions.count { it.sourcePdfName.isNotBlank() }
                     DarkCard(elevated = true, modifier = Modifier.testTag("paper_group_${group.key}")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -568,7 +570,7 @@ fun PreviousPapersScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text("સ્રોત-ચકાસણી: $verified વેરિફાઇડ • $review સમીક્ષા બાકી", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text("PDF/સ્રોત નોંધ: $withSource/${group.questions.size} • સમીક્ષા બાકી: $review", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         Spacer(Modifier.height(9.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onStartPractice(group.year, group.paper, group.examId) }, modifier = Modifier.weight(1f)) {
