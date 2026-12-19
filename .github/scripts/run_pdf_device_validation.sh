@@ -6,21 +6,21 @@ set +e
 ./gradlew connectedDebugAndroidTest --no-daemon
 TEST_STATUS=$?
 
-PACKAGE="com.aistudio.myupscjourney.vxqrmt"
-REMOTE_DIR="/data/local/tmp/pdf_device_validation"
-adb shell rm -rf "$REMOTE_DIR"
-adb shell run-as "$PACKAGE" cp -r "/data/user/0/$PACKAGE/files/pdf_device_validation" "$REMOTE_DIR" >/dev/null 2>&1
-DEVICE_REPORT_ROOT="/data/user/0/$PACKAGE/files/pdf_device_validation"
-if adb shell test -d "$REMOTE_DIR"; then
-  if ! adb pull "$REMOTE_DIR" pdf_device_validation; then
-    echo "::warning::adb pull failed; reading device reports through run-as"
-  fi
+# Do not assume the applicationId: variant/product configuration can change it. A fresh
+# emulator normally has one third-party package, which is the app under test.
+THIRD_PARTY_PACKAGES=$(adb shell pm list packages -3 2>/dev/null | tr -d '\r')
+PACKAGE=$(printf '%s\n' "$THIRD_PARTY_PACKAGES" | sed -n 's/^package://p' | head -n 1)
+if [ -z "$PACKAGE" ]; then
+  PACKAGE="com.aistudio.myupscjourney.vxqrmt"
 fi
+echo "::warning::Third-party packages: ${THIRD_PARTY_PACKAGES//$'\n'/; }"
+echo "::warning::Using Android package: $PACKAGE"
+DEVICE_REPORT_ROOT="/data/user/0/$PACKAGE/files/pdf_device_validation"
+rm -rf pdf_device_validation
 
-# run-as can read the app-private reports even when adb pull cannot copy them.
-# Print text evidence directly so CI annotations retain the complete failure details.
-adb shell run-as "$PACKAGE" id 2>&1 | sed 's/^/::warning::Run-as identity: /'
-adb shell run-as "$PACKAGE" ls -ld "$DEVICE_REPORT_ROOT" 2>&1 | sed 's/^/::warning::Device report directory: /'
+# Android 10+ restricts run-as writes to the app directory, so copying to
+# /data/local/tmp is not reliable. List the app-private files and stream each one
+# directly to the runner with adb exec-out instead.
 DEVICE_FILE_LIST=$(adb shell run-as "$PACKAGE" find "$DEVICE_REPORT_ROOT" -type f 2>&1)
 DEVICE_FIND_STATUS=$?
 DEVICE_FILE_LIST=$(printf '%s' "$DEVICE_FILE_LIST" | tr -d '\r')
@@ -28,9 +28,16 @@ echo "::warning::Device find status: $DEVICE_FIND_STATUS"
 printf '%s\n' "$DEVICE_FILE_LIST" | sed 's/^/::warning::Device file: /'
 while IFS= read -r remote_report; do
   case "$remote_report" in
-    *.json|*.txt|*.xml)
-      echo "::warning::Device report: $remote_report"
-      adb shell run-as "$PACKAGE" cat "$remote_report" 2>/dev/null | sed 's/^/::warning::/' | head -n 120
+    "$DEVICE_REPORT_ROOT"/*)
+      relative_path=${remote_report#"$DEVICE_REPORT_ROOT"/}
+      destination="pdf_device_validation/$relative_path"
+      mkdir -p "$(dirname "$destination")"
+      if adb exec-out run-as "$PACKAGE" cat "$remote_report" > "$destination"; then
+        echo "::warning::Streamed device file: $relative_path"
+      else
+        rm -f "$destination"
+        echo "::warning::Could not stream device file: $remote_report"
+      fi
       ;;
   esac
 done <<< "$DEVICE_FILE_LIST"
@@ -42,14 +49,23 @@ else
 fi
 
 # Keep the PYQ comparison visible even when the PDF tests pass; artifact downloads
-# are not available in every CI environment.
+# are not available in every CI environment. Keep the annotation bounded because
+# an unbounded-read stack trace can otherwise be very large.
 if [ -f pdf_device_validation/pyq/report.json ]; then
-  PYQ_REPORT=$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1])), separators=(",", ":")))' pdf_device_validation/pyq/report.json 2>/dev/null)
-  if [ -n "$PYQ_REPORT" ]; then
-    echo "::warning::PYQ database comparison: $PYQ_REPORT"
-  else
-    echo "::warning::PYQ database comparison: pdf_device_validation/pyq/report.json"
-  fi
+  python3 - <<'PY'
+import json
+
+path = "pdf_device_validation/pyq/report.json"
+try:
+    with open(path, encoding="utf-8") as source:
+        report = json.load(source)
+    error = report.pop("unboundedError", "")
+    print("::warning::PYQ database comparison: " + json.dumps(report, separators=(",", ":")))
+    if error:
+        print("::warning::PYQ unbounded-read error: " + error[:900].replace("\n", " | "))
+except Exception as error:
+    print(f"::warning::Could not read PYQ report: {error}")
+PY
 fi
 
 # Report the actual Android suite/test inventory on both passing and failing runs.
