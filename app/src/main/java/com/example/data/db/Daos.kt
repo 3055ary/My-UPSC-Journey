@@ -148,6 +148,13 @@ interface PyqDao {
     @Query("SELECT * FROM pyq_questions ORDER BY examYear DESC, id ASC")
     suspend fun getAllQuestionsSync(): List<PyqQuestionEntity>
 
+    /**
+     * Reads a bounded page so a large PYQ bank never has to be materialized through one
+     * Android CursorWindow. The repository concatenates pages in the same order.
+     */
+    @Query("SELECT * FROM pyq_questions ORDER BY examYear DESC, id ASC LIMIT :limit OFFSET :offset")
+    suspend fun getQuestionPageSync(limit: Int, offset: Int): List<PyqQuestionEntity>
+
     @Query("SELECT * FROM pyq_questions WHERE id = :id")
     suspend fun getQuestionById(id: Long): PyqQuestionEntity?
 

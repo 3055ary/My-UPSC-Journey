@@ -40,14 +40,21 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.PyqSeedLoader
 import com.example.ui.components.DateTimeUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.util.UUID
 
 enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
+
+// Keep each Room result cursor small. PYQ rows contain complete Gujarati text, options and
+// explanations, so an unbounded SELECT * can exceed Android's CursorWindow budget.
+private const val PYQ_QUERY_PAGE_SIZE = 50
 
 data class LibraryPdfImportResult(
     val savedFile: LibraryFileEntity?,
@@ -81,7 +88,10 @@ class AppRepository(
     val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes()
     val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress()
 
-    val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = pyqDao.observeAllQuestions()
+    val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = db.invalidationTracker
+        .createFlow("pyq_questions")
+        .mapLatest { getAllQuestionsSync() }
+        .flowOn(Dispatchers.IO)
     val questionMicrothemeLinksFlow: Flow<List<QuestionMicrothemeCrossRef>> = pyqDao.observeAllQuestionMicrothemeLinks()
     val pyqLinksFlow: Flow<List<PyqLinkEntity>> = pyqDao.observeAllPyqLinks()
     val pyqImportReportsFlow: Flow<List<PyqImportReportEntity>> = pyqDao.observeImportReports()
@@ -762,6 +772,23 @@ class AppRepository(
     suspend fun deleteTargetExam(exam: TargetExamEntity) = plannerDao.deleteTargetExam(exam)
 
     // --- PYQ Bank, PDF Import & Linking ---
+
+    /**
+     * Loads the complete bank through bounded Room queries. Besides avoiding CursorWindow
+     * failures, this keeps import duplicate checks and JSON backup/export lossless when a
+     * large bank exceeds one Android cursor window.
+     */
+    suspend fun getAllQuestionsSync(): List<PyqQuestionEntity> {
+        val questions = ArrayList<PyqQuestionEntity>()
+        var offset = 0
+        while (true) {
+            val page = pyqDao.getQuestionPageSync(PYQ_QUERY_PAGE_SIZE, offset)
+            questions.addAll(page)
+            if (page.size < PYQ_QUERY_PAGE_SIZE) return questions
+            offset += page.size
+        }
+    }
+
     fun computeQuestionHash(questionText: String, optionA: String, optionB: String): String {
         val normalized = (questionText + "|" + optionA + "|" + optionB)
             .lowercase()
@@ -780,7 +807,7 @@ class AppRepository(
         extractionMode: String = "AUTO"
     ): PyqImportReportEntity {
         val allExams = syllabusDao.getAllExamsSync()
-        val existingQuestions = pyqDao.getAllQuestionsSync()
+        val existingQuestions = getAllQuestionsSync()
         val existingMap = existingQuestions.associateBy { it.contentHash }
         val existingHashes = existingMap.keys.toMutableSet()
         var duplicateCount = 0
@@ -830,7 +857,7 @@ class AppRepository(
         return report.copy(id = reportId)
     }
 
-    suspend fun getAllPyqQuestionsSync(): List<PyqQuestionEntity> = pyqDao.getAllQuestionsSync()
+    suspend fun getAllPyqQuestionsSync(): List<PyqQuestionEntity> = getAllQuestionsSync()
 
     suspend fun importOfflinePyqsBatch(
         items: List<Triple<PyqQuestionEntity, List<Long>, Boolean>>, // entity, microIds, forceSaveAsSeparate
@@ -842,7 +869,7 @@ class AppRepository(
         extractionMode: String
     ): PyqImportReportEntity {
         val allExams = syllabusDao.getAllExamsSync()
-        val existingQuestions = pyqDao.getAllQuestionsSync()
+        val existingQuestions = getAllQuestionsSync()
         val existingMap = existingQuestions.associateBy { it.contentHash }
         val existingHashes = existingMap.keys.toMutableSet()
         var duplicateCount = skippedDuplicatesCount
@@ -990,7 +1017,7 @@ class AppRepository(
     suspend fun repairExistingPyqs(
         customNoisePhrases: List<String> = emptyList()
     ): com.example.data.pyqimport.PyqSanitizeReport {
-        val all = pyqDao.getAllQuestionsSync()
+        val all = getAllQuestionsSync()
         if (all.isEmpty()) return com.example.data.pyqimport.PyqSanitizeReport()
         val repeatedLines = com.example.data.pyqimport.PyqOptionAndNoiseSanitizer.detectDbWatermarkLines(all)
         var repaired = 0
@@ -1626,7 +1653,7 @@ class AppRepository(
             topics = syllabusDao.getAllTopicsSync(),
             subtopics = syllabusDao.getAllSubtopicsSync(),
             microthemes = syllabusDao.getAllMicrothemesSync(),
-            pyqQuestions = pyqDao.getAllQuestionsSync(),
+            pyqQuestions = getAllQuestionsSync(),
             questionMicrothemeLinks = pyqDao.getAllQuestionMicrothemeLinksSync(),
             pyqLinks = pyqDao.getAllPyqLinksSync(),
             flashcardDecks = flashcardDao.getAllDecksSync(),
