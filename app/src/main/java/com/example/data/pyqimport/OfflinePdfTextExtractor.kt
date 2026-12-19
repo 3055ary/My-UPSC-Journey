@@ -352,6 +352,14 @@ class OfflinePdfTextExtractor(private val context: Context) {
             val brokenViramaMatra = Regex("्[ािीुूेैोौ]|્[ાિીુૂેૈોૌ]").findAll(text).count()
             if (brokenViramaMatra >= 4) return true
 
+            // Doubled matras never occur in valid Gujarati; a broken legacy CMap emits them repeatedly
+            val doubledMatra = Regex("[ાિીુૂેૈોૌ]{2,}").findAll(text).count()
+            if (doubledMatra >= 4) return true
+
+            // Stray ASCII glue wedged between Gujarati letters ("ગaલ", "નUમ") from mixed-CMap extraction
+            val strayLatinGlue = Regex("[\\u0A80-\\u0AFF][aU5](?=[\\u0A80-\\u0AFF])").findAll(text).count()
+            if (strayLatinGlue >= 6) return true
+
             // KrutiDev/Shree-Lipi Latin-1 extended junk density inside letter text
             val totalLetters = text.count { it.isLetter() }.coerceAtLeast(1)
             val suspiciousSymbols = text.count {

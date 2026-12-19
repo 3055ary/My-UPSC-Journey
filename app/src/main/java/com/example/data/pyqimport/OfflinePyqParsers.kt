@@ -70,6 +70,7 @@ object OfflinePyqParsers {
 
         if (candidateStarts.isNotEmpty()) {
             val confirmedIndices = mutableListOf<Pair<Int, String>>()
+            var lastConfirmedNum = 0
             for (i in candidateStarts.indices) {
                 val m = candidateStarts[i]
                 val rawNum = OfflineBulkTextCleaner.normalizeIndicDigits(
@@ -83,6 +84,7 @@ object OfflinePyqParsers {
 
                 if (isExplicitQPrefix) {
                     confirmedIndices.add(startIdx to rawNum)
+                    lastConfirmedNum = rawNum.toIntOrNull() ?: lastConfirmedNum
                 } else {
                     val lookAheadEnd = (startIdx + 1800).coerceAtMost(bodyText.length)
                     val lookAhead = bodyText.substring(startIdx, lookAheadEnd)
@@ -92,8 +94,27 @@ object OfflinePyqParsers {
                         Regex("\\n[ \\t]*\\n$").containsMatchIn(prevChunk) ||
                         Regex("(?m)^\\s*(?:\\([dDeEઘ]\\)|[D-Ed-eઘ][.)]|Ans|Answer|જવાબ|उत्तर|Exp|Explanation|સમજૂતી|व्याख्या).*$")
                             .containsMatchIn(prevChunk.trimEnd().lines().lastOrNull().orEmpty())
-                    if (!isAfterStatementHeader && hasOptionMarkers && prevEndsQuestionBlock) {
+                    // Acceptance rule for bare "N." candidates: the previous line must
+                    // close a block (blank / option-D / answer) or end a sentence, and the
+                    // number must be sequential (lastConfirmed+1..lastConfirmed+2). This
+                    // rejects mid-text numbers (dates, statement items, list counters)
+                    // while keeping genuine question starts, including two-column PDFs
+                    // where line order interleaves.
+                    val prevLastLine = prevChunk.trimEnd().lines().lastOrNull().orEmpty()
+                    val prevEndsSentence = prevLastLine.isEmpty() ||
+                        prevLastLine.endsWith(".") ||
+                        prevLastLine.endsWith("?") ||
+                        prevLastLine.endsWith("!") ||
+                        prevLastLine.endsWith(":") ||
+                        prevLastLine.endsWith("।")
+                    val qNumInt = rawNum.toIntOrNull()
+                    val sequential = qNumInt != null &&
+                        qNumInt in (lastConfirmedNum + 1)..(lastConfirmedNum + 2)
+                    if (!isAfterStatementHeader && hasOptionMarkers &&
+                        (prevEndsQuestionBlock || prevEndsSentence) && sequential
+                    ) {
                         confirmedIndices.add(startIdx to rawNum)
+                        lastConfirmedNum = qNumInt ?: lastConfirmedNum
                     }
                 }
             }

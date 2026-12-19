@@ -123,7 +123,7 @@ class UpscComprehensiveRobolectricTest {
         val subjects = repository.subjectsFlow.first()
         val microthemes = repository.microthemesFlow.first()
 
-        assertEquals(12, subjects.size)
+        assertEquals(13, subjects.size)
         assertEquals(225, microthemes.size)
         assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
 
@@ -139,7 +139,8 @@ class UpscComprehensiveRobolectricTest {
             "કલા અને સંસ્કૃતિ" to (34 to 179),
             "વિજ્ઞાન અને ટેક્નોલોજી" to (23 to 231),
             "અન્ય વિષયો" to (8 to 61),
-            "નૈતિકતા" to (3 to 3)
+            "નૈતિકતા" to (3 to 3),
+            "તર્ક" to (0 to 0)
         )
 
         subjects.forEach { subj ->
@@ -154,8 +155,9 @@ class UpscComprehensiveRobolectricTest {
     fun verifiedPyqSeedsAndPracticeSessionSavesResults() = runBlocking {
         repository.ensureInitialSeedData()
 
-        // Pre-bundled PYQs were removed; fresh DB starts with 0 PYQs
-        assertEquals(0, repository.pyqQuestionsFlow.first().size)
+        // v5: fresh DB seeds the bundled Reasoning PYQ bank from assets
+        val seededCount = repository.pyqQuestionsFlow.first().size
+        assertTrue("bundled Reasoning seed expected, got $seededCount", seededCount >= 1000)
 
         val subjects = repository.subjectsFlow.first()
         val micros = repository.microthemesFlow.first()
@@ -195,14 +197,14 @@ class UpscComprehensiveRobolectricTest {
         )
 
         val questions = repository.pyqQuestionsFlow.first()
-        assertEquals(2, questions.size)
+        assertEquals(seededCount + 2, questions.size)
 
-        // Verify re-running ensureInitialSeedData at v4 preserves user-added PYQs
+        // Verify re-running ensureInitialSeedData preserves user-added PYQs (hash-deduped)
         repository.ensureInitialSeedData()
-        assertEquals(2, repository.pyqQuestionsFlow.first().size)
+        assertEquals(seededCount + 2, repository.pyqQuestionsFlow.first().size)
 
-        val q1 = questions[0]
-        val q2 = questions[1]
+        val q1 = questions.first { it.questionText == "Test PYQ 1" }
+        val q2 = questions.first { it.questionText == "Test PYQ 2" }
         val wrongOption = listOf("A", "B", "C", "D").first { !it.equals(q2.correctOption, true) }
 
         val sessionId = repository.savePracticeSession(
@@ -252,7 +254,12 @@ class UpscComprehensiveRobolectricTest {
         assertEquals(1, repository.pyqQuestionsFlow.first().size)
         repository.preferencesRepository.updatePyqSeedVersion(3)
         repository.ensureInitialSeedData()
-        assertEquals(1, repository.pyqQuestionsFlow.first().size)
+        val afterReSeed = repository.pyqQuestionsFlow.first()
+        assertTrue(
+            "user-added PYQ must survive seed-version re-run",
+            afterReSeed.any { it.questionText == "User Added PYQ" }
+        )
+        assertTrue(afterReSeed.size >= 1000)
 
         // Verify user renames and deletions on built-in subjects/microthemes survive re-running seed/upgrade
         val renamedSubj = s1.copy(name = "Custom Renamed Polity", gujaratiName = "Custom Renamed Polity")
@@ -305,8 +312,8 @@ class UpscComprehensiveRobolectricTest {
         )
         val questions = repository.pyqQuestionsFlow.first()
         val existingLinks = repository.questionMicrothemeLinksFlow.first()
-        val q1 = questions[0]
-        val q2 = questions[1]
+        val q1 = questions.first { it.questionText == "Link Test Q1" }
+        val q2 = questions.first { it.questionText == "Link Test Q2" }
         val micro = microthemes.first { m -> existingLinks.none { it.questionId == q1.id && it.microthemeId == m.id } }
         val beforeStats = repository.microthemeStatsFlow.first().find { it.microthemeId == micro.id }
         val beforeLinked = beforeStats?.linkedCount ?: 0
@@ -915,7 +922,9 @@ class UpscComprehensiveRobolectricTest {
             ) to emptyList<Long>()
         }
         repository.importValidatedPyqs(seedQuestions, "export_test.pdf", 4, 0, "")
-        val questions = repository.pyqQuestionsFlow.first().take(4)
+        val questions = repository.pyqQuestionsFlow.first()
+            .filter { it.sourcePdfName == "export_test.pdf" }
+        assertEquals(4, questions.size)
         val selections = mapOf(
             questions[0].id to questions[0].correctOption,
             questions[1].id to listOf("A", "B", "C", "D").first { !it.equals(questions[1].correctOption, true) }

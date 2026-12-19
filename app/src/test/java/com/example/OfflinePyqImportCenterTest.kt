@@ -402,4 +402,73 @@ class OfflinePyqImportCenterTest {
         assertFalse(cleared.optionSlot("A").hasImage)
         assertEquals("{}", PyqRichMediaCodec.encode(PyqRichMediaConfig()))
     }
+
+
+    @Test
+    fun garbledEncodingDetectsDoubledMatrasAndStrayLatinGlueOnlyOnBrokenPages() {
+        // Valid Gujarati (incl. halant clusters) must NOT be flagged
+        val validGujarati = "ગુજરાત રાજ્યમાં તાર્કિક કસોટી યોજવામાં આવે છે. વિદ્યાર્થીઓ યોગ્ય જવાબ પસંદ કરે છે."
+        assertFalse(OfflinePdfTextExtractor.looksGarbledEncoding(validGujarati))
+
+        // Doubled matras from a broken legacy CMap (never valid Gujarati)
+        assertTrue(
+            OfflinePdfTextExtractor.looksGarbledEncoding(
+                "વિદ્યાર્થી ાા િિ ૂૂ ેે ાા િિ ોૌ પરીક્ષા આપે છે"
+            )
+        )
+
+        // Stray ASCII glue wedged between Gujarati letters
+        assertTrue(
+            OfflinePdfTextExtractor.looksGarbledEncoding(
+                "ગaલ નUમ ક5લ ".repeat(6)
+            )
+        )
+    }
+
+    @Test
+    fun bareNumberedCandidatesRequireSequentialSentenceBoundaryAcceptance() = runBlocking {
+        // Non-sequential stray opener must not become a question even with option markers
+        val rawSequencing = """
+            7. stray non-sequential opener that must be rejected
+            (a) stray
+            (b) stray
+            (c) stray
+            (d) stray
+
+            1. Which planet is known as the Red Planet ?
+            (a) Mars
+            (b) Venus
+            (c) Jupiter
+            (d) Mercury
+        """.trimIndent()
+        val draftsA = OfflinePyqParsers.parseNormalBulkText(
+            rawText = rawSequencing,
+            subjects = testSubjects,
+            microthemes = testMicrothemes
+        )
+        assertEquals(1, draftsA.size)
+        assertEquals("1", draftsA[0].questionNumber)
+
+        // Sequential number whose previous line neither closes a block nor a sentence
+        val rawSentence = """
+            1. Which planet is known as the Red Planet ?
+            (a) Mars
+            (b) Venus
+            (c) Jupiter
+            (d) Mercury
+            A mid-text interjection without terminal punctuation
+            2. must be rejected because the previous line is not a boundary
+            (a) One
+            (b) Two
+            (c) Three
+            (d) Four
+        """.trimIndent()
+        val draftsB = OfflinePyqParsers.parseNormalBulkText(
+            rawText = rawSentence,
+            subjects = testSubjects,
+            microthemes = testMicrothemes
+        )
+        assertEquals(1, draftsB.size)
+        assertEquals("1", draftsB[0].questionNumber)
+    }
 }

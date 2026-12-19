@@ -20,11 +20,16 @@ data class PyqSeedRecord(
     val microthemeIds: List<Long>,
     val sourcePdfName: String,
     val sourcePageNumber: Int,
-    val verificationStatus: String
+    val verificationStatus: String,
+    // v5: Reasoning seed enrichment (all optional so older seeds still decode)
+    val topicName: String = "",
+    val examName: String = "UPSC",
+    val examCategory: String = "UPSC",
+    val examTag: String = ""
 )
 
 object PyqSeedLoader {
-    const val CURRENT_SEED_VERSION = 4
+    const val CURRENT_SEED_VERSION = 5
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun seedVerifiedPyqsIfPresent(context: Context, repository: AppRepository) {
@@ -49,10 +54,14 @@ object PyqSeedLoader {
                 explanation = rec.explanation,
                 examYear = rec.examYear,
                 subjectId = rec.subjectId,
+                topicName = rec.topicName,
                 sourcePdfName = rec.sourcePdfName,
                 sourcePageNumber = rec.sourcePageNumber,
                 verificationStatus = rec.verificationStatus,
                 needsReview = rec.verificationStatus != "VERIFIED",
+                examName = rec.examName,
+                examCategory = rec.examCategory,
+                additionalNotes = rec.examTag,
                 contentHash = repository.computeQuestionHash(rec.questionText, rec.optionA, rec.optionB)
             )
             entity to rec.microthemeIds

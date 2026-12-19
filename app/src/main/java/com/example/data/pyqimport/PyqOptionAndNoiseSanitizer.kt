@@ -183,7 +183,8 @@ object PyqOptionAndNoiseSanitizer {
         raw: String,
         extraNoiseLines: Set<String> = emptySet(),
         customNoisePhrases: List<String> = emptyList(),
-        stripTrailingBarePageParen: Boolean = true
+        stripTrailingBarePageParen: Boolean = true,
+        protectPureDigitValue: Boolean = false
     ): Pair<String, Boolean> {
         if (raw.isBlank()) return raw to false
         val normalized = raw
@@ -192,6 +193,11 @@ object PyqOptionAndNoiseSanitizer {
             .replace('\u00A0', ' ')
             .replace('\u200B', ' ')
             .trim()
+        // Fix B: a pure-digit single-line OPTION value (e.g. "15", "45") is a genuine
+        // answer choice, not a standalone page marker - never strip it in option context.
+        if (protectPureDigitValue && standalonePagePatterns[1].matches(normalized)) {
+            return normalized to false
+        }
         val extraLower = extraNoiseLines.map { it.trim().lowercase() }.filter { it.length >= 6 }.toSet()
         val customClean = customNoisePhrases.map { it.trim() }.filter { it.length >= 3 }
 
@@ -458,7 +464,8 @@ object PyqOptionAndNoiseSanitizer {
                     raw = v,
                     extraNoiseLines = extraNoiseLines,
                     customNoisePhrases = customNoisePhrases,
-                    stripTrailingBarePageParen = true
+                    stripTrailingBarePageParen = true,
+                    protectPureDigitValue = true
                 )
                 if (ch) watermarkCleaned = true
                 preCleaned[k] = c

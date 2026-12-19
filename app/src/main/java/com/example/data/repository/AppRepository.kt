@@ -133,15 +133,32 @@ class AppRepository(
                 }
                 preferencesRepository.updateInitialCatalogSeeded(true)
             }
+            // Idempotent backfill: ensure built-in subjects (incl. NEW Reasoning id 13)
+            // and its ❖-topic entries exist on installs seeded before they were added.
+            syllabusDao.insertSubjectsIgnore(MicrothemeSeedData.subjects)
+            seedReasoningTopicsIfMissing()
             val hasUnlocalizedLegacyRows = syllabusDao.getAllSubjectsSync().any { !it.isCustom && it.englishAlias.isBlank() } ||
                 syllabusDao.getAllMicrothemesSync().any { !it.isCustom && it.englishAlias.isBlank() }
             if (hasUnlocalizedLegacyRows) {
                 syncBuiltInGujaratiLabels()
             }
             if (prefs.pyqSeedVersion < PyqSeedLoader.CURRENT_SEED_VERSION) {
+                PyqSeedLoader.seedVerifiedPyqsIfPresent(context, this)
                 preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
             }
         }
+    }
+
+    private suspend fun seedReasoningTopicsIfMissing() {
+        val wanted = MicrothemeSeedData.reasoningTopics
+        if (wanted.isEmpty()) return
+        val subjectIds = wanted.map { it.subjectId }.toSet()
+        val existing = syllabusDao.getAllTopicsSync()
+            .filter { it.subjectId in subjectIds }
+            .map { it.subjectId to it.name }
+            .toSet()
+        wanted.filterNot { (it.subjectId to it.name) in existing }
+            .forEach { syllabusDao.upsertTopic(it) }
     }
 
     private suspend fun syncBuiltInGujaratiLabels() {

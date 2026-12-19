@@ -190,4 +190,39 @@ class PyqOptionAndNoiseSanitizerTest {
         assertTrue(stats.watermarkCleaned)
         assertEquals("Opt A 1", fixed.optionA)
     }
+
+
+    @Test
+    fun pureDigitSingleLineOptionValuesSurviveStandalonePageNoiseCleaning() {
+        // Fix B: options whose entire value is a number ("15", "35") are answer
+        // choices, not standalone page markers, and must never be stripped.
+        val res = PyqOptionAndNoiseSanitizer.sanitize(
+            questionText = "નીચેના પ્રશ્નનો સાચો વિકલ્પ પસંદ કરો ?",
+            optionA = "15",
+            optionB = "35",
+            optionC = "10",
+            optionD = "25"
+        )
+        assertEquals("15", res.optionA)
+        assertEquals("35", res.optionB)
+        assertEquals("10", res.optionC)
+        assertEquals("25", res.optionD)
+
+        // Standalone digit lines inside QUESTION text are still page noise
+        val (qCleaned, _) = PyqOptionAndNoiseSanitizer.cleanNoiseFromText(
+            raw = "પ્રશ્નનો પ્રથમ ભાગ\n12"
+        )
+        assertFalse(qCleaned.lines().any { it.trim() == "12" })
+
+        // Watermark-glued digit options are still cleaned as before
+        val res2 = PyqOptionAndNoiseSanitizer.sanitize(
+            questionText = "કયો વિકલ્પ સાચો છે ?",
+            optionA = "15 Study IAS with someone",
+            optionB = "35",
+            optionC = "10",
+            optionD = "25"
+        )
+        assertFalse(res2.optionA.contains("Study IAS"))
+        assertEquals("15", res2.optionA.trim())
+    }
 }
