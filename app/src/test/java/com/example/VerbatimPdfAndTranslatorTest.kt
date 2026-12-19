@@ -771,4 +771,58 @@ class VerbatimPdfAndTranslatorTest {
         // Unlimited AI evaluation flag must stay enabled
         assertTrue(com.example.data.mains.UNLIMITED_AI_EVALUATIONS)
     }
+
+    @Test
+    fun translatedPdfSanitizerRemovesMarkupInsideTableCellsAndPreservesContent() {
+        val cleaned = com.example.data.translator.TranslatedPdfExporter.cleanMarkdownForPdf(
+            "| Event | Description |\n" +
+                "| --- | --- |\n" +
+                "| **Bosnia Crisis**<br>*(1908)* | <span>First bullet</span><br>- Second bullet with 1914 |"
+        )
+        assertFalse(cleaned.contains("<br>", ignoreCase = true))
+        assertFalse(cleaned.contains("<span>", ignoreCase = true))
+        assertFalse(cleaned.contains("**"))
+        assertTrue(cleaned.contains("Bosnia Crisis"))
+        assertTrue(cleaned.contains("1908"))
+        assertTrue(cleaned.contains("Second bullet with 1914"))
+
+        val escaped = com.example.data.translator.TranslatedPdfExporter.splitMarkdownTableRow(
+            "| A \\| B | C |"
+        )
+        assertEquals(listOf("A | B", "C"), escaped)
+    }
+
+    @Test
+    fun translationCompletenessDetectsMissingNumbersAcrossIndicDigitSystems() {
+        val source = "46\nArticle 21 protects liberty in 1973; spending was 60% in 2024.\n46"
+        assertTrue(
+            com.example.data.translator.DocumentTranslatorService.missingNumericMarkers(
+                source,
+                "અનુચ્છેદ 21 રક્ષણ આપે છે; ૧૯૭૩ અને ૨૦૨૪ માં ૬૦% ખર્ચ."
+            ).isEmpty()
+        )
+        val missing = com.example.data.translator.DocumentTranslatorService.missingNumericMarkers(
+            source,
+            "અનુચ્છેદ 21 રક્ષણ આપે છે; 1973 માં ખર્ચ થયો."
+        )
+        assertTrue(missing.contains("60"))
+        assertTrue(missing.contains("2024"))
+        assertFalse(missing.contains("46"))
+    }
+
+    @Test
+    fun printedPageDetectionIgnoresYearsInsideBody() {
+        assertEquals(
+            46,
+            com.example.data.translator.DocumentTranslatorService.detectPrintedPageNumber(
+                "46\nWorld War I began in 1914\n"
+            )
+        )
+        assertEquals(
+            null,
+            com.example.data.translator.DocumentTranslatorService.detectPrintedPageNumber(
+                "World War I began in 1914\nAnother paragraph"
+            )
+        )
+    }
 }

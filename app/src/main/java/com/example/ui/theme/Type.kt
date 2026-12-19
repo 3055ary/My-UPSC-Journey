@@ -18,15 +18,15 @@ val InterFontFamily = FontFamily(
 val GujaratiBodyFontFamily = FontFamily(
     Font(R.font.noto_sans_gujarati, FontWeight.Normal),
     Font(R.font.noto_sans_gujarati, FontWeight.Medium),
-    Font(R.font.noto_sans_gujarati, FontWeight.SemiBold),
-    Font(R.font.noto_sans_gujarati, FontWeight.Bold)
+    Font(R.font.noto_sans_gujarati_bold, FontWeight.SemiBold),
+    Font(R.font.noto_sans_gujarati_bold, FontWeight.Bold)
 )
 
 val DevanagariFontFamily = FontFamily(
     Font(R.font.noto_sans_devanagari, FontWeight.Normal),
     Font(R.font.noto_sans_devanagari, FontWeight.Medium),
-    Font(R.font.noto_sans_devanagari, FontWeight.SemiBold),
-    Font(R.font.noto_sans_devanagari, FontWeight.Bold)
+    Font(R.font.noto_sans_devanagari_bold, FontWeight.SemiBold),
+    Font(R.font.noto_sans_devanagari_bold, FontWeight.Bold)
 )
 
 fun fontFamilyForScript(text: String): FontFamily {

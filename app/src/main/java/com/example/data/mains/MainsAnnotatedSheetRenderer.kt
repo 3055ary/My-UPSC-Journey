@@ -117,12 +117,20 @@ object MainsAnnotatedSheetRenderer {
         )
     }
 
-    fun resolveTypeface(context: Context, textSample: String, languageCode: String = ""): Typeface {
+    fun resolveTypeface(
+        context: Context,
+        textSample: String,
+        languageCode: String = "",
+        bold: Boolean = false
+    ): Typeface {
         val prefersGu = languageCode.equals("GU", true) || textSample.any { it.code in 0x0A80..0x0AFF }
         val prefersHi = languageCode.equals("HI", true) || textSample.any { it.code in 0x0900..0x097F }
         val resId = when {
+            prefersGu && bold -> R.font.noto_sans_gujarati_bold
             prefersGu -> R.font.noto_sans_gujarati
+            prefersHi && bold -> R.font.noto_sans_devanagari_bold
             prefersHi -> R.font.noto_sans_devanagari
+            bold -> R.font.inter
             else -> R.font.inter
         }
         return runCatching { ResourcesCompat.getFont(context, resId) }.getOrNull() ?: Typeface.DEFAULT
