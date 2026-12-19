@@ -79,3 +79,5 @@ import kotlinx.serialization.Serializable
 
 @Serializable object SmartNotesRoute
 
+@Serializable object PdfTranslationRoute
+

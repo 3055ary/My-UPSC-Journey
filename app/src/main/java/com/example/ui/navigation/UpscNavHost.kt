@@ -108,6 +108,7 @@ import com.example.ui.screens.PyqPracticeScreen
 import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
+import com.example.ui.screens.PdfTranslationScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
 import com.example.ui.theme.LocalUpscColors
@@ -247,6 +248,7 @@ fun UpscAppShell(app: UpscApplication) {
             "mains_pyq" -> navController.navigate(MainsPyqRoute)
             "mains_mock_test" -> navController.navigate(MainsMockTestRoute)
             "smart_notes" -> navController.navigate(SmartNotesRoute)
+            "pdf_translation" -> navController.navigate(PdfTranslationRoute)
             "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
@@ -958,6 +960,13 @@ private fun UpscNavGraph(
                     onExportPdf = cloudVm::exportSmartNotePdf
                 )
             }
+        }
+
+        composable<PdfTranslationRoute> {
+            PdfTranslationScreen(
+                aiService = app.mainsAiService,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable<CurrentAffairsRoute> {
