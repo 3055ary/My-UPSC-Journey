@@ -95,8 +95,8 @@ class DocumentTranslatorService(
         2. NEVER summarize, skip lines, omit data, or add explanations, map-label lists, glossary content, or commentary that is not in the source text.
         3. Preserve the source's section order, paragraph breaks, printed page numbers, questions/years, numbers, dates, abbreviations, and named treaties faithfully.
         4. Keep tables as complete Markdown tables with translated column headings and every original row; do not flatten, merge, or reorder cells.
-        5. ${if (keepEnglishTerms && target != TranslationTargetLanguage.EN) "Use natural exam-ready ${target.promptName}; include English in parentheses only for important technical UPSC terms on first occurrence, not for every ordinary phrase or place name." else "Use concise, clear exam-ready vocabulary in ${target.promptName} without repeating phrases in English."}
-        6. Format headings with simple markdown `## ` and bullets with `- ` so the reader and PDF export display cleanly.
+        5. ${if (keepEnglishTerms && target != TranslationTargetLanguage.EN) "Use natural, concise exam-ready ${target.promptName} like a polished study note. Do NOT add parenthetical English glosses after ordinary words. Preserve names, dates, article numbers and technical terms; retain English only when it is already in the source or is an essential proper name." else "Use concise, clear exam-ready vocabulary in ${target.promptName} without repeating phrases in English."}
+        6. Format headings with simple markdown `## ` and bullets with `- ` so the reader and PDF export display cleanly. Use Markdown tables only when the source is visibly tabular. Never emit HTML tags, <br>, bold markers inside table cells, or literal markup. Separate multiple bullets within one table cell with the bullet character • on the same line.
         7. Return ONLY a valid JSON object matching:
            ${if (expectExtractedSource) """{"detectedSourceLanguage":"EN","extractedSourceText":"...","translatedText":"...","glossary":[{"term":"...","translation":"...","contextNote":"..."}]}""" else """{"detectedSourceLanguage":"EN","translatedText":"...","glossary":[{"term":"...","translation":"...","contextNote":"..."}]}"""}
         8. Escape all quotes and newlines properly inside JSON strings.
@@ -110,7 +110,7 @@ class DocumentTranslatorService(
         startPage: Int = 1,
         endPage: Int = Int.MAX_VALUE,
         keepEnglishTerms: Boolean = true,
-        @Suppress("UNUSED_PARAMETER") forceVisionOcr: Boolean = false,
+        forceVisionOcr: Boolean = false,
         onProgress: suspend (cur: Int, total: Int, phase: String) -> Unit = { _, _, _ -> },
         onLiveStatus: (String) -> Unit = {},
         onPartialRecord: suspend (DocumentTranslationRecord) -> Unit = {}
@@ -140,11 +140,9 @@ class DocumentTranslatorService(
             val pdDoc = runCatching { PDDocument.load(tempFile) }.getOrNull()
 
             try {
-                val totalDocPages = if (pdDoc != null) {
-                    minOf(renderer.pageCount, pdDoc.numberOfPages).coerceAtLeast(1)
-                } else {
-                    renderer.pageCount.coerceAtLeast(1)
-                }
+                // Never silently truncate a document when the two Android PDF parsers disagree.
+                // PDFBox is the authoritative page inventory; PdfRenderer is only a fallback.
+                val totalDocPages = (pdDoc?.numberOfPages ?: renderer.pageCount).coerceAtLeast(1)
                 val first = startPage.coerceIn(1, totalDocPages)
                 val last = endPage.coerceIn(first, totalDocPages)
                 val totalToDo = (last - first + 1).coerceAtLeast(1)
@@ -153,8 +151,10 @@ class DocumentTranslatorService(
                 val failedPages = mutableListOf<Int>()
                 val allGlossary = linkedMapOf<String, TranslationGlossaryItem>()
                 val pageVisualPaths = linkedMapOf<Int, String>()
+                val pageVisualAssets = mutableListOf<TranslatedVisualAsset>()
                 var detectedSrcLang = "EN"
                 var fatalStopError: Throwable? = null
+                var inferredPrintedPage: Int? = null
 
                 fun currentRecord() = DocumentTranslationRecord(
                     id = recordId,
@@ -165,14 +165,23 @@ class DocumentTranslatorService(
                     pages = blocks.toList(),
                     glossary = allGlossary.values.take(30),
                     failedPages = failedPages.toList(),
-                    pageVisualPaths = pageVisualPaths.toMap()
+                    pageVisualPaths = pageVisualPaths.toMap(),
+                    pageVisualAssets = pageVisualAssets.toList(),
+                    expectedPageNumbers = (first..last).toList(),
+                    pdfGeneratorVersion = 2
                 )
 
                 for (pageNum in first..last) {
                     val idx = pageNum - first + 1
-                    if (pdDoc != null && pageNum !in pageVisualPaths) {
-                        extractLargestPageIllustration(ctx, pdDoc, pageNum, recordId)?.let {
-                            pageVisualPaths[pageNum] = it
+                    val sourcePage = runCatching { pdDoc?.getPage(pageNum - 1) }.getOrNull()
+                    val sourceWidth = sourcePage?.cropBox?.width ?: 0f
+                    val sourceHeight = sourcePage?.cropBox?.height ?: 0f
+                    val sourceRotation = sourcePage?.rotation ?: 0
+                    if (pdDoc != null) {
+                        val visuals = SourcePdfVisualExtractor.extract(ctx, pdDoc, pageNum, recordId)
+                        pageVisualAssets += visuals
+                        visuals.firstOrNull { !it.backgroundCandidate && !it.decorative }?.path?.let {
+                            pageVisualPaths.putIfAbsent(pageNum, it)
                         }
                     }
                     val rawText = if (pdDoc != null) {
@@ -185,11 +194,16 @@ class DocumentTranslatorService(
                         }.getOrDefault("")
                     } else ""
 
+                    var printedPage = detectPrintedPageNumber(rawText)
+                        ?: inferredPrintedPage?.plus(1)
+                        ?: pageNum
+                    inferredPrintedPage = printedPage
+
                     // Prefer the selectable text layer whenever it is usable, even when the
                     // Vision switch is enabled. Forcing image OCR on a digital PDF can distort
                     // Gujarati names, tables, dates and map labels (as in OCR-generated output).
                     // OCR remains the automatic fallback for scanned/image-only or garbled pages.
-                    val useDigital = rawText.count { it.isLetterOrDigit() } >= 25 &&
+                    val useDigital = !forceVisionOcr && rawText.count { it.isLetterOrDigit() } >= 25 &&
                         !VerbatimPdfPyqService.looksGarbledLegacyFont(rawText)
 
                     if (useDigital) {
@@ -213,7 +227,11 @@ class DocumentTranslatorService(
                                     pageNumber = pageNum,
                                     sourceText = rawText,
                                     translatedText = out.translatedText,
-                                    usedVisionOcr = false
+                                    usedVisionOcr = false,
+                                    sourceWidth = sourceWidth,
+                                    sourceHeight = sourceHeight,
+                                    sourceRotation = sourceRotation,
+                                    printedPageNumber = printedPage.toString()
                                 )
                             )
                             if (out.hadPartialError) failedPages.add(pageNum)
@@ -229,7 +247,11 @@ class DocumentTranslatorService(
                                     pageNumber = pageNum,
                                     sourceText = rawText,
                                     translatedText = "[⚠️ પૃષ્ઠ $pageNum નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો: ${err?.localizedMessage ?: "ફરી પ્રયાસ કરો"}]",
-                                    usedVisionOcr = false
+                                    usedVisionOcr = false,
+                                    sourceWidth = sourceWidth,
+                                    sourceHeight = sourceHeight,
+                                    sourceRotation = sourceRotation,
+                                    printedPageNumber = printedPage.toString()
                                 )
                             )
                         }
@@ -243,13 +265,17 @@ class DocumentTranslatorService(
                                     pageNumber = pageNum,
                                     sourceText = "",
                                     translatedText = "[⚠️ પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં]",
-                                    usedVisionOcr = true
+                                    usedVisionOcr = true,
+                                    sourceWidth = sourceWidth,
+                                    sourceHeight = sourceHeight,
+                                    sourceRotation = sourceRotation,
+                                    printedPageNumber = printedPage.toString()
                                 )
                             )
                         } else {
                             val visionRes = try {
                                 invokeTranslateWithRetry(
-                                    promptText = "Read all visible text on this scanned PDF Page $pageNum faithfully and translate it completely into ${target.promptName}.",
+                                    promptText = "Read ALL visible text on this scanned PDF Page $pageNum faithfully and translate it completely into ${target.promptName}. Include every table row, footnote, map/chart/diagram label and image caption. Do not omit visual content or add HTML/markup inside table cells.",
                                     bitmap = bmp,
                                     target = target,
                                     keepEnglishTerms = keepEnglishTerms,
@@ -263,6 +289,10 @@ class DocumentTranslatorService(
 
                             val parsed = visionRes.getOrNull()
                             if (parsed != null) {
+                                detectPrintedPageNumber(parsed.extractedSourceText)?.let {
+                                    printedPage = it
+                                    inferredPrintedPage = it
+                                }
                                 detectedSrcLang = parsed.detectedSourceLanguage.ifBlank { detectedSrcLang }
                                 parsed.glossary.forEach { g ->
                                     val key = g.term.lowercase()
@@ -273,7 +303,11 @@ class DocumentTranslatorService(
                                         pageNumber = pageNum,
                                         sourceText = parsed.extractedSourceText,
                                         translatedText = parsed.translatedText,
-                                        usedVisionOcr = true
+                                        usedVisionOcr = true,
+                                        sourceWidth = sourceWidth,
+                                        sourceHeight = sourceHeight,
+                                        sourceRotation = sourceRotation,
+                                        printedPageNumber = printedPage.toString()
                                     )
                                 )
                             } else {
@@ -287,9 +321,13 @@ class DocumentTranslatorService(
                                     TranslatedPageBlock(
                                         pageNumber = pageNum,
                                         sourceText = "",
-                                        translatedText = "[⚠️ પૃષ્ઠ $pageNum નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો: ${err?.localizedMessage ?: "ફરી પ્રયાસ કરો"}]",
-                                        usedVisionOcr = true
-                                    )
+                                    translatedText = "[⚠️ પૃષ્ઠ $pageNum નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો: ${err?.localizedMessage ?: "ફરી પ્રયાસ કરો"}]",
+                                    usedVisionOcr = true,
+                                    sourceWidth = sourceWidth,
+                                    sourceHeight = sourceHeight,
+                                    sourceRotation = sourceRotation,
+                                    printedPageNumber = printedPage.toString()
+                                )
                                 )
                             }
                         }
@@ -681,12 +719,28 @@ class DocumentTranslatorService(
         )
         val raw = rawRes.getOrElse { return Result.failure(it) }
         val parsed = parseTranslationJsonLenient(raw, fallbackSource = fallbackSource)
-        if (parsed.translatedText.isNotBlank()) return Result.success(parsed)
+        val sourceForCheck = if (expectExtractedSource) parsed.extractedSourceText else fallbackSource
+        val missing = if (sourceForCheck.isNotBlank()) {
+            missingNumericMarkers(sourceForCheck, parsed.translatedText)
+        } else {
+            emptyList()
+        }
+        val missingVisionSource = expectExtractedSource && parsed.extractedSourceText.isBlank()
+        if (parsed.translatedText.isNotBlank() && missing.isEmpty() && !missingVisionSource) {
+            return Result.success(parsed)
+        }
 
-        // Single retry when model returned empty text.
+        // Retry once for empty output, missing vision source text, or omitted numeric markers.
+        // A second incomplete answer is a page failure, never a silently incomplete PDF.
         delay(800L)
+        val retryPrompt = if (missing.isNotEmpty()) {
+            "$promptText\n\nYour previous answer omitted these source numeric markers: ${missing.joinToString(", ")}. " +
+                "Return the complete translation again and preserve every one of them exactly."
+        } else {
+            promptText
+        }
         val retryRaw = invokeTranslate(
-            promptText = promptText,
+            promptText = retryPrompt,
             bitmap = bitmap,
             target = target,
             keepEnglishTerms = keepEnglishTerms,
@@ -694,10 +748,21 @@ class DocumentTranslatorService(
             onStatusProgress = onStatusProgress
         ).getOrElse { return Result.failure(it) }
         val retryParsed = parseTranslationJsonLenient(retryRaw, fallbackSource = fallbackSource)
-        return if (retryParsed.translatedText.isNotBlank()) {
-            Result.success(retryParsed)
+        val retrySource = if (expectExtractedSource) retryParsed.extractedSourceText else fallbackSource
+        val retryMissing = if (retrySource.isNotBlank()) {
+            missingNumericMarkers(retrySource, retryParsed.translatedText)
         } else {
-            Result.failure(IllegalStateException("AI તરફથી ખાલી અનુવાદ મળ્યો."))
+            emptyList()
+        }
+        val retryMissingVisionSource = expectExtractedSource && retryParsed.extractedSourceText.isBlank()
+        return when {
+            retryParsed.translatedText.isBlank() ->
+                Result.failure(IllegalStateException("AI તરફથી ખાલી અનુવાદ મળ્યો."))
+            retryMissingVisionSource ->
+                Result.failure(IllegalStateException("Vision response did not include the source text."))
+            retryMissing.isNotEmpty() ->
+                Result.failure(IllegalStateException("Translation omitted numeric markers: ${retryMissing.joinToString(", ")}"))
+            else -> Result.success(retryParsed)
         }
     }
 
@@ -880,6 +945,49 @@ class DocumentTranslatorService(
             val translatedText: String,
             val glossary: List<TranslationGlossaryItem>
         )
+
+        /** Numeric markers are a deterministic guard against silent omissions by an AI model. */
+        fun missingNumericMarkers(source: String, translated: String): List<String> {
+            val lines = source.replace("\r\n", "\n").lines().map { it.trim() }
+            val contentLines = lines.filterIndexed { index, line ->
+                val isEdgeFolio = line.matches(Regex("\\d{1,4}")) &&
+                    (index == lines.indexOfFirst { it.isNotEmpty() } || index == lines.indexOfLast { it.isNotEmpty() })
+                !isEdgeFolio
+            }
+            val sourceNumbers = numericTokens(contentLines.joinToString("\n")).toSet()
+            val translatedNumbers = numericTokens(translated).toSet()
+            return sourceNumbers.filter { it !in translatedNumbers }.sorted()
+        }
+
+        private fun numericTokens(text: String): List<String> {
+            val normalized = buildString(text.length) {
+                text.forEach { ch ->
+                    val code = ch.code
+                    append(
+                        when (code) {
+                            in 0x0AE6..0x0AEF -> ('0'.code + code - 0x0AE6).toChar()
+                            in 0x0966..0x096F -> ('0'.code + code - 0x0966).toChar()
+                            else -> ch
+                        }
+                    )
+                }
+            }
+            return Regex("\\d+(?:[.,]\\d+)*").findAll(normalized)
+                .map { it.value.replace(",", "") }
+                .filter { it.isNotBlank() }
+                .toList()
+        }
+
+        /** Reads a folio only from the first/last standalone line, avoiding years in the body. */
+        fun detectPrintedPageNumber(text: String): Int? {
+            val lines = text.replace("\r\n", "\n").lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val candidates = listOf(lines.firstOrNull(), lines.lastOrNull()).filterNotNull()
+            return candidates.firstNotNullOfOrNull { line ->
+                line.toIntOrNull()?.takeIf { it in 1..9999 }
+            }
+        }
 
         /**
          * Returns true ONLY for errors where retrying remaining pages cannot succeed

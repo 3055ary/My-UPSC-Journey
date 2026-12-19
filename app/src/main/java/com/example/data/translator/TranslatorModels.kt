@@ -31,7 +31,31 @@ data class TranslatedPageBlock(
     val pageNumber: Int,
     val sourceText: String = "",
     val translatedText: String = "",
-    val usedVisionOcr: Boolean = false
+    val usedVisionOcr: Boolean = false,
+    /** Source page geometry in PDF points. Zero means an older record without geometry. */
+    val sourceWidth: Float = 0f,
+    val sourceHeight: Float = 0f,
+    val sourceRotation: Int = 0,
+    /** Printed folio when it can be read reliably; pageNumber remains the PDF index fallback. */
+    val printedPageNumber: String = ""
+)
+
+/**
+ * An image occurrence extracted from a source PDF page. Bounds are normalized to the source
+ * page (0..1), which lets the exporter retain landscape/portrait geometry without depending on
+ * a particular Android screen density. Background candidates are decorative page assets; inline
+ * assets are maps, charts, diagrams, photographs, and other meaningful figures.
+ */
+@Serializable
+data class TranslatedVisualAsset(
+    val pageNumber: Int,
+    val path: String,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val width: Float = 0f,
+    val height: Float = 0f,
+    val backgroundCandidate: Boolean = false,
+    val decorative: Boolean = false
 )
 
 @Serializable
@@ -46,8 +70,16 @@ data class DocumentTranslationRecord(
     val createdAtMillis: Long = System.currentTimeMillis(),
     val failedPages: List<Int> = emptyList(),
     val savedPdfPath: String = "",
-    /** Extracted maps/figures from the original PDF, keyed by 1-based PDF page number. */
-    val pageVisualPaths: Map<Int, String> = emptyMap()
+    /** Legacy single-figure path retained so previously saved records remain readable. */
+    val pageVisualPaths: Map<Int, String> = emptyMap(),
+    /** Complete image occurrence list; new exports use this instead of pageVisualPaths. */
+    val pageVisualAssets: List<TranslatedVisualAsset> = emptyList(),
+    /** Non-fatal quality observations produced by translation/PDF validation. */
+    val validationWarnings: List<String> = emptyList(),
+    /** Exact requested PDF page indices; empty for legacy/image/text records. */
+    val expectedPageNumbers: List<Int> = emptyList(),
+    /** Bump when the renderer changes so old saved PDFs are regenerated instead of reused. */
+    val pdfGeneratorVersion: Int = 0
 ) {
     val combinedTranslatedText: String
         get() = pages.joinToString("\n\n") { block ->

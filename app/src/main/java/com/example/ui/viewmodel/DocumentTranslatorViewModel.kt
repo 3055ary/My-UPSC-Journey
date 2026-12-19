@@ -17,6 +17,7 @@ import com.example.data.repository.AppRepository
 import com.example.data.translator.DocumentTranslationRecord
 import com.example.data.translator.DocumentTranslatorService
 import com.example.data.translator.TranslatedPdfExporter
+import com.example.data.translator.TranslatedPdfValidator
 import com.example.data.translator.TranslationTargetLanguage
 import com.example.data.translator.TranslatorLocalStore
 import com.example.data.translator.TranslatorSourceMode
@@ -339,18 +340,44 @@ class DocumentTranslatorViewModel(
                     var finalRecord = rawRecord
                     var pdfNote = ""
                     if (st.autoCreatePdf) {
-                        _uiState.value = _uiState.value.copy(progressPhase = "ભાષાંતર PDF તૈયાર થઈ રહી છે...")
-                        taskManager?.updateTask(taskId, "ભાષાંતર PDF તૈયાર થઈ રહી છે...", st.progressTotal.coerceAtLeast(1), st.progressTotal.coerceAtLeast(1))
+                        _uiState.value = _uiState.value.copy(progressPhase = "ભાષાંતર PDF અને તેની ચકાસણી થઈ રહી છે...")
+                        taskManager?.updateTask(taskId, "ભાષાંતર PDF અને તેની ચકાસણી થઈ રહી છે...", st.progressTotal.coerceAtLeast(1), st.progressTotal.coerceAtLeast(1))
                         val pdfRes = withContext(Dispatchers.IO) {
                             TranslatedPdfExporter.exportTranslatedPdfToFile(
                                 context = app,
                                 record = rawRecord,
-                                includeBilingual = false
-                            )
+                                includeBilingual = false,
+                                validateOutput = false
+                            ).map { file ->
+                                val report = TranslatedPdfValidator.validateGeneratedPdf(app, file, rawRecord)
+                                if (!report.isValid) {
+                                    runCatching { file.delete() }
+                                    error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
+                                }
+                                file to report
+                            }
                         }
-                        pdfRes.onSuccess { file ->
-                            finalRecord = rawRecord.copy(savedPdfPath = file.absolutePath)
-                            pdfNote = " • PDF તૈયાર છે!"
+                        pdfRes.onSuccess { (file, report) ->
+                            finalRecord = rawRecord.copy(
+                                savedPdfPath = file.absolutePath,
+                                pdfGeneratorVersion = 2,
+                                validationWarnings = rawRecord.validationWarnings + report.warnings + report.fontWarnings
+                            )
+                            pdfNote = if (report.hasWarnings) {
+                                " • PDF તૈયાર છે; દૃશ્ય/font નોંધ જુઓ!"
+                            } else {
+                                " • PDF તૈયાર અને ચકાસાયેલ!"
+                            }
+                        }.onFailure { err ->
+                            val message = err.localizedMessage ?: "PDF બનાવી અથવા ચકાસી શકાઈ નથી."
+                            _uiState.value = _uiState.value.copy(isTranslating = false, errorMessage = message)
+                            taskManager?.finishTask(
+                                id = taskId,
+                                completionTitle = "PDF ચકાસણી નિષ્ફળ",
+                                completionMessage = message,
+                                isError = true
+                            )
+                            return@launch
                         }
                     }
 
@@ -426,6 +453,7 @@ class DocumentTranslatorViewModel(
             }
             runCatching { File(app.filesDir, "translated_pdfs/${id}_bilingual.pdf").delete() }
             runCatching { File(app.filesDir, "translated_pdfs/${id}_translated.pdf").delete() }
+            runCatching { File(app.filesDir, "translated_assets/$id").deleteRecursively() }
             TranslatorLocalStore.delete(app, id)
             val refreshed = TranslatorLocalStore.loadAll(app)
             val active = _uiState.value.activeResult
@@ -441,7 +469,7 @@ class DocumentTranslatorViewModel(
         appScope.launch {
             _uiState.value = _uiState.value.copy(isExportingPdf = true, errorMessage = null)
             val fileRes = withContext(Dispatchers.IO) {
-                val existing = if (!bilingual && record.savedPdfPath.isNotBlank()) {
+                val existing = if (!bilingual && record.pdfGeneratorVersion >= 2 && record.savedPdfPath.isNotBlank()) {
                     File(record.savedPdfPath).takeIf { it.exists() && it.length() > 0L }
                 } else null
                 if (existing != null) {
@@ -450,19 +478,30 @@ class DocumentTranslatorViewModel(
                     TranslatedPdfExporter.exportTranslatedPdfToFile(
                         context = app,
                         record = record,
-                        includeBilingual = bilingual
-                    ).onSuccess { created ->
+                        includeBilingual = bilingual,
+                        validateOutput = false
+                    ).map { created ->
                         if (!bilingual) {
-                            val updated = record.copy(savedPdfPath = created.absolutePath)
+                            val report = TranslatedPdfValidator.validateGeneratedPdf(app, created, record)
+                            if (!report.isValid) {
+                                runCatching { created.delete() }
+                                error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
+                            }
+                            val updated = record.copy(
+                                savedPdfPath = created.absolutePath,
+                                pdfGeneratorVersion = 2,
+                                validationWarnings = record.validationWarnings + report.warnings + report.fontWarnings
+                            )
                             TranslatorLocalStore.upsert(app, updated)
                         }
+                        created
                     }
                 }
             }
             fileRes.onSuccess { pdfFile ->
                 val refreshed = TranslatorLocalStore.loadAll(app)
                 val updatedActive = if (_uiState.value.activeResult?.id == record.id && !bilingual) {
-                    record.copy(savedPdfPath = pdfFile.absolutePath)
+                    record.copy(savedPdfPath = pdfFile.absolutePath, pdfGeneratorVersion = 2)
                 } else {
                     _uiState.value.activeResult
                 }
@@ -504,15 +543,29 @@ class DocumentTranslatorViewModel(
                 routeKey = "doc_translator"
             )
             val res = withContext(Dispatchers.IO) {
-                TranslatedPdfExporter.exportTranslatedPdf(
-                    context = app,
-                    record = record,
-                    outputUri = targetUri,
-                    includeBilingual = bilingual
-                )
+                val temp = File.createTempFile("translated_export_", ".pdf", app.cacheDir)
+                try {
+                    TranslatedPdfExporter.exportTranslatedPdfToFile(
+                        context = app,
+                        record = record,
+                        includeBilingual = bilingual,
+                        targetFile = temp,
+                        validateOutput = false
+                    ).map { file ->
+                        val report = TranslatedPdfValidator.validateGeneratedPdf(app, file, record)
+                        if (!report.isValid) error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
+                        val output = app.contentResolver.openOutputStream(targetUri)
+                            ?: error("PDF ફાઇલ લખવા માટે આઉટપુટ સ્ટ્રીમ ખોલી શકાઈ નહીં.")
+                        output.use { out -> file.inputStream().use { input -> input.copyTo(out) } }
+                        report
+                    }
+                } finally {
+                    runCatching { temp.delete() }
+                }
             }
-            res.onSuccess {
-                val msg = if (bilingual) "Bilingual PDF સાચવાઈ ગઈ!" else "Translated PDF સાચવાઈ ગઈ!"
+            res.onSuccess { report ->
+                val baseMsg = if (bilingual) "Bilingual PDF સાચવાઈ અને ચકાસાઈ ગઈ!" else "Translated PDF સાચવાઈ અને ચકાસાઈ ગઈ!"
+                val msg = baseMsg + if (report.hasWarnings) " (દૃશ્ય/font નોંધ જુઓ)" else ""
                 _uiState.value = _uiState.value.copy(
                     isExportingPdf = false,
                     statusMessage = msg

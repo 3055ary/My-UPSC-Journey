@@ -2,7 +2,9 @@ package com.example.data.translator
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
@@ -16,16 +18,17 @@ import androidx.core.content.FileProvider
 import com.example.data.mains.MainsAnnotatedSheetRenderer
 import java.io.File
 import java.io.OutputStream
+import kotlin.math.max
+import kotlin.math.min
 
 object TranslatedPdfExporter {
 
-    private const val PAGE_W = 595
-    private const val PAGE_H = 842
-    private const val MARGIN_X = 36f
-    private const val TOP_MARGIN = 24f
-    private const val BOTTOM_MARGIN = 28f
-    private const val CONTENT_W = (PAGE_W - MARGIN_X * 2).toInt()
+    private const val DEFAULT_PAGE_W = 595
+    private const val DEFAULT_PAGE_H = 842
     private const val PDF_DIR_NAME = "translated_pdfs"
+    private const val SIDE_MARGIN = 42f
+    private const val TOP_MARGIN = 30f
+    private const val BOTTOM_MARGIN = 60f
 
     fun buildSafeFileName(title: String, targetCode: String, includeBilingual: Boolean): String {
         val base = title
@@ -38,24 +41,26 @@ object TranslatedPdfExporter {
         return "${base}_${targetCode}_${mode}.pdf"
     }
 
-    /**
-     * Generates a clean, script-aware A4 PDF inside `filesDir/translated_pdfs/` so it can be
-     * opened or shared immediately after translation completes — and reopened anytime from History.
-     */
+    /** Generates a selectable-text PDF inside filesDir/translated_pdfs/. */
     fun exportTranslatedPdfToFile(
         context: Context,
         record: DocumentTranslationRecord,
         includeBilingual: Boolean = false,
-        targetFile: File? = null
+        targetFile: File? = null,
+        validateOutput: Boolean = true
     ): Result<File> = runCatching {
         val dir = File(context.filesDir, PDF_DIR_NAME).apply { mkdirs() }
         val modeTag = if (includeBilingual) "bilingual" else "translated"
-        val outFile = targetFile ?: File(
-            dir,
-            "${record.id}_${modeTag}.pdf"
-        )
+        val outFile = targetFile ?: File(dir, "${record.id}_${modeTag}.pdf")
         outFile.outputStream().use { out ->
             renderPdfToStream(context, record, includeBilingual, out)
+        }
+        if (validateOutput) {
+            val report = TranslatedPdfValidator.validateGeneratedPdf(context, outFile, record)
+            if (!report.isValid) {
+                runCatching { outFile.delete() }
+                error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
+            }
         }
         outFile
     }
@@ -66,9 +71,23 @@ object TranslatedPdfExporter {
         outputUri: Uri,
         includeBilingual: Boolean
     ): Result<Unit> = runCatching {
-        context.contentResolver.openOutputStream(outputUri)?.use { out ->
-            renderPdfToStream(context, record, includeBilingual, out)
-        } ?: error("PDF ફાઇલ લખવા માટે આઉટપુટ સ્ટ્રીમ ખોલી શકાઈ નહીં.")
+        val temp = File.createTempFile("translated_export_", ".pdf", context.cacheDir)
+        try {
+            val file = exportTranslatedPdfToFile(
+                context = context,
+                record = record,
+                includeBilingual = includeBilingual,
+                targetFile = temp,
+                validateOutput = false
+            ).getOrThrow()
+            val report = TranslatedPdfValidator.validateGeneratedPdf(context, file, record)
+            if (!report.isValid) error("PDF ચકાસણી નિષ્ફળ: ${report.summary()}")
+            context.contentResolver.openOutputStream(outputUri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            } ?: error("PDF ફાઇલ લખવા માટે આઉટપુટ સ્ટ્રીમ ખોલી શકાઈ નહીં.")
+        } finally {
+            runCatching { temp.delete() }
+        }
     }
 
     fun buildShareableUri(context: Context, file: File): Uri =
@@ -82,9 +101,6 @@ object TranslatedPdfExporter {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        // This utility can be called with the Application context from the ViewModel.
-        // The NEW_TASK flag on the inner ACTION_VIEW intent is not reliably propagated to
-        // Android's chooser, so it must also be set on the chooser itself.
         val chooser = Intent.createChooser(intent, "PDF ખોલો").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -108,22 +124,27 @@ object TranslatedPdfExporter {
         context.startActivity(chooser)
     }
 
-    /** Strips markdown headings/bold markers cleanly for PDF rendering. */
+    /** Strips Markdown/HTML without discarding any textual content. */
     fun cleanMarkdownForPdf(raw: String): String {
-        val lines = raw.replace("\r\n", "\n").lines()
+        // Keep <br> inside a Markdown row as a cell separator; outside a table it is a line break.
+        val tableSafe = raw.replace("\r\n", "\n").replace('\r', '\n').lines().joinToString("\n") { line ->
+            if (isTableRowStart(line) && !isTableSeparator(line)) {
+                line.replace(Regex("(?i)<br\\s*/?>"), " • ")
+            } else line
+        }
+        val normalized = normalizeHtml(tableSafe)
+        val lines = normalized.replace("\r\n", "\n").lines()
         val output = mutableListOf<String>()
         var index = 0
         while (index < lines.size) {
             val line = lines[index]
             val next = lines.getOrNull(index + 1).orEmpty()
-            val isTableHeader = line.trim().startsWith("|") && next.trim().startsWith("|") &&
-                next.contains(Regex("-{3,}"))
-            if (isTableHeader) {
-                val headers = splitMarkdownTableRow(line)
-                index += 2 // skip header and markdown separator row
-                while (index < lines.size && lines[index].trim().startsWith("|")) {
-                    val cells = splitMarkdownTableRow(lines[index])
-                    if (cells.isNotEmpty() && cells.any(String::isNotBlank)) {
+            if (isTableHeader(line, next)) {
+                val headers = splitMarkdownTableRow(line).map(::cleanTableCell)
+                index += 2
+                while (index < lines.size && isTableRowStart(lines[index])) {
+                    val cells = splitMarkdownTableRow(lines[index]).map(::cleanTableCell)
+                    if (cells.any(String::isNotBlank)) {
                         val fields = cells.mapIndexedNotNull { cellIndex, value ->
                             value.trim().takeIf(String::isNotBlank)?.let { cell ->
                                 if (cellIndex == 0) "• $cell" else {
@@ -138,28 +159,119 @@ object TranslatedPdfExporter {
                 }
                 continue
             }
-
-            val trimmed = line.trimStart()
-            val cleaned = when {
-                trimmed.startsWith("#### ") -> trimmed.removePrefix("#### ")
-                trimmed.startsWith("### ") -> trimmed.removePrefix("### ")
-                trimmed.startsWith("## ") -> trimmed.removePrefix("## ")
-                trimmed.startsWith("# ") -> trimmed.removePrefix("# ")
-                trimmed.startsWith("- ") -> "• " + trimmed.removePrefix("- ")
-                trimmed.startsWith("* ") -> "• " + trimmed.removePrefix("* ")
-                else -> line
+            if (isTableSeparator(line)) {
+                index++
+                continue
             }
-                .replace("**", "")
-                .replace("`", "")
-                .replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
-            output += cleaned
+            output += cleanInlineMarkdown(line, tableCell = false)
             index++
         }
         return output.joinToString("\n")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
     }
 
-    private fun splitMarkdownTableRow(row: String): List<String> =
-        row.trim().removePrefix("|").removeSuffix("|").split('|').map(String::trim)
+    private fun normalizeHtml(raw: String): String {
+        var value = raw.replace("\r\n", "\n").replace('\r', '\n')
+        value = value.replace(Regex("(?i)<br\\s*/?>"), "\n")
+        value = value.replace(Regex("(?i)</?(?:p|div|section|article|ul|ol|table|thead|tbody|tr)\\s*/?>"), "\n")
+        value = value.replace(Regex("(?i)<li\\s*/?>"), "\n- ")
+        value = value.replace(Regex("(?i)</(?:li|h[1-6]|p|div|tr|td|th)>"), "\n")
+        value = value.replace(Regex("(?i)<(?:b|strong|i|em|u|span|code|small|sub|sup)\\s*/?>"), "")
+        value = value.replace(Regex("(?i)</(?:b|strong|i|em|u|span|code|small|sub|sup)>"), "")
+        // Remove any residual HTML-like tag rather than painting a visible tag in the PDF.
+        value = value.replace(Regex("(?s)</?[A-Za-z][A-Za-z0-9]*(?:\\s+[^<>]*)?/?>"), "")
+        value = value.replace(Regex("&nbsp;", RegexOption.IGNORE_CASE), " ")
+        value = value.replace(Regex("&amp;", RegexOption.IGNORE_CASE), "&")
+        value = value.replace(Regex("&quot;", RegexOption.IGNORE_CASE), "\"")
+        value = value.replace(Regex("&#39;"), "'")
+        value = value.replace(Regex("&lt;", RegexOption.IGNORE_CASE), "<")
+        value = value.replace(Regex("&gt;", RegexOption.IGNORE_CASE), ">")
+        return value
+    }
+
+    private fun cleanInlineMarkdown(raw: String, tableCell: Boolean): String {
+        var value = normalizeHtml(raw)
+        if (tableCell) value = value.replace(Regex("\\n+"), " • ")
+        value = value
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .replace(Regex("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)"), "$1")
+        val trimmed = value.trimStart()
+        val withoutHeading = when {
+            trimmed.startsWith("#### ") -> trimmed.removePrefix("#### ")
+            trimmed.startsWith("### ") -> trimmed.removePrefix("### ")
+            trimmed.startsWith("## ") -> trimmed.removePrefix("## ")
+            trimmed.startsWith("# ") -> trimmed.removePrefix("# ")
+            else -> value
+        }
+        val withBullet = when {
+            withoutHeading.trimStart().startsWith("- ") ->
+                withoutHeading.replaceFirst(Regex("^(\\s*)- "), "$1• ")
+            withoutHeading.trimStart().startsWith("* ") ->
+                withoutHeading.replaceFirst(Regex("^(\\s*)\\* "), "$1• ")
+            else -> withoutHeading
+        }
+        return withBullet
+            .replace(Regex("[\\t\\u00A0]+"), " ")
+            .replace(Regex(" *\\n *"), if (tableCell) " • " else "\n")
+            .trim()
+    }
+
+    private fun cleanTableCell(raw: String): String = cleanInlineMarkdown(raw, tableCell = true)
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    private fun isTableRowStart(line: String): Boolean {
+        val trimmed = line.trim()
+        return trimmed.startsWith("|") || trimmed.contains(Regex("\\s\\|\\s"))
+    }
+
+    private fun isTableSeparator(line: String): Boolean {
+        val trimmed = line.trim().removePrefix("|").removeSuffix("|").trim()
+        return trimmed.isNotEmpty() && trimmed.split('|').all { cell ->
+            cell.trim().matches(Regex(":?-{3,}:?"))
+        }
+    }
+
+    private fun isTableHeader(line: String, next: String): Boolean =
+        isTableRowStart(line) && isTableSeparator(next)
+
+    /** Splits on unescaped pipes; escaped pipes remain literal cell content. */
+    internal fun splitMarkdownTableRow(row: String): List<String> {
+        val trimmed = row.trim()
+        val body = if (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length > 1) {
+            trimmed.substring(1, trimmed.length - 1)
+        } else {
+            trimmed.removePrefix("|").removeSuffix("|")
+        }
+        val cells = mutableListOf<String>()
+        val current = StringBuilder()
+        var escaped = false
+        var code = false
+        for (ch in body) {
+            when {
+                escaped -> {
+                    current.append(if (ch == '|') "|" else "\\$ch")
+                    escaped = false
+                }
+                ch == '\\' -> escaped = true
+                ch == '`' -> {
+                    code = !code
+                    current.append(ch)
+                }
+                ch == '|' && !code -> {
+                    cells += current.toString().trim()
+                    current.setLength(0)
+                }
+                else -> current.append(ch)
+            }
+        }
+        if (escaped) current.append('\\')
+        cells += current.toString().trim()
+        return cells
+    }
 
     private fun renderPdfToStream(
         context: Context,
@@ -167,317 +279,542 @@ object TranslatedPdfExporter {
         includeBilingual: Boolean,
         outputStream: OutputStream
     ) {
-        val doc = PdfDocument()
+        require(record.pages.isNotEmpty()) { "PDFમાં કોઈ પૃષ્ઠ/ભાગ નથી." }
+        val renderer = FlowRenderer(context, record, includeBilingual)
         try {
-            val langSample = record.pages.joinToString(" ") { it.translatedText.take(200) }
-            val sourceSample = record.pages.joinToString(" ") { it.sourceText.take(200) }
-            val bodyTf = MainsAnnotatedSheetRenderer.resolveTypeface(
-                context = context,
-                textSample = langSample,
-                languageCode = record.targetLanguage
-            )
-            val sourceTf = MainsAnnotatedSheetRenderer.resolveTypeface(
-                context = context,
-                textSample = sourceSample,
-                languageCode = record.sourceLanguage
-            )
-            val headerTf = Typeface.create(bodyTf, Typeface.BOLD)
+            renderer.render(outputStream)
+        } finally {
+            renderer.close()
+        }
+    }
 
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#CBD5E1")
-                strokeWidth = 1f
-            }
-            val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#475569")
-                textSize = 8.8f
-                typeface = bodyTf
-            }
-            val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#0F766E")
-                textSize = 9.5f
-                typeface = headerTf
-            }
-            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E293B")
-                textSize = 9.0f
-                typeface = bodyTf
-            }
-            val warnPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#92400E")
-                textSize = 9.4f
-                typeface = bodyTf
-            }
-            val srcPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#475569")
-                textSize = 9.0f
-                typeface = sourceTf
-            }
-            val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#64748B")
-                textSize = 7.8f
-                typeface = Typeface.DEFAULT
-            }
+    private data class PageGeometry(val width: Int, val height: Int, val rotation: Int = 0)
 
-            var pageIdx = 1
-            var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageIdx).create())
-            var canvas = page.canvas
-            var y = TOP_MARGIN
+    /** Android Canvas/StaticLayout flow. It deliberately owns page breaks instead of the caller. */
+    private class FlowRenderer(
+        private val context: Context,
+        private val record: DocumentTranslationRecord,
+        private val includeBilingual: Boolean
+    ) : AutoCloseable {
+        private val doc = PdfDocument()
+        private var page: PdfDocument.Page? = null
+        private var canvas: Canvas? = null
+        private var pageNumber = 0
+        private var geometry = PageGeometry(DEFAULT_PAGE_W, DEFAULT_PAGE_H)
+        private var y = TOP_MARGIN
+        private var pageHasContent = false
+        private var currentBackground: String? = null
+        private var currentSourcePage = -1
+        val issues = mutableListOf<String>()
 
-            fun finishCurrentPage() {
-                canvas.drawText(
-                    "My UPSC Journey • AI Study Translator (${record.sourceLanguage} → ${record.targetLanguage})",
-                    MARGIN_X,
-                    PAGE_H - 18f,
-                    footerPaint
-                )
-                val pStr = "Page $pageIdx"
-                val pw = footerPaint.measureText(pStr)
-                canvas.drawText(pStr, PAGE_W - MARGIN_X - pw, PAGE_H - 18f, footerPaint)
-                doc.finishPage(page)
-            }
+        private val langSample = record.pages.joinToString(" ") { it.translatedText.take(300) }
+        private val sourceSample = record.pages.joinToString(" ") { it.sourceText.take(300) }
+        private val bodyTf = MainsAnnotatedSheetRenderer.resolveTypeface(
+            context, langSample, record.targetLanguage
+        )
+        private val headerTf = MainsAnnotatedSheetRenderer.resolveTypeface(
+            context, langSample, record.targetLanguage, bold = true
+        )
+        private val sourceTf = MainsAnnotatedSheetRenderer.resolveTypeface(
+            context, sourceSample, record.sourceLanguage
+        )
 
-            fun newPage() {
-                finishCurrentPage()
-                pageIdx++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageIdx).create())
-                canvas = page.canvas
-                y = TOP_MARGIN
-            }
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            strokeWidth = 1f
+        }
+        private val metaPaint = textPaint(Color.parseColor("#475569"), 8.8f, bodyTf)
+        private val sectionPaint = textPaint(Color.parseColor("#0F766E"), 9.5f, headerTf)
+        private val bodyPaint = textPaint(Color.parseColor("#1E293B"), 9.0f, bodyTf)
+        private val warnPaint = textPaint(Color.parseColor("#92400E"), 9.4f, bodyTf)
+        private val srcPaint = textPaint(Color.parseColor("#475569"), 9.0f, sourceTf)
+        private val footerPaint = textPaint(Color.parseColor("#64748B"), 7.8f, Typeface.DEFAULT)
+        private val backgroundFooterPaint = textPaint(Color.WHITE, 8.2f, headerTf)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#D6C3A4")
+            style = Paint.Style.STROKE
+            strokeWidth = 0.7f
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-            fun drawStaticLayout(text: String, paint: TextPaint, width: Int = CONTENT_W, indentX: Float = 0f, extraLineSpacing: Float = 1.28f) {
-                if (text.isBlank()) return
-                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                    .setLineSpacing(0f, extraLineSpacing)
-                    .build()
+        private fun textPaint(color: Int, size: Float, typeface: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            textSize = size
+            this.typeface = typeface
+        }
 
-                var startLine = 0
-                while (startLine < layout.lineCount) {
-                    if (y + 24f > PAGE_H - BOTTOM_MARGIN) newPage()
-                    val availableH = (PAGE_H - BOTTOM_MARGIN - y).coerceAtLeast(24f)
-                    var endLine = startLine
-                    var blockH = 0f
-                    while (endLine < layout.lineCount) {
-                        val lh = (layout.getLineBottom(endLine) - layout.getLineTop(endLine)).toFloat()
-                        if (endLine > startLine && blockH + lh > availableH) break
-                        blockH += lh
-                        endLine++
-                    }
-                    val startChar = layout.getLineStart(startLine)
-                    val endChar = layout.getLineEnd(endLine - 1)
-                    val subText = text.substring(startChar, endChar)
-                    val subLayout = StaticLayout.Builder.obtain(subText, 0, subText.length, paint, width)
-                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                        .setLineSpacing(0f, extraLineSpacing)
-                        .build()
-                    canvas.save()
-                    canvas.translate(MARGIN_X + indentX, y)
-                    subLayout.draw(canvas)
-                    canvas.restore()
-                    y += subLayout.height + 4f
-                    startLine = endLine
+        private fun contentLeft() = SIDE_MARGIN
+        private fun contentRight() = geometry.width - SIDE_MARGIN
+        private fun contentWidth() = (contentRight() - contentLeft()).toInt().coerceAtLeast(80)
+        private fun bottom() = geometry.height - BOTTOM_MARGIN
+        private fun fullContentHeight() = (bottom() - TOP_MARGIN).coerceAtLeast(100f)
+
+        fun render(outputStream: OutputStream) {
+            record.pages.forEach { block ->
+                val blockGeometry = geometryFor(block)
+                if (page == null || geometry.width != blockGeometry.width || geometry.height != blockGeometry.height) {
+                    startPage(blockGeometry, backgroundFor(block), block.pageNumber)
+                } else if (currentSourcePage != block.pageNumber && pageHasContent && y > geometry.height * 0.72f) {
+                    // A new source page gets its own paper background when the current page is
+                    // nearly full; otherwise it flows inline and avoids a nearly blank page.
+                    startPage(blockGeometry, backgroundFor(block), block.pageNumber)
                 }
-            }
-
-            fun drawMarkdownTable(headers: List<String>, rows: List<List<String>>) {
-                if (headers.size < 2) return
-                val columnCount = headers.size
-                val fractions = when (columnCount) {
-                    2 -> listOf(0.30f, 0.70f)
-                    3 -> listOf(0.22f, 0.25f, 0.53f)
-                    else -> List(columnCount) { 1f / columnCount }
-                }
-                val columnWidths = fractions.map { CONTENT_W * it }
-                val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#D6C3A4")
-                    style = Paint.Style.STROKE
-                    strokeWidth = 0.7f
-                }
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-                var rowIndex = 0
-
-                fun drawRow(cells: List<String>, isHeader: Boolean, mayBreak: Boolean = true) {
-                    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (isHeader) Color.WHITE else Color.parseColor("#1E293B")
-                        textSize = if (isHeader) 8.5f else 8.4f
-                        typeface = if (isHeader) headerTf else bodyTf
-                    }
-                    val layouts = headers.indices.map { column ->
-                        val text = cells.getOrNull(column).orEmpty()
-                        StaticLayout.Builder.obtain(text, 0, text.length, paint, (columnWidths[column] - 10f).toInt().coerceAtLeast(40))
-                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                            .setLineSpacing(0f, 1.08f)
-                            .build()
-                    }
-                    val rowHeight = maxOf(24f, (layouts.maxOfOrNull { it.height } ?: 0).toFloat() + 10f)
-                    if (mayBreak && y + rowHeight > PAGE_H - BOTTOM_MARGIN) {
-                        newPage()
-                        if (!isHeader) drawRow(headers, isHeader = true, mayBreak = false)
-                    }
-                    var x = MARGIN_X
-                    layouts.forEachIndexed { column, layout ->
-                        fill.color = when {
-                            isHeader -> Color.parseColor("#9A3F0C")
-                            rowIndex % 2 == 0 -> Color.parseColor("#FFF9F0")
-                            else -> Color.WHITE
-                        }
-                        val rect = RectF(x, y, x + columnWidths[column], y + rowHeight)
-                        canvas.drawRect(rect, fill)
-                        canvas.drawRect(rect, border)
-                        canvas.save()
-                        canvas.translate(x + 5f, y + 5f)
-                        layout.draw(canvas)
-                        canvas.restore()
-                        x += columnWidths[column]
-                    }
-                    y += rowHeight
-                    if (!isHeader) rowIndex++
-                }
-
-                drawRow(headers, isHeader = true)
-                rows.forEach { drawRow(it, isHeader = false) }
-                y += 5f
-            }
-
-            fun drawStructuredBody(raw: String) {
-                val lines = raw.replace("\r\n", "\n").lines()
-                val prose = mutableListOf<String>()
-                fun flushProse() {
-                    if (prose.isNotEmpty()) {
-                        drawStaticLayout(cleanMarkdownForPdf(prose.joinToString("\n")), bodyPaint, extraLineSpacing = 1.16f)
-                        prose.clear()
-                    }
-                }
-                var lineIndex = 0
-                while (lineIndex < lines.size) {
-                    val current = lines[lineIndex]
-                    val next = lines.getOrNull(lineIndex + 1).orEmpty()
-                    val isTable = current.trim().startsWith("|") && next.trim().startsWith("|") && next.contains(Regex("-{3,}"))
-                    if (!isTable) {
-                        prose += current
-                        lineIndex++
-                        continue
-                    }
-                    flushProse()
-                    val headers = splitMarkdownTableRow(current)
-                    lineIndex += 2
-                    val rows = mutableListOf<List<String>>()
-                    while (lineIndex < lines.size && lines[lineIndex].trim().startsWith("|")) {
-                        rows += splitMarkdownTableRow(lines[lineIndex])
-                        lineIndex++
-                    }
-                    drawMarkdownTable(headers, rows)
-                }
-                flushProse()
-            }
-
-            // Warning note if some pages failed
-            if (record.failedPages.isNotEmpty()) {
-                val warnMsg = "નોંધ: પૃષ્ઠ ${record.failedPages.joinToString(", ")} નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો છે."
-                val wl = StaticLayout.Builder.obtain(warnMsg, 0, warnMsg.length, warnPaint, CONTENT_W - 20).build()
-                bgPaint.color = Color.parseColor("#FEF3C7")
-                canvas.drawRoundRect(RectF(MARGIN_X, y, PAGE_W - MARGIN_X, y + wl.height + 14f), 6f, 6f, bgPaint)
-                canvas.save()
-                canvas.translate(MARGIN_X + 10f, y + 7f)
-                wl.draw(canvas)
-                canvas.restore()
-                y += wl.height + 24f
-            }
-
-            // Translated Pages
-            record.pages.forEachIndexed { idx, block ->
-                // Keep each source PDF page together as a section instead of flowing the next
-                // source page into the remaining space. This mirrors the original study-note layout.
-                if (idx > 0) newPage()
-                if (y + 54f > PAGE_H - BOTTOM_MARGIN) newPage()
-                val printedPage = block.sourceText.lineSequence()
-                    .map(String::trim)
-                    .firstOrNull { it.matches(Regex("\\d{1,3}")) }
-                val pageNumber = printedPage ?: block.pageNumber.toString()
-                val label = if (record.sourceType == "TEXT") "ભાગ $pageNumber" else "પૃષ્ઠ $pageNumber"
-                canvas.drawText(label, MARGIN_X, y + 11f, sectionPaint)
-                y += 17f
-                canvas.drawLine(MARGIN_X, y, PAGE_W - MARGIN_X, y, linePaint)
-                y += 9f
-
+                currentSourcePage = block.pageNumber
+                drawPageLabel(block)
                 if (includeBilingual && block.sourceText.isNotBlank()) {
-                    val srcHdr = "મૂળ ટેક્સ્ટ (${record.sourceLanguage}):"
-                    canvas.drawText(srcHdr, MARGIN_X + 4f, y + 9f, metaPaint)
-                    y += 14f
-                    val srcClean = cleanMarkdownForPdf(block.sourceText)
-                    drawStaticLayout(srcClean, srcPaint, width = CONTENT_W - 14, indentX = 10f, extraLineSpacing = 1.22f)
-                    y += 5f
-                    val trHdr = "અનુવાદ (${record.targetLanguage}):"
-                    canvas.drawText(trHdr, MARGIN_X + 4f, y + 9f, metaPaint)
-                    y += 14f
+                    drawTextBlock("મૂળ ટેક્સ્ટ (${record.sourceLanguage}):", metaPaint, spacingAfter = 2f)
+                    drawTextBlock(cleanMarkdownForPdf(block.sourceText), srcPaint, indent = 10f, spacingAfter = 7f)
+                    drawTextBlock("અનુવાદ (${record.targetLanguage}):", metaPaint, spacingAfter = 2f)
                 }
-
-                val isWarnBlock = block.translatedText.trimStart().startsWith("[⚠️")
-                val cleanedBody = cleanMarkdownForPdf(block.translatedText)
-                if (isWarnBlock) {
-                    val wl = StaticLayout.Builder.obtain(cleanedBody, 0, cleanedBody.length, warnPaint, CONTENT_W - 20).build()
-                    if (y + wl.height + 16f > PAGE_H - BOTTOM_MARGIN) newPage()
-                    bgPaint.color = Color.parseColor("#FEF3C7")
-                    canvas.drawRoundRect(RectF(MARGIN_X, y, PAGE_W - MARGIN_X, y + wl.height + 14f), 6f, 6f, bgPaint)
-                    canvas.save()
-                    canvas.translate(MARGIN_X + 10f, y + 7f)
-                    wl.draw(canvas)
-                    canvas.restore()
-                    y += wl.height + 20f
+                val cleaned = cleanMarkdownForPdf(block.translatedText)
+                if (block.translatedText.trimStart().startsWith("[⚠️")) {
+                    drawWarning(cleaned)
                 } else {
                     drawStructuredBody(block.translatedText)
                 }
+                drawVisuals(block)
+            }
 
-                // Preserve a prominent map/diagram from the source page instead of replacing it
-                // with OCR-generated label bullets. Captions stay in the translated text above.
-                val figurePath = record.pageVisualPaths[block.pageNumber]
-                if (!figurePath.isNullOrBlank()) {
-                    val figure = BitmapFactory.decodeFile(figurePath)
-                    if (figure != null) {
-                        try {
-                            val scale = minOf(
-                                CONTENT_W.toFloat() / figure.width,
-                                350f / figure.height
-                            )
-                            val drawW = figure.width * scale
-                            val drawH = figure.height * scale
-                            if (y + drawH > PAGE_H - BOTTOM_MARGIN) newPage()
-                            val left = MARGIN_X + (CONTENT_W - drawW) / 2f
-                            canvas.drawBitmap(
-                                figure,
-                                null,
-                                RectF(left, y, left + drawW, y + drawH),
-                                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                            )
-                            y += drawH + 10f
-                        } finally {
-                            figure.recycle()
+            if (record.failedPages.isNotEmpty()) {
+                drawWarning("નોંધ: પૃષ્ઠ ${record.failedPages.joinToString(", ")} નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો છે.")
+            }
+            if (includeBilingual && record.glossary.isNotEmpty()) {
+                drawTextBlock("મહત્વપૂર્ણ શબ્દાવલિ (Key UPSC Terms Glossary)", sectionPaint, spacingAfter = 5f)
+                record.glossary.forEach { item ->
+                    val note = if (item.contextNote.isNotBlank()) " — ${item.contextNote}" else ""
+                    drawTextBlock("• ${item.term}  →  ${item.translation}$note", bodyPaint, spacingAfter = 2f)
+                }
+            }
+            if (issues.isNotEmpty()) {
+                drawWarning("PDF ચકાસણી નોંધ: ${issues.joinToString("; ")}")
+            }
+            finishPage()
+            doc.writeTo(outputStream)
+        }
+
+        private fun geometryFor(block: TranslatedPageBlock): PageGeometry {
+            if (block.sourceWidth <= 0f || block.sourceHeight <= 0f) {
+                return PageGeometry(DEFAULT_PAGE_W, DEFAULT_PAGE_H)
+            }
+            val rotated = block.sourceRotation % 180 != 0
+            val width = if (rotated) block.sourceHeight else block.sourceWidth
+            val height = if (rotated) block.sourceWidth else block.sourceHeight
+            return PageGeometry(width.roundToInt().coerceIn(200, 3000), height.roundToInt().coerceIn(200, 3000), block.sourceRotation)
+        }
+
+        private fun Float.roundToInt() = kotlin.math.round(this).toInt()
+
+        private fun backgroundFor(block: TranslatedPageBlock): String? =
+            record.pageVisualAssets.firstOrNull {
+                it.pageNumber == block.pageNumber && it.backgroundCandidate && !it.decorative
+            }?.path
+
+        private fun startPage(newGeometry: PageGeometry, background: String?, sourcePage: Int) {
+            finishPage()
+            geometry = newGeometry
+            pageNumber++
+            currentBackground = background
+            currentSourcePage = sourcePage
+            val newPage = doc.startPage(
+                PdfDocument.PageInfo.Builder(geometry.width, geometry.height, pageNumber).create()
+            )
+            page = newPage
+            canvas = newPage.canvas
+            newPage.canvas.drawColor(Color.WHITE)
+            background?.let { path -> drawBackground(path) }
+            y = TOP_MARGIN
+            pageHasContent = false
+        }
+
+        private fun drawBackground(path: String) {
+            val bitmap = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+            if (bitmap == null) {
+                issues += "Background image could not be decoded: ${File(path).name}"
+                return
+            }
+            try {
+                canvas?.drawBitmap(bitmap, null, RectF(0f, 0f, geometry.width.toFloat(), geometry.height.toFloat()), null)
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+
+        private fun finishPage() {
+            val current = page ?: return
+            val c = canvas ?: return
+            if (currentBackground != null) {
+                val printed = record.pages.firstOrNull { it.pageNumber == currentSourcePage }?.printedPageNumber
+                    ?.ifBlank { null } ?: currentSourcePage.takeIf { it > 0 }?.toString().orEmpty()
+                if (printed.isNotEmpty()) {
+                    val text = printed
+                    val width = backgroundFooterPaint.measureText(text)
+                    c.drawText(text, (geometry.width - width) / 2f, geometry.height - 17f, backgroundFooterPaint)
+                }
+            } else {
+                c.drawText(
+                    "My UPSC Journey • AI Study Translator (${record.sourceLanguage} → ${record.targetLanguage})",
+                    contentLeft(), geometry.height - 18f, footerPaint
+                )
+                val pStr = "Page $pageNumber"
+                val pw = footerPaint.measureText(pStr)
+                c.drawText(pStr, contentRight() - pw, geometry.height - 18f, footerPaint)
+            }
+            doc.finishPage(current)
+            page = null
+            canvas = null
+            pageHasContent = false
+        }
+
+        private fun ensureSpace(height: Float, newBackground: String? = currentBackground) {
+            if (page == null) {
+                startPage(geometry, newBackground, currentSourcePage)
+            } else if (y + height > bottom() && pageHasContent) {
+                startPage(geometry, newBackground, currentSourcePage)
+            }
+        }
+
+        private fun markContent() {
+            pageHasContent = true
+        }
+
+        private fun drawPageLabel(block: TranslatedPageBlock) {
+            val printedPage = block.printedPageNumber.ifBlank { block.pageNumber.toString() }
+            val label = if (record.sourceType == "TEXT") "ભાગ $printedPage" else "પૃષ્ઠ $printedPage"
+            ensureSpace(52f)
+            if (pageHasContent) {
+                y += 8f
+                canvas?.drawLine(contentLeft(), y, contentRight(), y, linePaint)
+                y += 7f
+            }
+            canvas?.drawText(label, contentLeft(), y + 10f, sectionPaint)
+            y += 17f
+            canvas?.drawLine(contentLeft(), y, contentRight(), y, linePaint)
+            y += 8f
+            markContent()
+        }
+
+        private fun drawWarning(text: String) {
+            val clean = cleanMarkdownForPdf(text)
+            val layout = makeLayout(clean, warnPaint, contentWidth() - 20)
+            val height = layout.height + 14f
+            if (height > fullContentHeight()) {
+                drawTextBlock(clean, warnPaint, spacingAfter = 6f)
+                return
+            }
+            ensureSpace(height + 6f)
+            if (y + height > bottom()) {
+                if (pageHasContent) startPage(geometry, currentBackground, currentSourcePage)
+                else {
+                    drawTextBlock(clean, warnPaint, spacingAfter = 6f)
+                    return
+                }
+            }
+            val c = canvas ?: return
+            fillPaint.color = Color.parseColor("#FEF3C7")
+            c.drawRoundRect(
+                RectF(contentLeft(), y, contentRight(), y + height), 6f, 6f, fillPaint
+            )
+            c.save()
+            c.translate(contentLeft() + 10f, y + 7f)
+            layout.draw(c)
+            c.restore()
+            y += height + 7f
+            markContent()
+        }
+
+        private fun makeLayout(text: String, paint: TextPaint, width: Int, lineSpacing: Float = 1.20f): StaticLayout {
+            val safeText = text.ifEmpty { " " }
+            return StaticLayout.Builder.obtain(safeText, 0, safeText.length, paint, width.coerceAtLeast(8))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(0f, lineSpacing)
+                .build()
+        }
+
+        /** Draws a paragraph whole when possible; only genuinely overlong paragraphs are split. */
+        private fun drawTextBlock(
+            rawText: String,
+            paint: TextPaint,
+            indent: Float = 0f,
+            spacingAfter: Float = 4f,
+            lineSpacing: Float = 1.20f
+        ) {
+            val text = cleanMarkdownForPdf(rawText)
+            if (text.isBlank()) return
+            val paragraphs = text.split(Regex("\\n{2,}"))
+            paragraphs.forEachIndexed { index, paragraph ->
+                if (paragraph.isBlank()) {
+                    y += 4f
+                    return@forEachIndexed
+                }
+                val layout = makeLayout(paragraph, paint, contentWidth() - indent.toInt(), lineSpacing)
+                val left = contentLeft() + indent
+                val width = contentWidth() - indent.toInt()
+                if (layout.height <= fullContentHeight() && y + layout.height > bottom() && pageHasContent) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                }
+                if (layout.height <= fullContentHeight()) {
+                    if (y + layout.height > bottom()) startPage(geometry, currentBackground, currentSourcePage)
+                    drawLayout(layout, left, y, width)
+                    y += layout.height + spacingAfter
+                    markContent()
+                } else {
+                    drawLongLayout(layout, left, y, width, spacingAfter)
+                }
+                if (index < paragraphs.lastIndex) y += 3f
+            }
+        }
+
+        private fun drawLayout(layout: StaticLayout, left: Float, top: Float, width: Int) {
+            val c = canvas ?: return
+            c.save()
+            c.translate(left, top)
+            layout.draw(c)
+            c.restore()
+        }
+
+        private fun drawLongLayout(layout: StaticLayout, left: Float, initialTop: Float, width: Int, spacingAfter: Float) {
+            var startLine = 0
+            var top = initialTop
+            while (startLine < layout.lineCount) {
+                if (page == null || top + 24f > bottom()) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                    top = y
+                }
+                val available = (bottom() - top).coerceAtLeast(24f)
+                var endLine = startLine
+                while (endLine < layout.lineCount) {
+                    val lineHeight = layout.getLineBottom(endLine) - layout.getLineTop(startLine)
+                    if (endLine > startLine && lineHeight > available) break
+                    endLine++
+                }
+                if (endLine <= startLine) endLine = startLine + 1
+                val lineTop = layout.getLineTop(startLine)
+                val lineBottom = layout.getLineBottom(endLine - 1)
+                val drawHeight = (lineBottom - lineTop).coerceAtLeast(1f)
+                val c = canvas ?: return
+                c.save()
+                c.clipRect(left, top, left + width, top + drawHeight + 1f)
+                c.translate(left, top - lineTop)
+                layout.draw(c)
+                c.restore()
+                top += drawHeight
+                startLine = endLine
+                markContent()
+                if (startLine < layout.lineCount) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                    top = y
+                }
+            }
+            y = top + spacingAfter
+        }
+
+        private fun drawStructuredBody(raw: String) {
+            val lines = raw.replace("\r\n", "\n").replace('\r', '\n').lines()
+            val prose = mutableListOf<String>()
+            fun flushProse() {
+                if (prose.isNotEmpty()) {
+                    drawTextBlock(prose.joinToString("\n"), bodyPaint, spacingAfter = 5f, lineSpacing = 1.16f)
+                    prose.clear()
+                }
+            }
+            var index = 0
+            while (index < lines.size) {
+                val current = lines[index]
+                val next = lines.getOrNull(index + 1).orEmpty()
+                if (!isTableHeader(current, next)) {
+                    prose += current
+                    index++
+                    continue
+                }
+                flushProse()
+                val rawHeaders = splitMarkdownTableRow(current)
+                index += 2
+                val rows = mutableListOf<List<String>>()
+                while (index < lines.size) {
+                    val line = lines[index]
+                    if (isTableSeparator(line)) {
+                        index++
+                        continue
+                    }
+                    if (isTableRowStart(line)) {
+                        val cells = splitMarkdownTableRow(line)
+                        if (cells.map(::cleanTableCell) == rawHeaders.map(::cleanTableCell)) {
+                            index++
+                            continue
+                        }
+                        rows += cells
+                        index++
+                        // Vision models sometimes put <br>-separated cell continuations on
+                        // following physical lines. Keep those lines in the same cell.
+                        while (index < lines.size) {
+                            val continuation = lines[index].trim()
+                            val previous = rows.last().lastOrNull().orEmpty()
+                            val looksLikeContinuation = continuation.startsWith("-") ||
+                                continuation.startsWith("*") || continuation.startsWith("•") ||
+                                (previous.contains(Regex("(?i)<br\\s*/?>")) && continuation.isNotBlank() &&
+                                    !isTableHeader(continuation, lines.getOrNull(index + 1).orEmpty()))
+                            if (!looksLikeContinuation || continuation.isEmpty()) break
+                            val at = rows.lastIndex
+                            rows[at] = rows[at].toMutableList().also { mutable ->
+                                if (mutable.isEmpty()) mutable += "" else mutable[mutable.lastIndex] = mutable.last() + " " + continuation
+                            }
+                            index++
+                        }
+                        continue
+                    }
+                    if (line.isBlank() || isTableHeader(line, lines.getOrNull(index + 1).orEmpty()) ||
+                        line.trimStart().startsWith("#") || line.trim().matches(Regex("\\d+\\.\\d+.*"))
+                    ) break
+                    // A non-table line ends the table. It will be handled as prose next.
+                    break
+                }
+                drawMarkdownTable(rawHeaders, rows)
+            }
+            flushProse()
+        }
+
+        private fun drawMarkdownTable(rawHeaders: List<String>, rawRows: List<List<String>>) {
+            if (rawHeaders.isEmpty() && rawRows.isEmpty()) return
+            val headers = rawHeaders.map(::cleanTableCell)
+            val rows = rawRows.map { row -> row.map(::cleanTableCell) }
+            val columnCount = max(headers.size, rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+            if (columnCount < 2 || columnCount > 10 || contentWidth() / columnCount < 28) {
+                rows.forEach { row ->
+                    row.forEachIndexed { column, cell ->
+                        if (cell.isNotBlank()) {
+                            val label = headers.getOrNull(column).orEmpty()
+                            drawTextBlock(if (label.isBlank()) cell else "$label: $cell", bodyPaint, spacingAfter = 3f)
                         }
                     }
                 }
+                return
             }
+            val normalizedHeaders = List(columnCount) { headers.getOrNull(it).orEmpty() }
+            val fractions = when (columnCount) {
+                2 -> listOf(0.30f, 0.70f)
+                3 -> listOf(0.22f, 0.25f, 0.53f)
+                else -> List(columnCount) { 1f / columnCount }
+            }
+            val widths = fractions.map { (contentWidth() * it).toInt().coerceAtLeast(12) }.toMutableList()
+            val widthCorrection = contentWidth() - widths.sum()
+            if (widthCorrection != 0) widths[widths.lastIndex] = (widths.last() + widthCorrection).coerceAtLeast(1)
 
-            // Keep the glossary in the bilingual/reference export, not in a clean translated
-            // PDF. The standalone Gujarati copy should remain close to the source document length.
-            if (includeBilingual && record.glossary.isNotEmpty()) {
-                y += 16f
-                if (y + 60f > PAGE_H - BOTTOM_MARGIN) newPage()
-                canvas.drawText("મહત્વપૂર્ણ શબ્દાવલિ (Key UPSC Terms Glossary)", MARGIN_X, y + 12f, sectionPaint)
-                y += 19f
-                canvas.drawLine(MARGIN_X, y, PAGE_W - MARGIN_X, y, linePaint)
-                y += 9f
-                record.glossary.forEach { item ->
-                    val note = if (item.contextNote.isNotBlank()) " — ${item.contextNote}" else ""
-                    drawStaticLayout("• ${item.term}  →  ${item.translation}$note", bodyPaint, extraLineSpacing = 1.24f)
-                    y += 2f
+            fun makeRowLayouts(cells: List<String>, isHeader: Boolean): List<StaticLayout> {
+                val paint = textPaint(
+                    if (isHeader) Color.WHITE else Color.parseColor("#1E293B"),
+                    if (isHeader) 8.4f else 8.2f,
+                    if (isHeader) headerTf else bodyTf
+                )
+                return List(columnCount) { column ->
+                    val text = cells.getOrNull(column).orEmpty()
+                    makeLayout(text, paint, (widths[column] - 10).coerceAtLeast(8), lineSpacing = 1.08f)
                 }
             }
 
-            finishCurrentPage()
-            doc.writeTo(outputStream)
-        } finally {
-            doc.close()
+            fun rowHeight(layouts: List<StaticLayout>) =
+                max(22f, (layouts.maxOfOrNull { it.height } ?: 0).toFloat() + 10f)
+
+            fun drawRow(cells: List<String>, isHeader: Boolean, allowBreak: Boolean = true) {
+                val layouts = makeRowLayouts(cells, isHeader)
+                val height = rowHeight(layouts)
+                if (height > fullContentHeight()) {
+                    // Preserve every character even for a pathological oversized row. A labeled
+                    // prose fallback is safer than clipping a table cell at the page edge.
+                    cells.forEachIndexed { column, cell ->
+                        if (cell.isNotBlank()) {
+                            val label = normalizedHeaders.getOrNull(column).orEmpty()
+                            drawTextBlock(if (label.isBlank()) cell else "$label: $cell", bodyPaint, spacingAfter = 3f)
+                        }
+                    }
+                    y += 5f
+                    return
+                }
+                if (allowBreak && y + height > bottom() && pageHasContent) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                    if (!isHeader) drawRow(normalizedHeaders, isHeader = true, allowBreak = false)
+                }
+                if (y + height > bottom()) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                }
+                val c = canvas ?: return
+                var x = contentLeft()
+                layouts.forEachIndexed { column, layout ->
+                    fillPaint.color = when {
+                        isHeader -> Color.parseColor("#9A3F0C")
+                        (pageNumber + column) % 2 == 0 -> Color.parseColor("#FFF9F0")
+                        else -> Color.WHITE
+                    }
+                    val rect = RectF(x, y, x + widths[column], y + height)
+                    c.drawRect(rect, fillPaint)
+                    c.drawRect(rect, borderPaint)
+                    c.save()
+                    c.clipRect(rect)
+                    c.translate(x + 5f, y + 5f)
+                    layout.draw(c)
+                    c.restore()
+                    x += widths[column]
+                }
+                y += height
+                markContent()
+            }
+
+            drawRow(normalizedHeaders, isHeader = true)
+            rows.forEach { drawRow(it, isHeader = false) }
+            y += 6f
+        }
+
+        private fun drawVisuals(block: TranslatedPageBlock) {
+            val assets = record.pageVisualAssets.filter {
+                it.pageNumber == block.pageNumber && !it.backgroundCandidate && !it.decorative
+            }.sortedWith(compareBy<TranslatedVisualAsset> { it.y }.thenBy { it.x })
+            if (assets.isEmpty()) {
+                // Backward compatibility for records saved before complete occurrence extraction.
+                record.pageVisualPaths[block.pageNumber]?.let { path ->
+                    drawImageFile(path, maxHeight = geometry.height * 0.42f)
+                }
+                return
+            }
+            assets.forEach { asset -> drawImageFile(asset.path, maxHeight = geometry.height * 0.42f) }
+        }
+
+        private fun drawImageFile(path: String, maxHeight: Float) {
+            val bitmap = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+            if (bitmap == null) {
+                issues += "Figure image could not be decoded: ${File(path).name}"
+                return
+            }
+            try {
+                val availableWidth = contentWidth().toFloat()
+                val availableHeight = min(maxHeight, fullContentHeight() - 8f).coerceAtLeast(80f)
+                var scale = min(availableWidth / bitmap.width, availableHeight / bitmap.height)
+                scale = scale.coerceAtMost(1.5f)
+                var drawW = (bitmap.width * scale).coerceAtMost(availableWidth)
+                var drawH = (bitmap.height * scale).coerceAtMost(availableHeight)
+                if (y + drawH > bottom() && pageHasContent) {
+                    startPage(geometry, currentBackground, currentSourcePage)
+                }
+                if (y + drawH > bottom()) {
+                    val available = (bottom() - y).coerceAtLeast(40f)
+                    val fit = available / drawH.coerceAtLeast(1f)
+                    drawW *= fit
+                    drawH = available
+                    issues += "Figure was reduced to fit page: ${File(path).name}"
+                }
+                val left = contentLeft() + (contentWidth() - drawW) / 2f
+                canvas?.drawBitmap(
+                    bitmap, null, RectF(left, y, left + drawW, y + drawH),
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                )
+                y += drawH + 9f
+                markContent()
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+
+        override fun close() {
+            runCatching { if (page != null) finishPage() }
+            runCatching { doc.close() }
         }
     }
 }
