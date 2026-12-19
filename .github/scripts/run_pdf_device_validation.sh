@@ -17,8 +17,12 @@ fi
 # Keep the PYQ comparison visible even when the PDF tests pass; artifact downloads
 # are not available in every CI environment.
 if [ -f pdf_device_validation/pyq/report.json ]; then
-  echo "::notice::PYQ database comparison: pdf_device_validation/pyq/report.json"
-  sed 's/^/::notice::/' pdf_device_validation/pyq/report.json | head -n 100
+  PYQ_REPORT=$(python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1])), separators=(",", ":")))' pdf_device_validation/pyq/report.json 2>/dev/null)
+  if [ -n "$PYQ_REPORT" ]; then
+    echo "::warning::PYQ database comparison: $PYQ_REPORT"
+  else
+    echo "::warning::PYQ database comparison: pdf_device_validation/pyq/report.json"
+  fi
 fi
 
 if [ "$TEST_STATUS" -ne 0 ]; then
@@ -26,17 +30,46 @@ if [ "$TEST_STATUS" -ne 0 ]; then
   adb devices -l | sed 's/^/::error::Device: /'
   adb shell getprop ro.product.cpu.abi | sed 's/^/::error::Device ABI: /'
   adb shell getprop ro.product.cpu.abilist | sed 's/^/::error::Device ABI list: /'
+
+  # Android test XML can contain the complete assertion and stack trace even when
+  # the Gradle console output is unavailable through the CI log-download API.
+  python3 - <<'PY'
+import glob
+import xml.etree.ElementTree as ET
+
+paths = glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)
+found_failure = False
+for path in paths[:10]:
+    try:
+        root = ET.parse(path).getroot()
+    except Exception as error:
+        print(f"::error::Could not parse {path}: {error}")
+        continue
+    for case in root.iter("testcase"):
+        for kind in ("failure", "error"):
+            for node in case.findall(kind):
+                found_failure = True
+                name = case.attrib.get("name", case.attrib.get("classname", "unknown"))
+                message = node.attrib.get("message", "")
+                print(f"::error::{name}: {message}")
+                for line in (node.text or "").splitlines()[:35]:
+                    print("::error::" + line[:500])
+if not found_failure:
+    for path in paths[:3]:
+        print(f"::error::Android test result: {path}")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as source:
+                for line in source.readlines()[:80]:
+                    print("::error::" + line.rstrip()[:500])
+        except OSError as error:
+            print(f"::error::Could not read {path}: {error}")
+PY
+
   if [ -d pdf_device_validation ]; then
     while IFS= read -r report; do
       echo "::error::Device report: $report"
       sed 's/^/::error::/' "$report" | head -n 100
-    done < <(find pdf_device_validation -type f \( -name '*failure.txt' -o -name 'report.json' -o -name 'table_report.json' \) -print)
-  fi
-  if [ -d app/build/outputs/androidTest-results ]; then
-    while IFS= read -r result; do
-      echo "::error::Android test result: $result"
-      grep -E -m 30 'failure|error|Exception|Assertion|expected|but was' "$result" | sed 's/^/::error::/'
-    done < <(find app/build/outputs/androidTest-results -type f -name '*.xml' -print | head -n 10)
+    done < <(find pdf_device_validation -type f ! -path '*/pyq/*' \( -name '*failure.txt' -o -name 'report.json' -o -name 'table_report.json' \) -print)
   fi
 fi
 
