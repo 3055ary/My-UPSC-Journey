@@ -604,6 +604,12 @@ class VerbatimPdfAndTranslatorTest {
         assertFalse(cleaned.contains("**"))
         assertTrue(cleaned.contains("• અનુચ્છેદ 32: બંધારણીય ઉપચારો"))
 
+        val table = com.example.data.translator.TranslatedPdfExporter.cleanMarkdownForPdf(
+            "| કારણ | સમજૂતી |\n| --- | --- |\n| સામ્રાજ્યવાદી હરીફાઈ | વસાહતો માટેની સ્પર્ધાએ તણાવ વધાર્યો. |"
+        )
+        assertTrue(table.contains("• સામ્રાજ્યવાદી હરીફાઈ  |  સમજૂતી: વસાહતો માટેની સ્પર્ધાએ તણાવ વધાર્યો."))
+        assertFalse(table.contains("| --- |"))
+
         val fileName = com.example.data.translator.TranslatedPdfExporter.buildSafeFileName(
             "Laxmikanth Ch 7/8?",
             "GU",

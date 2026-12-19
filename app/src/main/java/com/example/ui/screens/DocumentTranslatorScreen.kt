@@ -387,14 +387,11 @@ fun DocumentTranslatorScreen(
                                             )
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Force Vision OCR (સ્કેન PDF માટે)", style = MaterialTheme.typography.bodySmall)
-                                        Switch(checked = state.forceVisionOcr, onCheckedChange = onForceVisionChange)
-                                    }
+                                    Text(
+                                        "સ્કેન કરેલા પાનાંમાં OCR આપમેળે વપરાશે. PDFમાં વાંચી શકાય તેવું લખાણ હોય તો વધુ ચોક્કસ પરિણામ માટે તેને પ્રાથમિકતા મળશે.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
                                 }
                             }
 
