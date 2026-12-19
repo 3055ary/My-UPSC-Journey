@@ -2,6 +2,29 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+// UPSC / LBSNAA Heritage Light Palette (Default Civil Services Study Theme)
+val UpscIvoryBg = Color(0xFFFBF8F1)
+val UpscPaperCard = Color(0xFFFFFFFF)
+val UpscParchmentElevated = Color(0xFFF4EFE2)
+val UpscParchmentBorder = Color(0xFFE2D7BF)
+val UpscAshokaNavy = Color(0xFF142640)
+val UpscRoyalNavy = Color(0xFF1F3B63)
+val UpscLbsnaaTeal = Color(0xFF0F6A62)
+val UpscAntiqueGold = Color(0xFFB8860B)
+val UpscWarmInk = Color(0xFF182230)
+val UpscMutedInk = Color(0xFF5A6577)
+val UpscMaroonAlert = Color(0xFFB33A2E)
+
+// Civil Services Midnight Night Palette
+val CivilNightBg = Color(0xFF0B1220)
+val CivilNightCard = Color(0xFF131E33)
+val CivilNightElevated = Color(0xFF1B2A45)
+val CivilNightBorder = Color(0xFF2B3F63)
+val CivilNightGold = Color(0xFFD9AE48)
+val CivilNightTeal = Color(0xFF2CB5A5)
+val CivilNightIvory = Color(0xFFF5F2EA)
+val CivilNightMuted = Color(0xFF9FB0C7)
+
 // Reference Screenshot Inspired Modern Gradient & Clean UI System
 // Light Mode Colors
 val LightBgTop = Color(0xFFBBC7FA)

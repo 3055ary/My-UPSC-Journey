@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.UpscApplication
+import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.ExamEntity
 import com.example.data.db.FlashcardEntity
@@ -68,6 +70,9 @@ class PlannerAndModulesViewModel(
     private val statusMsg = MutableStateFlow<String?>(null)
     private val pendingDuplicateFlow = MutableStateFlow<PendingDuplicatePdf?>(null)
     private val backfillingIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
+    private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
 
     private val partA = combine(
         repository.preferencesFlow,
@@ -222,7 +227,8 @@ class PlannerAndModulesViewModel(
         topicId: Long? = null,
         microthemeId: Long? = null,
         duplicatePolicy: DuplicatePdfPolicy? = null
-    ) = viewModelScope.launch {
+    ) = appScope.launch {
+        val taskId = "lib_pdf_${System.currentTimeMillis()}"
         runCatching {
             if (duplicatePolicy == null) {
                 val (origName, _) = PdfThumbnailAndFileManager.resolveOriginalFileNameAndSize(app, uri, "Document.pdf")
@@ -234,6 +240,13 @@ class PlannerAndModulesViewModel(
                     return@launch
                 }
             }
+            taskManager?.startTask(
+                id = taskId,
+                type = AppBackgroundTaskType.LIBRARY_IMPORT,
+                title = "Library PDF અપલોડ",
+                detail = "PDF લાઇબ્રેરીમાં સાચવાઈ રહી છે...",
+                routeKey = "library"
+            )
             val result = repository.importPdfIntoFolder(
                 folderId = folderId,
                 uri = uri,
@@ -243,14 +256,18 @@ class PlannerAndModulesViewModel(
                 duplicatePolicy = duplicatePolicy ?: DuplicatePdfPolicy.KEEP_BOTH
             )
             pendingDuplicateFlow.value = null
-            statusMsg.value = when {
+            val msg = when {
                 result.savedFile != null -> "PDF ઉમેરાઈ: ${result.savedFile.title}"
                 result.wasDuplicate -> "ડુપ્લિકેટ PDF છોડી દેવાઈ"
                 else -> "PDF ઉમેરી શકાઈ નહીં"
             }
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "Library PDF", msg)
         }.onFailure { err ->
             pendingDuplicateFlow.value = null
-            statusMsg.value = "PDF અપલોડ ભૂલ: ${err.message}"
+            val msg = "PDF અપલોડ ભૂલ: ${err.message}"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "PDF અપલોડ ભૂલ", msg, isError = true)
         }
     }
 
@@ -281,19 +298,31 @@ class PlannerAndModulesViewModel(
         subjectId: Long? = null,
         topicId: Long? = null,
         microthemeId: Long? = null
-    ) = viewModelScope.launch {
+    ) = appScope.launch {
+        val taskId = "lib_img_${System.currentTimeMillis()}"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.LIBRARY_IMPORT,
+            title = "Library છબી અપલોડ",
+            detail = "છબી સાચવાઈ રહી છે...",
+            routeKey = "library"
+        )
         runCatching {
             repository.importImageIntoFolder(folderId, uri, subjectId, topicId, microthemeId)
-            statusMsg.value = "છબી સફળતાપૂર્વક સાચવાઈ!"
+            val msg = "છબી સફળતાપૂર્વક સાચવાઈ!"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "Library છબી", msg)
         }.onFailure {
-            statusMsg.value = "છબી સાચવી શકાઈ નહીં: ${it.message}"
+            val msg = "છબી સાચવી શકાઈ નહીં: ${it.message}"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "છબી અપલોડ ભૂલ", msg, isError = true)
         }
     }
 
     fun backfillPdfThumbnail(file: LibraryFileEntity) {
         if (!file.fileType.equals("PDF", true)) return
         if (!backfillingIds.add(file.id)) return
-        viewModelScope.launch {
+        appScope.launch {
             try {
                 repository.backfillPdfThumbnailIfNeeded(file)
             } finally {
@@ -371,26 +400,54 @@ class PlannerAndModulesViewModel(
 
     suspend fun exportBackupJson(): String = repository.exportBackupJson()
 
-    fun exportBackupToUri(uri: Uri) = viewModelScope.launch {
+    fun exportBackupToUri(uri: Uri) = appScope.launch {
+        val taskId = "backup_export"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "JSON બેકઅપ",
+            detail = "બેકઅપ ફાઇલ બની રહી છે...",
+            routeKey = "settings"
+        )
         runCatching {
             val json = repository.exportBackupJson()
             app.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
             } ?: error("ફાઇલ ખોલી શકાઈ નહીં")
         }.onSuccess {
-            statusMsg.value = "સંપૂર્ણ JSON બેકઅપ સફળતાપૂર્વક સેવ થયો!"
+            val msg = "સંપૂર્ણ JSON બેકઅપ સફળતાપૂર્વક સેવ થયો!"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "બેકઅપ પૂર્ણ", msg)
         }.onFailure {
-            statusMsg.value = "બેકઅપ નિષ્ફળ: ${it.message}"
+            val msg = "બેકઅપ નિષ્ફળ: ${it.message}"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "બેકઅપ ભૂલ", msg, isError = true)
         }
     }
 
-    fun restoreFromJsonString(rawJson: String) = viewModelScope.launch {
+    fun restoreFromJsonString(rawJson: String) = appScope.launch {
+        val taskId = "backup_restore"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "બેકઅપ રીસ્ટોર",
+            detail = "ડેટા રીસ્ટોર થઈ રહ્યો છે...",
+            routeKey = "settings"
+        )
         repository.restoreFromBackupJson(rawJson)
-            .onSuccess { count -> statusMsg.value = "બેકઅપ રીસ્ટોર થયો ($count રેકોર્ડ્સ પુનઃસ્થાપિત)!" }
-            .onFailure { statusMsg.value = "રીસ્ટોર નિષ્ફળ: ${it.message}" }
+            .onSuccess { count ->
+                val msg = "બેકઅપ રીસ્ટોર થયો ($count રેકોર્ડ્સ પુનઃસ્થાપિત)!"
+                statusMsg.value = msg
+                taskManager?.finishTask(taskId, "રીસ્ટોર પૂર્ણ", msg)
+            }
+            .onFailure {
+                val msg = "રીસ્ટોર નિષ્ફળ: ${it.message}"
+                statusMsg.value = msg
+                taskManager?.finishTask(taskId, "રીસ્ટોર ભૂલ", msg, isError = true)
+            }
     }
 
-    fun restoreFromUri(uri: Uri) = viewModelScope.launch {
+    fun restoreFromUri(uri: Uri) = appScope.launch {
         runCatching {
             app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 ?: error("ફાઇલ વાંચી શકાઈ નહીં")

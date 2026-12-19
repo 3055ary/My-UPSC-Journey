@@ -18,29 +18,46 @@ import java.util.UUID
 class OfflinePdfTextExtractor(private val context: Context) {
 
     private class ColumnAwareTextStripper : PDFTextStripper() {
-        private val items = mutableListOf<Triple<Float, Float, String>>()
+        private data class GlyphItem(
+            val x: Float,
+            val endX: Float,
+            val y: Float,
+            val fontSize: Float,
+            val text: String
+        )
+
+        private val items = mutableListOf<GlyphItem>()
 
         override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
             if (textPositions == null) return
             for (tp in textPositions) {
-                items.add(Triple(tp.xDirAdj, tp.yDirAdj, tp.unicode))
+                items.add(
+                    GlyphItem(
+                        x = tp.xDirAdj,
+                        endX = tp.xDirAdj + tp.widthDirAdj.coerceAtLeast(0f),
+                        y = tp.yDirAdj,
+                        fontSize = tp.fontSizeInPt.takeIf { it > 0f } ?: 10f,
+                        text = tp.unicode
+                    )
+                )
             }
         }
 
         fun extractOrderedText(pageWidth: Float): String {
             if (items.isEmpty()) return ""
             val mid = pageWidth * 0.49f
-            val leftItems = items.filter { it.first < mid }
-            val rightItems = items.filter { it.first >= mid }
+            val leftItems = items.filter { it.x < mid }
+            val rightItems = items.filter { it.x >= mid }
 
             // Heuristic: treat as 2-column only if both columns have substantial balanced text
             // and lines don't continuously span across the midline.
-            val linesAcrossMid = items.groupBy { (it.second / 5f).toInt() }.values.count { lineChars ->
-                val minX = lineChars.minOfOrNull { it.first } ?: 0f
-                val maxX = lineChars.maxOfOrNull { it.first } ?: 0f
+            val groupedAll = items.groupBy { (it.y / 5f).toInt() }
+            val linesAcrossMid = groupedAll.values.count { lineChars ->
+                val minX = lineChars.minOfOrNull { it.x } ?: 0f
+                val maxX = lineChars.maxOfOrNull { it.x } ?: 0f
                 minX < mid * 0.7f && maxX > mid * 1.25f
             }
-            val totalLineCount = items.groupBy { (it.second / 5f).toInt() }.size.coerceAtLeast(1)
+            val totalLineCount = groupedAll.size.coerceAtLeast(1)
             val isTwoColumn = leftItems.size >= 40 && rightItems.size >= 40 &&
                 (linesAcrossMid.toFloat() / totalLineCount.toFloat()) < 0.35f
 
@@ -48,9 +65,26 @@ class OfflinePdfTextExtractor(private val context: Context) {
             val sb = StringBuilder()
             for (col in columns) {
                 if (col.isEmpty()) continue
-                val lines = col.groupBy { (it.second / 4f).toInt() }.toSortedMap()
+                val lines = col.groupBy { (it.y / 4f).toInt() }.toSortedMap()
                 for ((_, chars) in lines) {
-                    val lineText = chars.sortedBy { it.first }.joinToString("") { it.third }.trim()
+                    val sorted = chars.sortedBy { it.x }
+                    val lineSb = StringBuilder()
+                    var prev: GlyphItem? = null
+                    for (g in sorted) {
+                        val p = prev
+                        if (p != null) {
+                            val gap = g.x - p.endX
+                            val gapThreshold = maxOf(minOf(p.fontSize, g.fontSize) * 0.25f, 1.5f)
+                            val prevEndsWs = p.text.isNotEmpty() && p.text.last().isWhitespace()
+                            val curStartsWs = g.text.isNotEmpty() && g.text.first().isWhitespace()
+                            if (gap > gapThreshold && !prevEndsWs && !curStartsWs) {
+                                lineSb.append(' ')
+                            }
+                        }
+                        lineSb.append(g.text)
+                        prev = g
+                    }
+                    val lineText = lineSb.toString().trim()
                     if (lineText.isNotBlank()) {
                         sb.appendLine(lineText)
                     }
@@ -165,6 +199,7 @@ class OfflinePdfTextExtractor(private val context: Context) {
             val last = endPage.coerceIn(first, totalDocPages)
             val totalToScan = (last - first + 1).coerceAtLeast(1)
 
+            val rawPageTexts = mutableListOf<Pair<Int, String>>()
             for (pageNum in first..last) {
                 onProgress(pageNum - first + 1, totalToScan)
                 val extracted = runCatching {
@@ -183,16 +218,26 @@ class OfflinePdfTextExtractor(private val context: Context) {
                 when {
                     meaningfulChars < 20 -> scannedPages.add(pageNum)
                     looksGarbledEncoding(extracted) -> garbledPages.add(pageNum)
-                    else -> pageTexts.add(pageNum to OfflineBulkTextCleaner.cleanBulkText(extracted))
+                    else -> {
+                        val sanitized = extracted.replace('\uFFFD', ' ')
+                        rawPageTexts.add(pageNum to sanitized)
+                    }
                 }
+            }
+            // Detect running headers/footers/watermarks across ALL pages (not just within 1 page!)
+            val crossPageNoise = PyqOptionAndNoiseSanitizer.detectRepeatedNoiseLines(rawPageTexts.map { it.second })
+            for ((pageNum, sanitized) in rawPageTexts) {
+                pageTexts.add(pageNum to OfflineBulkTextCleaner.cleanBulkText(sanitized, crossPageNoise))
             }
 
             if (pageTexts.isEmpty()) {
                 val msg = when {
-                    scannedPages.isNotEmpty() ->
-                        "આ PDF સ્કેન કરેલ અથવા Image-Only લાગે છે (${scannedPages.size} પૃષ્ઠોમાં પસંદ કરી શકાય તેવો ટેક્સ્ટ નથી). આ એપ સંપૂર્ણ ઑફલાઇન હોવાથી OCR નો ઉપયોગ કરતી નથી — કૃપા કરીને Normal Bulk Text Paste અથવા Structured Bulk Text Import નો ઉપયોગ કરો."
-                    garbledPages.isNotEmpty() ->
-                        "આ PDF માં અસુસંગત/જૂનું ફોન્ટ એન્કોડિંગ મળ્યું છે (${garbledPages.size} પૃષ્ઠો). કૃપા કરીને ટેક્સ્ટ કોપી કરીને Normal Bulk Text Paste અથવા Structured Bulk Text Import વાપરો."
+                    scannedPages.isNotEmpty() && garbledPages.isEmpty() ->
+                        "આ PDF સ્કેન કરેલ અથવા Image-Only લાગે છે (${scannedPages.size} પૃષ્ઠોમાં પસંદ કરી શકાય તેવો ટેક્સ્ટ નથી). આ ઑફલાઇન મોડ OCR વાપરતો નથી — નીચેથી 'AI Vision થી આ PDF કાઢો' દબાવો અથવા Bulk Text Paste વાપરો."
+                    garbledPages.isNotEmpty() && scannedPages.isEmpty() ->
+                        "આ PDF માં અસુસંગત/જૂનું ફોન્ટ એન્કોડિંગ મળ્યું છે (${garbledPages.size} પૃષ્ઠો). નીચેથી 'AI Vision થી આ PDF કાઢો (Mode 0)' દબાવો — AI અક્ષરેઅક્ષર સચોટ વાંચી લેશે! (અથવા Bulk Text Paste વાપરો.)"
+                    garbledPages.isNotEmpty() && scannedPages.isNotEmpty() ->
+                        "આ PDF માં ${scannedPages.size} સ્કેન/ખાલી અને ${garbledPages.size} જૂના ફોન્ટ એન્કોડિંગ પૃષ્ઠો મળ્યા છે. નીચેથી 'AI Vision થી આ PDF કાઢો (Mode 0)' દબાવો."
                     else -> "PDF માંથી કોઈ વાંચી શકાય તેવો ટેક્સ્ટ મળ્યો નથી."
                 }
                 return PdfExtractionOutcome(
@@ -232,7 +277,10 @@ class OfflinePdfTextExtractor(private val context: Context) {
             microthemes: List<MicrothemeEntity> = emptyList(),
             existingQuestions: List<PyqQuestionEntity> = emptyList()
         ): PdfExtractionOutcome {
-            val pageTexts = rawPageTexts.map { (p, txt) -> p to OfflineBulkTextCleaner.cleanBulkText(txt) }
+            val crossPageNoise = PyqOptionAndNoiseSanitizer.detectRepeatedNoiseLines(rawPageTexts.map { it.second })
+            val pageTexts = rawPageTexts.map { (p, txt) ->
+                p to OfflineBulkTextCleaner.cleanBulkText(txt.replace('\uFFFD', ' '), crossPageNoise)
+            }
             val combinedBuilder = StringBuilder()
             val pageMarkers = linkedMapOf<IntRange, Int>()
             val crossPageOffsets = mutableSetOf<Int>()
@@ -267,7 +315,8 @@ class OfflinePdfTextExtractor(private val context: Context) {
                 subjects = subjects,
                 microthemes = microthemes,
                 existingQuestions = existingQuestions,
-                importMode = "PDF_TEXT"
+                importMode = "PDF_TEXT",
+                preserveVerbatim = true
             ).mapIndexed { i, d ->
                 d.copy(tempId = "pdf_${d.pageNumber}_${i}_${UUID.randomUUID().toString().take(5)}")
             }
@@ -276,6 +325,9 @@ class OfflinePdfTextExtractor(private val context: Context) {
                 append("${drafts.size} પ્રશ્નો પસંદ કરેલ ${pageTexts.size} પૃષ્ઠોમાંથી મળ્યા.")
                 if (scannedPages.isNotEmpty()) {
                     append(" (${scannedPages.size} સ્કેન/ખાલી પૃષ્ઠો OCR વગર અવગણ્યા)")
+                }
+                if (garbledPages.isNotEmpty()) {
+                    append(" (${garbledPages.size} જૂના ફોન્ટ એન્કોડિંગ પૃષ્ઠો માટે 'AI Vision' વાપરો)")
                 }
             }
 
@@ -289,10 +341,29 @@ class OfflinePdfTextExtractor(private val context: Context) {
             )
         }
 
-        private fun looksGarbledEncoding(text: String): Boolean {
-            val badCombos = Regex("्[ािीुूेैोौ]|[क-ह]्\\s").findAll(text).count()
+        internal fun looksGarbledEncoding(text: String): Boolean {
+            val nonWs = text.count { !it.isWhitespace() }.coerceAtLeast(1)
+            val meaningfulChars = text.count { it.isLetterOrDigit() }
             val replacementChars = text.count { it == '\uFFFD' }
-            return badCombos >= 6 || replacementChars >= 8
+            if (replacementChars >= 8 && replacementChars.toFloat() / nonWs > 0.05f) return true
+            if (meaningfulChars < 40 && replacementChars >= 5) return true
+
+            // Impossible virama+matra sequences from broken legacy CMap (avoid false-positives on valid word-final halant like संसद् / अर्थात्)
+            val brokenViramaMatra = Regex("्[ािीुूेैोौ]|્[ાિીુૂેૈોૌ]").findAll(text).count()
+            if (brokenViramaMatra >= 4) return true
+
+            // KrutiDev/Shree-Lipi Latin-1 extended junk density inside letter text
+            val totalLetters = text.count { it.isLetter() }.coerceAtLeast(1)
+            val suspiciousSymbols = text.count {
+                it in setOf(
+                    'Æ', 'Ç', 'É', 'Í', 'Ñ', 'Õ', 'Ö', 'Ø', 'Ü', 'ß',
+                    'å', 'ç', 'è', 'î', 'ï', 'ñ', 'ò', 'ô', 'ö', 'ù',
+                    'û', 'ü', 'ÿ', '¤', '¥', '¦', '§', '¨', '©', 'ª',
+                    '«', '¬', '®', '¯', '°', '±', '²', '³', '´', 'µ',
+                    '¶', '·', '¸', '¹', 'º', '»'
+                )
+            }
+            return suspiciousSymbols >= 8 && (suspiciousSymbols.toFloat() / totalLetters) > 0.05f
         }
     }
 

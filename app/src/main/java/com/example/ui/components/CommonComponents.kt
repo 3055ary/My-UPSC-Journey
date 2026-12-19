@@ -55,10 +55,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.DarkThemeStyle
+import com.example.ui.theme.LocalDarkThemeStyle
 import com.example.ui.theme.LocalUpscColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+/** True when the FUTURISTIC holographic theme is active (3D neon bezels & specular glow). */
+@Composable
+fun isFuturisticActive(): Boolean = LocalDarkThemeStyle.current == DarkThemeStyle.FUTURISTIC
 
 @Composable
 fun DarkCard(
@@ -69,8 +75,9 @@ fun DarkCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = LocalUpscColors.current
+    val futuristic = isFuturisticActive()
     val bg = if (elevated) ext.cardElevated else ext.cardSurface
-    val border = accentBorder ?: ext.cardBorder
+    val border = accentBorder ?: if (futuristic) ext.cyan.copy(alpha = 0.50f) else ext.cardBorder
     val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = modifier
@@ -79,8 +86,9 @@ fun DarkCard(
         shape = shape,
         color = bg,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, border),
-        tonalElevation = if (elevated) 4.dp else 1.dp
+        border = BorderStroke(if (futuristic) 1.2.dp else 1.dp, border),
+        tonalElevation = if (elevated) 4.dp else 1.dp,
+        shadowElevation = if (futuristic) 6.dp else 0.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -108,10 +116,38 @@ fun GradientHeroCard(
                     )
                 )
             )
-            .border(1.dp, ext.cardBorder, shape)
-            .padding(18.dp)
+            .border(
+                1.2.dp,
+                if (isFuturisticActive()) ext.cyan.copy(alpha = 0.55f) else ext.gold.copy(alpha = 0.42f),
+                shape
+            )
     ) {
-        Column(content = content)
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        if (isFuturisticActive()) {
+                            Brush.horizontalGradient(
+                                colors = listOf(ext.cyan, ext.brightViolet, ext.pink)
+                            )
+                        } else {
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    ext.gold.copy(alpha = 0.25f),
+                                    ext.gold,
+                                    ext.gold.copy(alpha = 0.25f)
+                                )
+                            )
+                        }
+                    )
+            )
+            Column(
+                modifier = Modifier.padding(18.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -137,7 +173,8 @@ fun PastelQuickTile(
                 onLongClick = onLongClick
             ),
         shape = shape,
-        color = backgroundColor
+        color = backgroundColor,
+        border = BorderStroke(1.dp, iconTint.copy(alpha = 0.22f))
     ) {
         Column(
             modifier = Modifier
@@ -190,7 +227,8 @@ fun LavenderFeatureCard(
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = ext.lavenderCardBg
+        color = ext.lavenderCardBg,
+        border = if (isFuturisticActive()) BorderStroke(1.dp, ext.cyan.copy(alpha = 0.40f)) else null
     ) {
         if (centeredLayout) {
             Column(
@@ -268,14 +306,17 @@ fun CircularProgressRing(
     subLabel: String = "",
     size: Dp = 76.dp,
     strokeWidth: Dp = 7.dp,
-    ringColor: Color = MaterialTheme.colorScheme.primary
+    ringColor: Color = MaterialTheme.colorScheme.primary,
+    trackColorOverride: Color? = null,
+    centerLabelColor: Color = MaterialTheme.colorScheme.onBackground,
+    subLabelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val animated by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 600),
         label = "ring"
     )
-    val trackColor = LocalUpscColors.current.cardBorder.copy(alpha = 0.55f)
+    val trackColor = trackColorOverride ?: LocalUpscColors.current.cardBorder.copy(alpha = 0.55f)
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(size)) {
             val stroke = strokeWidth.toPx()
@@ -305,13 +346,13 @@ fun CircularProgressRing(
                 text = centerLabel,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = centerLabelColor
             )
             if (subLabel.isNotEmpty()) {
                 Text(
                     text = subLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = subLabelColor
                 )
             }
         }
