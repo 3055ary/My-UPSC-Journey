@@ -151,13 +151,27 @@ jobs:
           chmod +x gradlew .github/scripts/run_pdf_device_validation.sh
           ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
 
+      - name: Check emulator capacity
+        run: |
+          df -h
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+          else
+            echo "KVM unavailable; the emulator will use its TCG software CPU fallback"
+          fi
+
       - name: Run on a real Android renderer
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
-          profile: pixel_7_pro
+          profile: Nexus 5
+          ram-size: 2048M
+          disk-size: 4G
+          emulator-boot-timeout: 1200
           script: .github/scripts/run_pdf_device_validation.sh
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
 
       - name: Upload rendered PDF evidence
         if: always()
