@@ -14,4 +14,21 @@ if adb shell test -d "$REMOTE_DIR"; then
   adb pull "$REMOTE_DIR" pdf_device_validation >/dev/null 2>&1
 fi
 
+if [ "$TEST_STATUS" -ne 0 ]; then
+  echo "Device tests failed with status $TEST_STATUS; collecting readable failure evidence"
+  adb devices
+  if [ -d pdf_device_validation ]; then
+    while IFS= read -r report; do
+      echo "::error::Device report: $report"
+      sed 's/^/::error::/' "$report" | head -n 100
+    done < <(find pdf_device_validation -type f \( -name '*failure.txt' -o -name 'report.json' -o -name 'table_report.json' \) -print)
+  fi
+  if [ -d app/build/outputs/androidTest-results ]; then
+    while IFS= read -r result; do
+      echo "::error::Android test result: $result"
+      grep -E -m 30 'failure|error|Exception|Assertion|expected|but was' "$result" | sed 's/^/::error::/'
+    done < <(find app/build/outputs/androidTest-results -type f -name '*.xml' -print | head -n 10)
+  fi
+fi
+
 exit "$TEST_STATUS"
