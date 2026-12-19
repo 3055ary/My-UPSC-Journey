@@ -14,6 +14,13 @@ if adb shell test -d "$REMOTE_DIR"; then
   adb pull "$REMOTE_DIR" pdf_device_validation >/dev/null 2>&1
 fi
 
+# Keep the PYQ comparison visible even when the PDF tests pass; artifact downloads
+# are not available in every CI environment.
+if [ -f pdf_device_validation/pyq/report.json ]; then
+  echo "::notice::PYQ database comparison: pdf_device_validation/pyq/report.json"
+  sed 's/^/::notice::/' pdf_device_validation/pyq/report.json | head -n 100
+fi
+
 if [ "$TEST_STATUS" -ne 0 ]; then
   echo "Device tests failed with status $TEST_STATUS; collecting readable failure evidence"
   adb devices -l | sed 's/^/::error::Device: /'
