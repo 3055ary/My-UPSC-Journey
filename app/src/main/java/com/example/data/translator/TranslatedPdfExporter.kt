@@ -280,6 +280,98 @@ object TranslatedPdfExporter {
                 }
             }
 
+            fun drawMarkdownTable(headers: List<String>, rows: List<List<String>>) {
+                if (headers.size < 2) return
+                val columnCount = headers.size
+                val fractions = when (columnCount) {
+                    2 -> listOf(0.30f, 0.70f)
+                    3 -> listOf(0.22f, 0.25f, 0.53f)
+                    else -> List(columnCount) { 1f / columnCount }
+                }
+                val columnWidths = fractions.map { CONTENT_W * it }
+                val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#D6C3A4")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.7f
+                }
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+                var rowIndex = 0
+
+                fun drawRow(cells: List<String>, isHeader: Boolean, mayBreak: Boolean = true) {
+                    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = if (isHeader) Color.WHITE else Color.parseColor("#1E293B")
+                        textSize = if (isHeader) 8.5f else 8.4f
+                        typeface = if (isHeader) headerTf else bodyTf
+                    }
+                    val layouts = headers.indices.map { column ->
+                        val text = cells.getOrNull(column).orEmpty()
+                        StaticLayout.Builder.obtain(text, 0, text.length, paint, (columnWidths[column] - 10f).toInt().coerceAtLeast(40))
+                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                            .setLineSpacing(0f, 1.08f)
+                            .build()
+                    }
+                    val rowHeight = maxOf(24f, (layouts.maxOfOrNull { it.height } ?: 0).toFloat() + 10f)
+                    if (mayBreak && y + rowHeight > PAGE_H - BOTTOM_MARGIN) {
+                        newPage()
+                        if (!isHeader) drawRow(headers, isHeader = true, mayBreak = false)
+                    }
+                    var x = MARGIN_X
+                    layouts.forEachIndexed { column, layout ->
+                        fill.color = when {
+                            isHeader -> Color.parseColor("#9A3F0C")
+                            rowIndex % 2 == 0 -> Color.parseColor("#FFF9F0")
+                            else -> Color.WHITE
+                        }
+                        val rect = RectF(x, y, x + columnWidths[column], y + rowHeight)
+                        canvas.drawRect(rect, fill)
+                        canvas.drawRect(rect, border)
+                        canvas.save()
+                        canvas.translate(x + 5f, y + 5f)
+                        layout.draw(canvas)
+                        canvas.restore()
+                        x += columnWidths[column]
+                    }
+                    y += rowHeight
+                    if (!isHeader) rowIndex++
+                }
+
+                drawRow(headers, isHeader = true)
+                rows.forEach { drawRow(it, isHeader = false) }
+                y += 5f
+            }
+
+            fun drawStructuredBody(raw: String) {
+                val lines = raw.replace("\r\n", "\n").lines()
+                val prose = mutableListOf<String>()
+                fun flushProse() {
+                    if (prose.isNotEmpty()) {
+                        drawStaticLayout(cleanMarkdownForPdf(prose.joinToString("\n")), bodyPaint, extraLineSpacing = 1.16f)
+                        prose.clear()
+                    }
+                }
+                var lineIndex = 0
+                while (lineIndex < lines.size) {
+                    val current = lines[lineIndex]
+                    val next = lines.getOrNull(lineIndex + 1).orEmpty()
+                    val isTable = current.trim().startsWith("|") && next.trim().startsWith("|") && next.contains(Regex("-{3,}"))
+                    if (!isTable) {
+                        prose += current
+                        lineIndex++
+                        continue
+                    }
+                    flushProse()
+                    val headers = splitMarkdownTableRow(current)
+                    lineIndex += 2
+                    val rows = mutableListOf<List<String>>()
+                    while (lineIndex < lines.size && lines[lineIndex].trim().startsWith("|")) {
+                        rows += splitMarkdownTableRow(lines[lineIndex])
+                        lineIndex++
+                    }
+                    drawMarkdownTable(headers, rows)
+                }
+                flushProse()
+            }
+
             // Warning note if some pages failed
             if (record.failedPages.isNotEmpty()) {
                 val warnMsg = "નોંધ: પૃષ્ઠ ${record.failedPages.joinToString(", ")} નો અનુવાદ અસ્થાયી ભૂલને કારણે બાકી રહ્યો છે."
@@ -334,7 +426,7 @@ object TranslatedPdfExporter {
                     canvas.restore()
                     y += wl.height + 20f
                 } else {
-                    drawStaticLayout(cleanedBody, bodyPaint, extraLineSpacing = 1.32f)
+                    drawStructuredBody(block.translatedText)
                 }
 
                 // Preserve a prominent map/diagram from the source page instead of replacing it
