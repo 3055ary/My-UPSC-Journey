@@ -23,7 +23,7 @@ data class TranslatedPdfQualityReport(
     val warnings: List<String> = emptyList(),
     val errors: List<String> = emptyList()
 ) {
-    val isValid: Boolean get() = errors.isEmpty() && blankPages.isEmpty()
+    val isValid: Boolean get() = errors.isEmpty() && blankPages.isEmpty() && sparsePages.isEmpty()
     val hasWarnings: Boolean get() = warnings.isNotEmpty() || fontWarnings.isNotEmpty() || sparsePages.isNotEmpty()
 
     fun summary(): String = buildString {
@@ -43,7 +43,8 @@ object TranslatedPdfValidator {
     fun validateGeneratedPdf(
         context: Context,
         file: File,
-        record: DocumentTranslationRecord
+        record: DocumentTranslationRecord,
+        requireVisualValidation: Boolean = false
     ): TranslatedPdfQualityReport {
         val missingSourcePages = mutableListOf<Int>()
         val missingNumericMarkers = mutableListOf<String>()
@@ -86,7 +87,7 @@ object TranslatedPdfValidator {
             errors += "PDF text extraction failed: ${error.message ?: error.javaClass.simpleName}"
         }
 
-        val normalizedOutput = normalizeDigits(allExtracted.toString()).lowercase()
+        val outputNumbers = DocumentTranslatorService.numericMarkers(allExtracted.toString()).toSet()
         record.pages.forEach { block ->
             val translated = block.translatedText
             if (translated.isBlank()) {
@@ -95,14 +96,22 @@ object TranslatedPdfValidator {
             if (translated.trimStart().startsWith("[⚠️")) {
                 warnings += "Source page ${block.pageNumber} contains a translation error placeholder."
             }
-            val sourceNumbers = numericMarkers(block.sourceText)
-            val translatedNumbers = numericMarkers(translated).toSet()
-            val missing = sourceNumbers.filter { marker ->
-                marker !in translatedNumbers && !normalizedOutput.contains(marker)
-            }.distinct().take(12)
+            // Check the translation and the rendered file separately. A number appearing in an
+            // unrelated page must not hide an omission from this source block.
+            val sourceNumbers = DocumentTranslatorService.missingNumericMarkers(block.sourceText, "").toSet()
+            val missingInTranslation = DocumentTranslatorService.missingNumericMarkers(
+                block.sourceText,
+                translated
+            )
+            val missingInOutput = sourceNumbers.filter { it !in outputNumbers }
+            val missing = (missingInTranslation + missingInOutput).distinct().take(12)
             missingNumericMarkers += missing.map { "p${block.pageNumber}:$it" }
             if (hasGujarati(translated) && !hasGujarati(allExtracted.toString())) {
                 val message = "Gujarati text is present in the record but not recoverable from PDF extraction (page ${block.pageNumber}); inspect font embedding/ToUnicode."
+                if (message !in fontWarnings) fontWarnings += message
+            }
+            if (hasDevanagari(translated) && !hasDevanagari(allExtracted.toString())) {
+                val message = "Hindi text is present in the record but not recoverable from PDF extraction (page ${block.pageNumber}); inspect font embedding/ToUnicode."
                 if (message !in fontWarnings) fontWarnings += message
             }
         }
@@ -115,13 +124,18 @@ object TranslatedPdfValidator {
 
         val blankPages = mutableListOf<Int>()
         val sparsePages = mutableListOf<Int>()
-        runCatching { inspectRenderedPages(context, file, extractedByPage, blankPages, sparsePages) }
-            .onFailure { error ->
-                // PdfRenderer is unavailable in some host-side test environments. Text extraction
-                // still validates the file; a device render check remains a warning, not a false
-                // claim that the PDF was visually inspected.
-                warnings += "Visual render check could not run: ${error.message ?: error.javaClass.simpleName}"
-            }
+        var visualPagesInspected = 0
+        var visualCheckFailed = false
+        runCatching {
+            visualPagesInspected = inspectRenderedPages(context, file, extractedByPage, blankPages, sparsePages)
+        }.onFailure { error ->
+            visualCheckFailed = true
+            val message = "Visual render check could not run: ${error.message ?: error.javaClass.simpleName}"
+            if (requireVisualValidation) errors += message else warnings += message
+        }
+        if (requireVisualValidation && visualPagesInspected != pageCount && !visualCheckFailed) {
+            errors += "Visual render check inspected $visualPagesInspected of $pageCount pages."
+        }
 
         if (pageCount == 0 && errors.isEmpty()) errors += "Generated PDF contains no pages."
         if (record.pages.isNotEmpty() && extractedCharacters == 0 && errors.isEmpty()) {
@@ -152,7 +166,8 @@ object TranslatedPdfValidator {
         extractedByPage: List<String>,
         blankPages: MutableList<Int>,
         sparsePages: MutableList<Int>
-    ) {
+    ): Int {
+        var inspectedPages = 0
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 for (index in 0 until renderer.pageCount) {
@@ -194,34 +209,23 @@ object TranslatedPdfValidator {
                     } finally {
                         if (!bitmap.isRecycled) bitmap.recycle()
                     }
+                    inspectedPages++
                 }
             }
         }
+        return inspectedPages
     }
 
-    private fun containsVisibleMarkup(text: String): Boolean =
-        Regex("(?i)<\\s*(?:br|b|strong|i|em|span|div|p|table|tr|td|th)\\b|\\*\\*|\\|\\s*-{3,}").containsMatchIn(text)
+    private fun containsVisibleMarkup(text: String): Boolean {
+        val normalized = text.replace(Regex("\\s+"), " ")
+        val markup = Regex(
+            "(?i)<\\s*(?:br|b|strong|i|em|u|span|div|p|table|thead|tbody|tr|td|th|ul|ol|li|code|h[1-6])\\b" +
+                "|\\*\\*|__|~~|`|\\[[^]]+\\]\\([^)]*\\)|\\|\\s*-{3,}"
+        )
+        val heading = Regex("(?m)^\\s{0,3}#{1,6}\\s+")
+        return markup.containsMatchIn(normalized) || heading.containsMatchIn(text)
+    }
 
     private fun hasGujarati(text: String): Boolean = text.any { it.code in 0x0A80..0x0AFF }
-
-    private fun numericMarkers(text: String): List<String> {
-        val normalized = normalizeDigits(text)
-        return Regex("\\d+(?:[.,]\\d+)*").findAll(normalized)
-            .map { it.value.replace(',', '.') }
-            .filter { it.isNotBlank() }
-            .toList()
-    }
-
-    private fun normalizeDigits(text: String): String = buildString(text.length) {
-        text.forEach { ch ->
-            val code = ch.code
-            append(
-                when (code) {
-                    in 0x0AE6..0x0AEF -> ('0'.code + code - 0x0AE6).toChar()
-                    in 0x0966..0x096F -> ('0'.code + code - 0x0966).toChar()
-                    else -> ch
-                }
-            )
-        }
-    }
+    private fun hasDevanagari(text: String): Boolean = text.any { it.code in 0x0900..0x097F }
 }
