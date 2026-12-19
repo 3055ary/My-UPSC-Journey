@@ -10,8 +10,24 @@ PACKAGE="com.aistudio.myupscjourney.vxqrmt"
 REMOTE_DIR="/data/local/tmp/pdf_device_validation"
 adb shell rm -rf "$REMOTE_DIR"
 adb shell run-as "$PACKAGE" cp -r "/data/user/0/$PACKAGE/files/pdf_device_validation" "$REMOTE_DIR" >/dev/null 2>&1
+DEVICE_REPORT_ROOT="/data/user/0/$PACKAGE/files/pdf_device_validation"
 if adb shell test -d "$REMOTE_DIR"; then
-  adb pull "$REMOTE_DIR" pdf_device_validation >/dev/null 2>&1
+  if ! adb pull "$REMOTE_DIR" pdf_device_validation; then
+    echo "::warning::adb pull failed; reading device reports through run-as"
+  fi
+fi
+
+# run-as can read the app-private reports even when adb pull cannot copy them.
+# Print text evidence directly so CI annotations retain the complete failure details.
+if adb shell run-as "$PACKAGE" test -d "$DEVICE_REPORT_ROOT"; then
+  while IFS= read -r remote_report; do
+    case "$remote_report" in
+      *.json|*.txt|*.xml)
+        echo "::warning::Device report: $remote_report"
+        adb shell run-as "$PACKAGE" cat "$remote_report" 2>/dev/null | sed 's/^/::warning::/' | head -n 120
+        ;;
+    esac
+  done < <(adb shell run-as "$PACKAGE" find "$DEVICE_REPORT_ROOT" -type f 2>/dev/null | tr -d '\r')
 fi
 
 # Keep the PYQ comparison visible even when the PDF tests pass; artifact downloads

@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
@@ -46,6 +47,8 @@ object TranslatedPdfValidator {
         record: DocumentTranslationRecord,
         requireVisualValidation: Boolean = false
     ): TranslatedPdfQualityReport {
+        // Keep this validator safe when called directly, outside DocumentTranslatorService.
+        PDFBoxResourceLoader.init(context.applicationContext)
         val missingSourcePages = mutableListOf<Int>()
         val missingNumericMarkers = mutableListOf<String>()
         val markupPages = mutableListOf<Int>()
