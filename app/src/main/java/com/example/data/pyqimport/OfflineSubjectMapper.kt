@@ -53,13 +53,13 @@ object OfflineSubjectMapper {
     fun mapSubject(
         explicitSubject: String,
         questionAndContext: String,
-        subjects: List<SubjectEntity>
+        subjects: List<SubjectEntity>,
+        allowKeywordGuess: Boolean = true
     ): Pair<Long?, String> {
-        if (subjects.isEmpty()) return null to explicitSubject.trim()
-
         val cleanedExplicit = explicitSubject.trim()
+        if (subjects.isEmpty()) return null to cleanedExplicit
+
         if (cleanedExplicit.isNotBlank()) {
-            val lowerExp = cleanedExplicit.lowercase()
             val direct = subjects.find {
                 it.name.equals(cleanedExplicit, true) ||
                     it.gujaratiName.equals(cleanedExplicit, true) ||
@@ -67,6 +67,13 @@ object OfflineSubjectMapper {
             }
             if (direct != null) return direct.id to direct.name
 
+            // Strict mode: NEVER substitute, fuzzy-match, or guess another subject name when
+            // allowKeywordGuess is false — preserve only what the file literally wrote.
+            if (!allowKeywordGuess) {
+                return null to cleanedExplicit
+            }
+
+            val lowerExp = cleanedExplicit.lowercase()
             val targetTokens: List<String>? = when {
                 lowerExp.contains("modern") || lowerExp.contains("freedom") || lowerExp.contains("આધુનિક") ->
                     listOf("modern", "આધુનિક")
@@ -74,9 +81,12 @@ object OfflineSubjectMapper {
                     lowerExp.contains("heritage") || lowerExp.contains("કલા") || lowerExp.contains("સંસ્કૃતિ") ||
                     lowerExp.contains("इतिहास") || lowerExp.contains("history") -> {
                     val qLower = questionAndContext.lowercase()
-                    if (qLower.contains("gandhi") || qLower.contains("1857") || qLower.contains("19") ||
+                    val isExplicitModern = Regex("\\b19[0-4]\\d\\b").containsMatchIn(qLower) ||
+                        qLower.contains("gandhi") || qLower.contains("1857") ||
                         qLower.contains("congress") || qLower.contains("act of") || qLower.contains("british") ||
                         qLower.contains("ગાંધી") || qLower.contains("गाँधी") || qLower.contains("आन्दोलन")
+                    if (!lowerExp.contains("ancient") && !lowerExp.contains("medieval") &&
+                        !lowerExp.contains("culture") && !lowerExp.contains("heritage") && isExplicitModern
                     ) {
                         listOf("modern", "આધુનિક")
                     } else {
@@ -105,9 +115,21 @@ object OfflineSubjectMapper {
             }
             subjects.find { it.matchesSearch(cleanedExplicit) }
                 ?.let { return it.id to it.name }
+        } else if (!allowKeywordGuess) {
+            return null to ""
         }
 
         val combined = "$cleanedExplicit $questionAndContext".lowercase()
+        fun matchesKeyword(text: String, keyword: String): Boolean {
+            val kw = keyword.trim()
+            if (kw.isEmpty()) return false
+            val isPlainAscii = kw.all { it.code < 128 && (it.isLetterOrDigit() || it == '-' || it == ' ') }
+            return if (isPlainAscii) {
+                Regex("\\b${Regex.escape(kw)}\\b").containsMatchIn(text)
+            } else {
+                text.contains(kw)
+            }
+        }
         val keywordRules = listOf(
             listOf("polity", "રાજવ્યવસ્થા") to listOf("constitution", "article ", "parliament", "fundamental right", "dpsp", "president", "governor", "panchayat", "supreme court", "writ", "amendment", "lok sabha", "rajya sabha", "schedule", "કલમ", "બંધારણ", "સંસદ", "સર્વોચ્ચ", "મૂળભૂત", "संविधान", "अनुच्छेद", "संसद", "राज्यपाल", "न्यायालय"),
             listOf("econ", "અર્થ") to listOf("rbi", "inflation", "gdp", "fiscal", "monetary", "repo", "gst", "bond", "sebi", "fdi", "bop", "currency", "banking", "budget", "ફુગાવો", "બેંક", "નાણાકીય", "અર્થતંત્ર", "મુદ્રા", "मुद्रास्फीति", "बैंक", "राजकोषीय", "जीडीपी", "आरबीआई"),
@@ -125,7 +147,7 @@ object OfflineSubjectMapper {
         var bestSubjectTokens: List<String>? = null
         var bestScore = 0
         keywordRules.forEach { (subjTokens, keywords) ->
-            val score = keywords.count { combined.contains(it) }
+            val score = keywords.count { matchesKeyword(combined, it) }
             if (score > bestScore) {
                 bestScore = score
                 bestSubjectTokens = subjTokens
@@ -142,28 +164,52 @@ object OfflineSubjectMapper {
         questionText: String,
         explanation: String,
         subjectId: Long?,
-        microthemes: List<MicrothemeEntity>
+        microthemes: List<MicrothemeEntity>,
+        autoSuggestFromBody: Boolean = true
     ): Pair<String, List<Long>> {
-        val text = "$explicitTopic $questionText $explanation".lowercase()
+        val cleanedTopic = explicitTopic.trim()
         val scoped = if (subjectId != null) {
             microthemes.filter { it.subjectId == subjectId }
         } else {
             microthemes
         }
+
+        // Strict verbatim mode (uploaded .txt / structured files): never guess or auto-pick
+        // an unrelated topic or microtheme from random words in the question body or partial substrings.
+        if (!autoSuggestFromBody) {
+            if (cleanedTopic.isBlank()) return "" to emptyList()
+            val exactMatches = scoped.filter { m ->
+                val cleanName = m.name.replace("\"", "").trim()
+                val cleanAliases = m.englishAlias.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                cleanName.equals(cleanedTopic, ignoreCase = true) ||
+                    cleanAliases.any { it.equals(cleanedTopic, ignoreCase = true) }
+            }.take(3).map { it.id }
+            return cleanedTopic to exactMatches
+        }
+
+        // When explicitTopic is provided, match microthemes ONLY from explicitTopic (never override with body hits).
+        if (cleanedTopic.isNotBlank()) {
+            val topicMatches = scoped.filter { it.matchesSearch(cleanedTopic) }.take(3).map { it.id }
+            return cleanedTopic to topicMatches
+        }
+
+        val text = "$questionText $explanation".lowercase()
         val matchedIds = scoped.mapNotNull { m ->
             val combinedName = "${m.name} ${m.englishAlias}".replace("\"", "")
             val tokens = combinedName.lowercase()
                 .split(Regex("[^a-z0-9\\u0900-\\u097F\\u0A80-\\u0AFF]+"))
                 .filter { it.length >= 3 && it !in setOf("and", "the", "other", "misc", "miscellaneous", "various", "અને", "વિવિધ") }
-            val hits = tokens.count { tok -> text.contains(tok) }
-            if (hits > 0 || (explicitTopic.isNotBlank() && m.matchesSearch(explicitTopic))) {
-                m.id to hits
-            } else null
+            val hits = tokens.count { tok ->
+                if (tok.all { it.code < 128 }) {
+                    Regex("\\b${Regex.escape(tok)}\\b").containsMatchIn(text)
+                } else {
+                    text.contains(tok)
+                }
+            }
+            if (hits > 0) m.id to hits else null
         }.sortedByDescending { it.second }.take(3).map { it.first }
 
-        val resolvedTopic = explicitTopic.trim().ifBlank {
-            scoped.firstOrNull { it.id in matchedIds }?.name?.replace("\"", "") ?: ""
-        }
+        val resolvedTopic = scoped.firstOrNull { it.id in matchedIds }?.name?.replace("\"", "") ?: ""
         return resolvedTopic to matchedIds
     }
 
@@ -178,6 +224,41 @@ object OfflineSubjectMapper {
             .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
+
+    /**
+     * O(1) duplicate lookup index for large / unlimited PYQ imports (thousands of questions).
+     * Avoids O(N^2) regex normalization loops while keeping exact hash & stem matching.
+     */
+    class BatchDuplicateIndex(existingQuestions: List<PyqQuestionEntity>) {
+        private val existingHashes = HashMap<String, Long>(existingQuestions.size * 2)
+        private val existingNormStems = HashMap<String, Long>(existingQuestions.size * 2)
+        private val seenBatchStems = HashMap<String, String>()
+
+        init {
+            for (eq in existingQuestions) {
+                if (eq.contentHash.isNotBlank()) existingHashes.putIfAbsent(eq.contentHash, eq.id)
+                val norm = normalizeForCompare(eq.questionText)
+                if (norm.length >= 12) existingNormStems.putIfAbsent(norm, eq.id)
+            }
+        }
+
+        fun checkAndRegister(draft: OfflinePyqDraft): Pair<Long?, String>? {
+            val normStem = normalizeForCompare(draft.questionText)
+            if (normStem.length < 12) return null
+            val hash = computeNormalizedHash(draft.questionText, draft.optionA, draft.optionB)
+            existingHashes[hash]?.let { id ->
+                return id to "ડેટાબેઝમાં સમાન પ્રશ્ન પહેલેથી છે (ID #$id)"
+            }
+            existingNormStems[normStem]?.let { id ->
+                return id to "પ્રશ્નનું લખાણ ડેટાબેઝના પ્રશ્ન #$id જેવું જ છે"
+            }
+            seenBatchStems[normStem]?.let { prevLabel ->
+                return null to "આ જ બેચમાં પહેલેથી સમાન પ્રશ્ન (#$prevLabel) આવેલ છે"
+            }
+            seenBatchStems[normStem] = draft.questionNumber.ifBlank { draft.tempId }
+            return null
+        }
+    }
 
     fun findDuplicateMatch(
         draft: OfflinePyqDraft,

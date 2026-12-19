@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
@@ -90,7 +91,8 @@ fun PlannerScreen(
     onCheckOverlap: suspend (String, Int, Int, Long) -> Boolean,
     onSaveTask: (StudyTaskEntity, Boolean) -> Unit,
     onToggleTask: (StudyTaskEntity) -> Unit,
-    onDeleteTask: (StudyTaskEntity) -> Unit
+    onDeleteTask: (StudyTaskEntity) -> Unit,
+    onOpenStudyPlan: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
@@ -156,6 +158,40 @@ fun PlannerScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 3D-style entry into box based study planning
+            item {
+                DarkCard(
+                    accentBorder = ext.cyan.copy(alpha = 0.55f),
+                    onClick = onOpenStudyPlan
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "સ્ટડી પ્લાનિંગ • બોક્સ",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.cyan
+                            )
+                            Text(
+                                "બોક્સ + સબ્જેક્ટ + એક્ઝામ તારીખ → બાકી દિવસો એવરેજે વહેંચાય",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+                        Icon(
+                            Icons.Default.OpenInNew,
+                            contentDescription = "સ્ટડી પ્લાનિંગ ખોલો",
+                            tint = ext.cyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

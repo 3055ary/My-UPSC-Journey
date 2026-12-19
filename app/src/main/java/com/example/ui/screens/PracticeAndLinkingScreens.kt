@@ -1532,6 +1532,19 @@ fun LinkedPyqsScreen(
         var targetId by remember { mutableLongStateOf(state.questions.getOrNull(1)?.id ?: -1L) }
         var relType by remember { mutableStateOf("Concept Repeat") }
         var note by remember { mutableStateOf("") }
+        var linkSearch by remember { mutableStateOf("") }
+        val filteredSourceQs = remember(state.questions, linkSearch) {
+            val q = linkSearch.trim()
+            if (q.isBlank()) state.questions
+            else state.questions.filter {
+                it.questionText.contains(q, ignoreCase = true) ||
+                    it.examYear.toString().contains(q) ||
+                    it.topicName.contains(q, ignoreCase = true)
+            }
+        }
+        val filteredTargetQs = remember(filteredSourceQs, sourceId) {
+            filteredSourceQs.filter { it.id != sourceId }
+        }
 
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
@@ -1539,14 +1552,21 @@ fun LinkedPyqsScreen(
             title = { Text("નવી PYQ લિંક બનાવો") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = linkSearch,
+                        onValueChange = { linkSearch = it },
+                        label = { Text("પ્રશ્ન / વર્ષ / ટોપિક શોધો...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Concept Repeat", "Same Microtheme", "Evolution", "Fact Overlap").forEach { r ->
                             FilterPill(r, relType == r, { relType = r })
                         }
                     }
-                    Text("પ્રશ્ન 1 પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
+                    Text("પ્રશ્ન 1 પસંદ કરો (${filteredSourceQs.size}):", style = MaterialTheme.typography.labelMedium)
                     LazyColumn(modifier = Modifier.height(100.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(state.questions, key = { "s_${it.id}" }) { q ->
+                        items(filteredSourceQs, key = { "s_${it.id}" }) { q ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = if (sourceId == q.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else ext.cardSurface,
@@ -1556,9 +1576,9 @@ fun LinkedPyqsScreen(
                             }
                         }
                     }
-                    Text("પ્રશ્ન 2 પસંદ કરો:", style = MaterialTheme.typography.labelMedium)
+                    Text("પ્રશ્ન 2 પસંદ કરો (${filteredTargetQs.size}):", style = MaterialTheme.typography.labelMedium)
                     LazyColumn(modifier = Modifier.height(100.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(state.questions.filter { it.id != sourceId }, key = { "t_${it.id}" }) { q ->
+                        items(filteredTargetQs, key = { "t_${it.id}" }) { q ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = if (targetId == q.id) ext.cyan.copy(alpha = 0.28f) else ext.cardSurface,

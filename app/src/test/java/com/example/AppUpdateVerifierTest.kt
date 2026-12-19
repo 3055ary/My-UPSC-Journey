@@ -166,4 +166,21 @@ class AppUpdateVerifierTest {
             zipHeaderOnly.delete()
         }
     }
+
+    @Test
+    fun cleanupStaleCachedApksDeletesTempAndCorruptFilesSafely() {
+        val context = RuntimeEnvironment.getApplication()
+        val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val tmpFile = File(updateDir, "app-release.apk.tmp").apply { writeText("partial") }
+        val corruptApk = File(updateDir, "old.apk").apply { writeText("not an apk") }
+        try {
+            val removed = ApkInstallerUtils.cleanupStaleCachedApks(context)
+            assertTrue(removed >= 2)
+            assertFalse(tmpFile.exists())
+            assertFalse(corruptApk.exists())
+        } finally {
+            tmpFile.delete()
+            corruptApk.delete()
+        }
+    }
 }

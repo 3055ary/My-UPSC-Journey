@@ -117,8 +117,11 @@ fun SyllabusScreen(
     var deletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
 
     val totalMicrothemes = state.microthemes.size
-    val totalHistorical = state.microthemes.sumOf { it.historicalQuestionCount }
+    val totalHistorical = remember(state.microthemes) { state.microthemes.sumOf { it.historicalQuestionCount } }
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
+    val microthemesBySubject = remember(state.microthemes) { state.microthemes.groupBy { it.subjectId } }
+    val topicsBySubject = remember(state.topics) { state.topics.groupBy { it.subjectId } }
+    val pyqCountBySubject = remember(state.pyqQuestions) { state.pyqQuestions.groupingBy { it.subjectId }.eachCount() }
 
     LazyColumn(
         modifier = Modifier
@@ -168,11 +171,11 @@ fun SyllabusScreen(
         }
 
         items(state.subjects, key = { it.id }) { subject ->
-            val subjectMicros = state.microthemes.filter { it.subjectId == subject.id }
-            val subjectTopics = state.topics.filter { it.subjectId == subject.id }
+            val subjectMicros = microthemesBySubject[subject.id].orEmpty()
+            val subjectTopics = topicsBySubject[subject.id].orEmpty()
             val completedTopics = subjectTopics.count { it.isCompleted }
             val masteredMicros = subjectMicros.count { it.isMastered }
-            val actualLinkedPyqs = state.pyqQuestions.count { it.subjectId == subject.id }
+            val actualLinkedPyqs = pyqCountBySubject[subject.id] ?: 0
             val historicalTotal = subjectMicros.sumOf { it.historicalQuestionCount }
             val progress = if (subjectMicros.isNotEmpty() || subjectTopics.isNotEmpty()) {
                 val mRatio = if (subjectMicros.isNotEmpty()) masteredMicros.toFloat() / subjectMicros.size else 0f
@@ -327,10 +330,11 @@ fun SubjectDetailScreen(
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
-    val subject = state.subjects.find { it.id == subjectId }
-    val topics = state.topics.filter { it.subjectId == subjectId }
-    val microthemes = state.microthemes.filter { it.subjectId == subjectId }
-    val linkedPyqs = state.pyqQuestions.filter { it.subjectId == subjectId }
+    val subject = remember(state.subjects, subjectId) { state.subjects.find { it.id == subjectId } }
+    val topics = remember(state.topics, subjectId) { state.topics.filter { it.subjectId == subjectId } }
+    val microthemes = remember(state.microthemes, subjectId) { state.microthemes.filter { it.subjectId == subjectId } }
+    val linkedPyqs = remember(state.pyqQuestions, subjectId) { state.pyqQuestions.filter { it.subjectId == subjectId } }
+    val subtopicsByTopic = remember(state.subtopics) { state.subtopics.groupBy { it.topicId } }
 
     var showAddTopicDialog by remember { mutableStateOf(false) }
     var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
@@ -437,7 +441,7 @@ fun SubjectDetailScreen(
                 }
             } else {
                 items(topics, key = { it.id }) { topic ->
-                    val subtopics = state.subtopics.filter { it.topicId == topic.id }
+                    val subtopics = subtopicsByTopic[topic.id].orEmpty()
                     DarkCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1002,11 +1006,15 @@ fun MicrothemeDetailScreen(
     onCreateLeitnerCard: (Long, Long?, String, String, String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
-    val micro = state.microthemes.find { it.id == microthemeId }
-    val subject = state.subjects.find { it.id == micro?.subjectId }
+    val micro = remember(state.microthemes, microthemeId) { state.microthemes.find { it.id == microthemeId } }
+    val subject = remember(state.subjects, micro?.subjectId) { state.subjects.find { it.id == micro?.subjectId } }
     val stats = state.microthemeStats[microthemeId]
-    val linkedQuestionIds = state.questionMicrothemeLinks.filter { it.microthemeId == microthemeId }.map { it.questionId }.toSet()
-    val linkedQuestions = state.pyqQuestions.filter { it.id in linkedQuestionIds }
+    val linkedQuestionIds = remember(state.questionMicrothemeLinks, microthemeId) {
+        state.questionMicrothemeLinks.filter { it.microthemeId == microthemeId }.map { it.questionId }.toSet()
+    }
+    val linkedQuestions = remember(state.pyqQuestions, linkedQuestionIds) {
+        state.pyqQuestions.filter { it.id in linkedQuestionIds }
+    }
     val linksByQuestion = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy { it.questionId }.mapValues { e -> e.value.map { it.microthemeId } }
     }
