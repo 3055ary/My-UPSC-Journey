@@ -62,7 +62,7 @@ object OfflinePyqParsers {
         // Carefully avoid confusing numbered statements inside a question ("1. Statement...") by requiring either
         // Q/Question/પ્રશ્ન/प्रश्न prefix OR preceded by blank line / answer line / start of text AND having options later.
         val qStartRegex = Regex(
-            "(?m)^(?:[ \\t]*)(?:(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)([\\d૦-૯०-९]{1,6})[.)\\]:-]?|([\\d૦-૯०-९]{1,6})[.)]\\s+(?=\\S))"
+            "(?m)^(?:[ \\t]*)(?:(?:Q\\.?\\s*|Ques\\.?\\s*|Question\\s+|પ્રશ્ન\\s*|प्रश्न\\s*)([\\d૦-૯०-۹]+)[.)\\]:-]?|([\\d૦-૯०-९]+)[.)]\\s+(?=\\S))"
         )
 
         val candidateStarts = qStartRegex.findAll(bodyText).toList()

@@ -190,7 +190,7 @@ class PyqPdfImporter(private val context: Context) {
     ): List<ExtractedPyqCandidate> {
         val cleaned = pageText.replace("\r", "")
         // Split on numbered question headers like "1.  " or "12. " when followed by text and options
-        val qStartRegex = Regex("(?m)^\\s*(\\d{1,3})\\.\\s+(?=[^\\d])")
+        val qStartRegex = Regex("(?m)^\\s*(\\d+)\\.\\s+(?=[^\\d])")
         val matches = qStartRegex.findAll(cleaned).toList()
         val results = mutableListOf<ExtractedPyqCandidate>()
 
@@ -207,7 +207,7 @@ class PyqPdfImporter(private val context: Context) {
 
             val firstOptIdx = optARegex.find(block)?.range?.first ?: continue
             val stem = block.substring(0, firstOptIdx)
-                .replace(Regex("^\\d{1,3}\\.\\s*"), "")
+                .replace(Regex("^\\d+\\.\\s*"), "")
                 .trim()
 
             val optA = optARegex.find(block)?.groupValues?.get(1)?.replace("\n", " ")?.trim().orEmpty()

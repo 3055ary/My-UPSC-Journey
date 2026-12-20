@@ -295,7 +295,7 @@ class OfflinePdfTextExtractor(private val context: Context) {
                 if (idx < pageTexts.lastIndex) {
                     val lastLine = cleanPage.lines().lastOrNull().orEmpty().trim()
                     val nextFirstLine = pageTexts[idx + 1].second.lines().firstOrNull().orEmpty().trim()
-                    val nextStartsNewQuestion = Regex("^(?:Q\\.?\\s*\\d+|Ques\\.?\\s*\\d+|Question\\s+\\d+|પ્રશ્ન\\s*[\\d૦-૯]+|प्रश्न\\s*[\\d०-९]+|\\d{1,3}[.)]\\s+)")
+                    val nextStartsNewQuestion = Regex("^(?:Q\\.?\\s*\\d+|Ques\\.?\\s*\\d+|Question\\s+\\d+|પ્રશ્ન\\s*[\\d૦-૯]+|प्रश्न\\s*[\\d०-९]+|\\d+[.)]\\s+)")
                         .containsMatchIn(nextFirstLine)
                     if (!nextStartsNewQuestion || lastLine.endsWith(",") || !lastLine.endsWith(".")) {
                         crossPageOffsets.add(endOffset)
