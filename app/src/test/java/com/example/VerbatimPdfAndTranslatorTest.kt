@@ -176,7 +176,7 @@ class VerbatimPdfAndTranslatorTest {
         assertEquals(40, ranges.size)
         assertEquals(1..30, ranges.first())
         assertEquals(31..60, ranges[1])
-        assertEquals(1181..1186, ranges.last())
+        assertEquals(1171..1186, ranges.last())
         assertEquals((1..1186).toList(), ranges.flatMap { it.toList() })
     }
 
