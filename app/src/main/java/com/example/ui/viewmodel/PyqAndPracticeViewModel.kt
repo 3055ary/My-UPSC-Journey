@@ -945,13 +945,9 @@ class PyqAndPracticeViewModel(
             old.optionA != updated.optionA ||
             old.optionB != updated.optionB
         ) {
-            val dup = OfflineSubjectMapper.findDuplicateMatch(updated, existingQuestions, others)
+            val dup = OfflineSubjectMapper.findDuplicateMatchDetailed(updated, existingQuestions, others)
             if (dup != null) {
-                updated.copy(
-                    isDuplicate = true,
-                    duplicateMatchQuestionId = dup.first,
-                    duplicateMatchPreview = dup.second
-                )
+                OfflinePyqParsers.applyDuplicateMatch(updated, dup)
             } else {
                 updated.copy(
                     isDuplicate = false,

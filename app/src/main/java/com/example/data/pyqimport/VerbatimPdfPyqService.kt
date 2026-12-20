@@ -308,16 +308,14 @@ class VerbatimPdfPyqService(
                             examYear = if (draft.examYear > 0) draft.examYear else propagatedYear,
                             examName = draft.examName.ifBlank { propagatedExam }
                         )
-                        val dupMatch = OfflineSubjectMapper.findDuplicateMatch(fixedDraft, existingQuestions, mcqDrafts)
+                        val dupMatch = OfflineSubjectMapper.findDuplicateMatchDetailed(
+                            fixedDraft,
+                            existingQuestions,
+                            mcqDrafts
+                        )
                         val merged = if (dupMatch != null && !fixedDraft.isDuplicate) {
                             OfflinePyqParsers.finalizeDraftStatus(
-                                fixedDraft.copy(
-                                    isDuplicate = true,
-                                    duplicateMatchQuestionId = dupMatch.first,
-                                    duplicateMatchPreview = dupMatch.second,
-                                    duplicateResolution = DuplicateResolution.SKIP,
-                                    selected = false
-                                ),
+                                OfflinePyqParsers.applyDuplicateMatch(fixedDraft, dupMatch),
                                 fixedDraft.statusReasons
                             )
                         } else {
@@ -553,16 +551,14 @@ class VerbatimPdfPyqService(
                     examYear = if (draft.examYear > 0) draft.examYear else runningYear,
                     examName = draft.examName.ifBlank { runningExam }
                 )
-                val dupMatch = OfflineSubjectMapper.findDuplicateMatch(fixed, existingQuestions, mcqDrafts)
+                val dupMatch = OfflineSubjectMapper.findDuplicateMatchDetailed(
+                    fixed,
+                    existingQuestions,
+                    mcqDrafts
+                )
                 val merged = if (dupMatch != null && !fixed.isDuplicate) {
                     OfflinePyqParsers.finalizeDraftStatus(
-                        fixed.copy(
-                            isDuplicate = true,
-                            duplicateMatchQuestionId = dupMatch.first,
-                            duplicateMatchPreview = dupMatch.second,
-                            duplicateResolution = DuplicateResolution.SKIP,
-                            selected = false
-                        ),
+                        OfflinePyqParsers.applyDuplicateMatch(fixed, dupMatch),
                         fixed.statusReasons
                     )
                 } else {
@@ -1001,18 +997,12 @@ class VerbatimPdfPyqService(
                         )
                     )
 
-                    val dupMatch = OfflineSubjectMapper.findDuplicateMatch(rawDraft, existingQuestions, rollingDrafts)
-                    val withDup = if (dupMatch != null) {
-                        rawDraft.copy(
-                            isDuplicate = true,
-                            duplicateMatchQuestionId = dupMatch.first,
-                            duplicateMatchPreview = dupMatch.second,
-                            duplicateResolution = DuplicateResolution.SKIP,
-                            selected = false
-                        )
-                    } else {
-                        rawDraft
-                    }
+                    val dupMatch = OfflineSubjectMapper.findDuplicateMatchDetailed(
+                        rawDraft,
+                        existingQuestions,
+                        rollingDrafts
+                    )
+                    val withDup = OfflinePyqParsers.applyDuplicateMatch(rawDraft, dupMatch)
 
                     val reviewReasons = mutableListOf<String>()
                     if (!digitalSourceText.isNullOrBlank()) {

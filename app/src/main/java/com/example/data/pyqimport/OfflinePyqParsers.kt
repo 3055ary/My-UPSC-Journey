@@ -593,19 +593,13 @@ object OfflinePyqParsers {
         draft = PyqOptionAndNoiseSanitizer.sanitizeDraft(draft)
 
         val dupMatch = if (fastDupIndex != null) {
-            fastDupIndex.checkAndRegister(draft)
+            fastDupIndex.checkAndRegister(draft)?.let {
+                OfflineSubjectMapper.DuplicateMatch(it.first, it.second, isExact = true)
+            }
         } else {
-            OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+            OfflineSubjectMapper.findDuplicateMatchDetailed(draft, existingQuestions, earlierDrafts)
         }
-        if (dupMatch != null) {
-            draft = draft.copy(
-                isDuplicate = true,
-                duplicateMatchQuestionId = dupMatch.first,
-                duplicateMatchPreview = dupMatch.second,
-                duplicateResolution = DuplicateResolution.SKIP,
-                selected = false
-            )
-        }
+        draft = applyDuplicateMatch(draft, dupMatch)
         return finalizeDraftStatus(draft, extraReviewReasons = emptyList())
     }
 
@@ -805,20 +799,29 @@ object OfflinePyqParsers {
         draft = PyqOptionAndNoiseSanitizer.sanitizeDraft(draft)
 
         val dupMatch = if (fastDupIndex != null) {
-            fastDupIndex.checkAndRegister(draft)
+            fastDupIndex.checkAndRegister(draft)?.let {
+                OfflineSubjectMapper.DuplicateMatch(it.first, it.second, isExact = true)
+            }
         } else {
-            OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+            OfflineSubjectMapper.findDuplicateMatchDetailed(draft, existingQuestions, earlierDrafts)
         }
-        if (dupMatch != null) {
-            draft = draft.copy(
-                isDuplicate = true,
-                duplicateMatchQuestionId = dupMatch.first,
-                duplicateMatchPreview = dupMatch.second,
-                duplicateResolution = DuplicateResolution.SKIP,
-                selected = false
-            )
-        }
+        draft = applyDuplicateMatch(draft, dupMatch)
         return finalizeDraftStatus(draft, extraReasons)
+    }
+
+    /** Applies an exact duplicate as SKIP and a fuzzy candidate as REVIEW, never silently dropping the latter. */
+    fun applyDuplicateMatch(
+        draft: OfflinePyqDraft,
+        match: OfflineSubjectMapper.DuplicateMatch?
+    ): OfflinePyqDraft {
+        if (match == null) return draft
+        return draft.copy(
+            isDuplicate = true,
+            duplicateMatchQuestionId = match.questionId,
+            duplicateMatchPreview = match.preview,
+            duplicateResolution = if (match.isExact) DuplicateResolution.SKIP else DuplicateResolution.REVIEW,
+            selected = if (match.isExact) false else draft.selected
+        )
     }
 
     fun finalizeDraftStatus(
@@ -850,7 +853,11 @@ object OfflinePyqParsers {
 
         val defaultSelected = when (status) {
             DraftStatus.INCOMPLETE_QUESTION -> false
-            DraftStatus.DUPLICATE_QUESTION -> draft.duplicateResolution == DuplicateResolution.SAVE_SEPARATE
+            DraftStatus.DUPLICATE_QUESTION -> when (draft.duplicateResolution) {
+                DuplicateResolution.SKIP -> false
+                DuplicateResolution.REVIEW -> draft.selected
+                DuplicateResolution.SAVE_SEPARATE -> true
+            }
             else -> draft.selected
         }
 
