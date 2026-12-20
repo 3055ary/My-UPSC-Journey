@@ -1,0 +1,69 @@
+package com.example.data.seed
+
+import android.content.Context
+import com.example.data.db.PyqQuestionEntity
+import com.example.data.repository.AppRepository
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class PyqSeedRecord(
+    val questionText: String,
+    val optionA: String,
+    val optionB: String,
+    val optionC: String,
+    val optionD: String,
+    val correctOption: String,
+    val explanation: String,
+    val examYear: Int,
+    val subjectId: Long,
+    val microthemeIds: List<Long>,
+    val sourcePdfName: String,
+    val sourcePageNumber: Int,
+    val verificationStatus: String
+)
+
+object PyqSeedLoader {
+    const val CURRENT_SEED_VERSION = 4
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun seedVerifiedPyqsIfPresent(context: Context, repository: AppRepository) {
+        val raw = runCatching {
+            context.assets.open("upsc_pyq_seed.json").bufferedReader().use { it.readText() }
+        }.getOrNull() ?: return
+
+        val items = runCatching {
+            json.decodeFromString<List<PyqSeedRecord>>(raw)
+        }.getOrNull() ?: return
+
+        if (items.isEmpty()) return
+
+        val toImport = items.map { rec ->
+            val entity = PyqQuestionEntity(
+                questionText = rec.questionText,
+                optionA = rec.optionA,
+                optionB = rec.optionB,
+                optionC = rec.optionC,
+                optionD = rec.optionD,
+                correctOption = rec.correctOption,
+                explanation = rec.explanation,
+                examYear = rec.examYear,
+                subjectId = rec.subjectId,
+                sourcePdfName = rec.sourcePdfName,
+                sourcePageNumber = rec.sourcePageNumber,
+                verificationStatus = rec.verificationStatus,
+                needsReview = rec.verificationStatus != "VERIFIED",
+                contentHash = repository.computeQuestionHash(rec.questionText, rec.optionA, rec.optionB)
+            )
+            entity to rec.microthemeIds
+        }
+
+        repository.importValidatedPyqs(
+            questionsWithMicrothemes = toImport,
+            sourcePdfName = items.first().sourcePdfName,
+            totalDetected = items.size,
+            requiringReview = items.count { it.verificationStatus != "VERIFIED" },
+            failedPagesCsv = ""
+        )
+    }
+}

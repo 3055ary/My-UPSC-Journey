@@ -1,0 +1,609 @@
+package com.example.data.db
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+data class MicrothemeStatsRow(
+    val microthemeId: Long,
+    val linkedCount: Int,
+    val attemptedCount: Int,
+    val correctCount: Int
+)
+
+data class SubjectProgressRow(
+    val subjectId: Long,
+    val totalTopics: Int,
+    val completedTopics: Int
+)
+
+data class LatestQuestionAttemptRow(
+    val questionId: Long,
+    val isCorrect: Boolean
+)
+
+@Dao
+interface SyllabusDao {
+    @Query("SELECT * FROM exams ORDER BY sortOrder ASC, id ASC")
+    fun observeExams(): Flow<List<ExamEntity>>
+
+    @Query("SELECT * FROM exams ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllExamsSync(): List<ExamEntity>
+
+    @Query("SELECT * FROM exams WHERE id = :id LIMIT 1")
+    suspend fun getExamById(id: Long): ExamEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExamsIgnore(exams: List<ExamEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExam(exam: ExamEntity): Long
+
+    @Delete
+    suspend fun deleteExam(exam: ExamEntity)
+
+    @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
+    fun observeSubjects(): Flow<List<SubjectEntity>>
+
+    @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllSubjectsSync(): List<SubjectEntity>
+
+    @Query("SELECT * FROM subjects WHERE id = :id LIMIT 1")
+    suspend fun getSubjectById(id: Long): SubjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSubjectsIgnore(subjects: List<SubjectEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubject(subject: SubjectEntity): Long
+
+    @Delete
+    suspend fun deleteSubject(subject: SubjectEntity)
+
+    @Query("SELECT * FROM topics ORDER BY id ASC")
+    fun observeAllTopics(): Flow<List<TopicEntity>>
+
+    @Query("SELECT * FROM topics WHERE subjectId = :subjectId ORDER BY id ASC")
+    fun observeTopicsForSubject(subjectId: Long): Flow<List<TopicEntity>>
+
+    @Query("SELECT * FROM topics")
+    suspend fun getAllTopicsSync(): List<TopicEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTopic(topic: TopicEntity): Long
+
+    @Delete
+    suspend fun deleteTopic(topic: TopicEntity)
+
+    @Query("SELECT * FROM subtopics ORDER BY id ASC")
+    fun observeAllSubtopics(): Flow<List<SubtopicEntity>>
+
+    @Query("SELECT * FROM subtopics")
+    suspend fun getAllSubtopicsSync(): List<SubtopicEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubtopic(subtopic: SubtopicEntity): Long
+
+    @Delete
+    suspend fun deleteSubtopic(subtopic: SubtopicEntity)
+
+    @Query("SELECT * FROM microthemes ORDER BY subjectId ASC, srNo ASC")
+    fun observeAllMicrothemes(): Flow<List<MicrothemeEntity>>
+
+    @Query("SELECT * FROM microthemes WHERE subjectId = :subjectId ORDER BY srNo ASC")
+    fun observeMicrothemesForSubject(subjectId: Long): Flow<List<MicrothemeEntity>>
+
+    @Query("SELECT * FROM microthemes")
+    suspend fun getAllMicrothemesSync(): List<MicrothemeEntity>
+
+    @Query("SELECT COUNT(*) FROM microthemes")
+    suspend fun getMicrothemeCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMicrothemesIgnore(microthemes: List<MicrothemeEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMicrotheme(microtheme: MicrothemeEntity): Long
+
+    @Query("SELECT * FROM microthemes WHERE id = :id LIMIT 1")
+    suspend fun getMicrothemeById(id: Long): MicrothemeEntity?
+
+    @Delete
+    suspend fun deleteMicrotheme(microtheme: MicrothemeEntity)
+
+    @Query("UPDATE subjects SET name = :name, gujaratiName = :gujaratiName, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0 AND englishAlias = ''")
+    suspend fun syncBuiltInSubjectLocalization(id: Long, name: String, gujaratiName: String, englishAlias: String)
+
+    @Query("UPDATE microthemes SET name = :name, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0 AND englishAlias = ''")
+    suspend fun syncBuiltInMicrothemeLocalization(id: Long, name: String, englishAlias: String)
+
+    @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId")
+    suspend fun reassignSubjectExam(fromExamId: Long, toExamId: Long?)
+
+    @Query("UPDATE topics SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignTopicsSubject(fromSubjectId: Long, toSubjectId: Long)
+
+    @Query("UPDATE microthemes SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignMicrothemesSubject(fromSubjectId: Long, toSubjectId: Long)
+
+    @Query(
+        """
+        SELECT subjectId, COUNT(*) AS totalTopics,
+        SUM(CASE WHEN isCompleted = 1 THEN 1 ELSE 0 END) AS completedTopics
+        FROM topics GROUP BY subjectId
+        """
+    )
+    fun observeSubjectProgress(): Flow<List<SubjectProgressRow>>
+}
+
+@Dao
+interface PyqDao {
+    @Query("SELECT * FROM pyq_questions ORDER BY examYear DESC, id ASC")
+    fun observeAllQuestions(): Flow<List<PyqQuestionEntity>>
+
+    @Query("SELECT * FROM pyq_questions ORDER BY examYear DESC, id ASC")
+    suspend fun getAllQuestionsSync(): List<PyqQuestionEntity>
+
+    /**
+     * Reads a bounded page so a large PYQ bank never has to be materialized through one
+     * Android CursorWindow. The repository concatenates pages in the same order.
+     */
+    @Query("SELECT * FROM pyq_questions ORDER BY examYear DESC, id ASC LIMIT :limit OFFSET :offset")
+    suspend fun getQuestionPageSync(limit: Int, offset: Int): List<PyqQuestionEntity>
+
+    @Query("SELECT * FROM pyq_questions WHERE id = :id")
+    suspend fun getQuestionById(id: Long): PyqQuestionEntity?
+
+    @Query("SELECT contentHash FROM pyq_questions")
+    suspend fun getAllContentHashes(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertQuestionIgnore(question: PyqQuestionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertQuestionsIgnore(questions: List<PyqQuestionEntity>): List<Long>
+
+    @Update
+    suspend fun updateQuestion(question: PyqQuestionEntity)
+
+    @Delete
+    suspend fun deleteQuestion(question: PyqQuestionEntity)
+
+    @Query("DELETE FROM pyq_questions WHERE id IN (:ids)")
+    suspend fun deleteQuestionsByIds(ids: List<Long>)
+
+    @Query("DELETE FROM pyq_questions")
+    suspend fun deleteAllQuestions()
+
+    @Query("DELETE FROM pyq_questions WHERE examYear = :year")
+    suspend fun deleteQuestionsByExamYear(year: Int)
+
+    @Query("UPDATE pyq_questions SET examYear = :toYear WHERE examYear = :fromYear")
+    suspend fun moveQuestionsExamYear(fromYear: Int, toYear: Int)
+
+    @Query(
+        """
+        UPDATE pyq_questions
+        SET examId = :newExamId, examName = :newExamName, examCategory = :newExamCategory
+        WHERE examId = :oldExamId OR UPPER(examName) = UPPER(:oldName) OR UPPER(examCategory) = UPPER(:oldName)
+        """
+    )
+    suspend fun propagateExamRenameOrMove(
+        oldExamId: Long,
+        oldName: String,
+        newExamId: Long?,
+        newExamName: String,
+        newExamCategory: String
+    )
+
+    @Query("UPDATE pyq_questions SET examId = NULL WHERE examId = :examId")
+    suspend fun clearExamIdOnQuestions(examId: Long)
+
+    @Query("UPDATE pyq_questions SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignQuestionsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE pyq_questions SET subjectId = :toSubjectId WHERE id IN (SELECT questionId FROM question_microtheme_links WHERE microthemeId = :microthemeId)")
+    suspend fun reassignSubjectForMicrothemeQuestions(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE pyq_questions SET examId = :examId, examName = :examName, examCategory = :examCategory WHERE subjectId = :subjectId")
+    suspend fun updateQuestionsExamBySubject(subjectId: Long, examId: Long?, examName: String, examCategory: String)
+
+    @Query("UPDATE flashcard_decks SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignDecksSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE flashcards SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignCardsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE study_tasks SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignTasksSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE mains_answers SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignMainsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE current_affairs SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignCurrentAffairsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE library_folders SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignLibraryFoldersSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE library_files SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignLibraryFilesSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE omr_sheets SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignOmrSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE study_time_logs SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
+    suspend fun reassignTimeLogsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE practice_sessions SET subjectFilterId = :toSubjectId WHERE subjectFilterId = :fromSubjectId")
+    suspend fun reassignPracticeSessionsSubject(fromSubjectId: Long, toSubjectId: Long?)
+
+    @Query("UPDATE flashcard_decks SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignDecksMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE flashcards SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignCardsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE study_tasks SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignTasksMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE current_affairs SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignCurrentAffairsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE library_files SET microthemeId = :toMicroId WHERE microthemeId = :fromMicroId")
+    suspend fun reassignLibraryFilesMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("UPDATE practice_sessions SET microthemeFilterId = :toMicroId WHERE microthemeFilterId = :fromMicroId")
+    suspend fun reassignPracticeSessionsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    @Query("SELECT * FROM question_microtheme_links")
+    fun observeAllQuestionMicrothemeLinks(): Flow<List<QuestionMicrothemeCrossRef>>
+
+    @Query("SELECT * FROM question_microtheme_links")
+    suspend fun getAllQuestionMicrothemeLinksSync(): List<QuestionMicrothemeCrossRef>
+
+    @Query("SELECT * FROM question_microtheme_links WHERE microthemeId = :microthemeId")
+    suspend fun getLinksForMicrothemeSync(microthemeId: Long): List<QuestionMicrothemeCrossRef>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertQuestionMicrothemeLink(link: QuestionMicrothemeCrossRef)
+
+    @Query("DELETE FROM question_microtheme_links WHERE questionId = :questionId AND microthemeId = :microthemeId")
+    suspend fun deleteQuestionMicrothemeLink(questionId: Long, microthemeId: Long)
+
+    @Query("DELETE FROM question_microtheme_links WHERE microthemeId = :microthemeId")
+    suspend fun deleteAllLinksForMicrotheme(microthemeId: Long)
+
+    @Query("SELECT * FROM pyq_links ORDER BY createdAt DESC")
+    fun observeAllPyqLinks(): Flow<List<PyqLinkEntity>>
+
+    @Query("SELECT * FROM pyq_links")
+    suspend fun getAllPyqLinksSync(): List<PyqLinkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPyqLink(link: PyqLinkEntity): Long
+
+    @Update
+    suspend fun updatePyqLink(link: PyqLinkEntity)
+
+    @Delete
+    suspend fun deletePyqLink(link: PyqLinkEntity)
+
+    @Query("SELECT * FROM pyq_import_reports ORDER BY importedAt DESC")
+    fun observeImportReports(): Flow<List<PyqImportReportEntity>>
+
+    @Query("SELECT * FROM pyq_import_reports")
+    suspend fun getAllImportReportsSync(): List<PyqImportReportEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertImportReport(report: PyqImportReportEntity): Long
+
+    @Query("DELETE FROM pyq_import_reports")
+    suspend fun deleteAllImportReports()
+
+    @Query(
+        """
+        SELECT qml.microthemeId AS microthemeId,
+               COUNT(DISTINCT qml.questionId) AS linkedCount,
+               COUNT(DISTINCT CASE WHEN r.selectedOption != '' THEN r.questionId END) AS attemptedCount,
+               COUNT(DISTINCT CASE WHEN r.isCorrect = 1 THEN r.questionId END) AS correctCount
+        FROM question_microtheme_links qml
+        LEFT JOIN user_question_responses r ON r.questionId = qml.questionId
+        GROUP BY qml.microthemeId
+        """
+    )
+    fun observeMicrothemeStats(): Flow<List<MicrothemeStatsRow>>
+
+    @Query(
+        """
+        SELECT r1.questionId, r1.isCorrect
+        FROM user_question_responses r1
+        INNER JOIN (
+            SELECT questionId, MAX(answeredAt) AS maxTime
+            FROM user_question_responses
+            WHERE selectedOption != ''
+            GROUP BY questionId
+        ) r2 ON r1.questionId = r2.questionId AND r1.answeredAt = r2.maxTime
+        """
+    )
+    fun observeLatestAttemptStatus(): Flow<List<LatestQuestionAttemptRow>>
+}
+
+@Dao
+interface FlashcardDao {
+    @Query("SELECT * FROM flashcard_decks ORDER BY createdAt DESC")
+    fun observeDecks(): Flow<List<FlashcardDeckEntity>>
+
+    @Query("SELECT * FROM flashcard_decks")
+    suspend fun getAllDecksSync(): List<FlashcardDeckEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDeck(deck: FlashcardDeckEntity): Long
+
+    @Delete
+    suspend fun deleteDeck(deck: FlashcardDeckEntity)
+
+    @Query("SELECT * FROM flashcards ORDER BY id ASC")
+    fun observeAllCards(): Flow<List<FlashcardEntity>>
+
+    @Query("SELECT * FROM flashcards WHERE deckId = :deckId ORDER BY id ASC")
+    fun observeCardsForDeck(deckId: Long): Flow<List<FlashcardEntity>>
+
+    @Query("SELECT * FROM flashcards")
+    suspend fun getAllCardsSync(): List<FlashcardEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCard(card: FlashcardEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCards(cards: List<FlashcardEntity>)
+
+    @Delete
+    suspend fun deleteCard(card: FlashcardEntity)
+
+    @Query("SELECT * FROM flashcard_review_history ORDER BY reviewedAt DESC")
+    fun observeReviewHistory(): Flow<List<FlashcardReviewHistoryEntity>>
+
+    @Query("SELECT * FROM flashcard_review_history")
+    suspend fun getAllReviewHistorySync(): List<FlashcardReviewHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReviewHistory(history: FlashcardReviewHistoryEntity): Long
+}
+
+@Dao
+interface PlannerDao {
+    @Query("SELECT * FROM study_tasks ORDER BY dateIso ASC, startTimeMinutes ASC")
+    fun observeAllTasks(): Flow<List<StudyTaskEntity>>
+
+    @Query("SELECT * FROM study_tasks")
+    suspend fun getAllTasksSync(): List<StudyTaskEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTask(task: StudyTaskEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTasks(tasks: List<StudyTaskEntity>)
+
+    @Delete
+    suspend fun deleteTask(task: StudyTaskEntity)
+
+    @Query("DELETE FROM study_tasks")
+    suspend fun deleteAllTasks()
+
+    @Query("SELECT * FROM target_exams ORDER BY examDateIso ASC")
+    fun observeTargetExams(): Flow<List<TargetExamEntity>>
+
+    @Query("SELECT * FROM target_exams")
+    suspend fun getAllTargetExamsSync(): List<TargetExamEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTargetExam(exam: TargetExamEntity): Long
+
+    @Delete
+    suspend fun deleteTargetExam(exam: TargetExamEntity)
+}
+
+@Dao
+interface PracticeSessionDao {
+    @Query("SELECT * FROM practice_sessions ORDER BY completedAt DESC")
+    fun observeSessions(): Flow<List<PracticeSessionEntity>>
+
+    @Query("SELECT * FROM practice_sessions")
+    suspend fun getAllSessionsSync(): List<PracticeSessionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSession(session: PracticeSessionEntity): Long
+
+    @Delete
+    suspend fun deleteSession(session: PracticeSessionEntity)
+
+    @Query("DELETE FROM practice_sessions WHERE id IN (:ids)")
+    suspend fun deleteSessionsByIds(ids: List<Long>)
+
+    @Query("DELETE FROM practice_sessions")
+    suspend fun deleteAllSessions()
+
+    @Query("SELECT * FROM user_question_responses ORDER BY answeredAt DESC")
+    fun observeAllResponses(): Flow<List<UserQuestionResponseEntity>>
+
+    @Query("SELECT * FROM user_question_responses WHERE sessionId = :sessionId")
+    suspend fun getResponsesForSession(sessionId: Long): List<UserQuestionResponseEntity>
+
+    @Query("SELECT * FROM user_question_responses")
+    suspend fun getAllResponsesSync(): List<UserQuestionResponseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertResponses(responses: List<UserQuestionResponseEntity>)
+
+    @Query("DELETE FROM user_question_responses")
+    suspend fun deleteAllResponses()
+}
+
+@Dao
+interface MainsAndCurrentAffairsDao {
+    @Query("SELECT * FROM mains_answers ORDER BY updatedAt DESC")
+    fun observeMainsAnswers(): Flow<List<MainsAnswerEntity>>
+
+    @Query("SELECT * FROM mains_answers")
+    suspend fun getAllMainsAnswersSync(): List<MainsAnswerEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMainsAnswer(answer: MainsAnswerEntity): Long
+
+    @Delete
+    suspend fun deleteMainsAnswer(answer: MainsAnswerEntity)
+
+    @Query("SELECT * FROM current_affairs ORDER BY dateIso DESC, createdAt DESC")
+    fun observeCurrentAffairs(): Flow<List<CurrentAffairsEntity>>
+
+    @Query("SELECT * FROM current_affairs")
+    suspend fun getAllCurrentAffairsSync(): List<CurrentAffairsEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCurrentAffair(item: CurrentAffairsEntity): Long
+
+    @Delete
+    suspend fun deleteCurrentAffair(item: CurrentAffairsEntity)
+}
+
+@Dao
+interface LibraryDao {
+    @Query("SELECT * FROM library_folders ORDER BY isHidden ASC, sortOrder ASC, isSystemDefault DESC, id ASC")
+    fun observeFolders(): Flow<List<LibraryFolderEntity>>
+
+    @Query("SELECT * FROM library_folders ORDER BY isHidden ASC, sortOrder ASC, isSystemDefault DESC, id ASC")
+    suspend fun getAllFoldersSync(): List<LibraryFolderEntity>
+
+    @Query("SELECT * FROM library_folders WHERE id = :id LIMIT 1")
+    suspend fun getFolderByIdSync(id: Long): LibraryFolderEntity?
+
+    @Query("SELECT COUNT(*) FROM library_folders")
+    suspend fun getFolderCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFolder(folder: LibraryFolderEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertFoldersIgnore(folders: List<LibraryFolderEntity>)
+
+    @Delete
+    suspend fun deleteFolder(folder: LibraryFolderEntity)
+
+    @Query("SELECT * FROM library_files ORDER BY isFavorite DESC, createdAt DESC")
+    fun observeAllFiles(): Flow<List<LibraryFileEntity>>
+
+    @Query("SELECT * FROM library_files")
+    suspend fun getAllFilesSync(): List<LibraryFileEntity>
+
+    @Query("SELECT * FROM library_files WHERE id = :id LIMIT 1")
+    suspend fun getFileByIdSync(id: Long): LibraryFileEntity?
+
+    @Query("SELECT * FROM library_files WHERE folderId = :folderId")
+    suspend fun getFilesInFolderSync(folderId: Long): List<LibraryFileEntity>
+
+    @Query("UPDATE library_files SET folderId = :targetFolderId, updatedAt = :updatedAt WHERE folderId = :sourceFolderId")
+    suspend fun reassignFilesToFolder(sourceFolderId: Long, targetFolderId: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE library_folders SET parentFolderId = :newParentFolderId WHERE parentFolderId = :oldParentFolderId")
+    suspend fun reassignChildFoldersParent(oldParentFolderId: Long, newParentFolderId: Long?)
+
+    @Query("SELECT COUNT(*) FROM library_files WHERE localFilePath = :path AND :path != ''")
+    suspend fun countFilesByLocalPath(path: String): Int
+
+    @Query("SELECT COUNT(*) FROM library_files WHERE thumbnailPath = :path AND :path != ''")
+    suspend fun countFilesByThumbnailPath(path: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFile(file: LibraryFileEntity): Long
+
+    @Delete
+    suspend fun deleteFile(file: LibraryFileEntity)
+}
+
+@Dao
+interface AnalyticsAndDashboardDao {
+    @Query("SELECT * FROM capsules ORDER BY updatedAt DESC, id DESC")
+    fun observeCapsules(): Flow<List<CapsuleEntity>>
+
+    @Query("SELECT * FROM capsules")
+    suspend fun getAllCapsulesSync(): List<CapsuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCapsule(capsule: CapsuleEntity): Long
+
+    @Delete
+    suspend fun deleteCapsule(capsule: CapsuleEntity)
+
+    @Query("SELECT * FROM study_time_logs ORDER BY loggedAt DESC")
+    fun observeStudyTimeLogs(): Flow<List<StudyTimeLogEntity>>
+
+    @Query("SELECT * FROM study_time_logs")
+    suspend fun getAllStudyTimeLogsSync(): List<StudyTimeLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStudyTimeLog(log: StudyTimeLogEntity): Long
+
+    @Query("DELETE FROM study_time_logs WHERE dateIso = :dateIso")
+    suspend fun deleteLogsForDate(dateIso: String)
+
+    @Query("SELECT * FROM dashboard_tiles ORDER BY sortOrder ASC, id ASC")
+    fun observeDashboardTiles(): Flow<List<DashboardTileConfigEntity>>
+
+    @Query("SELECT * FROM dashboard_tiles")
+    suspend fun getAllDashboardTilesSync(): List<DashboardTileConfigEntity>
+
+    @Query("SELECT COUNT(*) FROM dashboard_tiles")
+    suspend fun getDashboardTileCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDashboardTile(tile: DashboardTileConfigEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDashboardTilesIgnore(tiles: List<DashboardTileConfigEntity>)
+
+    @Delete
+    suspend fun deleteDashboardTile(tile: DashboardTileConfigEntity)
+}
+
+@Dao
+interface OmrDao {
+    @Query("SELECT * FROM omr_sheets ORDER BY createdAt DESC")
+    fun observeOmrSheets(): Flow<List<OmrSheetEntity>>
+
+    @Query("SELECT * FROM omr_sheets")
+    suspend fun getAllOmrSheetsSync(): List<OmrSheetEntity>
+
+    @Query("SELECT * FROM omr_sheets WHERE id = :id LIMIT 1")
+    suspend fun getOmrSheetByIdSync(id: Long): OmrSheetEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOmrSheet(sheet: OmrSheetEntity): Long
+
+    @Delete
+    suspend fun deleteOmrSheet(sheet: OmrSheetEntity)
+}
+
+@Dao
+interface ImportJobDao {
+    @Query("SELECT * FROM import_jobs ORDER BY updatedAt DESC")
+    fun observeImportJobs(): Flow<List<ImportJobEntity>>
+
+    @Query("SELECT * FROM import_jobs WHERE importTarget = :target AND status IN ('PAUSED', 'RUNNING', 'FAILED') ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getLatestRecoverableJob(target: String): ImportJobEntity?
+
+    @Query("SELECT * FROM import_jobs")
+    suspend fun getAllJobsSync(): List<ImportJobEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertJob(job: ImportJobEntity): Long
+
+    @Delete
+    suspend fun deleteJob(job: ImportJobEntity)
+}
+
+

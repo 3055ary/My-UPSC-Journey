@@ -1,0 +1,74 @@
+# My UPSC Journey — app scan audit
+
+Scan date: 2026-12-19
+
+Branch: `arena/e5217a4c-my-upsc-journey`
+
+Status: the current branch contains the audit/fix and a non-destructive restoration merge from `v1.0.79`. Restoration release `v1.0.83` was published from commit `a93d0aa57056974ae2018c808c8e42afe6f592ad`; subsequent documentation-only updates do not change the published APK.
+
+## Content found
+
+### Catalog and study metadata
+
+- 2 default exams: UPSC and GPSC.
+- 12 subjects and 225 microthemes, localized in Gujarati with English search aliases.
+- `historicalQuestionCount` metadata totals **1,994**. This is catalog metadata, **not** a claim that 1,994 questions are bundled in the app.
+- 7 default library folders and 8 dashboard tiles.
+
+### PYQ content and provenance
+
+- **20 curated Mains practice records** are bundled in `MainsPyqSeedBank` and remain available offline.
+  - GS1: 5; GS2: 5; GS3: 5; GS4: 3 (including one practice case study); Essay: 2.
+  - Years: 2019 (2), 2020 (1), 2021 (1), 2022 (1), 2023 (7), 2024 (8).
+  - These are **not automatically official UPSC PYQs**. Their source/year claims require independent verification. The records use `sourceReviewStatus=PENDING`, `isOfficial=false`; the practice case uses `PRACTICE` and is explicitly labeled as not an official PYQ.
+- **Bundled Prelims/MCQ questions: 0.** There is no `app/src/main/assets/upsc_pyq_seed.json`; a fresh database therefore starts with an empty user PYQ bank. The app provides manual entry and offline PDF text, bulk-text and structured-batch import instead of inventing questions.
+- The Mains practice bank is visible without sign-in; cloud synchronization and AI model-answer generation still use the authenticated cloud path.
+
+### Reference PDFs in the repository
+
+These files are under `public/assets/aistudio`, **not** under `app/src/main/assets`, so they are not automatically packaged or imported by the Android app:
+
+- `Prelims_Microthemes__2008-26__Civilsdaily__1__de947dc2.pdf` — 14 pages, 5,147,408 bytes.
+- `UPSC_PRE_12_YEARS_2013-24__SOLVED_PAPER_HINDI_STUDY_WITH_DJpdf__1__987b47ad.pdf` — 404 pages, 30,795,777 bytes.
+
+Static inspection found analysis/index content in the 14-page PDF and empty/garbled sampled pages in the Hindi PDF. Text extraction from these files is **not verified**. No questions were invented, extracted into a seed, seeded into Room, or exposed as official reference material. Any future import must be manual and remain reviewable rather than being labeled official automatically.
+
+## Fixes included
+
+- Restored the feature-rich `v1.0.79` tree non-destructively: document translation, live 3D mind map, box-based study planning, verbatim PDF/photo PYQ import and sanitization, background tasks/installer receiver, Gemini fallback/API-key UI, and the complete Likho evaluation workflow with annotated sheets, PDF export and local history.
+- Restored navigation/dashboard entry points and retained the newer Auth, offline, provenance and updater fixes; no `v1.0.79` file is missing from the restored tree.
+- Prevented Firebase Auth, Credential Manager and Firestore error-reporting failures from crashing offline screens.
+- Made direct Mains evaluation initialize Firestore only when a signed-in cloud operation needs it.
+- Added independent, logged startup seed/worker failure handling instead of an uncaught coroutine failure.
+- Added DataStore corrupted-file recovery so a damaged preferences file does not prevent app launch.
+- Exposed the bundled Mains practice bank while Firestore is loading or unavailable.
+- Corrected the inaccurate Prelims dashboard claim for both new and existing installs without overwriting custom tile titles.
+- Removed crash-prone nullable assertions in PDF metadata, update validation and library note creation.
+- Added CI unit/Robolectric tests to both debug and release workflows. Tests use SDK 35 because the installed Robolectric runtime does not support SDK 36; the app target SDK remains 36.
+- Replaced the official-sounding Mains seed/API/UI labels with practice/provenance labels. Bundled records default to unverified; the practice case is separately identified.
+- Added separate source-review and admin-verification controls. A new record can be labeled official only after explicit source review and admin verification.
+- Made cloud/bundled merging non-destructive: existing cloud records win by ID and their stored verification flags are not overwritten by the bundled fallback. Admin seeding is additive only and does not overwrite existing cloud documents.
+- Legacy cloud documents without the new review field retain their stored flag but are shown as **legacy/review recommended**, not as explicitly verified. New pending records cannot be promoted by storage normalization.
+
+## Version and release metadata
+
+- The active app updater uses the public Updates repository:
+  - API: `https://api.github.com/repos/3055ary/My-UPSC-Journey-Updates/releases/latest`
+  - Metadata: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/version.json`
+  - APK: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/latest/download/app-release.apk`
+- Current public `v1.0.83` metadata reports `versionCode: 83` and `versionName: "1.0.83"`. The verified signed release run was `50511733770` (job `155857322890`, workflow #83) at commit `a93d0aa57056974ae2018c808c8e42afe6f592ad`.
+- Current private release: `https://github.com/3055ary/My-UPSC-Journey/releases/tag/v1.0.83`. Public Updates release: `https://github.com/3055ary/My-UPSC-Journey-Updates/releases/tag/v1.0.83`. Both API records report APK size 8,662,878 bytes and SHA-256 `08d324fa589f8d095ff4d644a9ef612cc219cb32bf98ae9be1c6dd81424abe61`; `version.json` is 261 bytes with SHA-256 `34e8356768efdf38e1488ec771d398d35304bb9b613d34beba236ead99262245`.
+- Previous public `v1.0.82` metadata reported `versionCode: 82` and `versionName: "1.0.82"`; its signed release run was `50505225191` at commit `c732927242e639c882b216daf1e42cb20889ac2c`.
+- The tracked root `version.json` still contains the stale legacy values `versionCode: 20` / `versionName: "1.0.20"`; `app/applet/version.json` contains `1` / `"1.0.1"`. The legacy `app/applet` updater references the raw root URL. These are stale legacy snapshots, **not** the active app's update source. They were not used to alter the active updater or its release assets.
+- The release workflow generates `version.json` from the built APK and uploads it to the private and public release repositories. `v1.0.83` was published through run `50511733770`; the tag points to the exact built commit `a93d0aa57056974ae2018c808c8e42afe6f592ad`, and a later audit-documentation commit does not alter that release.
+
+## Verification
+
+- Published restoration release run `50511733770`, job `155857322890`, commit `a93d0aa57056974ae2018c808c8e42afe6f592ad` (`v1.0.83`): **success**; unit/Robolectric tests, signed release build, APK signature/version verification, metadata creation and private/public publishing all passed. Public `version.json` was independently fetched and confirmed as code `83` / name `"1.0.83"`.
+- Restoration debug CI run `50509357144`, job `155849970614`, commit `974947c692f0c6e5df3c2ae3e7f73b6bed636604`: **success**; all 151 unit/Robolectric tests, debug APK assembly and artifact upload passed. The restoration merge is commit `0857a2f`; follow-up commits only fixed restored updater cleanup/test SDK compatibility and added test diagnostics.
+- Previously verified debug CI run `50500372297`, job `155822167022`: tests, debug APK assembly and artifact upload passed.
+- Previously verified signed release run `50500882076`, workflow #81, job `155823743219` (`v1.0.81`): tests, signing, APK verification, metadata creation and private/public publishing passed.
+- Current branch debug CI run `50503508661`, job `155831833188`, commit `df153f4878841a83d9d266258bdbe572f8b27bc8`: **success**; unit/Robolectric tests, debug APK assembly and artifact upload all passed.
+- Published release run `50505225191`, job `155837170261`, commit `c732927242e639c882b216daf1e42cb20889ac2c`: **success**; tests, signing, APK verification, metadata creation and private/public publishing all passed for `v1.0.82`.
+- Local Java/Android SDK/device verification is unavailable in this environment; the CI results above are the verified build/test path for these changes.
+- No device/emulator crash has been reproduced. Firebase, Credential Manager and navigation issues remain audit leads rather than proven crashes.

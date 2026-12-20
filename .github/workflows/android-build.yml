@@ -1,0 +1,203 @@
+name: My UPSC Journey Android Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_pdf_device_validation:
+        description: Run real Android PDF rendering tests (testing APKs only)
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify Google Services JSON
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            mkdir -p app
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          fi
+
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing or empty"
+            exit 1
+          fi
+
+          python3 -m json.tool app/google-services.json > /dev/null
+
+          python3 - <<'PY'
+          import json
+
+          with open("app/google-services.json", encoding="utf-8") as f:
+              data = json.load(f)
+
+          project = data.get("project_info", {}).get("project_id", "")
+          clients = data.get("client", [])
+
+          package = ""
+          web_client_found = False
+
+          for client in clients:
+              package = client.get("client_info", {}).get(
+                  "android_client_info", {}
+              ).get("package_name", package)
+
+              for oauth in client.get("oauth_client", []):
+                  if oauth.get("client_type") == 3:
+                      web_client_found = True
+
+          print("Firebase project:", project)
+          print("Android package:", package)
+          print("Web OAuth client configured:", web_client_found)
+
+          if package != "com.aistudio.myupscjourney.vxqrmt":
+              raise SystemExit("ERROR: Android package name mismatch")
+
+          if not web_client_found:
+              raise SystemExit("ERROR: Firebase Web Client ID missing")
+          PY
+
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission
+        run: chmod +x gradlew
+
+      - name: Run unit and Robolectric tests
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace > test-output.log 2>&1
+          TEST_STATUS=$?
+          if [ "$TEST_STATUS" -ne 0 ]; then
+            grep -E '(^e: |error:|FAILED|FAILURE|Exception|Error|failed|Could not|Compilation|Assertion|expected|but was|at com.example|AppStartup)' test-output.log | head -n 100 | sed 's/^/::error::/'
+          fi
+          exit "$TEST_STATUS"
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-UPSC-Journey-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  pdf-device-validation:
+    name: Real Android PDF validation (testing only)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_pdf_device_validation == true
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build testing APKs
+        run: |
+          chmod +x gradlew .github/scripts/run_pdf_device_validation.sh
+          ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+
+      - name: Enable KVM group perms
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            # Apply the permission to the current device node as well as future udev events.
+            sudo chmod 0666 /dev/kvm
+          else
+            echo "::warning::/dev/kvm is unavailable; the emulator will use its TCG fallback"
+          fi
+
+      - name: Check emulator capacity
+        run: |
+          df -h
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              echo "KVM is readable and writable; hardware acceleration can be used"
+            else
+              echo "::warning::KVM exists but is not accessible; TCG fallback may be required"
+            fi
+          else
+            echo "KVM unavailable; the emulator will use its TCG software CPU fallback"
+          fi
+
+      - name: Run on a real Android renderer
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: Nexus 5
+          ram-size: 2048M
+          disk-size: 4G
+          emulator-boot-timeout: 1200
+          script: .github/scripts/run_pdf_device_validation.sh
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+
+      - name: Upload rendered PDF evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: translated-pdf-device-validation
+          path: |
+            pdf_device_validation/
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 14
