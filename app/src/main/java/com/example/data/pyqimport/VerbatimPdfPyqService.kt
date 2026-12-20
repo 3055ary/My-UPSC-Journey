@@ -167,132 +167,139 @@ class VerbatimPdfPyqService(
                 val totalDocPages = minOf(renderer.pageCount, pdDoc.numberOfPages).coerceAtLeast(1)
                 val first = startPage.coerceIn(1, totalDocPages)
                 val rawLast = endPage.coerceIn(first, totalDocPages)
-                val cappedLast = minOf(rawLast, first + MAX_AI_PDF_PAGES_PER_RUN - 1)
                 val warnings = mutableListOf<String>()
-                if (rawLast > cappedLast) {
-                    warnings.add("એક બેચમાં મહત્તમ $MAX_AI_PDF_PAGES_PER_RUN પૃષ્ઠો પ્રોસેસ થયા ($first–$cappedLast). બાકી પૃષ્ઠો માટે આગળની રેન્જ પસંદ કરો.")
-                }
-
-                val totalToScan = (cappedLast - first + 1).coerceAtLeast(1)
-                val digitalPageTexts = mutableListOf<Pair<Int, String>>()
-                val visionPageNums = mutableListOf<Int>()
-                if (!forceVisionMode) {
-                    val stripper = PDFTextStripper().apply { sortByPosition = true }
-                    for (pageNum in first..cappedLast) {
-                        val rawDigitalText = runCatching {
-                            stripper.startPage = pageNum
-                            stripper.endPage = pageNum
-                            stripper.getText(pdDoc).orEmpty()
-                        }.getOrDefault("")
-                        val usableDigital = rawDigitalText.count { it.isLetterOrDigit() } >= 25 &&
-                            !looksGarbledLegacyFont(rawDigitalText)
-                        if (usableDigital) {
-                            digitalPageTexts.add(pageNum to rawDigitalText)
-                        } else {
-                            visionPageNums.add(pageNum)
-                        }
-                    }
-                } else {
-                    visionPageNums.addAll(first..cappedLast)
-                }
-
-                val completedCounter = AtomicInteger(0)
+                val totalToScan = (rawLast - first + 1).coerceAtLeast(1)
                 val pageBatches = mutableListOf<Pair<Int, ParsedPageBatch>>()
+                val completedCounter = AtomicInteger(0)
                 val fatalAppCheck = java.util.concurrent.atomic.AtomicReference<AppCheckFailureException?>(null)
-                var digitalPages = digitalPageTexts.size
+                var digitalPages = 0
                 var visionPages = 0
                 var runningYear = 0
                 var runningExam = examCategory
 
-                // Run independent digital text pages concurrently (bounded to 2) for ~2x speedup
-                if (digitalPageTexts.isNotEmpty()) {
-                    val sem = Semaphore(PDF_DIGITAL_CONCURRENCY)
-                    val digitalResults = coroutineScope {
-                        digitalPageTexts.map { (pageNum, rawDigitalText) ->
-                            async {
-                                sem.withPermit {
-                                    if (fatalAppCheck.get() != null) return@withPermit null
-                                    val doneNow = completedCounter.incrementAndGet()
-                                    onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — સચોટ ટેક્સ્ટ વિશ્લેષણ...")
-                                    val aiJson = callGeminiForVerbatimText(
-                                        pageText = rawDigitalText,
-                                        pageNum = pageNum,
-                                        defaultExam = examCategory,
-                                        defaultYear = 0
-                                    ).getOrElse { err ->
-                                        if (err is AppCheckFailureException) {
-                                            fatalAppCheck.compareAndSet(null, err)
-                                        } else {
-                                            synchronized(warnings) {
-                                                warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
-                                            }
-                                        }
-                                        return@withPermit null
-                                    }
-                                    val parsed = parseVerbatimQuestionsJson(
-                                        rawJson = aiJson,
-                                        sourceName = sourceName,
-                                        pageNumber = pageNum,
-                                        examFallback = examCategory,
-                                        yearFallback = 0,
-                                        digitalSourceText = rawDigitalText,
-                                        importMode = "AI_VERBATIM_PDF_TEXT",
-                                        subjects = subjects,
-                                        microthemes = microthemes,
-                                        existingQuestions = existingQuestions,
-                                        earlierDrafts = emptyList()
-                                    )
-                                    pageNum to parsed
-                                }
+                // Keep each AI request and each batch's extracted text bounded, but do not
+                // silently stop after the first batch when the caller requested more pages.
+                for (batch in verbatimPageBatchRanges(first, rawLast)) {
+                    val batchFirst = batch.first
+                    val cappedLast = batch.last
+                    val digitalPageTexts = mutableListOf<Pair<Int, String>>()
+                    val visionPageNums = mutableListOf<Int>()
+                    if (!forceVisionMode) {
+                        val stripper = PDFTextStripper().apply { sortByPosition = true }
+                        for (pageNum in batchFirst..cappedLast) {
+                            val rawDigitalText = runCatching {
+                                stripper.startPage = pageNum
+                                stripper.endPage = pageNum
+                                stripper.getText(pdDoc).orEmpty()
+                            }.getOrDefault("")
+                            val usableDigital = rawDigitalText.count { it.isLetterOrDigit() } >= 25 &&
+                                !looksGarbledLegacyFont(rawDigitalText)
+                            if (usableDigital) {
+                                digitalPageTexts.add(pageNum to rawDigitalText)
+                            } else {
+                                visionPageNums.add(pageNum)
                             }
-                        }.awaitAll()
+                        }
+                    } else {
+                        visionPageNums.addAll(batchFirst..cappedLast)
                     }
-                    fatalAppCheck.get()?.let { return@withContext Result.failure(it) }
-                    digitalResults.filterNotNull().forEach { pageBatches.add(it) }
-                }
 
-                // Process Vision pages sequentially (keeps peak bitmap RAM strictly 1 page at a time)
-                for (pageNum in visionPageNums) {
-                    val doneNow = completedCounter.incrementAndGet()
-                    onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — Vision OCR સચોટ સ્કેન...")
-                    visionPages++
-                    val pageBitmap = renderPdfPage(renderer, pageNum - 1)
-                    if (pageBitmap == null) {
-                        warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
-                        continue
+                    digitalPages += digitalPageTexts.size
+
+                    // Run independent digital text pages concurrently (bounded to 2) for ~2x speedup
+                    if (digitalPageTexts.isNotEmpty()) {
+                        val sem = Semaphore(PDF_DIGITAL_CONCURRENCY)
+                        val digitalResults = coroutineScope {
+                            digitalPageTexts.map { (pageNum, rawDigitalText) ->
+                                async {
+                                    sem.withPermit {
+                                        if (fatalAppCheck.get() != null) return@withPermit null
+                                        val doneNow = completedCounter.incrementAndGet()
+                                        onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — સચોટ ટેક્સ્ટ વિશ્લેષણ...")
+                                        val aiJson = callGeminiForVerbatimText(
+                                            pageText = rawDigitalText,
+                                            pageNum = pageNum,
+                                            defaultExam = examCategory,
+                                            defaultYear = 0
+                                        ).getOrElse { err ->
+                                            if (err is AppCheckFailureException) {
+                                                fatalAppCheck.compareAndSet(null, err)
+                                            } else {
+                                                synchronized(warnings) {
+                                                    warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
+                                                }
+                                            }
+                                            return@withPermit null
+                                        }
+                                        val parsed = parseVerbatimQuestionsJson(
+                                            rawJson = aiJson,
+                                            sourceName = sourceName,
+                                            pageNumber = pageNum,
+                                            examFallback = examCategory,
+                                            yearFallback = 0,
+                                            digitalSourceText = rawDigitalText,
+                                            importMode = "AI_VERBATIM_PDF_TEXT",
+                                            subjects = subjects,
+                                            microthemes = microthemes,
+                                            existingQuestions = existingQuestions,
+                                            earlierDrafts = emptyList()
+                                        )
+                                        pageNum to parsed
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+                        fatalAppCheck.get()?.let { return@withContext Result.failure(it) }
+                        digitalResults.filterNotNull().sortedBy { it.first }.forEach { (pageNum, parsed) ->
+                            if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
+                            if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
+                            pageBatches.add(pageNum to parsed)
+                        }
                     }
-                    val aiJson = try {
-                        callGeminiForVerbatimImage(
-                            bitmap = pageBitmap,
-                            pageNum = pageNum,
-                            defaultExam = runningExam,
-                            defaultYear = runningYear
-                        ).getOrElse { err ->
-                            if (err is AppCheckFailureException) {
-                                return@withContext Result.failure(err)
-                            }
-                            warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
+
+                    // Process Vision pages sequentially (keeps peak bitmap RAM strictly 1 page at a time)
+                    for (pageNum in visionPageNums) {
+                        val doneNow = completedCounter.incrementAndGet()
+                        onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — Vision OCR સચોટ સ્કેન...")
+                        visionPages++
+                        val pageBitmap = renderPdfPage(renderer, pageNum - 1)
+                        if (pageBitmap == null) {
+                            warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
                             continue
                         }
-                    } finally {
-                        if (!pageBitmap.isRecycled) pageBitmap.recycle()
+                        val aiJson = try {
+                            callGeminiForVerbatimImage(
+                                bitmap = pageBitmap,
+                                pageNum = pageNum,
+                                defaultExam = runningExam,
+                                defaultYear = runningYear
+                            ).getOrElse { err ->
+                                if (err is AppCheckFailureException) {
+                                    return@withContext Result.failure(err)
+                                }
+                                warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
+                                continue
+                            }
+                        } finally {
+                            if (!pageBitmap.isRecycled) pageBitmap.recycle()
+                        }
+                        val parsed = parseVerbatimQuestionsJson(
+                            rawJson = aiJson,
+                            sourceName = sourceName,
+                            pageNumber = pageNum,
+                            examFallback = runningExam,
+                            yearFallback = runningYear,
+                            digitalSourceText = null,
+                            importMode = "AI_VERBATIM_PDF_VISION",
+                            subjects = subjects,
+                            microthemes = microthemes,
+                            existingQuestions = existingQuestions,
+                            earlierDrafts = emptyList()
+                        )
+                        if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
+                        if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
+                        pageBatches.add(pageNum to parsed)
                     }
-                    val parsed = parseVerbatimQuestionsJson(
-                        rawJson = aiJson,
-                        sourceName = sourceName,
-                        pageNumber = pageNum,
-                        examFallback = runningExam,
-                        yearFallback = runningYear,
-                        digitalSourceText = null,
-                        importMode = "AI_VERBATIM_PDF_VISION",
-                        subjects = subjects,
-                        microthemes = microthemes,
-                        existingQuestions = existingQuestions,
-                        earlierDrafts = emptyList()
-                    )
-                    if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
-                    if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
-                    pageBatches.add(pageNum to parsed)
                 }
 
                 // Merge in exact ascending page order & run single-pass cross-page deduplication
@@ -733,6 +740,24 @@ class VerbatimPdfPyqService(
             val mcqDrafts: List<OfflinePyqDraft>,
             val mainsDrafts: List<VerbatimMainsQuestionDraft>
         )
+
+        /** Returns bounded page ranges without dropping pages after the first batch. */
+        internal fun verbatimPageBatchRanges(
+            first: Int,
+            last: Int,
+            batchSize: Int = MAX_AI_PDF_PAGES_PER_RUN
+        ): List<IntRange> {
+            require(batchSize > 0) { "batchSize must be positive" }
+            if (last < first) return emptyList()
+            val ranges = mutableListOf<IntRange>()
+            var rangeFirst = first
+            while (rangeFirst <= last) {
+                val rangeLast = minOf(last, rangeFirst + batchSize - 1)
+                ranges.add(rangeFirst..rangeLast)
+                rangeFirst = rangeLast + 1
+            }
+            return ranges
+        }
 
         /**
          * Splits arbitrarily long text (no word limit) cleanly at paragraph/line/whitespace boundaries

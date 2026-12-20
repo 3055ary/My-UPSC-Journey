@@ -170,6 +170,17 @@ class VerbatimPdfAndTranslatorTest {
     }
 
     @Test
+    fun verbatimPdfBatchRangesCoverPagesBeyondTheFirstBatch() {
+        val ranges = VerbatimPdfPyqService.verbatimPageBatchRanges(first = 1, last = 1186)
+
+        assertEquals(40, ranges.size)
+        assertEquals(1..30, ranges.first())
+        assertEquals(31..60, ranges[1])
+        assertEquals(1181..1186, ranges.last())
+        assertEquals((1..1186).toList(), ranges.flatMap { it.toList() })
+    }
+
+    @Test
     fun translatorSplitTextIntoChunksPreservesParagraphsAndBoundsSize() {
         val p1 = "Article 21 protects life and personal liberty. ".repeat(15)
         val p2 = "Basic Structure doctrine was laid down in Kesavananda Bharati (1973). ".repeat(15)
