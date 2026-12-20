@@ -260,37 +260,93 @@ object OfflineSubjectMapper {
         }
     }
 
+    data class DuplicateMatch(
+        val questionId: Long?,
+        val preview: String,
+        val isExact: Boolean
+    )
+
     fun findDuplicateMatch(
         draft: OfflinePyqDraft,
         existingQuestions: List<PyqQuestionEntity>,
         earlierDrafts: List<OfflinePyqDraft>
     ): Pair<Long?, String>? {
+        val match = findDuplicateMatchDetailed(draft, existingQuestions, earlierDrafts)
+        return match?.let { it.questionId to it.preview }
+    }
+
+    /**
+     * Returns whether a match is exact so callers can keep exact duplicates on SKIP while
+     * treating merely similar questions as review candidates instead of silently dropping them.
+     */
+    fun findDuplicateMatchDetailed(
+        draft: OfflinePyqDraft,
+        existingQuestions: List<PyqQuestionEntity>,
+        earlierDrafts: List<OfflinePyqDraft>
+    ): DuplicateMatch? {
         val draftNormStem = normalizeForCompare(draft.questionText)
         if (draftNormStem.length < 12) return null
 
         val draftHash = computeNormalizedHash(draft.questionText, draft.optionA, draft.optionB)
+
+        // Exact database matches take precedence over fuzzy candidates.
         for (eq in existingQuestions) {
             if (eq.contentHash == draftHash) {
-                return eq.id to "ડેટાબેઝમાં સમાન પ્રશ્ન પહેલેથી છે (ID #${eq.id})"
+                return DuplicateMatch(
+                    eq.id,
+                    "ડેટાબેઝમાં સમાન પ્રશ્ન પહેલેથી છે (ID #${eq.id})",
+                    isExact = true
+                )
             }
             val eqNormStem = normalizeForCompare(eq.questionText)
             if (eqNormStem == draftNormStem) {
-                return eq.id to "પ્રશ્નનું લખાણ ડેટાબેઝના પ્રશ્ન #${eq.id} જેવું જ છે"
+                return DuplicateMatch(
+                    eq.id,
+                    "પ્રશ્નનું લખાણ ડેટાબેઝના પ્રશ્ન #${eq.id} જેવું જ છે",
+                    isExact = true
+                )
             }
-            if (draft.examYear > 0 && eq.examYear == draft.examYear && tokenOverlapRatio(draftNormStem, eqNormStem) >= 0.85) {
-                return eq.id to "${eq.examYear} ના પ્રશ્ન #${eq.id} સાથે ${"%.0f".format(tokenOverlapRatio(draftNormStem, eqNormStem) * 100)}% સમાનતા"
-            }
-            if (tokenOverlapRatio(draftNormStem, eqNormStem) >= 0.92 && draft.optionA.isNotBlank() &&
-                normalizeForCompare(draft.optionA) == normalizeForCompare(eq.optionA)
-            ) {
-                return eq.id to "પ્રશ્ન અને વિકલ્પ (A) ડેટાબેઝ #${eq.id} સાથે મેળ ખાય છે"
+        }
+        for (prev in earlierDrafts) {
+            val prevNorm = normalizeForCompare(prev.questionText)
+            if (prevNorm == draftNormStem) {
+                return DuplicateMatch(
+                    questionId = null,
+                    preview = "આ જ બેચમાં પહેલેથી સમાન પ્રશ્ન (#${prev.questionNumber.ifBlank { prev.tempId }}) આવેલ છે",
+                    isExact = true
+                )
             }
         }
 
+        // Fuzzy matches are review candidates, not automatic SKIP decisions.
+        for (eq in existingQuestions) {
+            val eqNormStem = normalizeForCompare(eq.questionText)
+            val overlap = tokenOverlapRatio(draftNormStem, eqNormStem)
+            if (draft.examYear > 0 && eq.examYear == draft.examYear && overlap >= 0.85) {
+                return DuplicateMatch(
+                    eq.id,
+                    "${eq.examYear} ના પ્રશ્ન #${eq.id} સાથે ${"%.0f".format(overlap * 100)}% સમાનતા",
+                    isExact = false
+                )
+            }
+            if (overlap >= 0.92 && draft.optionA.isNotBlank() &&
+                normalizeForCompare(draft.optionA) == normalizeForCompare(eq.optionA)
+            ) {
+                return DuplicateMatch(
+                    eq.id,
+                    "પ્રશ્ન અને વિકલ્પ (A) ડેટાબેઝ #${eq.id} સાથે મેળ ખાય છે",
+                    isExact = false
+                )
+            }
+        }
         for (prev in earlierDrafts) {
             val prevNorm = normalizeForCompare(prev.questionText)
-            if (prevNorm == draftNormStem || tokenOverlapRatio(draftNormStem, prevNorm) >= 0.92) {
-                return null to "આ જ બેચમાં પહેલેથી સમાન પ્રશ્ન (#${prev.questionNumber.ifBlank { prev.tempId }}) આવેલ છે"
+            if (tokenOverlapRatio(draftNormStem, prevNorm) >= 0.92) {
+                return DuplicateMatch(
+                    questionId = null,
+                    preview = "આ જ બેચમાં પહેલેથી સમાન પ્રશ્ન (#${prev.questionNumber.ifBlank { prev.tempId }}) આવેલ છે",
+                    isExact = false
+                )
             }
         }
         return null
