@@ -3,7 +3,9 @@ set -u
 
 # The emulator action keeps this script's device alive while the test and artifact copy run.
 set +e
-./gradlew connectedDebugAndroidTest --no-daemon
+# Keep the debug app and its private report files on the emulator after the test task.
+# AGP otherwise uninstalls both APKs when connectedDebugAndroidTest finishes.
+./gradlew connectedDebugAndroidTest --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 TEST_STATUS=$?
 
 # Check the known applicationId directly. Some emulator images truncate a long
