@@ -5,14 +5,20 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.db.PyqDao
+import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.UpscDatabase
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.AppRepository
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.File
 
 /**
@@ -32,6 +38,12 @@ class PyqLargeBankDeviceValidationTest {
         val db = Room.inMemoryDatabaseBuilder(context, UpscDatabase::class.java)
             .allowMainThreadQueries()
             .build()
+        val prefsFile = File(context.cacheDir, "large_bank_device_${java.util.UUID.randomUUID()}.preferences_pb")
+        val repository = AppRepository(
+            context,
+            db,
+            UserPreferencesRepository.createForTesting(prefsFile)
+        )
         try {
             val filler = "ગુજરાતી પ્રશ્નનો સંપૂર્ણ ટેક્સ્ટ અને સમજૂતી ".repeat(40)
             val rows = (1..1185).map { index ->
@@ -59,8 +71,25 @@ class PyqLargeBankDeviceValidationTest {
                 examYear = 2025,
                 contentHash = "device-large-bank-new-question"
             )
-            db.pyqDao().insertQuestionIgnore(newQuestion)
-            val afterInsert = readPaged(db.pyqDao())
+            val emissions = mutableListOf<List<PyqQuestionEntity>>()
+            var importReport: PyqImportReportEntity? = null
+            withTimeout(30_000) {
+                repository.pyqQuestionsFlow.take(2).collect { value ->
+                    emissions += value
+                    if (emissions.size == 1) {
+                        importReport = repository.importOfflinePyqsBatch(
+                            items = listOf(Triple(newQuestion, emptyList(), false)),
+                            sourceSummary = "device large bank regression",
+                            totalDetected = 1,
+                            requiringReview = 0,
+                            skippedDuplicatesCount = 0,
+                            failedPagesCsv = "",
+                            extractionMode = "AUTO"
+                        )
+                    }
+                }
+            }
+            val afterInsert = repository.getAllQuestionsSync()
 
             val report = JSONObject()
                 .put("expectedRows", rows.size)
@@ -69,13 +98,23 @@ class PyqLargeBankDeviceValidationTest {
                 .put("pagedCount", paged.size)
                 .put("afterInsertCount", afterInsert.size)
                 .put("newQuestionVisible", afterInsert.any { it.contentHash == newQuestion.contentHash })
+                .put("flowEmissionCounts", JSONArray(emissions.map { it.size }))
+                .put("flowNewQuestionVisible", emissions.lastOrNull()?.any { it.contentHash == newQuestion.contentHash } == true)
+                .put("importedCount", importReport?.importedCount ?: -1)
+                .put("duplicateCount", importReport?.duplicateCount ?: -1)
             File(outputDir, "report.json").writeText(report.toString(2))
 
             assertEquals(rows.size, paged.size)
+            assertEquals(2, emissions.size)
+            assertEquals(rows.size, emissions[0].size)
+            assertEquals(rows.size + 1, emissions[1].size)
             assertEquals(rows.size + 1, afterInsert.size)
             assertTrue(afterInsert.any { it.contentHash == newQuestion.contentHash })
+            assertEquals(1, importReport?.importedCount ?: -1)
+            assertEquals(0, importReport?.duplicateCount ?: -1)
         } finally {
             db.close()
+            prefsFile.delete()
         }
     }
 
