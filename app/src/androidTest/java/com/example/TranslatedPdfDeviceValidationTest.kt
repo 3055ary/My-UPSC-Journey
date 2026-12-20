@@ -235,6 +235,10 @@ class TranslatedPdfDeviceValidationTest {
                     try {
                         Canvas(bitmap).drawColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val pixels = IntArray(bitmap.width * bitmap.height)
+                        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                        val nonWhitePixels = pixels.count { it != Color.WHITE }
+                        assertTrue("Rendered page ${index + 1} is blank", nonWhitePixels > 0)
                         File(outputDir, "${prefix}_${index + 1}.png").outputStream().use {
                             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
                         }

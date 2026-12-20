@@ -6,20 +6,35 @@ set +e
 ./gradlew connectedDebugAndroidTest --no-daemon
 TEST_STATUS=$?
 
-# Do not assume the applicationId: variant/product configuration can change it. A fresh
-# emulator normally has one third-party package, which is the app under test.
-ALL_PACKAGES=$(adb shell pm list packages 2>&1 | tr -d '\r')
-if ! printf '%s\n' "$ALL_PACKAGES" | grep -q '^package:'; then
-  ALL_PACKAGES=$(adb shell cmd package list packages 2>&1 | tr -d '\r')
+# Check the known applicationId directly. Some emulator images truncate a long
+# `pm list packages` response, and an arbitrary first package can be a system RRO.
+APP_PACKAGE="com.aistudio.myupscjourney.vxqrmt"
+PACKAGE_PATH=$(adb shell pm path "$APP_PACKAGE" 2>&1 | tr -d '\r')
+ALL_PACKAGES=$(
+  {
+    adb shell pm list packages 2>&1
+    adb shell cmd package list packages 2>&1
+  } | tr -d '\r' | sort -u
+)
+PACKAGE=""
+if printf '%s\n' "$PACKAGE_PATH" | grep -q '^package:'; then
+  PACKAGE="$APP_PACKAGE"
 fi
-PACKAGE=$(printf '%s\n' "$ALL_PACKAGES" | sed -n 's/^package://p' | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | grep -v '\.test$' | head -n 1)
 if [ -z "$PACKAGE" ]; then
-  PACKAGE=$(printf '%s\n' "$ALL_PACKAGES" | sed -n 's/^package://p' | grep -v '\.test$' | head -n 1)
+  PACKAGE=$(printf '%s\n' "$ALL_PACKAGES" | sed -n 's/^package://p' | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | grep -v '\.test$' | head -n 1)
 fi
 if [ -z "$PACKAGE" ]; then
-  PACKAGE="com.aistudio.myupscjourney.vxqrmt"
+  TEST_PACKAGE=$(printf '%s\n' "$ALL_PACKAGES" | sed -n 's/^package://p' | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | grep '\.test$' | head -n 1)
+  if [ -n "$TEST_PACKAGE" ]; then
+    PACKAGE="${TEST_PACKAGE%.test}"
+  fi
 fi
-echo "::warning::ADB packages: ${ALL_PACKAGES//$'\n'/; }"
+if [ -z "$PACKAGE" ]; then
+  PACKAGE="$APP_PACKAGE"
+fi
+echo "::warning::Known app package path: ${PACKAGE_PATH//$'\n'/; }"
+echo "::warning::ADB package count: $(printf '%s\n' "$ALL_PACKAGES" | grep -c '^package:')"
+printf '%s\n' "$ALL_PACKAGES" | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | head -n 20 | sed 's/^/::warning::Relevant ADB package: /'
 echo "::warning::Using Android package: $PACKAGE"
 DEVICE_REPORT_ROOT="/data/user/0/$PACKAGE/files/pdf_device_validation"
 rm -rf pdf_device_validation
@@ -32,6 +47,10 @@ DEVICE_FIND_STATUS=$?
 DEVICE_FILE_LIST=$(printf '%s' "$DEVICE_FILE_LIST" | tr -d '\r')
 echo "::warning::Device find status: $DEVICE_FIND_STATUS"
 printf '%s\n' "$DEVICE_FILE_LIST" | sed 's/^/::warning::Device file: /'
+if [ "$DEVICE_FIND_STATUS" -ne 0 ]; then
+  adb shell pm list users 2>&1 | head -n 20 | sed 's/^/::warning::Android users: /'
+  adb shell dumpsys package "$PACKAGE" 2>&1 | head -n 30 | sed 's/^/::warning::Package diagnostics: /'
+fi
 while IFS= read -r remote_report; do
   case "$remote_report" in
     "$DEVICE_REPORT_ROOT"/*)
@@ -73,6 +92,45 @@ except Exception as error:
     print(f"::warning::Could not read PYQ report: {error}")
 PY
 fi
+
+# Keep rendered-PDF evidence in CI annotations even when blob artifact downloads fail.
+python3 - <<'PY'
+import glob
+import json
+import os
+
+report_paths = sorted(
+    path for path in glob.glob("pdf_device_validation/**/*.json", recursive=True)
+    if "/pyq/" not in path
+)
+keys = (
+    "pageCount", "extractedCharacters", "isValid", "summary", "visualAssetCount",
+    "blankPages", "sparsePages", "missingNumericMarkers", "errors", "warnings"
+)
+for path in report_paths:
+    try:
+        with open(path, encoding="utf-8") as source:
+            data = json.load(source)
+        summary = {key: data[key] for key in keys if key in data}
+        encoded = json.dumps(summary, separators=(",", ":"))[:1800]
+        print("::warning::PDF report " + path + " " + encoded)
+    except Exception as error:
+        print(f"::warning::Could not read PDF report {path}: {error}")
+
+for path in sorted(glob.glob("pdf_device_validation/**/*.png", recursive=True)):
+    try:
+        with open(path, "rb") as source:
+            header = source.read(24)
+        if len(header) >= 24 and header[:8] == b"\x89PNG\r\n\x1a\n":
+            width = int.from_bytes(header[16:20], "big")
+            height = int.from_bytes(header[20:24], "big")
+            size = os.path.getsize(path)
+            print(f"::warning::Rendered PNG {path} {width}x{height} bytes={size}")
+        else:
+            print(f"::warning::Invalid PNG header in {path}")
+    except Exception as error:
+        print(f"::warning::Could not inspect rendered PNG {path}: {error}")
+PY
 
 # Report the actual Android suite/test inventory on both passing and failing runs.
 python3 - <<'PY'

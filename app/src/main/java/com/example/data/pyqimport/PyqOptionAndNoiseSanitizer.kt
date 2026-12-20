@@ -88,7 +88,7 @@ object PyqOptionAndNoiseSanitizer {
 
     private val structuralKeepLinePatterns = Regex(
         "(?i)^\\s*(?:" +
-            "(?:Q\\.?\\s*\\d+|Ques\\.?\\s*\\d+|Question\\s*\\d+|પ્રશ્ન\\s*[\\d૦-૯]+|प्रश्न\\s*[\\d०-९]+|\\d{1,3}[.)]\\s+)" +
+            "(?:Q\\.?\\s*\\d+|Ques\\.?\\s*\\d+|Question\\s*\\d+|પ્રશ્ન\\s*[\\d૦-૯]+|प्रश्न\\s*[\\d०-९]+|\\d+[.)]\\s+)" +
             "|\\(?[A-Fa-fકખગઘकखगघ]\\)[\\s.:)]" +
             "|[A-Fa-fકખગઘकखगघ][.)]\\s+" +
             "|(?:consider the following|which of the following|how many of the above|select the correct|matching|list\\s*-?\\s*i+|statement|assertion|reason|code|directions?|passage|answer|ans\\.?|explanation|solution|correct\\s+answer|note\\s*:|नीचेना|નીચેના|વિધાન|निम्नलिखित|कथन|उपर्युक्त|कूट|सूची|केवल\\s+|सभी\\s+|कोई\\s+भी\\s+नहीं|only\\s+(?:one|two|three|four)|all\\s+(?:three|four)|none|both\\s+1|neither\\s+1)" +

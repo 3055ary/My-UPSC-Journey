@@ -12,7 +12,7 @@ object OfflineBulkTextCleaner {
 
     private val structuralBoundaryRegex = Regex(
         "^\\s*(?:" +
-            "(?:Q\\.?\\s*\\d+|Ques\\.?\\s*\\d+|Question\\s*\\d+|પ્રશ્ન\\s*[\\d૦-૯]+|प्रश्न\\s*[\\d०-९]+|\\d{1,3}[.)]\\s+)" +
+            "(?:Q\\.?\\s*\\d+|Ques\\.?\\s*\\d+|Question\\s*\\d+|પ્રશ્ન\\s*[\\d૦-૯]+|प्रश्न\\s*[\\d०-९]+|\\d+[.)]\\s+)" +
             "|\\(?[A-Fa-fકખગઘચ]\\)[\\s.:)]" +
             "|[A-Fa-f][.)]\\s+" +
             "|(?:ક|ખ|ગ|ઘ)[.)]\\s+" +

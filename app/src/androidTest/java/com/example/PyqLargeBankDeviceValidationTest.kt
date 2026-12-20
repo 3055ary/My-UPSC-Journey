@@ -90,6 +90,11 @@ class PyqLargeBankDeviceValidationTest {
                 }
             }
             val afterInsert = repository.getAllQuestionsSync()
+            val unboundedAfterInsert = runCatching { db.pyqDao().getAllQuestionsSync() }
+            val databaseCount = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM pyq_questions").use { cursor ->
+                cursor.moveToFirst()
+                cursor.getInt(0)
+            }
 
             val report = JSONObject()
                 .put("expectedRows", rows.size)
@@ -97,6 +102,10 @@ class PyqLargeBankDeviceValidationTest {
                 .put("unboundedError", unbounded.exceptionOrNull()?.stackTraceToString().orEmpty())
                 .put("pagedCount", paged.size)
                 .put("afterInsertCount", afterInsert.size)
+                .put("databaseCount", databaseCount)
+                .put("unboundedAfterInsertCount", unboundedAfterInsert.getOrNull()?.size ?: -1)
+                .put("unboundedAfterInsertError", unboundedAfterInsert.exceptionOrNull()?.stackTraceToString().orEmpty())
+                .put("unboundedAfterInsertNewQuestionVisible", unboundedAfterInsert.getOrNull()?.any { it.contentHash == newQuestion.contentHash } == true)
                 .put("newQuestionVisible", afterInsert.any { it.contentHash == newQuestion.contentHash })
                 .put("flowEmissionCounts", JSONArray(emissions.map { it.size }))
                 .put("flowNewQuestionVisible", emissions.lastOrNull()?.any { it.contentHash == newQuestion.contentHash } == true)
@@ -109,6 +118,7 @@ class PyqLargeBankDeviceValidationTest {
             assertEquals(rows.size, emissions[0].size)
             assertEquals(rows.size + 1, emissions[1].size)
             assertEquals(rows.size + 1, afterInsert.size)
+            assertEquals(rows.size + 1, databaseCount)
             assertTrue(afterInsert.any { it.contentHash == newQuestion.contentHash })
             assertEquals(1, importReport?.importedCount ?: -1)
             assertEquals(0, importReport?.duplicateCount ?: -1)
