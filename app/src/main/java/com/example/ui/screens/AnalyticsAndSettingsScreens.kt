@@ -824,7 +824,7 @@ fun SettingsScreen(
             onDismissRequest = { showFactoryResetConfirm = false },
             containerColor = ext.cardElevated,
             title = { Text("સંપૂર્ણ એપ રીસેટ?") },
-            text = { Text("આનાથી તમારો વ્યક્તિગત અભ્યાસ ડેટા ભૂંસાઈ જશે અને મૂળ 12 વિષયો / 225 માઇક્રોથીમ્સ પુનઃસ્થાપિત થશે. પહેલા JSON બેકઅપ લેવાની સલાહ છે.") },
+            text = { Text("આનાથી તમારો વ્યક્તિગત અભ્યાસ ડેટા ભૂંસાઈ જશે અને મૂળ 14 વિષયો / 225 માઇક્રોથીમ્સ પુનઃસ્થાપિત થશે. પહેલા JSON બેકઅપ લેવાની સલાહ છે.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -922,7 +922,7 @@ fun MoreHubScreen(
             HubCategoryGroup(
                 categoryTitle = "4. પ્લાનર, રિવિઝન & ફ્લેશકાર્ડ્સ",
                 items = listOf(
-                    HubModuleItem("ફ્લેશ કાર્ડ્સ (Leitner 5-Box)", "12 વિષય ડેક્સ, માઇક્રોથીમ કાર્ડ્સ, સ્પેસ્ડ રિપીટિશન", "flashcards", Icons.Default.Style),
+                    HubModuleItem("ફ્લેશ કાર્ડ્સ (Leitner 5-Box)", "14 વિષય ડેક્સ, માઇક્રોથીમ કાર્ડ્સ, સ્પેસ્ડ રિપીટિશન", "flashcards", Icons.Default.Style),
                     HubModuleItem("3D માઇન્ડ મેપ (Live)", "એક્ઝામ → વિષય → માઇક્રોથીમ → મોડ્યુલ • ડ્રેગ-ઝૂમ-ટેપ", "mind_map", Icons.Default.AccountTree),
                     HubModuleItem("સ્ટડી પ્લાનિંગ • બોક્સ", "બોક્સ + સબ્જેક્ટ + એક્ઝામ તારીખ → એવરેજે દિવસો +/−", "study_plan", Icons.Default.Inbox),
                     HubModuleItem("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner", Icons.Default.CalendarMonth),
