@@ -592,8 +592,11 @@ object OfflinePyqParsers {
         )
         draft = PyqOptionAndNoiseSanitizer.sanitizeDraft(draft)
 
-        val dupMatch = fastDupIndex?.checkAndRegister(draft)
-            ?: OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+        val dupMatch = if (fastDupIndex != null) {
+            fastDupIndex.checkAndRegister(draft)
+        } else {
+            OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+        }
         if (dupMatch != null) {
             draft = draft.copy(
                 isDuplicate = true,
@@ -801,8 +804,11 @@ object OfflinePyqParsers {
         )
         draft = PyqOptionAndNoiseSanitizer.sanitizeDraft(draft)
 
-        val dupMatch = fastDupIndex?.checkAndRegister(draft)
-            ?: OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+        val dupMatch = if (fastDupIndex != null) {
+            fastDupIndex.checkAndRegister(draft)
+        } else {
+            OfflineSubjectMapper.findDuplicateMatch(draft, existingQuestions, earlierDrafts)
+        }
         if (dupMatch != null) {
             draft = draft.copy(
                 isDuplicate = true,
