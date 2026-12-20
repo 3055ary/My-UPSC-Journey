@@ -8,12 +8,18 @@ TEST_STATUS=$?
 
 # Do not assume the applicationId: variant/product configuration can change it. A fresh
 # emulator normally has one third-party package, which is the app under test.
-THIRD_PARTY_PACKAGES=$(adb shell pm list packages -3 2>/dev/null | tr -d '\r')
-PACKAGE=$(printf '%s\n' "$THIRD_PARTY_PACKAGES" | sed -n 's/^package://p' | head -n 1)
+ALL_PACKAGES=$(adb shell pm list packages 2>&1 | tr -d '\r')
+if ! printf '%s\n' "$ALL_PACKAGES" | grep -q '^package:'; then
+  ALL_PACKAGES=$(adb shell cmd package list packages 2>&1 | tr -d '\r')
+fi
+PACKAGE=$(printf '%s\n' "$ALL_PACKAGES" | sed -n 's/^package://p' | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | grep -v '\.test$' | head -n 1)
+if [ -z "$PACKAGE" ]; then
+  PACKAGE=$(printf '%s\n' "$ALL_PACKAGES" | sed -n 's/^package://p' | grep -v '\.test$' | head -n 1)
+fi
 if [ -z "$PACKAGE" ]; then
   PACKAGE="com.aistudio.myupscjourney.vxqrmt"
 fi
-echo "::warning::Third-party packages: ${THIRD_PARTY_PACKAGES//$'\n'/; }"
+echo "::warning::ADB packages: ${ALL_PACKAGES//$'\n'/; }"
 echo "::warning::Using Android package: $PACKAGE"
 DEVICE_REPORT_ROOT="/data/user/0/$PACKAGE/files/pdf_device_validation"
 rm -rf pdf_device_validation

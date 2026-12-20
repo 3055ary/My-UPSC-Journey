@@ -91,6 +91,7 @@ class TranslatedPdfDeviceValidationTest {
     @Test
     fun multiPageTableKeepsRowsAndDoesNotLeaveHeaderOnlyPages() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context.applicationContext)
         val outputDir = File(context.filesDir, "pdf_device_validation/table").apply { deleteRecursively(); mkdirs() }
         try {
             val table = buildString {
