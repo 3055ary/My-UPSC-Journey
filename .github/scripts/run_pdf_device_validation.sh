@@ -34,10 +34,10 @@ fi
 if [ -z "$PACKAGE" ]; then
   PACKAGE="$APP_PACKAGE"
 fi
-echo "::warning::Known app package path: ${PACKAGE_PATH//$'\n'/; }"
-echo "::warning::ADB package count: $(printf '%s\n' "$ALL_PACKAGES" | grep -c '^package:')"
-printf '%s\n' "$ALL_PACKAGES" | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | head -n 20 | sed 's/^/::warning::Relevant ADB package: /'
-echo "::warning::Using Android package: $PACKAGE"
+echo "Known app package path: ${PACKAGE_PATH//$'\n'/; }"
+echo "ADB package count: $(printf '%s\n' "$ALL_PACKAGES" | grep -c '^package:')"
+printf '%s\n' "$ALL_PACKAGES" | grep -E 'vxqrmt|myupsc|aistudio|com\.example' | head -n 20 | sed 's/^/Relevant ADB package: /'
+echo "::notice::Using Android package: $PACKAGE"
 DEVICE_REPORT_ROOT="/data/user/0/$PACKAGE/files/pdf_device_validation"
 rm -rf pdf_device_validation
 
@@ -47,8 +47,8 @@ rm -rf pdf_device_validation
 DEVICE_FILE_LIST=$(adb shell run-as "$PACKAGE" find "$DEVICE_REPORT_ROOT" -type f 2>&1)
 DEVICE_FIND_STATUS=$?
 DEVICE_FILE_LIST=$(printf '%s' "$DEVICE_FILE_LIST" | tr -d '\r')
-echo "::warning::Device find status: $DEVICE_FIND_STATUS"
-printf '%s\n' "$DEVICE_FILE_LIST" | sed 's/^/::warning::Device file: /'
+echo "Device find status: $DEVICE_FIND_STATUS"
+printf '%s\n' "$DEVICE_FILE_LIST" | sed 's/^/Device file: /'
 if [ "$DEVICE_FIND_STATUS" -ne 0 ]; then
   adb shell pm list users 2>&1 | head -n 20 | sed 's/^/::warning::Android users: /'
   adb shell dumpsys package "$PACKAGE" 2>&1 | head -n 30 | sed 's/^/::warning::Package diagnostics: /'
@@ -60,7 +60,7 @@ while IFS= read -r remote_report; do
       destination="pdf_device_validation/$relative_path"
       mkdir -p "$(dirname "$destination")"
       if adb exec-out run-as "$PACKAGE" cat "$remote_report" > "$destination"; then
-        echo "::warning::Streamed device file: $relative_path"
+        echo "Streamed device file: $relative_path"
       else
         rm -f "$destination"
         echo "::warning::Could not stream device file: $remote_report"
@@ -70,7 +70,7 @@ while IFS= read -r remote_report; do
 done <<< "$DEVICE_FILE_LIST"
 
 if [ -d pdf_device_validation ]; then
-  find pdf_device_validation -type f -print | sed 's/^/::warning::Pulled file: /'
+  find pdf_device_validation -type f -print | sed 's/^/Pulled file: /'
 else
   echo "::warning::No local pdf_device_validation directory was produced"
 fi
@@ -87,9 +87,9 @@ try:
     with open(path, encoding="utf-8") as source:
         report = json.load(source)
     error = report.pop("unboundedError", "")
-    print("::warning::PYQ database comparison: " + json.dumps(report, separators=(",", ":")))
+    print("::notice::PYQ database comparison: " + json.dumps(report, separators=(",", ":")))
     if error:
-        print("::warning::PYQ unbounded-read error: " + error[:900].replace("\n", " | "))
+        print("::notice::PYQ unbounded-read error: " + error[:900].replace("\n", " | "))
 except Exception as error:
     print(f"::warning::Could not read PYQ report: {error}")
 PY
@@ -115,7 +115,7 @@ for path in report_paths:
             data = json.load(source)
         summary = {key: data[key] for key in keys if key in data}
         encoded = json.dumps(summary, separators=(",", ":"))[:1800]
-        print("::warning::PDF report " + path + " " + encoded)
+        print("::notice::PDF report " + path + " " + encoded)
     except Exception as error:
         print(f"::warning::Could not read PDF report {path}: {error}")
 
@@ -127,7 +127,7 @@ for path in sorted(glob.glob("pdf_device_validation/**/*.png", recursive=True)):
             width = int.from_bytes(header[16:20], "big")
             height = int.from_bytes(header[20:24], "big")
             size = os.path.getsize(path)
-            print(f"::warning::Rendered PNG {path} {width}x{height} bytes={size}")
+            print(f"Rendered PNG {path} {width}x{height} bytes={size}")
         else:
             print(f"::warning::Invalid PNG header in {path}")
     except Exception as error:
@@ -150,11 +150,11 @@ for path in paths[:20]:
         continue
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     for suite in suites:
-        print("::warning::Android suite " + " ".join(
+        print("::notice::Android suite " + " ".join(
             f"{key}={suite.attrib.get(key, '')}" for key in ("name", "tests", "failures", "errors", "skipped")
         ))
     for case in root.iter("testcase"):
-        print("::warning::Android testcase " + " ".join(
+        print("Android testcase " + " ".join(
             f"{key}={case.attrib.get(key, '')}" for key in ("classname", "name", "time")
         ))
 PY
