@@ -25,6 +25,8 @@ class OfflineDuplicatePolicyTest {
         questionText = "Which constitutional amendment added Fundamental Duties to the Indian Constitution?",
         optionA = "42nd Amendment",
         optionB = "44th Amendment",
+        optionC = "40th Amendment",
+        optionD = "52nd Amendment",
         examYear = 2024,
         contentHash = "existing-exact-hash"
     )
