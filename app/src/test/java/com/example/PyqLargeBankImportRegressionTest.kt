@@ -8,7 +8,9 @@ import com.example.data.db.UpscDatabase
 import com.example.data.pdf.PyqPdfImporter
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.pyqimport.DraftStatus
+import com.example.data.pyqimport.DuplicateResolution
 import com.example.data.pyqimport.OfflineBulkTextCleaner
+import com.example.data.pyqimport.OfflinePdfTextExtractor
 import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
 import com.example.data.repository.AppRepository
@@ -193,5 +195,145 @@ class PyqLargeBankImportRegressionTest {
         assertFalse(distinct.isDuplicate)
         assertEquals(DraftStatus.SUCCESSFULLY_PARSED, distinct.status)
         assertTrue(distinct.selected)
+    }
+
+    @Test
+    fun activeOfflinePdfRouteKeepsQuestion1186WhenBatchHasFastDuplicateIndex() = runBlocking {
+        val firstExistingText =
+            "Which of the following statements about the Indian Constitution is correct according to the latest official exam pattern?"
+        val distinctText =
+            "Which of the following statements about the Indian Parliament is correct according to the latest official exam pattern?"
+        val existingRows = (1..1185).map { index ->
+            val questionText = if (index == 1) {
+                firstExistingText
+            } else {
+                "Existing question $index about subject ${index * 17}?"
+            }
+            val optionA = if (index == 1) "Existing A" else "Existing A $index"
+            val optionB = if (index == 1) "Existing B" else "Existing B $index"
+            PyqQuestionEntity(
+                questionText = questionText,
+                optionA = optionA,
+                optionB = optionB,
+                optionC = if (index == 1) "Existing C" else "Existing C $index",
+                optionD = if (index == 1) "Existing D" else "Existing D $index",
+                correctOption = "A",
+                examYear = 2024,
+                contentHash = OfflineSubjectMapper.computeNormalizedHash(questionText, optionA, optionB)
+            )
+        }
+        existingRows.chunked(100).forEach { batch -> db.pyqDao().insertQuestionsIgnore(batch) }
+        val existingSnapshot = repository.getAllPyqQuestionsSync()
+        assertEquals(1185, existingSnapshot.size)
+
+        val raw = buildString {
+            for (index in 1..150) {
+                val existing = existingRows[index - 1]
+                appendLine("$index. ${existing.questionText}")
+                appendLine("(a) ${existing.optionA}")
+                appendLine("(b) ${existing.optionB}")
+                appendLine("(c) ${existing.optionC}")
+                appendLine("(d) ${existing.optionD}")
+                appendLine("Ans: A")
+                appendLine()
+            }
+            appendLine("1186. $distinctText")
+            appendLine("(a) Existing A")
+            appendLine("(b) New B")
+            appendLine("(c) New C")
+            appendLine("(d) New D")
+            appendLine("Ans: A")
+        }
+
+        // This is the same PDF-text parser used by the offline import route. The
+        // 151 blocks activate BatchDuplicateIndex; question 1186 is deliberately
+        // similar to existing row 1 but is not an exact duplicate.
+        val outcome = OfflinePdfTextExtractor(context).combinePagesAndParse(
+            rawPageTexts = listOf(20 to raw),
+            sourceName = "additional_questions.pdf",
+            existingQuestions = existingSnapshot
+        )
+
+        assertEquals(151, outcome.drafts.size)
+        val newDraft = outcome.drafts.single { it.questionNumber == "1186" }
+        assertFalse(newDraft.isDuplicate)
+        assertTrue(newDraft.selected)
+        val fuzzyMatch = OfflineSubjectMapper.findDuplicateMatch(
+            newDraft,
+            existingSnapshot,
+            emptyList()
+        )
+        assertTrue("Fixture must exercise the fuzzy duplicate path", fuzzyMatch != null)
+        val skippedDuplicates = outcome.drafts.count {
+            it.isDuplicate && it.duplicateResolution == DuplicateResolution.SKIP
+        }
+        assertEquals(150, skippedDuplicates)
+
+        // Mirror saveSelectedOfflineDrafts(): only selected drafts are persisted.
+        val items = outcome.drafts.filter { it.selected }.map { draft ->
+            val verification = when {
+                draft.status == DraftStatus.NEEDS_REVIEW || draft.status == DraftStatus.MISSING_OPTIONS ->
+                    "NEEDS_REVIEW"
+                draft.correctOption.isBlank() -> "NOT_VERIFIED"
+                else -> "VERIFIED"
+            }
+            val entity = PyqQuestionEntity(
+                questionText = draft.questionText.trim(),
+                optionA = draft.optionA.trim(),
+                optionB = draft.optionB.trim(),
+                optionC = draft.optionC.trim(),
+                optionD = draft.optionD.trim(),
+                correctOption = draft.correctOption.trim(),
+                explanation = draft.explanation.trim(),
+                examYear = draft.examYear,
+                subjectId = draft.subjectId,
+                sourcePdfName = draft.sourceLabel.ifBlank { draft.importMode },
+                sourcePageNumber = draft.pageNumber,
+                verificationStatus = verification,
+                needsReview = verification != "VERIFIED",
+                contentHash = OfflineSubjectMapper.computeNormalizedHash(
+                    draft.questionText,
+                    draft.optionA,
+                    draft.optionB
+                ),
+                examName = draft.examName.ifBlank { draft.examCategory },
+                paper = draft.paper,
+                topicName = draft.topicName.trim(),
+                questionType = draft.questionType,
+                originalLanguage = draft.detectedLanguage,
+                originalText = draft.questionText.trim(),
+                examCategory = draft.examCategory
+            )
+            Triple(
+                entity,
+                draft.suggestedMicrothemeIds,
+                draft.isDuplicate && draft.duplicateResolution == DuplicateResolution.SAVE_SEPARATE
+            )
+        }
+        assertEquals(1, items.size)
+
+        val report = repository.importOfflinePyqsBatch(
+            items = items,
+            sourceSummary = "additional_questions.pdf",
+            totalDetected = outcome.drafts.size,
+            requiringReview = outcome.drafts.count { it.status != DraftStatus.SUCCESSFULLY_PARSED },
+            skippedDuplicatesCount = skippedDuplicates,
+            failedPagesCsv = "",
+            extractionMode = "PDF_TEXT"
+        )
+
+        val finalRows = repository.getAllPyqQuestionsSync()
+        assertEquals(1186, finalRows.size)
+        assertEquals(1, report.importedCount)
+        assertEquals(150, report.duplicateCount)
+        val existingIds = existingSnapshot.mapTo(mutableSetOf()) { it.id }
+        assertEquals(
+            existingIds,
+            finalRows.filter { it.id in existingIds }.mapTo(mutableSetOf()) { it.id }
+        )
+        assertTrue(finalRows.any { it.questionText == distinctText })
+        val visibleRows = repository.pyqQuestionsFlow.first()
+        assertEquals(1186, visibleRows.size)
+        assertTrue(visibleRows.any { it.questionText == distinctText })
     }
 }
