@@ -248,7 +248,7 @@ class PyqLargeBankImportRegressionTest {
         // This is the same PDF-text parser used by the offline import route. The
         // 151 blocks activate BatchDuplicateIndex; question 1186 is deliberately
         // similar to existing row 1 but is not an exact duplicate.
-        val outcome = OfflinePdfTextExtractor(context).combinePagesAndParse(
+        val outcome = OfflinePdfTextExtractor.combinePagesAndParse(
             rawPageTexts = listOf(20 to raw),
             sourceName = "additional_questions.pdf",
             existingQuestions = existingSnapshot
