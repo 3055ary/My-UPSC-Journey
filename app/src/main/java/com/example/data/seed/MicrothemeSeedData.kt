@@ -5,9 +5,10 @@ import com.example.data.db.ExamEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.db.TopicEntity
 
 /**
- * Authoritative seed data for all 12 Subjects and all 225 Microthemes
+ * Authoritative seed data for all 14 Subjects and all 225 Microthemes
  * localized into exam-accurate Gujarati while preserving English search aliases & exact IDs.
  */
 object MicrothemeSeedData {
@@ -29,7 +30,24 @@ object MicrothemeSeedData {
         SubjectEntity(9L, "કલા અને સંસ્કૃતિ", "કલા અને સંસ્કૃતિ", "GS-I • Prelims", "#EAB308", 9, false, 34, 179, englishAlias = "Art & Culture, Arts & Culture"),
         SubjectEntity(10L, "વિજ્ઞાન અને ટેક્નોલોજી", "વિજ્ઞાન અને ટેક્નોલોજી", "GS-III • Prelims", "#0EA5E9", 10, false, 23, 231, englishAlias = "Science & Technology"),
         SubjectEntity(11L, "અન્ય વિષયો", "અન્ય વિષયો", "Prelims", "#94A3B8", 11, false, 8, 61, englishAlias = "Off Topics"),
-        SubjectEntity(12L, "નૈતિકતા", "નૈતિકતા", "GS-IV • Prelims", "#64748B", 12, false, 3, 3, englishAlias = "Ethics")
+        SubjectEntity(12L, "નૈતિકતા", "નૈતિકતા", "GS-IV • Prelims", "#64748B", 12, false, 3, 3, englishAlias = "Ethics"),
+        SubjectEntity(13L, "તર્ક", "તર્ક", "GPSC • Prelims", "#14B8A6", 13, false, 7, 1086, englishAlias = "Reasoning, Logical Reasoning, રિઝનિંગ"),
+        SubjectEntity(14L, "કરંટ અફેર્સ", "કરંટ અફેર્સ", "Prelims", "#0891B2", 14, false, 0, 0, englishAlias = "Current Affairs")
+    )
+
+    /**
+     * Built-in Topic entries for the Reasoning subject (id 13), mirroring the
+     * "❖" section headings of "Reasoning by Bakul Patel (2025).pdf".
+     * Inserted idempotently by AppRepository.ensureInitialSeedData().
+     */
+    val reasoningTopics: List<TopicEntity> = listOf(
+        TopicEntity(subjectId = 13L, name = "પરસ્પર અગત્યના સંબંધોની કેટલીક જોડીઓ", isCustom = false),
+        TopicEntity(subjectId = 13L, name = "અગત્યના કેટલાક એકથી વધુ સંબંધોનું એકીકરણ", isCustom = false),
+        TopicEntity(subjectId = 13L, name = "સંબંધોનો આંબો", isCustom = false),
+        TopicEntity(subjectId = 13L, name = "વિકલ્પમાં આપેલ ચાર આકૃતિઓ પસી, આપેલા ત્રણ વિકલ્પોના પરસ્પર સંબંધોને યોગ્ય રીતે દર્શાવતી", isCustom = false),
+        TopicEntity(subjectId = 13L, name = "નીચેના શબ્દોને તાર્કિક અને અતાર્કિક વર્ગમાં ગોઠવો", isCustom = false),
+        TopicEntity(subjectId = 13L, name = "આપેલા પ્રશ્ન શબ્દમાંથી નીચેના આપેલા વિકલ્પો પસી કયો શબ્દ ન બની શકે તે જણાવો", isCustom = false),
+        TopicEntity(subjectId = 13L, name = "જુદું પડતું શોધો. (Odd One Out)", isCustom = false)
     )
 
     private fun m(id: Long, subjectId: Long, srNo: Int, gujaratiName: String, qs: Int, englishAlias: String) =
@@ -304,7 +322,7 @@ object MicrothemeSeedData {
     )
 
     val defaultDashboardTiles: List<DashboardTileConfigEntity> = listOf(
-        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (225)", "12 વિષયો • 2008–26", "microthemes", 1, true, false, "#38BDF8"),
+        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (225)", "14 વિષયો • 2008–26", "microthemes", 1, true, false, "#38BDF8"),
         DashboardTileConfigEntity(2L, "flashcards", "ફ્લેશ કાર્ડ્સ", "લાઇટનર • અંતરાલ પુનરાવર્તન", "flashcards", 2, true, false, "#8A6BFF"),
         DashboardTileConfigEntity(3L, "pyq_bank", "PYQ બેંક & પ્રેક્ટિસ", "PDF/bulk ઇમ્પોર્ટ • તમારું પ્રશ્ન બેંક", "pyq_bank", 3, true, false, "#F5A623"),
         DashboardTileConfigEntity(4L, "planner", "સ્ટડી પ્લાનર", "કેલેન્ડર • રિવિઝન શેડ્યૂલ", "planner", 4, true, false, "#10B981"),

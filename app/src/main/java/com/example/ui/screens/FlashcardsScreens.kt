@@ -314,7 +314,7 @@ fun FlashcardsScreen(
                     ) {
                         Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("12 UPSC વિષય Leitner ડેક્સ તૈયાર કરો")
+                        Text("14 UPSC વિષય Leitner ડેક્સ તૈયાર કરો")
                     }
                 }
             }

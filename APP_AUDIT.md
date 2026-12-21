@@ -11,7 +11,7 @@ Status: the current branch contains the audit/fix and a non-destructive restorat
 ### Catalog and study metadata
 
 - 2 default exams: UPSC and GPSC.
-- 12 subjects and 225 microthemes, localized in Gujarati with English search aliases.
+- 12 subjects and 225 microthemes, localized in Gujarati with English search aliases. (Update: the bundled seed port adds subjects 13 `તર્ક` and 14 `કરંટ અફેર્સ`, bringing the catalog to 14 subjects; microthemes stay at 225.)
 - `historicalQuestionCount` metadata totals **1,994**. This is catalog metadata, **not** a claim that 1,994 questions are bundled in the app.
 - 7 default library folders and 8 dashboard tiles.
 
@@ -21,7 +21,7 @@ Status: the current branch contains the audit/fix and a non-destructive restorat
   - GS1: 5; GS2: 5; GS3: 5; GS4: 3 (including one practice case study); Essay: 2.
   - Years: 2019 (2), 2020 (1), 2021 (1), 2022 (1), 2023 (7), 2024 (8).
   - These are **not automatically official UPSC PYQs**. Their source/year claims require independent verification. The records use `sourceReviewStatus=PENDING`, `isOfficial=false`; the practice case uses `PRACTICE` and is explicitly labeled as not an official PYQ.
-- **Bundled Prelims/MCQ questions: 0.** There is no `app/src/main/assets/upsc_pyq_seed.json`; a fresh database therefore starts with an empty user PYQ bank. The app provides manual entry and offline PDF text, bulk-text and structured-batch import instead of inventing questions.
+- **Bundled Prelims/MCQ questions: 0 at scan date.** There was no `app/src/main/assets/upsc_pyq_seed.json`, so a fresh database started with an empty user PYQ bank. (Update: the seed port adds `app/src/main/assets/upsc_pyq_seed.json` with 2,091 reviewable rows — 1,085 GPSC Reasoning rows (`NEEDS_REVIEW`/`VERIFIED`, no fabricated answers) plus 1,006 UPSC Prelims 2013–24 rows, all `NEEDS_REVIEW` and microtheme-linked — loaded by `PyqSeedLoader` at seed version 9 with content-hash dedupe. The manual entry and offline PDF text, bulk-text and structured-batch import paths are unchanged.)
 - The Mains practice bank is visible without sign-in; cloud synchronization and AI model-answer generation still use the authenticated cloud path.
 
 ### Reference PDFs in the repository

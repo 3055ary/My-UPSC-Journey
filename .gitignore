@@ -16,5 +16,9 @@
 local.properties
 .env
 debug.keystore
+# Never commit signing keystores (repo is public)
+*.jks
+keystore-output/
+KEYSTORE_BASE64.txt
 .android-preview/
 *-debug.log

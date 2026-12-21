@@ -157,14 +157,115 @@ class AppRepository(
                         .first { it.tileKey == "pyq_bank" }.subtitle
                     analyticsDao.upsertDashboardTile(legacyPyqTile.copy(subtitle = currentSubtitle))
                 }
+                // Same one-time correction for the microthemes tile, whose bundled claim
+                // changed from 12 to 14 subjects with the Reasoning + Current Affairs sets.
+                val legacyMicroTile = analyticsDao.getAllDashboardTilesSync().firstOrNull {
+                    it.tileKey == "microthemes" && !it.isCustom &&
+                        it.subtitle == "12 વિષયો • 2008–26"
+                }
+                if (legacyMicroTile != null) {
+                    val currentSubtitle = MicrothemeSeedData.defaultDashboardTiles
+                        .first { it.tileKey == "microthemes" }.subtitle
+                    analyticsDao.upsertDashboardTile(legacyMicroTile.copy(subtitle = currentSubtitle))
+                }
             }
             val hasUnlocalizedLegacyRows = syllabusDao.getAllSubjectsSync().any { !it.isCustom && it.englishAlias.isBlank() } ||
                 syllabusDao.getAllMicrothemesSync().any { !it.isCustom && it.englishAlias.isBlank() }
             if (hasUnlocalizedLegacyRows) {
                 syncBuiltInGujaratiLabels()
             }
+            // Idempotent backfill: place the bundled subjects (incl. NEW Reasoning id 13 and
+            // Current Affairs id 14) on installs seeded before they existed, re-homing a
+            // bundled entry when its seed id is already taken by a different subject.
+            val subjectPlacement = ensureBundledSubjects()
+            seedReasoningTopicsIfMissing(subjectPlacement[13L] ?: 13L)
             if (prefs.pyqSeedVersion < PyqSeedLoader.CURRENT_SEED_VERSION) {
+                PyqSeedLoader.seedVerifiedPyqsIfPresent(context, this, subjectPlacement)
+                resolveSeededPyqTopicIds()
                 preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
+            }
+        }
+    }
+
+    /**
+     * Returns seed-subject-id → actual-subject-id for every bundled subject and inserts any
+     * entry that is missing. A bundled subject whose seed id is occupied by a different
+     * subject (a custom subject, or a pre-release build that parked Current Affairs at id 13)
+     * is re-homed to a free id instead of silently filing seed questions under the wrong row.
+     */
+    private suspend fun ensureBundledSubjects(): Map<Long, Long> {
+        val seeds = MicrothemeSeedData.subjects
+        val existing = syllabusDao.getAllSubjectsSync()
+        fun sameEntry(a: SubjectEntity, b: SubjectEntity): Boolean =
+            (a.englishAlias.isNotBlank() && a.englishAlias.equals(b.englishAlias, true)) ||
+                (a.name.isNotBlank() && a.name == b.name)
+
+        val actual = mutableMapOf<Long, Long>()
+        // 1) Bundled rows already sitting at their own seed id (never claim a row that is
+        //    really another bundled subject parked at this id by an older build).
+        seeds.forEach { s ->
+            val at = existing.find { it.id == s.id } ?: return@forEach
+            if (at.isCustom) return@forEach
+            val claimedByOther = seeds.any { o -> o.id != s.id && sameEntry(at, o) }
+            if (!claimedByOther) actual[s.id] = s.id
+        }
+        // 2) Reuse wherever an equivalent non-custom entry already lives (pre-release builds
+        //    stored Current Affairs at id 13 instead of 14).
+        seeds.forEach { s ->
+            if (s.id in actual) return@forEach
+            existing.find { it.id !in actual.values && !it.isCustom && sameEntry(it, s) }
+                ?.let { actual[s.id] = it.id }
+        }
+        // 3) Everything else: keep the seed id when free, otherwise take the next free id.
+        var nextId = maxOf(existing.maxOfOrNull { it.id } ?: 0L, seeds.maxOf { it.id }) + 1
+        seeds.forEach { s ->
+            if (s.id in actual) return@forEach
+            actual[s.id] = if (existing.none { it.id == s.id } && s.id !in actual.values) {
+                s.id
+            } else {
+                while (existing.any { it.id == nextId } || nextId in actual.values) nextId++
+                nextId++
+            }
+        }
+        val inserts = seeds.mapNotNull { s ->
+            val home = actual.getValue(s.id)
+            when {
+                home != s.id -> s.copy(id = home)
+                existing.none { it.id == s.id } -> s
+                else -> null
+            }
+        }
+        if (inserts.isNotEmpty()) syllabusDao.insertSubjectsIgnore(inserts)
+        return actual
+    }
+
+    private suspend fun seedReasoningTopicsIfMissing(reasoningSubjectId: Long) {
+        val wanted = MicrothemeSeedData.reasoningTopics.map { it.copy(subjectId = reasoningSubjectId) }
+        if (wanted.isEmpty()) return
+        val existing = syllabusDao.getAllTopicsSync()
+            .filter { it.subjectId == reasoningSubjectId }
+            .map { it.name }
+            .toSet()
+        wanted.filterNot { it.name in existing }
+            .forEach { syllabusDao.upsertTopic(it) }
+    }
+
+    // Seeded rows carry a topicName label; pyqTopicOptions only shows chips backed by a real
+    // topicId, so resolve label → topic once the bank (and any pre-existing v5 rows) are in.
+    private suspend fun resolveSeededPyqTopicIds() {
+        val topics = syllabusDao.getAllTopicsSync()
+        if (topics.isEmpty()) return
+        val byKey = topics.associate { (it.subjectId to it.name.trim()) to it.id }
+        val pending = getAllQuestionsSync().filter { q ->
+            (q.topicId == null || q.topicId == 0L) && q.topicName.isNotBlank()
+        }
+        if (pending.isEmpty()) return
+        db.withTransaction {
+            pending.forEach { q ->
+                val topicId = byKey[q.subjectId to q.topicName.trim()]
+                if (topicId != null && topicId != 0L && topicId != q.topicId) {
+                    pyqDao.updateQuestion(q.copy(topicId = topicId))
+                }
             }
         }
     }

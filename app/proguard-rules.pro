@@ -57,6 +57,14 @@
 -keep @androidx.annotation.Keep class com.example.** { *; }
 -keepclassmembers @androidx.annotation.Keep class com.example.** { *; }
 
+# Strip verbose/debug/info logs from release builds (keep warnings & errors)
+# so future debug logging can never leak into publicly distributed APKs.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
 # Preserve WorkManager CoroutineWorker classes instantiated via reflection
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
