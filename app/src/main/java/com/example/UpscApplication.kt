@@ -35,7 +35,13 @@ class UpscApplication : Application() {
     }
 
     /** Notebook digitization (Modules 1–5): OCR, PDF import, exports, search. */
-    val notebookRepository: NotebookRepository by lazy { NotebookRepository(this) }
+    val notebookRepository: NotebookRepository by lazy {
+        NotebookRepository(
+            this,
+            database,
+            androidx.work.WorkManager.getInstance(this)
+        )
+    }
 
     /** Genuine searchable-PDF generator (Module 3). */
     val searchablePdfGenerator: SearchablePdfGenerator by lazy { SearchablePdfGenerator(this) }

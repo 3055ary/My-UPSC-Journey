@@ -274,7 +274,7 @@ fun NotebookDetailScreen(
                             )
                             Text(
                                 "બાકી ${progress.pending} • નિષ્ફળ ${progress.failed}" +
-                                    (if (progress.deferred > 0) " • થંભાવેલા ${progress.deferred}" else ""),
+                                    (if (progress.deferredCount > 0) " • થંભાવેલા ${progress.deferredCount}" else ""),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (progress.failed > 0) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant
@@ -296,7 +296,7 @@ fun NotebookDetailScreen(
                             onClick = { vm.startProcessing() },
                             enabled = (progress?.pending ?: 0) > 0 ||
                                 (progress?.failed ?: 0) > 0 ||
-                                (progress?.deferred ?: 0) > 0 ||
+                                (progress?.deferredCount ?: 0) > 0 ||
                                 (progress?.total == 0),
                             modifier = Modifier.weight(1f)
                         ) {

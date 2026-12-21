@@ -16,7 +16,6 @@ import com.example.data.notebook.OcrWord
 import com.example.data.notebook.TesseractOcrEngine
 import com.example.data.db.NotebookPageEntity
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 
 /**
@@ -62,7 +61,8 @@ class NotebookOcrWorker(
             val total = queue.size
 
             for (page in queue) {
-                ensureActive()
+                // Cancellation is observed at the suspend calls below (setStatus,
+                // page flow reads) so WorkManager cancel/replace stays responsive.
                 repo.pages.setStatus(page.id, NotebookPageEntity.STATUS_PROCESSING)
                 try {
                     val source = MediaStorageAndBitmapUtils

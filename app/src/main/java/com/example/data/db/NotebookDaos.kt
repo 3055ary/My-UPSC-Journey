@@ -22,7 +22,8 @@ data class NotebookProgress(
     val done: Int,
     val pending: Int,
     val failed: Int,
-    val deferred: Int
+    /** Named deferredCount because DEFERRED/deferred is an SQL keyword. */
+    val deferredCount: Int
 )
 
 /** One offline search result with snippet + location. */
@@ -139,7 +140,7 @@ interface NotebookPageDao {
           COALESCE(SUM(CASE WHEN processingStatus = 'DONE' THEN 1 ELSE 0 END), 0) AS done,
           COALESCE(SUM(CASE WHEN processingStatus IN ('PENDING','PROCESSING') THEN 1 ELSE 0 END), 0) AS pending,
           COALESCE(SUM(CASE WHEN processingStatus = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed,
-          COALESCE(SUM(CASE WHEN processingStatus = 'DEFERRED' THEN 1 ELSE 0 END), 0) AS deferred
+          COALESCE(SUM(CASE WHEN processingStatus = 'DEFERRED' THEN 1 ELSE 0 END), 0) AS deferredCount
         FROM notebook_pages WHERE notebookId = :notebookId
         """
     )
@@ -158,7 +159,6 @@ interface NotebookPageDao {
         JOIN notebook_pages p ON p.rowid = notebook_search.rowid
         JOIN notebooks n ON n.id = p.notebookId
         WHERE notebook_search MATCH :matchQuery
-        ORDER BY rank
         LIMIT 200
         """
     )
