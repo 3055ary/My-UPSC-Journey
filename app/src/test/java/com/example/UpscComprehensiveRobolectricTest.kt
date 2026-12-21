@@ -982,6 +982,12 @@ class UpscComprehensiveRobolectricTest {
 
     @Test
     fun offlinePyqImportCenterAndTabsLaunchCleanly() {
+        val appRepo = (composeRule.activity.application as UpscApplication).repository
+        runBlocking {
+            // Wait out the app-start bundled seed so uiState flows query a stable DB
+            // before tab-switch assertions depend on state propagation.
+            appRepo.ensureInitialSeedData()
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
@@ -992,10 +998,21 @@ class UpscComprehensiveRobolectricTest {
         composeRule.onNodeWithTag("offline_tab_pdf_upload").assertIsDisplayed()
         composeRule.onNodeWithTag("offline_tab_bulk_text").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("bulk_text_input_field").assertIsDisplayed()
+        // Poll: uiState propagation from the tab click can lag a frame behind waitForIdle.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching {
+                composeRule.onNodeWithTag("bulk_text_input_field").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeRule.onNodeWithTag("offline_tab_structured_text").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("load_structured_sample_btn").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching {
+                composeRule.onNodeWithTag("load_structured_sample_btn").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
     }
 
     @Test
