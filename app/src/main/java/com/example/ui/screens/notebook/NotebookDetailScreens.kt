@@ -338,7 +338,7 @@ fun NotebookDetailScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 132.dp),
-                    modifier = Modifier.height(((state.pages.size / 4) + 1) * 172.dp),
+                    modifier = Modifier.height((((state.pages.size / 4) + 1) * 172).dp),
                     userScrollEnabled = false,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

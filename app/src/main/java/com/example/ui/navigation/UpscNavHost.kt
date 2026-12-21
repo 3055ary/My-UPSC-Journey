@@ -1405,8 +1405,9 @@ private fun UpscNavGraph(
         }
 
         composable<NotebookDetailRoute> { entry ->
+            val args = entry.toRoute<NotebookDetailRoute>()
             NotebookDetailScreen(
-                notebookId = entry.notebookId,
+                notebookId = args.notebookId,
                 state = notebookState,
                 vm = notebookVm,
                 onOpenPage = { pageId -> navController.navigate(NotebookPageRoute(pageId)) },
@@ -1415,8 +1416,9 @@ private fun UpscNavGraph(
         }
 
         composable<NotebookPageRoute> { entry ->
+            val args = entry.toRoute<NotebookPageRoute>()
             NotebookPageViewScreen(
-                pageId = entry.pageId,
+                pageId = args.pageId,
                 state = notebookState,
                 vm = notebookVm,
                 onBack = { navController.popBackStack() }

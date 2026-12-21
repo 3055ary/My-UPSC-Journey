@@ -380,8 +380,8 @@ class GlobalTtsManager(context: Context) {
             }
         } else {
             val result = engine.setLanguage(locale)
-            _voiceMissing.value = result == TextToSpeech.LANGUAGE_MISSING_DATA ||
-                result == TextToSpeech.LANGUAGE_NOT_SUPPORTED
+            _voiceMissing.value = result == TextToSpeech.LANG_MISSING_DATA ||
+                result == TextToSpeech.LANG_NOT_SUPPORTED
         }
     }
 
