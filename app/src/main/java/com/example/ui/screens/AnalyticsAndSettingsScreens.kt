@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.Notifications
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
@@ -937,6 +939,14 @@ fun MoreHubScreen(
                     HubModuleItem("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager", Icons.Default.Tune),
                     HubModuleItem("મારી પ્રોફાઇલ", "નામ, દૈનિક લક્ષ્ય, સ્ટ્રીક અને પ્રગતિ", "profile", Icons.Default.Settings),
                     HubModuleItem("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings", Icons.Default.Settings)
+                )
+            ),
+            HubCategoryGroup(
+                categoryTitle = "6. મારી ચોપડી • Notebook Digitization",
+                items = listOf(
+                    HubModuleItem("મારી ચોપડી", "ફોટો/PDF → AI વાંચન → સુધારો → શોધી શકાય PDF", "notebook_hub", Icons.Default.NoteAlt),
+                    HubModuleItem("ચોપડી સર્ચ (Offline FTS)", "ગુજરાતી/हिन्दી/English લખાણ + સ્નિપેટ • ઇન્ટરનેટ વગર", "notebook_search", Icons.Default.Search),
+                    HubModuleItem("ચોપડી સેટિંગ્સ & ગોપનીયતા", "OCR એન્જિન, મફત ક્લાઉડ સંમતિ, ફાઇલ ડિલીટ", "notebook_settings", Icons.Default.Lock)
                 )
             )
         )

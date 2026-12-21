@@ -144,10 +144,19 @@ import com.example.ui.viewmodel.HomeAndSyllabusViewModel
 import com.example.ui.viewmodel.MainsCloudUiState
 import com.example.ui.viewmodel.MainsCloudViewModel
 import com.example.ui.viewmodel.MainsEvaluatorViewModel
+import com.example.ui.viewmodel.NotebookEvent
+import com.example.ui.viewmodel.NotebookViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
 import com.example.ui.viewmodel.StudyPlanViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
+import com.example.ui.screens.notebook.NotebookDetailScreen
+import com.example.ui.screens.notebook.NotebookHubScreen
+import com.example.ui.screens.notebook.NotebookPageViewScreen
+import com.example.ui.screens.notebook.NotebookSearchScreen
+import com.example.ui.screens.notebook.NotebookSettingsScreen
+import android.content.Intent
+import androidx.core.content.FileProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
@@ -396,6 +405,9 @@ fun UpscAppShell(app: UpscApplication) {
             "profile" -> navController.navigate(ProfileRoute)
             "focus_timer" -> navController.navigate(FocusTimerRoute)
             "mistake_notebook" -> navController.navigate(MistakeNotebookRoute)
+            "notebook_hub" -> navController.navigate(NotebookHubRoute)
+            "notebook_search" -> navController.navigate(NotebookSearchRoute)
+            "notebook_settings" -> navController.navigate(NotebookSettingsRoute)
             "catalog_manager" -> navController.navigate(CatalogManagerRoute(4))
             else -> navController.navigate(MoreHubRoute)
         }
@@ -631,6 +643,46 @@ private fun UpscNavGraph(
     onNavigateKey: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+
+    // ---- Notebook Digitization (Modules 1–5) --------------------------------
+    val notebookVm: NotebookViewModel = viewModel(
+        key = "notebook_vm",
+        factory = viewModelFactory {
+            initializer {
+                NotebookViewModel(
+                    app = app,
+                    repository = app.notebookRepository,
+                    tts = app.ttsManager,
+                    pdfGenerator = app.searchablePdfGenerator
+                )
+            }
+        }
+    )
+    val notebookState by notebookVm.uiState.collectAsStateWithLifecycle()
+    val notebookContext = LocalContext.current
+    LaunchedEffect(notebookVm) {
+        notebookVm.events.collect { event ->
+            when (event) {
+                is NotebookEvent.Toast -> snackbarHostState.showSnackbar(event.message)
+                is NotebookEvent.ShareFile -> {
+                    val uri = FileProvider.getUriForFile(
+                        notebookContext,
+                        "${notebookContext.packageName}.fileprovider",
+                        event.file
+                    )
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = event.mimeType
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching {
+                        notebookContext.startActivity(Intent.createChooser(send, "શેર કરો"))
+                    }
+                }
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = HomeRoute
@@ -1318,6 +1370,56 @@ private fun UpscNavGraph(
                 state = pyqState,
                 onBack = { navController.popBackStack() },
                 onOpenQuestion = { questionId -> navController.navigate(PyqDetailRoute(questionId)) }
+            )
+        }
+
+        composable<NotebookHubRoute> {
+            NotebookHubScreen(
+                state = notebookState,
+                vm = notebookVm,
+                onOpenNotebook = { id -> navController.navigate(NotebookDetailRoute(id)) },
+                onOpenSearch = { navController.navigate(NotebookSearchRoute) },
+                onOpenSettings = { navController.navigate(NotebookSettingsRoute) },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<NotebookSearchRoute> {
+            NotebookSearchScreen(
+                state = notebookState,
+                vm = notebookVm,
+                onOpenPage = { pageId, notebookId ->
+                    navController.navigate(NotebookDetailRoute(notebookId))
+                    navController.navigate(NotebookPageRoute(pageId))
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<NotebookSettingsRoute> {
+            NotebookSettingsScreen(
+                state = notebookState,
+                vm = notebookVm,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<NotebookDetailRoute> { entry ->
+            NotebookDetailScreen(
+                notebookId = entry.notebookId,
+                state = notebookState,
+                vm = notebookVm,
+                onOpenPage = { pageId -> navController.navigate(NotebookPageRoute(pageId)) },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<NotebookPageRoute> { entry ->
+            NotebookPageViewScreen(
+                pageId = entry.pageId,
+                state = notebookState,
+                vm = notebookVm,
+                onBack = { navController.popBackStack() }
             )
         }
 

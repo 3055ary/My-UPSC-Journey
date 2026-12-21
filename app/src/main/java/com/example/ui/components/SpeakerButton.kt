@@ -1,0 +1,209 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.LocalTextStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import com.example.UpscApplication
+import com.example.data.tts.GlobalTtsManager
+import com.example.data.tts.TtsStatus
+
+/** App-scoped global TTS manager (one engine for the whole app). */
+@Composable
+fun rememberGlobalTts(): GlobalTtsManager {
+    val context = LocalContext.current
+    return remember(context) {
+        (context.applicationContext as UpscApplication).ttsManager
+    }
+}
+
+/**
+ * Speaker controls for reading content only (Module 6): play/pause toggle,
+ * replay, speed 0.5–2.0x and language selection menu, voice-install prompt
+ * when the selected locale's voice is missing.
+ */
+@Composable
+fun SpeakerButton(
+    contentKey: String,
+    text: String,
+    tts: GlobalTtsManager,
+    modifier: Modifier = Modifier,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val status by tts.status.collectAsState()
+    val speaking by tts.speaking.collectAsState()
+    val paused by tts.paused.collectAsState()
+    val sessionKey by tts.sessionKey.collectAsState()
+    val speed by tts.speed.collectAsState()
+    val language by tts.language.collectAsState()
+    val voiceMissing by tts.voiceMissing.collectAsState()
+    val context = LocalContext.current
+
+    val active = sessionKey == contentKey
+    val isPlaying = active && speaking && !paused
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = { tts.toggle(contentKey, text) },
+            enabled = status == TtsStatus.READY || status == TtsStatus.ERROR
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.VolumeUp,
+                contentDescription = if (isPlaying) "વાંચવાનું અટકાવો" else "વાંચવાનું ચાલુ કરો",
+                tint = if (active) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (active) {
+            IconButton(onClick = { tts.replay() }) {
+                Icon(
+                    imageVector = Icons.Filled.Replay,
+                    contentDescription = "શરૂઆતથી ફરી વાંચો",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        if (voiceMissing) {
+            IconButton(onClick = { runCatching { context.startActivity(tts.installVoiceIntent()) } }) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = "અવાજ ડેટા ઇન્સ્ટોલ કરો",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
+        androidx.compose.foundation.layout.Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Filled.Speed,
+                    contentDescription = "વાંચવાની સેટિંગ",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                speeds.forEach { value ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${value}x")
+                                if (kotlin.math.abs(speed - value) < 0.01f) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = "પસંદ કરેલ",
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+                            }
+                        },
+                        onClick = {
+                            tts.setSpeed(value)
+                            menuExpanded = false
+                        }
+                    )
+                }
+                HorizontalDivider()
+                listOf(
+                    GlobalTtsManager.LANG_GU to "ગુજરાતી (gu-IN)",
+                    GlobalTtsManager.LANG_HI to "हिन्दी (hi-IN)",
+                    GlobalTtsManager.LANG_EN to "English (en-IN)"
+                ).forEach { (code, label) ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(label)
+                                if (language == code) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = "પસંદ કરેલ",
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+                            }
+                        },
+                        onClick = {
+                            tts.setLanguage(code)
+                            menuExpanded = false
+                        }
+                    )
+                }
+                if (voiceMissing) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("⚠ અવાજ ડેટા ઇન્સ્ટોલ કરો", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            menuExpanded = false
+                            runCatching { context.startActivity(tts.installVoiceIntent()) }
+                        }
+                    )
+                }
+            }
+        }
+        trailing()
+    }
+}
+
+/**
+ * Reading text rendered sentence-by-sentence with a live highlight of the
+ * sentence currently being spoken (chunked content is handled by the manager).
+ */
+@Composable
+fun TtsReadableText(
+    contentKey: String,
+    text: String,
+    tts: GlobalTtsManager,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current
+) {
+    val sentences = remember(text) { GlobalTtsManager.sentencesOf(text) }
+    val sessionKey by tts.sessionKey.collectAsState()
+    val currentIndex by tts.currentSentenceIndex.collectAsState()
+    val active = sessionKey == contentKey
+    val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+
+    val annotated = remember(sentences, active, currentIndex, highlightColor) {
+        buildAnnotatedString {
+            sentences.forEachIndexed { index, sentence ->
+                if (active && index == currentIndex) {
+                    withStyle(SpanStyle(background = highlightColor)) { append(sentence) }
+                } else {
+                    append(sentence)
+                }
+                append(" ")
+            }
+        }
+    }
+    Text(annotated, style = style, modifier = modifier)
+}

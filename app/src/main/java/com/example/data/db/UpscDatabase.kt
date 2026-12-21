@@ -312,6 +312,69 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Notebook Digitization tables (additive only; no existing table touched).
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS `notebooks` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `subject` TEXT NOT NULL,
+                    `topic` TEXT NOT NULL,
+                    `language` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL
+                )"""
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notebooks_updatedAt` ON `notebooks` (`updatedAt`)")
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS `notebook_pages` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `notebookId` INTEGER NOT NULL,
+                    `pageNumber` INTEGER NOT NULL,
+                    `originalImagePath` TEXT NOT NULL,
+                    `extractedText` TEXT NOT NULL,
+                    `correctedText` TEXT NOT NULL,
+                    `searchableText` TEXT NOT NULL,
+                    `wordBoxesJson` TEXT NOT NULL,
+                    `engineConfidence` INTEGER NOT NULL,
+                    `lowConfidence` INTEGER NOT NULL,
+                    `processingStatus` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    FOREIGN KEY(`notebookId`) REFERENCES `notebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )"""
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notebook_pages_notebookId` ON `notebook_pages` (`notebookId`)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_notebook_pages_notebookId_pageNumber` ON `notebook_pages` (`notebookId`, `pageNumber`)"
+            )
+            // Content-table FTS4 index over notebook_pages.searchableText.
+            // unicode61 is required so Gujarati/Hindi letters tokenize as words
+            // (the default simple tokenizer treats non-ASCII as separators).
+            db.execSQL(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS `notebook_search` USING fts4(`searchableText`, content=`notebook_pages`, tokenize=unicode61)"
+            )
+            // Keep the FTS index in sync with the content table.
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS `notebook_search_ai` AFTER INSERT ON `notebook_pages` " +
+                    "BEGIN INSERT INTO `notebook_search`(rowid, `searchableText`) VALUES (new.`id`, new.`searchableText`); END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS `notebook_search_ad` AFTER DELETE ON `notebook_pages` " +
+                    "BEGIN INSERT INTO `notebook_search`(`notebook_search`, rowid, `searchableText`) " +
+                    "VALUES('delete', old.`id`, old.`searchableText`); END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS `notebook_search_au` AFTER UPDATE ON `notebook_pages` " +
+                    "BEGIN " +
+                    "INSERT INTO `notebook_search`(`notebook_search`, rowid, `searchableText`) " +
+                    "VALUES('delete', old.`id`, old.`searchableText`); " +
+                    "INSERT INTO `notebook_search`(rowid, `searchableText`) VALUES (new.`id`, new.`searchableText`); " +
+                    "END"
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -321,7 +384,8 @@ object DatabaseMigrations {
         MIGRATION_6_7,
         MIGRATION_7_8,
         MIGRATION_8_9,
-        MIGRATION_9_10
+        MIGRATION_9_10,
+        MIGRATION_10_11
     )
 }
 
@@ -351,9 +415,12 @@ object DatabaseMigrations {
         PyqImportReportEntity::class,
         ImportJobEntity::class,
         DashboardTileConfigEntity::class,
-        OmrSheetEntity::class
+        OmrSheetEntity::class,
+        NotebookEntity::class,
+        NotebookPageEntity::class,
+        NotebookSearchEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -367,6 +434,8 @@ abstract class UpscDatabase : RoomDatabase() {
     abstract fun analyticsAndDashboardDao(): AnalyticsAndDashboardDao
     abstract fun omrDao(): OmrDao
     abstract fun importJobDao(): ImportJobDao
+    abstract fun notebookDao(): NotebookDao
+    abstract fun notebookPageDao(): NotebookPageDao
 
     companion object {
         @Volatile

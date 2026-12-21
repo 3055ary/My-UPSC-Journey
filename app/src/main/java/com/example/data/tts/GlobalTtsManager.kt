@@ -1,0 +1,423 @@
+package com.example.data.tts
+
+import android.content.Context
+import android.content.Intent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class TtsStatus { UNINITIALIZED, READY, ERROR }
+
+/**
+ * The app's ONE global native TextToSpeech engine (Module 6).
+ *
+ * Guarantees:
+ *  - single session at a time — starting a new reading always stops the old;
+ *  - pause/resume/replay/stop; pause keeps the sentence position so playback
+ *    continues after pause;
+ *  - speech rate 0.5–2.0 applied live (affects not-yet-spoken sentences
+ *    immediately, no restart of the whole content);
+ *  - language selection gu-IN / hi-IN / en-IN with explicit voice-missing
+ *    state so the UI can show an install prompt (no offline promises);
+ *  - sentence-level highlight index exposed as a StateFlow;
+ *  - long content is spoken in chunks (batches of sentences), one utterance
+ *    per sentence, sequential — nothing repeats or is skipped;
+ *  - init failure surfaced as [TtsStatus.ERROR]; requests made before ready
+ *    are queued and played once ready.
+ */
+class GlobalTtsManager(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private var tts: TextToSpeech? = null
+    private val lock = Any()
+
+    private val _status = MutableStateFlow(TtsStatus.UNINITIALIZED)
+    val status: StateFlow<TtsStatus> = _status
+
+    private val _speaking = MutableStateFlow(false)
+    val speaking: StateFlow<Boolean> = _speaking
+
+    private val _paused = MutableStateFlow(false)
+    val paused: StateFlow<Boolean> = _paused
+
+    /** Global sentence index currently being spoken, -1 when idle. */
+    private val _currentSentenceIndex = MutableStateFlow(-1)
+    val currentSentenceIndex: StateFlow<Int> = _currentSentenceIndex
+
+    private val _speed = MutableStateFlow(
+        prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(MIN_SPEED, MAX_SPEED)
+    )
+    val speed: StateFlow<Float> = _speed
+
+    /** Selected reading language: "gu" | "hi" | "en". */
+    private val _language = MutableStateFlow(
+        prefs.getString(KEY_LANGUAGE, LANG_GU) ?: LANG_GU
+    )
+    val language: StateFlow<String> = _language
+
+    /** True when the selected locale has no voice installed in the TTS engine. */
+    private val _voiceMissing = MutableStateFlow(false)
+    val voiceMissing: StateFlow<Boolean> = _voiceMissing
+
+    /** Content key of the current session (used by speaker buttons to sync). */
+    private val _sessionKey = MutableStateFlow<String?>(null)
+    val sessionKey: StateFlow<String?> = _sessionKey
+
+    // session state
+    private var sentences: List<String> = emptyList()
+    private var nextIndex = 0
+    private var pendingRead: Pair<String, String>? = null
+    private var utteranceSeq = 0L
+    private val indexByUtterance = HashMap<String, Int>()
+    private var lastFinishedIndex = -1
+
+    init {
+        initialize()
+    }
+
+    private fun initialize() {
+        synchronized(lock) {
+            if (tts != null) {
+                if (_status.value != TtsStatus.ERROR) return
+                // Previous init failed: shut it down and try again.
+                tts?.shutdown()
+                tts = null
+            }
+            val engine = TextToSpeech(appContext) { status ->
+                synchronized(lock) {
+                    if (status == TextToSpeech.SUCCESS) {
+                        applyLanguageLocked()
+                        applySpeedLocked()
+                        _status.value = TtsStatus.READY
+                        val pending = pendingRead
+                        pendingRead = null
+                        if (pending != null) {
+                            // Play what was requested before we were ready.
+                            synchronized(lock) { startSessionLocked(pending.first, pending.second) }
+                        }
+                    } else {
+                        _status.value = TtsStatus.ERROR
+                    }
+                }
+            }
+            tts = engine
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String) {
+                    synchronized(lock) {
+                        val index = indexByUtterance[utteranceId] ?: return
+                        _currentSentenceIndex.value = index
+                        _speaking.value = true
+                        _paused.value = false
+                    }
+                }
+
+                override fun onDone(utteranceId: String) {
+                    synchronized(lock) {
+                        val index = indexByUtterance[utteranceId] ?: return
+                        lastFinishedIndex = index
+                        enqueueUpTo(index + 1)
+                        if (lastFinishedIndex >= sentences.lastIndex && nextIndex >= sentences.size) {
+                            _speaking.value = false
+                            _paused.value = false
+                            _currentSentenceIndex.value = -1
+                            _sessionKey.value = null
+                        }
+                    }
+                }
+
+                @Deprecated("Deprecated in API 21")
+                override fun onError(utteranceId: String) {
+                    handleError(utteranceId)
+                }
+
+                override fun onError(utteranceId: String, errorCode: Int) {
+                    handleError(utteranceId)
+                }
+
+                private fun handleError(utteranceId: String) {
+                    synchronized(lock) {
+                        // Skip the broken sentence instead of repeating or stalling.
+                        val index = indexByUtterance[utteranceId] ?: return
+                        lastFinishedIndex = index
+                        enqueueUpTo(index + 1)
+                        if (lastFinishedIndex >= sentences.lastIndex && nextIndex >= sentences.size) {
+                            _speaking.value = false
+                            _currentSentenceIndex.value = -1
+                            _sessionKey.value = null
+                        }
+                    }
+                }
+            })
+        }
+    }
+
+    // ------------------------------------------------------------- public API
+
+    /**
+     * Starts (or restarts) reading [text] for content [key]. If the same key
+     * is already playing this toggles pause; if paused it resumes.
+     */
+    fun toggle(key: String, text: String) {
+        synchronized(lock) {
+            if (_sessionKey.value == key) {
+                when {
+                    _speaking.value && !_paused.value -> pauseLocked()
+                    else -> resumeLocked()
+                }
+                return
+            }
+            startSessionLocked(key, text)
+        }
+    }
+
+    /** Force-start reading regardless of current session. */
+    fun read(key: String, text: String) {
+        synchronized(lock) { startSessionLocked(key, text) }
+    }
+
+    fun pause() {
+        synchronized(lock) { pauseLocked() }
+    }
+
+    fun resume() {
+        synchronized(lock) { resumeLocked() }
+    }
+
+    fun stop() {
+        synchronized(lock) {
+            tts?.stop()
+            clearSessionLocked()
+        }
+    }
+
+    /** Replays the current session from the first sentence. */
+    fun replay() {
+        synchronized(lock) {
+            if (_sessionKey.value == null || sentences.isEmpty()) return
+            tts?.stop()
+            indexByUtterance.clear()
+            nextIndex = 0
+            lastFinishedIndex = -1
+            _paused.value = false
+            _currentSentenceIndex.value = 0
+            enqueueUpTo(0)
+            _speaking.value = true
+        }
+    }
+
+    /**
+     * Sets playback speed 0.5–2.0. Takes effect for the current sentence's
+     * successors immediately (live, mid-playback) and is persisted.
+     */
+    fun setSpeed(speed: Float) {
+        val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
+        synchronized(lock) {
+            _speed.value = clamped
+            prefs.edit().putFloat(KEY_SPEED, clamped).apply()
+            applySpeedLocked()
+            // Live mid-playback change: some engines snapshot the rate when the
+            // utterance is enqueued, so re-queue from the current sentence to
+            // guarantee the new speed applies right away.
+            if (_speaking.value && !_paused.value && sentences.isNotEmpty()) {
+                tts?.stop()
+                val resumeFrom = _currentSentenceIndex.value.coerceAtLeast(0)
+                indexByUtterance.clear()
+                nextIndex = resumeFrom
+                lastFinishedIndex = resumeFrom - 1
+                enqueueUpTo(resumeFrom)
+            }
+        }
+    }
+
+    /** Selects reading language gu/hi/en; persisted. Missing voice is reported via [voiceMissing]. */
+    fun setLanguage(language: String) {
+        val normalized = when (language) {
+            LANG_HI, LANG_EN -> language
+            else -> LANG_GU
+        }
+        synchronized(lock) {
+            _language.value = normalized
+            prefs.edit().putString(KEY_LANGUAGE, normalized).apply()
+            applyLanguageLocked()
+            // Re-apply language to a live session by resuming from current position.
+            if (_speaking.value && !_paused.value && sentences.isNotEmpty()) {
+                tts?.stop()
+                val resumeFrom = (_currentSentenceIndex.value).coerceAtLeast(0)
+                indexByUtterance.clear()
+                nextIndex = resumeFrom
+                lastFinishedIndex = resumeFrom - 1
+                enqueueUpTo(resumeFrom)
+            }
+        }
+    }
+
+    /** Intent that opens the TTS engine's voice-data install screen. */
+    fun installVoiceIntent(): Intent =
+        Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+
+    /** Stops reading when the app no longer wants it (nav away from speaker host). */
+    fun stopIf(key: String) {
+        synchronized(lock) {
+            if (_sessionKey.value == key) {
+                tts?.stop()
+                clearSessionLocked()
+            }
+        }
+    }
+
+    fun release() {
+        synchronized(lock) {
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+            clearSessionLocked()
+            _status.value = TtsStatus.UNINITIALIZED
+        }
+    }
+
+    // -------------------------------------------------------------- internals
+
+    private fun startSessionLocked(key: String, text: String) {
+        if (_status.value != TtsStatus.READY) {
+            pendingRead = key to text
+            initialize() // retry init if it failed earlier
+            return
+        }
+        tts?.stop()
+        indexByUtterance.clear()
+        sentences = splitSentences(text)
+        if (sentences.isEmpty()) return
+        nextIndex = 0
+        lastFinishedIndex = -1
+        _sessionKey.value = key
+        _currentSentenceIndex.value = 0
+        _paused.value = false
+        _speaking.value = true
+        enqueueUpTo(0)
+    }
+
+    private fun pauseLocked() {
+        if (!_speaking.value || _paused.value) return
+        tts?.stop()
+        _paused.value = true
+        _speaking.value = false
+        // Keep _currentSentenceIndex so resume continues from the same sentence.
+    }
+
+    private fun resumeLocked() {
+        if (!_paused.value || _sessionKey.value == null || sentences.isEmpty()) return
+        val from = _currentSentenceIndex.value.coerceAtLeast(0)
+        indexByUtterance.clear()
+        nextIndex = from
+        lastFinishedIndex = from - 1
+        _paused.value = false
+        _speaking.value = true
+        enqueueUpTo(from)
+    }
+
+    /**
+     * Enqueues the next batch of sentences (chunked long-content support).
+     * QUEUE_ADD keeps existing utterances; one utterance per sentence gives
+     * exact sentence highlighting and sequential order (no skip/repeat).
+     */
+    private fun enqueueUpTo(from: Int) {
+        val engine = tts ?: return
+        if (_status.value != TtsStatus.READY) return
+        if (from > nextIndex) nextIndex = from
+        val batchEnd = minOf(nextIndex + BATCH_SIZE, sentences.size)
+        var index = nextIndex
+        while (index < batchEnd) {
+            val id = "utt_${utteranceSeq++}"
+            indexByUtterance[id] = index
+            engine.setSpeechRate(_speed.value)
+            engine.speak(
+                sentences[index],
+                TextToSpeech.QUEUE_ADD,
+                null,
+                id
+            )
+            index++
+        }
+        nextIndex = index
+    }
+
+    private fun clearSessionLocked() {
+        sentences = emptyList()
+        nextIndex = 0
+        lastFinishedIndex = -1
+        indexByUtterance.clear()
+        pendingRead = null
+        _sessionKey.value = null
+        _currentSentenceIndex.value = -1
+        _speaking.value = false
+        _paused.value = false
+    }
+
+    private fun applySpeedLocked() {
+        tts?.setSpeechRate(_speed.value)
+    }
+
+    private fun applyLanguageLocked() {
+        val engine = tts ?: return
+        val locale = localeFor(_language.value)
+        engine.language = locale
+        // Pick an installed voice for the locale (never a network-only voice
+        // unless it is the only option).
+        val voices = engine.voices
+        if (voices != null) {
+            val candidates = voices.filter { it.locale.language == locale.language }
+            val localVoice = candidates.firstOrNull { !it.isNetworkConnectionRequired }
+            val chosen = localVoice ?: candidates.firstOrNull()
+            if (chosen != null) {
+                engine.voice = chosen
+                _voiceMissing.value = false
+            } else {
+                _voiceMissing.value = true
+            }
+        } else {
+            val result = engine.setLanguage(locale)
+            _voiceMissing.value = result == TextToSpeech.LANGUAGE_MISSING_DATA ||
+                result == TextToSpeech.LANGUAGE_NOT_SUPPORTED
+        }
+    }
+
+    private fun localeFor(language: String): Locale = when (language) {
+        LANG_HI -> Locale("hi", "IN")
+        LANG_EN -> Locale("en", "IN")
+        else -> Locale("gu", "IN")
+    }
+
+    private fun splitSentences(text: String): List<String> = sentencesOf(text)
+
+    companion object {
+        const val LANG_GU = "gu"
+        const val LANG_HI = "hi"
+        const val LANG_EN = "en"
+        const val MIN_SPEED = 0.5f
+        const val MAX_SPEED = 2.0f
+        private const val PREFS_NAME = "global_tts"
+        private const val KEY_SPEED = "speed"
+        private const val KEY_LANGUAGE = "language"
+        private const val BATCH_SIZE = 40
+
+        /**
+         * Sentence split that keeps Gujarati/Hindi danda (।॥) and Latin
+         * terminal punctuation — shared with the UI sentence highlight.
+         */
+        fun sentencesOf(text: String): List<String> {
+            val normalized = text.replace(Regex("[ \\t]+\\n"), "\n").trim()
+            if (normalized.isEmpty()) return emptyList()
+            return normalized
+                .split(Regex("(?<=[.!?।॥])\\s+"))
+                .flatMap { chunk ->
+                    // Hard-split on newlines too so PDF/notebook text stays chunky.
+                    chunk.split("\n").map { it.trim() }
+                }
+                .filter { it.isNotEmpty() }
+        }
+    }
+}
