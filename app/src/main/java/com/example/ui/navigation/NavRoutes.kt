@@ -68,6 +68,16 @@ import kotlinx.serialization.Serializable
 
 @Serializable object MistakeNotebookRoute
 
+@Serializable object NotebookHubRoute
+
+@Serializable object NotebookSearchRoute
+
+@Serializable object NotebookSettingsRoute
+
+@Serializable data class NotebookDetailRoute(val notebookId: Long)
+
+@Serializable data class NotebookPageRoute(val pageId: Long)
+
 @Serializable object MindMapRoute
 
 @Serializable object StudyPlanningRoute

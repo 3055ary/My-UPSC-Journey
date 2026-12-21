@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,7 +65,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,7 +102,6 @@ import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.FlashcardsUiState
 import org.json.JSONArray
 import java.io.File
-import java.util.Locale
 
 enum class FlashcardCardType(
     val code: String,
@@ -822,22 +819,9 @@ fun FlashcardStudyScreen(
         if (shuffled) boxFiltered.shuffled() else boxFiltered
     }
 
-    val tts = remember {
-        var instance: TextToSpeech? = null
-        instance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val gu = Locale.Builder().setLanguage("gu").setRegion("IN").build()
-                val res = instance?.setLanguage(gu)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    instance?.setLanguage(Locale.Builder().setLanguage("hi").setRegion("IN").build())
-                }
-            }
-        }
-        instance
-    }
-    DisposableEffect(Unit) {
-        onDispose { tts.shutdown() }
-    }
+    // ONE global TTS engine for the whole app (Module 6) — replaces the old
+    // private TextToSpeech instance that used to be created here.
+    val tts = com.example.ui.components.rememberGlobalTts()
 
     val currentCard = studyCards.getOrNull(currentIndex.coerceIn(0, (studyCards.size - 1).coerceAtLeast(0)))
 
@@ -972,7 +956,7 @@ fun FlashcardStudyScreen(
                             Row {
                                 IconButton(onClick = {
                                     val spoken = if (showingBack) currentCard.backText else currentCard.frontText
-                                    tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "card_${currentCard.id}")
+                                    tts.toggle("flashcard_${currentCard.id}", spoken)
                                 }) {
                                     Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "વાંચો (TTS)", tint = ext.cyan)
                                 }

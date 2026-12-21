@@ -1054,6 +1054,43 @@ fun PyqDetailScreen(
                             }
                         }
                     }
+                    // Global read-aloud for the whole question (q + options +
+                    // answer + explanation) — Module 6 speaker on reading content.
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "સાંભળો",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                        com.example.ui.components.SpeakerButton(
+                            contentKey = "pyq_${question.id}",
+                            text = remember(question, allQuestionOptions, showOriginalLanguage) {
+                                buildString {
+                                    val qText = if (showOriginalLanguage &&
+                                        question.originalText.isNotBlank()
+                                    ) question.originalText else question.questionText
+                                    append(qText)
+                                    allQuestionOptions.forEach { (key, opt) ->
+                                        append("\n")
+                                        append(key)
+                                        append(". ")
+                                        append(opt)
+                                    }
+                                    if (question.correctOption.isNotBlank()) {
+                                        append("\nસાચો જવાબ: ")
+                                        append(question.correctOption)
+                                    }
+                                    if (question.explanation.isNotBlank()) {
+                                        append("\n")
+                                        append(question.explanation)
+                                    }
+                                }
+                            },
+                            tts = com.example.ui.components.rememberGlobalTts()
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Spacer(Modifier.height(10.dp))
                     allQuestionOptions.forEach { (key, opt) ->
                         val isAns = question.correctOption.equals(key, true)

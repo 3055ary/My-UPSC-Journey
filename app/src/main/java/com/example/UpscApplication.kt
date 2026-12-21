@@ -9,7 +9,10 @@ import com.example.data.background.BackgroundTaskManager
 import com.example.data.db.UpscDatabase
 import com.example.data.mains.MainsAiService
 import com.example.data.mains.MainsFirestoreRepository
+import com.example.data.notebook.NotebookRepository
+import com.example.data.notebook.SearchablePdfGenerator
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.tts.GlobalTtsManager
 import com.example.data.repository.AppRepository
 import com.example.worker.AppUpdateWorker
 import com.example.worker.RevisionNotificationScheduler
@@ -30,6 +33,17 @@ class UpscApplication : Application() {
     val appUpdateDownloadManager: AppUpdateDownloadManager by lazy {
         AppUpdateDownloadManager(this, applicationScope, backgroundTaskManager)
     }
+
+    /** Notebook digitization (Modules 1–5): OCR, PDF import, exports, search. */
+    val notebookRepository: NotebookRepository by lazy {
+        NotebookRepository(this, database)
+    }
+
+    /** Genuine searchable-PDF generator (Module 3). */
+    val searchablePdfGenerator: SearchablePdfGenerator by lazy { SearchablePdfGenerator(this) }
+
+    /** The app's single global TextToSpeech engine (Module 6). */
+    val ttsManager: GlobalTtsManager by lazy { GlobalTtsManager(this) }
 
     private var startedActivityCount = 0
 
