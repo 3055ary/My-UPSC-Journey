@@ -110,7 +110,7 @@ class NotebookDigitizationTest {
         assertEquals(OcrLanguages.GUJ, OcrLanguages.detectScript("ગુજરાતી"))
         assertEquals(OcrLanguages.HIN, OcrLanguages.detectScript("हिन्दी"))
         assertEquals(OcrLanguages.ENG, OcrLanguages.detectScript("English"))
-        assertEquals("guj+eng", OcrLanguages.tessLanguage(OcrLanguages.AUTO))
+        assertEquals("guj+hin+eng", OcrLanguages.tessLanguage(OcrLanguages.AUTO))
         assertEquals("guj", OcrLanguages.tessLanguage(OcrLanguages.GUJ))
         assertEquals("hin", OcrLanguages.tessLanguage(OcrLanguages.HIN))
         assertEquals("eng", OcrLanguages.tessLanguage(OcrLanguages.ENG))
@@ -209,7 +209,8 @@ class NotebookDigitizationTest {
         assertTableExists(db, "notebook_search")
         assertObjectExists(db, "index_notebook_pages_notebookId_pageNumber")
         assertObjectExists(db, "notebook_search_ai")
-        assertObjectExists(db, "notebook_search_ad")
+        assertObjectExists(db, "notebook_search_bd")
+        assertObjectExists(db, "notebook_search_bu")
         assertObjectExists(db, "notebook_search_au")
 
         // Insert flows into FTS through the AFTER INSERT trigger.

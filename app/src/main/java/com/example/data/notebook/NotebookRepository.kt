@@ -31,9 +31,14 @@ import kotlinx.coroutines.withContext
  */
 class NotebookRepository(
     private val context: Context,
-    private val db: UpscDatabase,
-    private val workManager: WorkManager
+    private val db: UpscDatabase
 ) {
+    /**
+     * Resolved lazily at first use: some host environments (unit tests) have
+     * no initialized WorkManager, and OCR is only ever started from the UI.
+     */
+    private val workManager: WorkManager
+        get() = WorkManager.getInstance(context)
 
     val notebooks: NotebookDao get() = db.notebookDao()
     val pages: NotebookPageDao get() = db.notebookPageDao()

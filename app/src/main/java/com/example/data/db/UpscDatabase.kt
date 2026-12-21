@@ -354,23 +354,26 @@ object DatabaseMigrations {
             db.execSQL(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS `notebook_search` USING fts4(`searchableText`, content=`notebook_pages`, tokenize=unicode61)"
             )
-            // Keep the FTS index in sync with the content table.
+            // Keep the FTS index in sync with the content table (ai AFTER INSERT,
+            // bd/bu BEFORE DELETE/UPDATE, au AFTER UPDATE — see below).
             db.execSQL(
                 "CREATE TRIGGER IF NOT EXISTS `notebook_search_ai` AFTER INSERT ON `notebook_pages` " +
                     "BEGIN INSERT INTO `notebook_search`(rowid, `searchableText`) VALUES (new.`id`, new.`searchableText`); END"
             )
+            // Plain DML (no FTS4 'delete' command): BEFORE DELETE/UPDATE still
+            // sees the old content rows an external-content index reads, and
+            // the special 'delete' insert is rejected by some SQLite builds.
             db.execSQL(
-                "CREATE TRIGGER IF NOT EXISTS `notebook_search_ad` AFTER DELETE ON `notebook_pages` " +
-                    "BEGIN INSERT INTO `notebook_search`(`notebook_search`, rowid, `searchableText`) " +
-                    "VALUES('delete', old.`id`, old.`searchableText`); END"
+                "CREATE TRIGGER IF NOT EXISTS `notebook_search_bd` BEFORE DELETE ON `notebook_pages` " +
+                    "BEGIN DELETE FROM `notebook_search` WHERE rowid = old.`id`; END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS `notebook_search_bu` BEFORE UPDATE ON `notebook_pages` " +
+                    "BEGIN DELETE FROM `notebook_search` WHERE rowid = old.`id`; END"
             )
             db.execSQL(
                 "CREATE TRIGGER IF NOT EXISTS `notebook_search_au` AFTER UPDATE ON `notebook_pages` " +
-                    "BEGIN " +
-                    "INSERT INTO `notebook_search`(`notebook_search`, rowid, `searchableText`) " +
-                    "VALUES('delete', old.`id`, old.`searchableText`); " +
-                    "INSERT INTO `notebook_search`(rowid, `searchableText`) VALUES (new.`id`, new.`searchableText`); " +
-                    "END"
+                    "BEGIN INSERT INTO `notebook_search`(rowid, `searchableText`) VALUES(new.`id`, new.`searchableText`); END"
             )
         }
     }
