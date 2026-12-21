@@ -42,7 +42,7 @@ googleid = "1.1.1"
 kotlinxSerializationJson = "1.8.0"
 workRuntimeKtx = "2.10.0"
 pdfboxAndroid = "2.0.27.0"
-firebaseBom = "35.2.0"
+firebaseBom = "35.3.0"
 googleServices = "4.4.4"
 
 [libraries]
