@@ -1,3 +1,4 @@
+
 [versions]
 agp = "9.1.1"
 coreKtx = "1.18.0"
@@ -43,7 +44,6 @@ workRuntimeKtx = "2.10.0"
 pdfboxAndroid = "2.0.27.0"
 firebaseBom = "35.2.0"
 googleServices = "4.4.4"
-
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -98,10 +98,10 @@ pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-ai = { group = "com.google.firebase", name = "firebase-ai" }
 firebase-appcheck-recaptcha = { group = "com.google.firebase", name = "firebase-appcheck-recaptcha" }
+firebase-appcheck-playintegrity = { group = "com.google.firebase", name = "firebase-appcheck-playintegrity" }
 firebase-appcheck-debug = { group = "com.google.firebase", name = "firebase-appcheck-debug" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
-
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
