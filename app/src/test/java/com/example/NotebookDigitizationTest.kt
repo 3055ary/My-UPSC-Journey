@@ -5,7 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.db.UpscDatabase
+import com.example.data.db.DatabaseMigrations
 import com.example.data.db.NotebookEntity
 import com.example.data.db.NotebookPageEntity
 import com.example.data.notebook.NotebookExports
@@ -96,8 +96,8 @@ class NotebookDigitizationTest {
 
     @Test
     fun `speed bounds are 0 5 to 2 0`() {
-        assertEquals(0.5f, GlobalTtsManager.MIN_SPEED, 0.001f)
-        assertEquals(2.0f, GlobalTtsManager.MAX_SPEED, 0.001f)
+        assertEquals(0.5, GlobalTtsManager.MIN_SPEED.toDouble(), 0.001)
+        assertEquals(2.0, GlobalTtsManager.MAX_SPEED.toDouble(), 0.001)
         assertEquals("gu", GlobalTtsManager.LANG_GU)
         assertEquals("hi", GlobalTtsManager.LANG_HI)
         assertEquals("en", GlobalTtsManager.LANG_EN)
@@ -173,7 +173,7 @@ class NotebookDigitizationTest {
     fun `word box serialization roundtrips`() {
         val json = NotebookOcrWorker.encodeWordBoxes(
             listOf(
-                com.example.data.notebook.OcrWord("ગુજરાતી", 10, 20, 110, 60, 88f),
+                com.example.data.notebook.OcrWord("ગુજરાતી", 10, 20, 110, 60, 88),
                 com.example.data.notebook.OcrWord("word", 120, 20, 220, 60, -1)
             )
         )
@@ -201,7 +201,7 @@ class NotebookDigitizationTest {
         )
         val db = helper.writableDatabase
 
-        UpscDatabase.MIGRATION_10_11.migrate(db)
+        DatabaseMigrations.MIGRATION_10_11.migrate(db)
 
         // Tables + indexes exist.
         assertTableExists(db, "notebooks")
