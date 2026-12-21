@@ -94,7 +94,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Grant execute permission
         run: chmod +x gradlew
@@ -147,7 +147,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Build testing APKs
         run: |
