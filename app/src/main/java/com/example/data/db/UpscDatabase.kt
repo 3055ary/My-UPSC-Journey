@@ -378,6 +378,26 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Practice annotations (additive only; no existing table touched).
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS `question_annotations` (
+                    `questionId` INTEGER NOT NULL,
+                    `highlightsJson` TEXT NOT NULL,
+                    `strokesJson` TEXT NOT NULL,
+                    `photosJson` TEXT NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`questionId`),
+                    FOREIGN KEY(`questionId`) REFERENCES `pyq_questions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )"""
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_question_annotations_questionId` ON `question_annotations` (`questionId`)"
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -388,7 +408,8 @@ object DatabaseMigrations {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
-        MIGRATION_10_11
+        MIGRATION_10_11,
+        MIGRATION_11_12
     )
 }
 
@@ -421,9 +442,10 @@ object DatabaseMigrations {
         OmrSheetEntity::class,
         NotebookEntity::class,
         NotebookPageEntity::class,
-        NotebookSearchEntity::class
+        NotebookSearchEntity::class,
+        QuestionAnnotationEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -439,6 +461,7 @@ abstract class UpscDatabase : RoomDatabase() {
     abstract fun importJobDao(): ImportJobDao
     abstract fun notebookDao(): NotebookDao
     abstract fun notebookPageDao(): NotebookPageDao
+    abstract fun questionAnnotationDao(): QuestionAnnotationDao
 
     companion object {
         @Volatile

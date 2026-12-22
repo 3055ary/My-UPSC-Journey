@@ -606,4 +606,17 @@ interface ImportJobDao {
     suspend fun deleteJob(job: ImportJobEntity)
 }
 
+@Dao
+interface QuestionAnnotationDao {
+    @Query("SELECT * FROM question_annotations")
+    fun observeAll(): Flow<List<QuestionAnnotationEntity>>
 
+    @Query("SELECT * FROM question_annotations WHERE questionId = :questionId")
+    suspend fun get(questionId: Long): QuestionAnnotationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(annotation: QuestionAnnotationEntity)
+
+    @Query("DELETE FROM question_annotations WHERE questionId = :questionId")
+    suspend fun delete(questionId: Long)
+}

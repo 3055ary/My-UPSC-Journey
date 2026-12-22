@@ -124,7 +124,10 @@ fun PyqPracticeScreen(
     ) -> Unit,
     onExportResultPdf: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
     onExportResultImage: (ExportedResultSummary, (File) -> Unit) -> Unit = { _, _ -> },
-    onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> }
+    onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
+    annotations: Map<Long, com.example.data.db.QuestionAnnotationEntity> = emptyMap(),
+    onSaveAnnotation: (com.example.data.db.QuestionAnnotationEntity) -> Unit = {},
+    onDeleteAnnotation: (Long) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -831,6 +834,44 @@ fun PyqPracticeScreen(
                 val chosen = selectedOptions[q.id].orEmpty()
                 val isMarked = q.id in markedForReview
                 val isRevealed = q.id in revealedQuestions
+                val annotation = annotations[q.id]
+                val annoHighlights = remember(annotation?.highlightsJson) {
+                    com.example.ui.components.QuestionAnnotationCodec.decodeHighlights(annotation?.highlightsJson ?: "[]")
+                }
+                val annoStrokes = remember(annotation?.strokesJson) {
+                    com.example.ui.components.QuestionAnnotationCodec.decodeStrokes(annotation?.strokesJson ?: "[]")
+                }
+                val annoPhotos = remember(annotation?.photosJson) {
+                    com.example.ui.components.QuestionAnnotationCodec.decodePhotos(annotation?.photosJson ?: "[]")
+                }
+                var annoTool by remember(q.id) { mutableStateOf("none") }
+                var annoHiColor by remember { mutableStateOf("#FFF176") }
+                var annoPenColor by remember { mutableStateOf("#E53935") }
+                fun persistAnnotation(
+                    highlights: List<com.example.ui.components.AnnotationHighlight> = annoHighlights,
+                    strokes: List<com.example.ui.components.AnnotationStroke> = annoStrokes,
+                    photos: List<String> = annoPhotos
+                ) {
+                    val base = annotation ?: com.example.data.db.QuestionAnnotationEntity(questionId = q.id)
+                    onSaveAnnotation(
+                        base.copy(
+                            highlightsJson = com.example.ui.components.QuestionAnnotationCodec.encodeHighlights(highlights),
+                            strokesJson = com.example.ui.components.QuestionAnnotationCodec.encodeStrokes(strokes),
+                            photosJson = com.example.ui.components.QuestionAnnotationCodec.encodePhotos(photos),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                fun toggleAnnotationHighlight(block: String, index: Int) {
+                    val exists = annoHighlights.any { it.block == block && it.sentence == index }
+                    persistAnnotation(
+                        highlights = if (exists) {
+                            annoHighlights.filterNot { it.block == block && it.sentence == index }
+                        } else {
+                            annoHighlights + com.example.ui.components.AnnotationHighlight(block, index, annoHiColor)
+                        }
+                    )
+                }
                 val subjName = subjectMap[q.subjectId]?.name ?: ""
                 val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
                 val practiceOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson, richMedia) {
@@ -979,13 +1020,30 @@ fun PyqPracticeScreen(
                             Spacer(Modifier.height(8.dp))
                             val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
                             if (!hideQText && q.questionText.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                    Text(q.questionText, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                    com.example.ui.components.CompactSpeakerButton(
-                                        contentKey = "practice_${q.id}",
-                                        text = q.questionText,
-                                        tts = com.example.ui.components.rememberGlobalTts()
-                                    )
+                                com.example.ui.components.AnnotationPenBox(
+                                    block = "Q",
+                                    strokes = if (isRevealed) annoStrokes.filter { it.block == "Q" } else emptyList(),
+                                    tool = if (isRevealed) annoTool else "none",
+                                    activeColor = annoPenColor,
+                                    onAddStroke = { persistAnnotation(strokes = annoStrokes + it) }
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        com.example.ui.components.AnnotatableText(
+                                            block = "Q",
+                                            text = q.questionText,
+                                            highlights = if (isRevealed) annoHighlights.filter { it.block == "Q" } else emptyList(),
+                                            tool = if (isRevealed) annoTool else "none",
+                                            activeColor = annoHiColor,
+                                            onToggleHighlight = { toggleAnnotationHighlight("Q", it) },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        com.example.ui.components.CompactSpeakerButton(
+                                            contentKey = "practice_${q.id}",
+                                            text = q.questionText,
+                                            tts = com.example.ui.components.rememberGlobalTts()
+                                        )
+                                    }
                                 }
                             }
                             if (!hideQText) {
@@ -1078,12 +1136,25 @@ fun PyqPracticeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (!hideOptText && text.isNotBlank()) "($key) $text" else "($key)",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (hideOptText) FontWeight.Bold else FontWeight.Normal,
+                                    com.example.ui.components.AnnotationPenBox(
+                                        block = "OPT_$key",
+                                        strokes = if (isRevealed) annoStrokes.filter { it.block == "OPT_$key" } else emptyList(),
+                                        tool = if (isRevealed) annoTool else "none",
+                                        activeColor = annoPenColor,
+                                        onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
                                         modifier = Modifier.weight(1f)
-                                    )
+                                    ) {
+                                        com.example.ui.components.AnnotatableText(
+                                            block = "OPT_$key",
+                                            text = if (!hideOptText && text.isNotBlank()) "($key) $text" else "($key)",
+                                            highlights = if (isRevealed) annoHighlights.filter { it.block == "OPT_$key" } else emptyList(),
+                                            tool = if (isRevealed) annoTool else "none",
+                                            activeColor = annoHiColor,
+                                            onToggleHighlight = { toggleAnnotationHighlight("OPT_$key", it) },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (hideOptText) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
                                     if (optSlot.hasImage) {
                                         IconButton(
                                             onClick = { zoomImagePath = optSlot.imagePath },
@@ -1138,9 +1209,41 @@ fun PyqPracticeScreen(
                                             Text("સુધારો / ફોટો", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
+                                    Spacer(Modifier.height(6.dp))
+                                    com.example.ui.components.AnnotationToolbar(
+                                        tool = annoTool,
+                                        onToolChange = { annoTool = it },
+                                        highlightColor = annoHiColor,
+                                        onHighlightColor = { annoHiColor = it },
+                                        penColor = annoPenColor,
+                                        onPenColor = { annoPenColor = it },
+                                        hasAnnotations = annoHighlights.isNotEmpty() || annoStrokes.isNotEmpty() || annoPhotos.isNotEmpty(),
+                                        onAddPhoto = { uri ->
+                                            com.example.ui.components.copyAnnotationPhoto(context, uri, q.id)?.let { path ->
+                                                persistAnnotation(photos = annoPhotos + path)
+                                            }
+                                        },
+                                        onClear = { onDeleteAnnotation(q.id) }
+                                    )
                                     if (!hideExpText && q.explanation.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
-                                        Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                        com.example.ui.components.AnnotationPenBox(
+                                            block = "EXP",
+                                            strokes = annoStrokes.filter { it.block == "EXP" },
+                                            tool = annoTool,
+                                            activeColor = annoPenColor,
+                                            onAddStroke = { persistAnnotation(strokes = annoStrokes + it) }
+                                        ) {
+                                            com.example.ui.components.AnnotatableText(
+                                                block = "EXP",
+                                                text = q.explanation,
+                                                highlights = annoHighlights.filter { it.block == "EXP" },
+                                                tool = annoTool,
+                                                activeColor = annoHiColor,
+                                                onToggleHighlight = { toggleAnnotationHighlight("EXP", it) },
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
                                     }
                                     if (expSlot.hasImage) {
                                         Spacer(Modifier.height(6.dp))
@@ -1153,6 +1256,33 @@ fun PyqPracticeScreen(
                                     if (q.additionalNotes.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
                                         Text("વધારાની નોંધ: ${q.additionalNotes}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
+                                    }
+                                    if (annoPhotos.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            annoPhotos.forEach { path ->
+                                                androidx.compose.foundation.layout.Box {
+                                                    AsyncImage(
+                                                        model = File(path),
+                                                        contentDescription = "નોંધ ફોટો",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(72.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .clickable { zoomImagePath = path }
+                                                    )
+                                                    Text(
+                                                        "✕",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ext.coral,
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(2.dp)
+                                                            .clickable { persistAnnotation(photos = annoPhotos - path) }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -24,6 +24,7 @@ import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.QuestionAnnotationEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
@@ -70,6 +71,7 @@ class AppRepository(
     private val syllabusDao = db.syllabusDao()
     private val pyqDao = db.pyqDao()
     private val flashcardDao = db.flashcardDao()
+    private val questionAnnotationDao = db.questionAnnotationDao()
     private val plannerDao = db.plannerDao()
     private val practiceDao = db.practiceSessionDao()
     private val mainsAndCaDao = db.mainsAndCurrentAffairsDao()
@@ -600,6 +602,13 @@ class AppRepository(
             )
         )
     }
+
+    val questionAnnotationsFlow: Flow<List<QuestionAnnotationEntity>> = questionAnnotationDao.observeAll()
+
+    suspend fun upsertQuestionAnnotation(annotation: QuestionAnnotationEntity) =
+        questionAnnotationDao.upsert(annotation)
+
+    suspend fun clearQuestionAnnotation(questionId: Long) = questionAnnotationDao.delete(questionId)
 
     suspend fun upsertDeck(deck: FlashcardDeckEntity): Long = flashcardDao.upsertDeck(deck)
 

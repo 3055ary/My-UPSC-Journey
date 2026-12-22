@@ -193,6 +193,34 @@ data class PyqQuestionEntity(
     val richMediaJson: String = "{}"
 )
 
+/**
+ * Per-question practice annotations (highlights, pen strokes, photos) shown in
+ * the post-answer review state and persisted across attempts.
+ */
+@Serializable
+@Entity(
+    tableName = "question_annotations",
+    foreignKeys = [
+        ForeignKey(
+            entity = PyqQuestionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["questionId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("questionId")]
+)
+data class QuestionAnnotationEntity(
+    @PrimaryKey val questionId: Long,
+    /** [{"b":"Q"|"EXP"|"OPT_A","s":<sentence>,"c":"#RRGGBB"}] */
+    val highlightsJson: String = "[]",
+    /** [{"b":"Q","c":"#RRGGBB","p":[x,y,… normalized]}] */
+    val strokesJson: String = "[]",
+    /** Absolute paths of app-private annotation photos. */
+    val photosJson: String = "[]",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Serializable
 @Entity(
     tableName = "question_microtheme_links",

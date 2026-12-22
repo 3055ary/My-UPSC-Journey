@@ -293,6 +293,39 @@ class NotebookDigitizationTest {
             createdAt = 0L
         )
 
+    @Test
+    fun `migration 11 to 12 creates question_annotations table`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val db = helper.writableDatabase
+
+        DatabaseMigrations.MIGRATION_11_12.migrate(db)
+
+        assertTableExists(db, "question_annotations")
+        assertObjectExists(db, "index_question_annotations_questionId")
+
+        // Additive insert works; column defaults are NOT NULL as declared.
+        db.execSQL(
+            "INSERT INTO question_annotations (questionId, highlightsJson, strokesJson, photosJson, updatedAt) " +
+                "VALUES (7, '[{\"b\":\"Q\",\"s\":0,\"c\":\"#FFF176\"}]', '[]', '[]', 123)"
+        )
+        db.query("SELECT highlightsJson FROM question_annotations WHERE questionId = 7").use {
+            assertTrue("annotation row missing", it.moveToFirst())
+            assertTrue(it.getString(0).contains("#FFF176"))
+        }
+
+        // Existing tables remain untouched (10→11 objects still present).
+        assertTableExists(db, "notebooks")
+    }
+
     private fun assertTableExists(db: SupportSQLiteDatabase, name: String) {
         db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(name)).use {
             assertTrue("table $name missing", it.moveToFirst())

@@ -224,6 +224,7 @@ fun UpscAppShell(app: UpscApplication) {
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
+    val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
     val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
     val evalState by evalVm.uiState.collectAsStateWithLifecycle()
@@ -903,6 +904,9 @@ private fun UpscNavGraph(
                 initialPaper = args.paper,
                 initialExamId = args.examId,
                 state = pyqState,
+                annotations = practiceAnnotations,
+                onSaveAnnotation = pyqVm::saveQuestionAnnotation,
+                onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
                 onBack = { navController.popBackStack() },
                 onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
                     pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}
