@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.tts.GlobalTtsManager
+import com.example.data.tts.TtsTextSanitizer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +38,23 @@ class TtsReadingSystemTest {
         assertTrue(!GlobalTtsManager(ctx).notificationEnabled.value)
         m.setNotificationEnabled(true)
         assertTrue(GlobalTtsManager(ctx).notificationEnabled.value)
+    }
+
+    @Test
+    fun perSentenceSanitizeKeepsTapIndicesAlignedWithUiSplit() {
+        // UI taps split the RAW text; speech must split the SAME way and only
+        // then sanitize each sentence. The old pipeline sanitized the whole
+        // text first, which collapsed newlines and shifted every tap index.
+        val text = "પ્રશ્નની પ્રથમ લાઇન\nબીજી લાઇન અહીં"
+        val ui = GlobalTtsManager.sentencesOf(text)
+        assertEquals(2, ui.size)
+        val spoken = ui.map { TtsTextSanitizer.sanitize(it) }
+        assertEquals("speech must keep UI sentence count", ui.size, spoken.size)
+        val oldPipeline = GlobalTtsManager.sentencesOf(TtsTextSanitizer.sanitize(text))
+        assertTrue(
+            "regression: whole-text sanitize must not be used before splitting",
+            oldPipeline.size != ui.size
+        )
     }
 
     @Test

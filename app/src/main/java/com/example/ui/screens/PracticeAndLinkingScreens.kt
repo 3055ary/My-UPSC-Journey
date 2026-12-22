@@ -830,7 +830,16 @@ fun PyqPracticeScreen(
                     return@Scaffold
                 }
 
-                val q = activeQuestions[currentIndex.coerceIn(0, activeQuestions.lastIndex)]
+                // Defensive: never index an empty list (IllegalArgumentException
+                // on coerceIn(0, -1) crashed when the bank emptied mid-session).
+                val q = activeQuestions.getOrElse(
+                    currentIndex.coerceIn(0, activeQuestions.lastIndex.coerceAtLeast(0))
+                ) {
+                    PyqQuestionEntity(
+                        questionText = "", optionA = "", optionB = "",
+                        optionC = "", optionD = "", contentHash = ""
+                    )
+                }
                 val chosen = selectedOptions[q.id].orEmpty()
                 val isMarked = q.id in markedForReview
                 val isRevealed = q.id in revealedQuestions

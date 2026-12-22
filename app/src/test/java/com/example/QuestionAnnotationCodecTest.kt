@@ -3,7 +3,10 @@ package com.example
 import com.example.ui.components.AnnotationHighlight
 import com.example.ui.components.AnnotationStroke
 import com.example.ui.components.QuestionAnnotationCodec
+import com.example.ui.components.resolveRange
+import com.example.ui.components.sentenceRanges
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +76,27 @@ class QuestionAnnotationCodecTest {
         val st = QuestionAnnotationCodec.decodeStrokes(legacy).single()
         assertEquals(1f, st.alpha, 0.0001f)
         assertEquals(4, st.points.size)
+    }
+
+    @Test
+    fun `range highlight at text end stays within bounds`() {
+        val ranges = sentenceRanges(listOf("ab", "cd")) // 0 until2, 3 until5
+        // Drag-to-end stores end == text length; rendering must style at most
+        // up to the last character (out-of-bounds styling crashed layout).
+        val r = resolveRange(AnnotationHighlight("Q", 3, 5, "#000000"), ranges, 5)
+        assertEquals(3 until 5, r)
+        assertTrue((r!!.last + 1) <= 5)
+        // Degenerate range never renders.
+        assertNull(resolveRange(AnnotationHighlight("Q", 5, 5, "#000000"), ranges, 5))
+        // Out-of-bounds values are clamped (9..12 → 5..5 → degenerate → null).
+        assertNull(resolveRange(AnnotationHighlight("Q", 9, 12, "#000000"), ranges, 5))
+    }
+
+    @Test
+    fun `legacy sentence highlight resolves to its sentence range`() {
+        val ranges = sentenceRanges(listOf("ab", "cd"))
+        val legacy = AnnotationHighlight("Q", -1, -1, "#FDD835", 0.5f, sentence = 1)
+        assertEquals(3 until 5, resolveRange(legacy, ranges, 5))
     }
 
     @Test

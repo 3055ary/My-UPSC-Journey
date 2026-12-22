@@ -128,3 +128,24 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
   photo thumbnail removes that photo; toolbar ✕ કાઢો still clears everything.
 - **Surfaces**: practice instant-check review (post-tick), MCQ test reveal card,
   MCQ result review list, practice result cards — all persist per question.
+
+## 2026-12-22 — TTS resume/tap fixes + app-wide crash sweep
+
+- **Tap-to-read starts at the tapped sentence**: speech now splits the RAW
+  text first (identical to the UI's sentence split) and sanitizes each
+  sentence afterwards. The old pipeline sanitized the whole text before
+  splitting, which collapsed newlines, shifted sentence indices, and made
+  taps/highlights land on the wrong sentence.
+- **Pause→resume and tap actually start**: speak() calls issued immediately
+  after stop() can be swallowed by Google's engine; enqueues are now posted
+  80ms after the stop with a sequence guard (start, resume, replay, speed and
+  language re-queues all covered).
+- **Crash sweep (whole app)**:
+  - annotation highlight ranges are exclusive-end and clamped to the text
+    length — a drag to the end of text could style one char past the end and
+    crash text layout on recomposition/scroll;
+  - practice & MCQ phases no longer index an empty question list
+    (`coerceIn(0, -1)` IllegalArgumentException when the bank emptied);
+  - Mains AI evaluation guards an empty result list (no `first()` on empty);
+  - audited remaining `!!`, `.first()`, `.lastIndex` and index sites — all
+    other hits are guarded (documented in session notes).
