@@ -894,6 +894,7 @@ private fun UpscNavGraph(
 
         composable<PyqPracticeRoute> { entry ->
             val args = entry.toRoute<PyqPracticeRoute>()
+            val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
             PyqPracticeScreen(
                 initialSubjectId = args.subjectId,
                 initialMicrothemeId = args.microthemeId,
@@ -903,6 +904,9 @@ private fun UpscNavGraph(
                 initialPaper = args.paper,
                 initialExamId = args.examId,
                 state = pyqState,
+                annotations = practiceAnnotations,
+                onSaveAnnotation = pyqVm::saveQuestionAnnotation,
+                onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
                 onBack = { navController.popBackStack() },
                 onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
                     pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}

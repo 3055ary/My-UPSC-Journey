@@ -61,8 +61,10 @@ object PyqSeedLoader {
                 topicName = rec.topicName,
                 sourcePdfName = rec.sourcePdfName,
                 sourcePageNumber = rec.sourcePageNumber,
-                verificationStatus = rec.verificationStatus,
-                needsReview = rec.verificationStatus != "VERIFIED",
+                // Bundled bank rows always enter as unverified; status flips only
+                // when the user explicitly marks a question VERIFIED.
+                verificationStatus = "NOT_VERIFIED",
+                needsReview = true,
                 examName = rec.examName,
                 examCategory = rec.examCategory,
                 additionalNotes = rec.examTag,
@@ -76,7 +78,7 @@ object PyqSeedLoader {
             // The bundled bank mixes several source PDFs, so label the report with the asset.
             sourcePdfName = "upsc_pyq_seed.json (bundled)",
             totalDetected = items.size,
-            requiringReview = items.count { it.verificationStatus != "VERIFIED" },
+            requiringReview = items.size,
             failedPagesCsv = ""
         )
     }

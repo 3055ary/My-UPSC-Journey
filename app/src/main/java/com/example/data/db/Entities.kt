@@ -160,7 +160,7 @@ data class PyqQuestionEntity(
     val topicId: Long? = null,
     val sourcePdfName: String = "",
     val sourcePageNumber: Int = 0,
-    val verificationStatus: String = "VERIFIED", // VERIFIED, NEEDS_REVIEW, NOT_VERIFIED
+    val verificationStatus: String = "NOT_VERIFIED", // VERIFIED, NEEDS_REVIEW, NOT_VERIFIED
     val isBookmarked: Boolean = false,
     val needsReview: Boolean = false,
     val personalNotes: String = "",
@@ -191,6 +191,34 @@ data class PyqQuestionEntity(
     val examId: Long? = null,
     // v7 Rich Media (Per-section Photo + Size + Replace-Text mode)
     val richMediaJson: String = "{}"
+)
+
+/**
+ * Per-question practice annotations (highlights, pen strokes, photos) shown in
+ * the post-answer review state and persisted across attempts.
+ */
+@Serializable
+@Entity(
+    tableName = "question_annotations",
+    foreignKeys = [
+        ForeignKey(
+            entity = PyqQuestionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["questionId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("questionId")]
+)
+data class QuestionAnnotationEntity(
+    @PrimaryKey val questionId: Long,
+    /** [{"b":"Q"|"EXP"|"OPT_A","s":<sentence>,"c":"#RRGGBB"}] */
+    val highlightsJson: String = "[]",
+    /** [{"b":"Q","c":"#RRGGBB","p":[x,y,… normalized]}] */
+    val strokesJson: String = "[]",
+    /** Absolute paths of app-private annotation photos. */
+    val photosJson: String = "[]",
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Serializable

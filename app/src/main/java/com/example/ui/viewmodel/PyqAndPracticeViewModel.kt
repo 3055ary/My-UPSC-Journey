@@ -16,6 +16,7 @@ import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.QuestionAnnotationEntity
 import com.example.data.db.hasQuestionMediaOrText
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
@@ -45,6 +46,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -119,6 +121,20 @@ class PyqAndPracticeViewModel(
 
     private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
     private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
+
+    /** Per-question practice annotations keyed by questionId (highlights/pen/photos). */
+    val questionAnnotations: StateFlow<Map<Long, QuestionAnnotationEntity>> =
+        repository.questionAnnotationsFlow
+            .map { list -> list.associateBy { it.questionId } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    fun saveQuestionAnnotation(annotation: QuestionAnnotationEntity) = viewModelScope.launch {
+        repository.upsertQuestionAnnotation(annotation)
+    }
+
+    fun clearQuestionAnnotation(questionId: Long) = viewModelScope.launch {
+        repository.clearQuestionAnnotation(questionId)
+    }
 
     private var activeBatchJob: Job? = null
 
@@ -1042,11 +1058,8 @@ class PyqAndPracticeViewModel(
         )
 
         val items = toSave.map { d ->
-            val verification = when {
-                d.status == DraftStatus.NEEDS_REVIEW || d.status == DraftStatus.MISSING_OPTIONS -> "NEEDS_REVIEW"
-                d.correctOption.isBlank() -> "NOT_VERIFIED"
-                else -> "VERIFIED"
-            }
+            // New questions always enter unverified regardless of draft state.
+            val verification = "NOT_VERIFIED"
             val entity = PyqQuestionEntity(
                 questionText = d.questionText.trim(),
                 optionA = d.optionA.trim(),
@@ -1254,8 +1267,8 @@ class PyqAndPracticeViewModel(
                 subjectId = c.suggestedSubjectId,
                 sourcePdfName = c.sourcePdfName,
                 sourcePageNumber = c.sourcePageNumber,
-                verificationStatus = c.verificationStatus,
-                needsReview = c.verificationStatus != "VERIFIED",
+                verificationStatus = "NOT_VERIFIED",
+                needsReview = true,
                 contentHash = repository.computeQuestionHash(c.questionText, c.optionA, c.optionB)
             )
             entity to emptyList<Long>()

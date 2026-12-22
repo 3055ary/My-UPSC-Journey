@@ -532,9 +532,9 @@ class UpscComprehensiveRobolectricTest {
         )
         assertEquals(2, parsed.size)
         assertEquals("B", parsed[0].correctOption)
-        assertEquals("VERIFIED", parsed[0].verificationStatus)
+        assertEquals("NOT_VERIFIED", parsed[0].verificationStatus)
         assertEquals("", parsed[1].correctOption)
-        assertEquals("UNVERIFIED", parsed[1].verificationStatus)
+        assertEquals("NOT_VERIFIED", parsed[1].verificationStatus)
 
         val entities = parsed.map { c ->
             com.example.data.db.PyqQuestionEntity(
@@ -564,7 +564,7 @@ class UpscComprehensiveRobolectricTest {
         )
         assertEquals(2, firstImport.importedCount)
         assertEquals(0, firstImport.duplicateCount)
-        assertEquals(1, firstImport.requiringReview)
+        assertEquals(parsed.size, firstImport.requiringReview)
 
         val secondImport = repository.importValidatedPyqs(
             questionsWithMicrothemes = entities,
