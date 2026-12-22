@@ -176,6 +176,31 @@ fun SpeakerButton(
 }
 
 /**
+ * Compact single-button speaker for list cards (play/pause toggle only) —
+ * used where a full control row would not fit. Same global session rules.
+ */
+@Composable
+fun CompactSpeakerButton(
+    contentKey: String,
+    text: String,
+    tts: GlobalTtsManager,
+    modifier: Modifier = Modifier,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val sessionKey by tts.sessionKey.collectAsState()
+    val speaking by tts.speaking.collectAsState()
+    val paused by tts.paused.collectAsState()
+    val active = sessionKey == contentKey && speaking && !paused
+    IconButton(onClick = { tts.toggle(contentKey, text) }, modifier = modifier) {
+        Icon(
+            imageVector = if (active) Icons.Filled.Pause else Icons.Filled.VolumeUp,
+            contentDescription = if (active) "વાંચવાનું અટકાવો" else "વાંચવાનું ચાલુ કરો",
+            tint = if (active) MaterialTheme.colorScheme.primary else tint
+        )
+    }
+}
+
+/**
  * Reading text rendered sentence-by-sentence with a live highlight of the
  * sentence currently being spoken (chunked content is handled by the manager).
  */
