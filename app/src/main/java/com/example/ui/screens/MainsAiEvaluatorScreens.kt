@@ -108,6 +108,7 @@ fun MainsEvaluatorScreen(
     parentEvalId: String = "",
     pyqId: String = "",
     onBack: () -> Unit,
+    onStudyTopperCopy: (List<Uri>, MainsPaperType) -> Unit,
     onAddImages: (List<Uri>) -> Unit,
     onAddPdf: (Uri) -> Unit,
     onMovePage: (Int, Int) -> Unit,
@@ -246,6 +247,11 @@ fun MainsEvaluatorScreen(
         }
     }
 
+    val topperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 6)
+    ) { uris ->
+        if (uris.isNotEmpty()) onStudyTopperCopy(uris, setupConfig.effectivePaperTypeForFirestore)
+    }
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -371,6 +377,13 @@ fun MainsEvaluatorScreen(
                             isEvaluating = isEvaluating,
                             evaluatingStatusText = evalLoadingText,
                             errorMessage = evalErrorText,
+                            onStudyTopperCopy = {
+                                topperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            isStudyingTopper = state.isStudyingTopper,
+                            topperProgress = state.topperProgress,
+                            topperInsights = state.topperInsights,
+                            topperError = state.topperError,
                             onBackToSettings = { currentStep = EvalWizardStep.PAPER_SETTINGS },
                             onPickImages = {
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

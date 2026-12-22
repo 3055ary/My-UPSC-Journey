@@ -23,6 +23,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val AI_TAG = "MainsAiService"
@@ -148,6 +149,19 @@ class MainsAiService(
             "beforeAfterUpgrades" to Schema.array(Schema.string(), "2 to 4 concrete upgrades formatted as: 'Weak: <phrase/missing> → Topper Upgrade: <exact improved line with Article/data/committee>'"),
             "diagramSuggestion" to Schema.string("Exact compact diagram/flowchart/hub-spoke/India-map idea a topper would sketch for this question"),
             "recommendedTimeMinutes" to Schema.integer("Ideal exam time budget in minutes: 7 for 10m, 11 for 15m, 14 for 20m")
+        )
+    )
+
+    private val topperStudySchema = Schema.obj(
+        properties = mapOf(
+            "summary" to Schema.string("2-3 sentence overall characterization of this topper's answer copy"),
+            "styleTraits" to Schema.array(Schema.string(), "Distinct writing/style traits (e.g. 'opens with SC judgment', 'one-line definitions before points')"),
+            "keywords" to Schema.array(Schema.string(), "Signature keywords, phrases, Articles, committees, data citations the topper actually uses"),
+            "strengths" to Schema.array(Schema.string(), "What makes this copy score high (content, structure, presentation)"),
+            "weaknesses" to Schema.array(Schema.string(), "Shortcomings or gaps even in this topper copy"),
+            "structureNotes" to Schema.string("How the copy is organized: intro/body/conclusion pattern, headings, spacing, word discipline"),
+            "presentationFeatures" to Schema.array(Schema.string(), "Presentation mechanics: underlines, boxes, margins, diagrams, tables, maps"),
+            "diagramUsage" to Schema.string("Exactly how/when this topper uses diagrams, flowcharts, maps or tables")
         )
     )
 
@@ -350,6 +364,31 @@ class MainsAiService(
 
     private val primaryVisionEvalModel by lazy { buildVisionEvalModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW) }
     private val fallbackVisionEvalModel by lazy { buildVisionEvalModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL) }
+
+    private val topperStudySystemPromptText: String = """
+        You are a UPSC / GPSC Mains answer-copy researcher. You study a TOPPER's actual
+        handwritten answer copy and extract a reusable calibration profile: how the topper
+        writes, which keywords/Articles/data they cite, how they structure and present
+        answers, where diagrams appear, their strengths, and even their shortcomings.
+        Be specific and factual — quote real traits from the copy, never invent generic advice.
+        Respond in English only.
+    """.trimIndent()
+
+    private fun buildTopperStudyModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = content { text(topperStudySystemPromptText) },
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = topperStudySchema
+                temperature = 0.3f
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig { thinkingLevel = level }
+            }
+        )
+
+    private val primaryTopperStudyModel by lazy { buildTopperStudyModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW) }
+    private val fallbackTopperStudyModel by lazy { buildTopperStudyModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL) }
 
     private fun buildOcrModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
@@ -572,6 +611,14 @@ class MainsAiService(
         } else {
             "Auto-detect the exact question(s) written on the answer sheet(s) in their original script."
         }
+        val learnedTopperBlock = MainsTopperInsightStore.promptBlockFor(
+            context?.let { MainsTopperInsightStore.latestFor(it, paperType.code) }
+        )
+        val learnedSection = if (learnedTopperBlock.isBlank()) "" else """
+            LEARNED TOPPER-COPY BENCHMARK (studied earlier from a real topper's copy — THIS is your calibration bar):
+            $learnedTopperBlock
+            - Calibrate marks, `gaps`, `beforeAfterUpgrades`, `diagramSuggestion` and `modelAnswer` against the learned benchmark above: treat its traits/keywords/structure/diagram habits as the standard, and where the student answer lacks them, name it precisely.
+        """.trimIndent()
 
         val promptText = """
             Evaluate these ${pages.size} handwritten ${config.examType.label} answer sheet page(s) strictly as an expert examiner.
@@ -581,6 +628,7 @@ class MainsAiService(
             $marksHint
             $wordLimitHint
             $qOverrideBlock
+            $learnedSection
 
             LANGUAGE INSTRUCTION:
             The Question and Answer may be in different languages. Evaluate accurately regardless of question language.
@@ -593,7 +641,7 @@ class MainsAiService(
             - For `pageAnnotations`, place annotations on the exact `pageNumber` (1 to ${pages.size}) where each point occurs. Alternate LEFT and RIGHT margins neatly.
             - In `breakdown4Part`, use strict UPSC topper-calibrated quarter-mark increments (0.25 steps): Intro 10%, Body 65%, Structure 15%, Conclusion 10%.
             - Complete ALL topper-benchmark fields inside `analysisSummary`: `directiveWord`, `directiveCompliance` (FULL/PARTIAL/MISSED), `directiveFeedback`, `topperScoreLow`, `topperScoreHigh`, `topperGapNote`, `beforeAfterUpgrades` (2–4 Weak → Topper Upgrade lines), `diagramSuggestion`, `recommendedTimeMinutes`.
-            - ${if (config.scope == EvaluationScope.FULL_PAPER) "Leave `modelAnswer` empty for FULL_PAPER mode (the app generates each model answer separately so JSON never truncates)." else "MANDATORY: Populate `modelAnswer` with a complete, exam-ready UPSC Topper-Grade Model Answer strictly in ${langOpt.englishName} (${langOpt.nativeLabel}) following Micro-Intro → Subheaded Multi-dimensional Body (with bold keywords, Articles/Committees/SC Judgments/Data, and a compact ASCII diagram/flowchart box) → Balanced Way Forward & Conclusion, within ±10% of the word limit."}
+            - ${if (config.scope == EvaluationScope.FULL_PAPER) "Leave `modelAnswer` empty for FULL_PAPER mode (the app generates each model answer separately so JSON never truncates)." else "MANDATORY: Populate `modelAnswer` with a complete, exam-ready UPSC Topper-Grade Model Answer strictly in ${langOpt.englishName} (${langOpt.nativeLabel}) following Micro-Intro → Subheaded Multi-dimensional Body (with bold keywords, Articles/Committees/SC Judgments/Data, and at least ONE clearly labeled diagram/flowchart inside a fenced ```text block, with a clear title) → Balanced Way Forward & Conclusion, within ±10% of the word limit."}
             - Keep `extractedAnswerText` clean and concise (mark illegible words as `[unclear]`).
         """.trimIndent()
 
@@ -669,6 +717,58 @@ class MainsAiService(
     }
 
     /**
+     * Studies a topper's actual answer copy (vision) and extracts a calibration
+     * profile — style traits, keywords, strengths, shortcomings, structure,
+     * presentation and diagram usage. Persist it via [MainsTopperInsightStore]
+     * so all future evaluations and model answers are upgraded against it.
+     */
+    suspend fun analyzeTopperCopy(
+        pages: List<Bitmap>,
+        paperTypeCode: String,
+        onStatusProgress: (String) -> Unit = {}
+    ): Result<TopperCopyInsights> {
+        if (pages.isEmpty()) return Result.failure(IllegalArgumentException("Topper copy pages required."))
+        val promptText = buildString {
+            appendLine("Study the attached ${pages.size} page(s) of a UPSC/GPSC Mains TOPPER's actual answer copy for paper $paperTypeCode.")
+            appendLine("Fill every schema field from what is VISIBLE in the copy: real phrases the topper writes, exact keywords/Articles/data cited, headings/spacing pattern, underlines/boxes, diagram types and where they appear, plus genuine strengths AND shortcomings.")
+            appendLine("Be concrete — this profile will calibrate the app's future evaluations against this topper's standard.")
+        }
+        val streamResult = if (GeminiDirectFallbackClient.hasUserApiKey(context)) {
+            onStatusProgress("Topper copy study → user AI API…")
+            callDirectApiWithFallback(
+                systemPrompt = topperStudySystemPromptText,
+                promptText = promptText,
+                bitmaps = pages,
+                temperature = 0.3f,
+                maxOutputTokens = 4096,
+                responseMimeType = "application/json",
+                timeoutMs = VISION_FALLBACK_TIMEOUT_MS,
+                onStatusProgress = onStatusProgress
+            )
+        } else {
+            onStatusProgress("Topper copy study → Google Gemini ${PRIMARY_MODEL_NAME}…")
+            val studyPrompt = content {
+                text(promptText)
+                pages.forEachIndexed { idx, bmp ->
+                    text("--- PAGE ${idx + 1} OF ${pages.size} ---")
+                    image(bmp)
+                }
+            }
+            streamWithFallback(
+                primary = primaryTopperStudyModel,
+                fallback = fallbackTopperStudyModel,
+                prompt = studyPrompt,
+                primaryTimeoutMs = VISION_PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = VISION_FALLBACK_TIMEOUT_MS
+            )
+        }
+        if (streamResult.text.isBlank()) {
+            return Result.failure(IllegalStateException("AI મોડેલે ખાલી પ્રતિસાદ આપ્યો."))
+        }
+        return parseTopperInsightsJson(streamResult.text, paperTypeCode)
+    }
+
+    /**
      * Generates an on-demand high-scoring model answer for an evaluated Mains question,
      * powering the teal "Generate Model Answer" button on the Evaluation Report screen.
      */
@@ -676,24 +776,20 @@ class MainsAiService(
         record: MainsEvaluationRecord,
         languageOption: ScriptLanguageOption = ScriptLanguageOption.fromCode(record.resolvedLanguageCode())
     ): Result<PyqModelAnswerOutput> {
-        val isShort = record.maxMarks <= 10.5 || record.wordLimit <= 170
-        val promptText = """
-            Write an authentic UPSC / GPSC TOPPER-GRADE Model Answer strictly in ${languageOption.englishName} (${languageOption.nativeLabel}).
-            Exam & Paper: ${record.examType} • ${record.resolvedPaperDisplay()}
-            Max Marks: ${MainsScoringMath.formatMark(record.maxMarks)} | Strict Word Limit: ~${record.wordLimit} words (±10%)
-            Directive Word Detected: ${MainsScoringMath.detectDirectiveWord(record.questionText)}
-            Question: ${record.questionText}
-
-            EXACT TOPPER COPY STRUCTURE TO FOLLOW:
-            1. **Micro-Introduction** (${if (isShort) "20–25 words, 2 lines" else "35–45 words, 3 lines"}): Crisp definition OR constitutional Article / Committee / verified statistic / current context anchor.
-            2. **Subheaded Multi-Dimensional Body** (${if (isShort) "100–110 words, 2–3 subheadings, 4–6 sharp points" else "170–190 words, 3–4 thematic subheadings, 8–10 sharp points"}):
-               - Address the exact directive verb directly (for 'Critically Examine/Analyse', give balanced Thesis + Antithesis + clear reasoned Verdict!).
-               - Include **bold key terms**, specific Constitutional Articles / Acts / Supreme Court judgments / Committees / Schemes / verified data / global best practice where relevant.
-               - Include 1 compact text **Flowchart / Hub-Spoke Diagram Box** showing the core linkage visually (using simple arrows like `A → B → C`).
-            3. **${if (isShort) "Conclusion" else "Way Forward & Conclusion"}** (${if (isShort) "20–25 words, 2 lines" else "35–45 words: 3 concrete reforms + 2-line vision"}): Forward-looking, balanced constitutional / SDG / committee-backed close (never repeat intro).
-
-            Output clean markdown (no meta commentary like "Here is the model answer").
-        """.trimIndent()
+        val learnedTopperBlock = MainsTopperInsightStore.promptBlockFor(
+            context?.let { MainsTopperInsightStore.latestFor(it, record.paperType) }
+        )
+        val promptText = buildMainsModelAnswerPrompt(
+            questionText = record.questionText,
+            examType = record.examType,
+            paperDisplay = record.resolvedPaperDisplay(),
+            maxMarks = record.maxMarks,
+            wordLimit = record.wordLimit,
+            directiveWord = MainsScoringMath.detectDirectiveWord(record.questionText),
+            languageName = languageOption.englishName,
+            languageNative = languageOption.nativeLabel,
+            learnedTopperBlock = learnedTopperBlock
+        )
         return try {
             val res = if (GeminiDirectFallbackClient.hasUserApiKey(context)) {
                 callDirectApiWithFallback(
@@ -761,6 +857,15 @@ class MainsAiService(
         val rubricSpecText = MainsScoringMath.expectedRubricSpec(paperType, questionText)
             .joinToString("\n") { (name, max) -> "- $name (maxScore: $max)" }
 
+        val learnedTopperBlock = MainsTopperInsightStore.promptBlockFor(
+            context?.let { MainsTopperInsightStore.latestFor(it, paperType.code) }
+        )
+        val learnedSection = if (learnedTopperBlock.isBlank()) "" else """
+            LEARNED TOPPER-COPY BENCHMARK (studied earlier from a real topper's copy — THIS is your calibration bar):
+            $learnedTopperBlock
+            - Calibrate marks, `gaps`, `beforeAfterUpgrades`, `diagramSuggestion` and `modelAnswer` against the learned benchmark above: treat its traits/keywords/structure/diagram habits as the standard, and where the student answer lacks them, name it precisely.
+        """.trimIndent()
+
         val userPromptText = """
             Evaluate this $examLabel Civil Services Mains answer strictly according to the rubric.
             Prompt Version: $MAINS_EVAL_PROMPT_VERSION
@@ -768,6 +873,7 @@ class MainsAiService(
             Max Marks: $maxMarks
             Word Limit: $wordLimit words (student wrote ~${MainsScoringMath.countWords(cleanedAnswer)} words)
             Required Feedback & Model Answer Language: ${languageOption.englishName} (${languageOption.nativeLabel}). Write ALL feedback, strengths, gaps, improvements, analysisSummary, suggested rewrites, and modelAnswer in ${languageOption.englishName}.
+            $learnedSection
 
             Rubric (total maxScore = 100):
             $rubricSpecText
@@ -778,7 +884,7 @@ class MainsAiService(
             1. Structure (0-100)
             2. Content (0-100)
             3. Keywords (0-100) with `keywordsUsed` vs `keywordsMissing`.
-            MANDATORY: Populate `modelAnswer` with a complete, exam-ready UPSC Topper-Grade Model Answer strictly in ${languageOption.englishName} (${languageOption.nativeLabel}) within ±10% of $wordLimit words (Micro-Intro → Subheaded Multi-dimensional Body with bold keywords + Articles/Committees/SC cases/Data + compact Flowchart/Diagram box → Balanced Way Forward & Conclusion).
+            MANDATORY: Populate `modelAnswer` with a complete, exam-ready UPSC Topper-Grade Model Answer strictly in ${languageOption.englishName} (${languageOption.nativeLabel}) within ±10% of $wordLimit words (Micro-Intro → Subheaded Multi-dimensional Body with bold keywords + Articles/Committees/SC cases/Data + at least ONE clearly labeled diagram/flowchart inside a fenced ```text block with a title → Balanced Way Forward & Conclusion).
 
             Question:
             $questionText
@@ -1036,4 +1142,81 @@ class MainsAiService(
             Result.failure(e)
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Topper-copy study parsing + model-answer prompt (top-level for unit tests).
+// ---------------------------------------------------------------------------
+
+internal fun parseTopperInsightsJson(rawJson: String, paperTypeCode: String): Result<TopperCopyInsights> = runCatching {
+    val clean = rawJson.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    val o = JSONObject(clean)
+    TopperCopyInsights(
+        id = "topper_${System.currentTimeMillis()}",
+        paperType = paperTypeCode,
+        createdAt = System.currentTimeMillis(),
+        summary = o.optString("summary", ""),
+        styleTraits = o.optJSONArray("styleTraits").toStringList(),
+        keywords = o.optJSONArray("keywords").toStringList(),
+        strengths = o.optJSONArray("strengths").toStringList(),
+        weaknesses = o.optJSONArray("weaknesses").toStringList(),
+        structureNotes = o.optString("structureNotes", ""),
+        presentationFeatures = o.optStringArray("presentationFeatures"),
+        diagramUsage = o.optString("diagramUsage", "")
+    )
+}
+
+private fun JSONArray?.toStringList(): List<String> {
+    if (this == null) return emptyList()
+    return buildList {
+        for (i in 0 until length()) {
+            val s = optString(i, "").trim()
+            if (s.isNotBlank()) add(s)
+        }
+    }
+}
+
+private fun JSONObject.optStringArray(key: String): List<String> = optJSONArray(key).toStringList()
+
+/**
+ * Prompt for a topper-grade model answer. Always demands a clearly labeled
+ * diagram (fenced text box) and mirrors the learned topper-copy benchmark
+ * whenever one has been studied — so model answers keep upgrading.
+ */
+internal fun buildMainsModelAnswerPrompt(
+    questionText: String,
+    examType: String,
+    paperDisplay: String,
+    maxMarks: Double,
+    wordLimit: Int,
+    directiveWord: String,
+    languageName: String,
+    languageNative: String,
+    learnedTopperBlock: String
+): String {
+    val isShort = maxMarks <= 10.5 || wordLimit <= 170
+    val learnedRule = if (learnedTopperBlock.isBlank()) "" else """
+        4. LEARNED TOPPER-COPY BENCHMARK (from an analyzed real topper copy) — mirror it exactly:
+        $learnedTopperBlock
+           Use its signature keywords, structure and presentation habits; make this answer match or beat that standard.
+    """.trimIndent()
+    return """
+        Write an authentic UPSC / GPSC TOPPER-GRADE Model Answer strictly in $languageName ($languageNative).
+        Exam & Paper: $examType • $paperDisplay
+        Max Marks: ${MainsScoringMath.formatMark(maxMarks)} | Strict Word Limit: ~$wordLimit words (±10%)
+        Directive Word Detected: $directiveWord
+        Question: $questionText
+
+        EXACT TOPPER COPY STRUCTURE TO FOLLOW:
+        1. **Micro-Introduction** (${if (isShort) "20–25 words, 2 lines" else "35–45 words, 3 lines"}): Crisp definition OR constitutional Article / Committee / verified statistic / current context anchor.
+        2. **Subheaded Multi-Dimensional Body** (${if (isShort) "100–110 words, 2–3 subheadings, 4–6 sharp points" else "170–190 words, 3–4 thematic subheadings, 8–10 sharp points"}):
+           - Address the exact directive verb directly (for 'Critically Examine/Analyse', give balanced Thesis + Antithesis + clear reasoned Verdict!).
+           - Include **bold key terms**, specific Constitutional Articles / Acts / Supreme Court judgments / Committees / Schemes / verified data / global best practice where relevant.
+           - MANDATORY DIAGRAM: include at least ONE clearly labeled diagram inside a fenced code block (```text ... ```) titled e.g. "📊 <diagram title>", drawn with arrows (A → B → C) or box-drawing lines — a flowchart, hub-spoke, timeline, comparison table or map that visually carries the core linkage. Diagrams are REQUIRED for every non-trivial question.
+        3. **${if (isShort) "Conclusion" else "Way Forward & Conclusion"}** (${if (isShort) "20–25 words, 2 lines" else "35–45 words: 3 concrete reforms + 2-line vision"}): Forward-looking, balanced constitutional / SDG / committee-backed close (never repeat intro).
+        $learnedRule
+
+        PRESENTATION: use ## / ### subheadings, **bold** keywords, numbered points, and a clean examiner-friendly layout — every paragraph must add new substance (no fluff, no repetition).
+        Output clean markdown (no meta commentary like "Here is the model answer").
+    """.trimIndent()
 }

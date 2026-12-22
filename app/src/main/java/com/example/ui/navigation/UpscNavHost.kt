@@ -1122,6 +1122,7 @@ private fun UpscNavGraph(
                 parentEvalId = args.parentEvalId,
                 pyqId = args.pyqId,
                 onBack = { navController.popBackStack() },
+                onStudyTopperCopy = evalVm::analyzeTopperCopy,
                 onAddImages = evalVm::addOcrImageUris,
                 onAddPdf = evalVm::addOcrPdfUri,
                 onMovePage = evalVm::moveOcrPage,

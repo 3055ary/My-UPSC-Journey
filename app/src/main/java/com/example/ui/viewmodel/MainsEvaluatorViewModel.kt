@@ -21,7 +21,9 @@ import com.example.data.mains.MainsFirestoreRepository
 import com.example.data.mains.MainsLocalEvaluationStore
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsScoringMath
+import com.example.data.mains.MainsTopperInsightStore
 import com.example.data.mains.MainsVisionOcrService
+import com.example.data.mains.TopperCopyInsights
 import com.example.data.mains.ScriptLanguageOption
 import com.example.data.mains.UserQuotaProfile
 import com.example.data.repository.AppRepository
@@ -64,7 +66,11 @@ data class MainsEvaluatorUiState(
     val ocrConfidenceNote: String = "",
     val ocrError: String? = null,
     val statusMessage: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val topperInsights: TopperCopyInsights? = null,
+    val isStudyingTopper: Boolean = false,
+    val topperProgress: String? = null,
+    val topperError: String? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,8 +111,21 @@ class MainsEvaluatorViewModel(
         val isExportingPdf: Boolean = false
     )
 
+    private data class TopperStudyState(
+        val insights: TopperCopyInsights? = null,
+        val isStudying: Boolean = false,
+        val progress: String? = null,
+        val error: String? = null
+    )
+
+    private val _topperStudy = MutableStateFlow(TopperStudyState())
+
     init {
         viewModelScope.launch {
+            val storedTopper = MainsTopperInsightStore.latestAny(app)
+            if (storedTopper != null) {
+                _topperStudy.value = TopperStudyState(insights = storedTopper)
+            }
             val saved = MainsLocalEvaluationStore.loadAll(app)
             if (saved.isNotEmpty()) {
                 _localEvaluations.value = saved
@@ -152,16 +171,18 @@ class MainsEvaluatorViewModel(
         _directStatus,
         _activeResult,
         _activeGroupResults,
-        _messages
-    ) { status, active, group, msgs ->
-        EvalBundle(status, active, group, msgs)
+        _messages,
+        _topperStudy
+    ) { status, active, group, msgs, topper ->
+        EvalBundle(status, active, group, msgs, topper)
     }
 
     private data class EvalBundle(
         val status: DirectEvalUiStatus,
         val active: MainsEvaluationRecord?,
         val group: List<MainsEvaluationRecord>,
-        val msgs: Pair<String?, String?>
+        val msgs: Pair<String?, String?>,
+        val topper: TopperStudyState
     )
 
     val uiState: StateFlow<MainsEvaluatorUiState> = combine(
@@ -187,7 +208,11 @@ class MainsEvaluatorViewModel(
             ocrConfidenceNote = ocr.confidenceNote,
             ocrError = ocr.error,
             statusMessage = eval.msgs.first,
-            errorMessage = eval.msgs.second
+            errorMessage = eval.msgs.second,
+            topperInsights = eval.topper.insights,
+            isStudyingTopper = eval.topper.isStudying,
+            topperProgress = eval.topper.progress,
+            topperError = eval.topper.error
         )
     }.stateIn(
         scope = viewModelScope,
@@ -685,6 +710,55 @@ class MainsEvaluatorViewModel(
                 taskManager?.finishTask(taskId, "મોડેલ જવાબ નિષ્ફળ", err, isError = true)
             } finally {
                 _flags.value = _flags.value.copy(isGeneratingModelAnswer = false)
+            }
+        }
+    }
+
+    /**
+     * Studies a topper's answer copy (photos) and persists the extracted
+     * benchmark — every later evaluation/model answer upgrades against it.
+     */
+    fun analyzeTopperCopy(uris: List<Uri>, paperType: MainsPaperType) {
+        if (_topperStudy.value.isStudying || uris.isEmpty()) return
+        val keep = _topperStudy.value.insights
+        _topperStudy.value = TopperStudyState(
+            insights = keep,
+            isStudying = true,
+            progress = "ટોપર કોપીના ફોટા લોડ થઈરહ્યા છે…"
+        )
+        viewModelScope.launch {
+            try {
+                val loaded = MainsVisionOcrService.loadBitmapsFromImageUris(app, uris).getOrNull()
+                val bitmaps = loaded?.bitmaps.orEmpty()
+                if (bitmaps.isEmpty()) {
+                    _topperStudy.value = TopperStudyState(
+                        insights = keep,
+                        error = "ફોટા લોડ ના થયા — ફરી પ્રયાસ કરો."
+                    )
+                    return@launch
+                }
+                val result = aiService.analyzeTopperCopy(bitmaps, paperType.code) { p ->
+                    _topperStudy.value = _topperStudy.value.copy(progress = p)
+                }
+                result.fold(
+                    onSuccess = { ins ->
+                        MainsTopperInsightStore.save(app, ins)
+                        _topperStudy.value = TopperStudyState(insights = ins)
+                    },
+                    onFailure = { e ->
+                        _topperStudy.value = TopperStudyState(
+                            insights = keep,
+                            error = e.message ?: "અધ્યયન નિષ્ફળ — ફરી પ્રયાસ કરો."
+                        )
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _topperStudy.value = TopperStudyState(
+                    insights = keep,
+                    error = e.message ?: "અધ્યયન નિષ્ફળ — ફરી પ્રયાસ કરો."
+                )
             }
         }
     }
