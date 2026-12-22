@@ -122,6 +122,7 @@ import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
 import com.example.data.mains.PaperCategory
+import com.example.data.mains.TopperCopyInsights
 import com.example.data.mains.ScriptLanguageOption
 import com.example.ui.theme.fontFamilyForScript
 import kotlinx.coroutines.Dispatchers
@@ -807,6 +808,11 @@ fun EvaluationStep2UploadScriptsView(
     onMovePage: (Int, Int) -> Unit,
     onRemovePage: (Int) -> Unit,
     onClearPages: () -> Unit,
+    onStudyTopperCopy: () -> Unit,
+    isStudyingTopper: Boolean,
+    topperProgress: String?,
+    topperInsights: TopperCopyInsights?,
+    topperError: String?,
     onToggleInputMode: (String) -> Unit,
     onTypedAnswerChange: (String) -> Unit,
     onQuestionChange: (String) -> Unit,
@@ -922,6 +928,85 @@ fun EvaluationStep2UploadScriptsView(
                 },
                 modifier = Modifier.weight(1f).testTag("pick_ocr_pdf_btn")
             )
+        }
+
+        // 🏆 Topper copy study — extracted benchmark upgrades all future evaluations
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 3.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "🏆 ટોપર કોપી અધ્યયન (વૈકલ્પિક)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = LikhoPalette.DarkCardTitle,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onStudyTopperCopy, enabled = !isStudyingTopper) {
+                        Text(
+                            if (isStudyingTopper) "અધ્યયન ચાલુ..." else "📷 ફોટા પસંદ કરો",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+                if (isStudyingTopper && !topperProgress.isNullOrBlank()) {
+                    Text(
+                        "⏳ $topperProgress",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LikhoPalette.TextMuted,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                if (!topperError.isNullOrBlank()) {
+                    Text(
+                        "⚠ $topperError",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LikhoPalette.RiskRed,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                topperInsights?.let { ins ->
+                    Text(
+                        ins.summary,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = LikhoPalette.DarkCardTitle,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    if (ins.keywords.isNotEmpty()) {
+                        Text(
+                            "🔑 " + ins.keywords.take(8).joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LikhoPalette.TextMuted,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    if (ins.strengths.isNotEmpty()) {
+                        Text(
+                            "✅ " + ins.strengths.take(3).joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LikhoPalette.SuccessGreen,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    if (ins.weaknesses.isNotEmpty()) {
+                        Text(
+                            "⚠ " + ins.weaknesses.take(3).joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LikhoPalette.RiskRed,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    Text(
+                        "આ બેન્ચમાર્ક પરથી દરેક નવા મૂલ્યાંકન અને મોડલ આન્સર અપગ્રેડ થશે ✓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LikhoPalette.SuccessGreen,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
         }
 
         // Uploaded Pages Preview Strip

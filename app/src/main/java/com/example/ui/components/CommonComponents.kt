@@ -49,6 +49,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -635,8 +636,23 @@ fun parseMarkdownAnnotatedString(
     headingColor: Color = Color.Unspecified
 ): AnnotatedString = buildAnnotatedString {
     val lines = markdown.replace("\r\n", "\n").lines()
+    var inCodeBlock = false
     lines.forEachIndexed { idx, rawLine ->
         val trimmed = rawLine.trimEnd()
+        // Fenced code blocks (```text ... ```) render as monospace "diagram boxes"
+        // without the fence markers — this is how topper-grade diagrams display.
+        if (trimmed.trimStart().startsWith("```")) {
+            inCodeBlock = !inCodeBlock
+            if (idx < lines.lastIndex) append("\n")
+            return@forEachIndexed
+        }
+        if (inCodeBlock) {
+            pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+            append(rawLine)
+            pop()
+            if (idx < lines.lastIndex) append("\n")
+            return@forEachIndexed
+        }
         val headingLevel = when {
             trimmed.startsWith("### ") -> 3
             trimmed.startsWith("## ") -> 2
