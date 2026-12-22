@@ -2,6 +2,7 @@ package com.example.data.tts
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -289,7 +290,8 @@ class GlobalTtsManager(context: Context) {
         }
         tts?.stop()
         indexByUtterance.clear()
-        sentences = splitSentences(text)
+        // Strip markdown/symbols/emoji so only real words & sentences are spoken.
+        sentences = splitSentences(TtsTextSanitizer.sanitize(text))
         if (sentences.isEmpty()) return
         nextIndex = 0
         lastFinishedIndex = -1
@@ -365,13 +367,19 @@ class GlobalTtsManager(context: Context) {
         val engine = tts ?: return
         val locale = localeFor(_language.value)
         engine.language = locale
-        // Pick an installed voice for the locale (never a network-only voice
-        // unless it is the only option).
+        // Pick an installed voice for the locale. When the device is online the
+        // natural neural (network) voice — the "AI"-sounding one, e.g. Google's
+        // ગુજરાતી voice — is preferred; offline falls back to a local voice.
         val voices = engine.voices
         if (voices != null) {
             val candidates = voices.filter { it.locale.language == locale.language }
-            val localVoice = candidates.firstOrNull { !it.isNetworkConnectionRequired }
-            val chosen = localVoice ?: candidates.firstOrNull()
+            val online = candidates.filter { it.isNetworkConnectionRequired }
+            val offline = candidates.filterNot { it.isNetworkConnectionRequired }
+            val chosen = if (isNetworkAvailable()) {
+                (online + offline).firstOrNull()
+            } else {
+                (offline + online).firstOrNull()
+            }
             if (chosen != null) {
                 engine.voice = chosen
                 _voiceMissing.value = false
@@ -389,6 +397,14 @@ class GlobalTtsManager(context: Context) {
         LANG_HI -> Locale("hi", "IN")
         LANG_EN -> Locale("en", "IN")
         else -> Locale("gu", "IN")
+    }
+
+    private fun isNetworkAvailable(): Boolean = try {
+        @Suppress("DEPRECATION")
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        cm?.activeNetwork != null || cm?.allNetworkInfo?.any { it.isConnected == true } == true
+    } catch (e: Exception) {
+        false
     }
 
     private fun splitSentences(text: String): List<String> = sentencesOf(text)
