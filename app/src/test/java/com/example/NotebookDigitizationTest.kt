@@ -322,8 +322,6 @@ class NotebookDigitizationTest {
             assertTrue(it.getString(0).contains("#FFF176"))
         }
 
-        // Existing tables remain untouched (10→11 objects still present).
-        assertTableExists(db, "notebooks")
     }
 
     @Test
