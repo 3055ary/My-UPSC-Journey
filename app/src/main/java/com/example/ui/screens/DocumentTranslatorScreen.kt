@@ -789,6 +789,12 @@ fun DocumentTranslatorScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = ext.gold
                             )
+                            com.example.ui.components.CompactSpeakerButton(
+                                contentKey = "tr_${active.id}_${block.pageNumber}",
+                                text = block.translatedText,
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                tint = ext.gold
+                            )
                             TextButton(onClick = {
                                 clipboard.setText(AnnotatedString(block.translatedText))
                                 onShowMessage("પૃષ્ઠ ${block.pageNumber} કોપી થયું!")

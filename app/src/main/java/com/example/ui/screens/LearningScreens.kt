@@ -988,7 +988,21 @@ fun MistakeNotebookScreen(
             } else {
                 items(mistakes, key = { it.id }) { question ->
                     DarkCard(onClick = { onOpenQuestion(question.id) }, modifier = Modifier.testTag("mistake_${question.id}")) {
-                        Text(question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.titleSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            com.example.ui.components.CompactSpeakerButton(
+                                contentKey = "mistake_${question.id}",
+                                text = question.questionText +
+                                    (if (question.correctOption.isBlank()) "" else "\nસાચો જવાબ: ${question.correctOption}"),
+                                tts = com.example.ui.components.rememberGlobalTts()
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         Text("${question.examName} • ${question.examYear} • ${question.sourcePdfName.ifBlank { "સ્રોત નોંધેલ નથી" }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         Spacer(Modifier.height(5.dp))

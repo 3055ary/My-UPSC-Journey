@@ -1,8 +1,16 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.app.Activity
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
@@ -27,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -35,6 +44,25 @@ import androidx.compose.runtime.collectAsState
 import com.example.UpscApplication
 import com.example.data.tts.GlobalTtsManager
 import com.example.data.tts.TtsStatus
+
+/**
+ * Requests POST_NOTIFICATIONS (Android 13+) the first time reading starts so
+ * the outside-app reading notification & media controls can appear. No-op when
+ * already granted or the user disabled notifications.
+ */
+@Composable
+fun rememberReadingNotificationGate(): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    return {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context is Activity &&
+            !NotificationManagerCompat.from(context).areNotificationsEnabled()
+        ) {
+            runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+}
 
 /** App-scoped global TTS manager (one engine for the whole app). */
 @Composable
@@ -66,6 +94,7 @@ fun SpeakerButton(
     val language by tts.language.collectAsState()
     val voiceMissing by tts.voiceMissing.collectAsState()
     val context = LocalContext.current
+    val requestNotif = rememberReadingNotificationGate()
 
     val active = sessionKey == contentKey
     val isPlaying = active && speaking && !paused
@@ -73,7 +102,10 @@ fun SpeakerButton(
 
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(
-            onClick = { tts.toggle(contentKey, text) },
+            onClick = {
+                requestNotif()
+                tts.toggle(contentKey, text)
+            },
             enabled = status == TtsStatus.READY || status == TtsStatus.ERROR
         ) {
             Icon(
@@ -191,7 +223,14 @@ fun CompactSpeakerButton(
     val speaking by tts.speaking.collectAsState()
     val paused by tts.paused.collectAsState()
     val active = sessionKey == contentKey && speaking && !paused
-    IconButton(onClick = { tts.toggle(contentKey, text) }, modifier = modifier) {
+    val requestNotif = rememberReadingNotificationGate()
+    IconButton(
+        onClick = {
+            requestNotif()
+            tts.toggle(contentKey, text)
+        },
+        modifier = modifier
+    ) {
         Icon(
             imageVector = if (active) Icons.Filled.Pause else Icons.Filled.VolumeUp,
             contentDescription = if (active) "વાંચવાનું અટકાવો" else "વાંચવાનું ચાલુ કરો",
@@ -221,14 +260,39 @@ fun TtsReadableText(
     val annotated = remember(sentences, active, currentIndex, highlightColor) {
         buildAnnotatedString {
             sentences.forEachIndexed { index, sentence ->
+                val start = length
                 if (active && index == currentIndex) {
                     withStyle(SpanStyle(background = highlightColor)) { append(sentence) }
                 } else {
                     append(sentence)
                 }
+                addStringAnnotation("sentence", index.toString(), start, length)
                 append(" ")
             }
         }
     }
-    Text(annotated, style = style, modifier = modifier)
+    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val requestNotif = rememberReadingNotificationGate()
+    Text(
+        annotated,
+        style = style,
+        onTextLayout = { layoutResult = it },
+        // Tap any sentence: reading starts exactly there (pause keeps its place).
+        modifier = modifier.pointerInput(sentences) {
+            detectTapGestures { offset ->
+                val lr = layoutResult ?: return@detectTapGestures
+                if (sentences.isEmpty()) return@detectTapGestures
+                val charOffset = lr.getOffsetForPosition(offset)
+                    .coerceIn(0, (annotated.length - 1).coerceAtLeast(0))
+                val hit = annotated.getStringAnnotations("sentence", charOffset, charOffset + 1)
+                    .firstOrNull()
+                    ?: annotated.getStringAnnotations("sentence", (charOffset - 1).coerceAtLeast(0), charOffset)
+                        .firstOrNull()
+                    ?: return@detectTapGestures
+                val index = hit.item.toIntOrNull() ?: return@detectTapGestures
+                requestNotif()
+                tts.readFrom(contentKey, text, index)
+            }
+        }
+    )
 }

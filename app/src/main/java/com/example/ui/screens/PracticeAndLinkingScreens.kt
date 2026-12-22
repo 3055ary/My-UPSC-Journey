@@ -978,7 +978,14 @@ fun PyqPracticeScreen(
                             Spacer(Modifier.height(8.dp))
                             val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
                             if (!hideQText && q.questionText.isNotBlank()) {
-                                Text(q.questionText, style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text(q.questionText, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    com.example.ui.components.CompactSpeakerButton(
+                                        contentKey = "practice_${q.id}",
+                                        text = q.questionText,
+                                        tts = com.example.ui.components.rememberGlobalTts()
+                                    )
+                                }
                             }
                             if (!hideQText) {
                                 val extraStatements = remember(q.id, q.questionText, q.statementsJson) {
