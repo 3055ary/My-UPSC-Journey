@@ -46,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -77,9 +79,13 @@ fun McqTestScreen(
         startedAt: Long,
         negativeMarkingEnabled: Boolean
     ) -> Unit,
-    onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> }
+    onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
+    annotations: Map<Long, com.example.data.db.QuestionAnnotationEntity> = emptyMap(),
+    onSaveAnnotation: (com.example.data.db.QuestionAnnotationEntity) -> Unit = {},
+    onDeleteAnnotation: (Long) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
+    val context = LocalContext.current
     var phase by remember { mutableStateOf("SETUP") } // SETUP, TEST, RESULT
     var testMode by remember { mutableStateOf("MIX") } // MIX, YEAR, SUBJECT
     var testTitle by remember { mutableStateOf("બધા મિક્સ PYQ ટેસ્ટ") }
@@ -557,6 +563,54 @@ fun McqTestScreen(
                 val q = activeQuestions[currentIndex.coerceIn(0, activeQuestions.lastIndex)]
                 val chosen = selectedOptions[q.id].orEmpty()
                 val isMarked = q.id in markedForReview
+                // Annotations active only once the answer + explanation are revealed.
+                val annoRevealed = showCorrectAnswer && chosen.isNotBlank()
+                val annotation = annotations[q.id]
+                val annoHighlights = remember(annotation?.highlightsJson) {
+                    com.example.ui.components.QuestionAnnotationCodec.decodeHighlights(annotation?.highlightsJson ?: "[]")
+                }
+                val annoStrokes = remember(annotation?.strokesJson) {
+                    com.example.ui.components.QuestionAnnotationCodec.decodeStrokes(annotation?.strokesJson ?: "[]")
+                }
+                val annoPhotos = remember(annotation?.photosJson) {
+                    com.example.ui.components.QuestionAnnotationCodec.decodePhotos(annotation?.photosJson ?: "[]")
+                }
+                var annoTool by remember(q.id) { mutableStateOf("none") }
+                var annoHiColor by remember { mutableStateOf("#FDD835") }
+                var annoPenColor by remember { mutableStateOf("#E53935") }
+                var annoHiAlpha by remember { mutableStateOf(0.55f) }
+                var annoPenAlpha by remember { mutableStateOf(1f) }
+                fun persistAnnotation(
+                    highlights: List<com.example.ui.components.AnnotationHighlight> = annoHighlights,
+                    strokes: List<com.example.ui.components.AnnotationStroke> = annoStrokes,
+                    photos: List<String> = annoPhotos
+                ) {
+                    val base = annotation ?: com.example.data.db.QuestionAnnotationEntity(questionId = q.id)
+                    onSaveAnnotation(
+                        base.copy(
+                            highlightsJson = com.example.ui.components.QuestionAnnotationCodec.encodeHighlights(highlights),
+                            strokesJson = com.example.ui.components.QuestionAnnotationCodec.encodeStrokes(strokes),
+                            photosJson = com.example.ui.components.QuestionAnnotationCodec.encodePhotos(photos),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                fun addAnnotationHighlight(block: String, start: Int, end: Int) {
+                    val filtered = annoHighlights.filterNot { h ->
+                        h.block == block && !h.isLegacySentence && start < h.end && h.start < end
+                    }
+                    persistAnnotation(
+                        highlights = filtered + com.example.ui.components.AnnotationHighlight(
+                            block = block, start = start, end = end, color = annoHiColor, alpha = annoHiAlpha
+                        )
+                    )
+                }
+                fun removeAnnotationHighlight(h: com.example.ui.components.AnnotationHighlight) {
+                    persistAnnotation(highlights = annoHighlights - h)
+                }
+                fun removeAnnotationStroke(st: com.example.ui.components.AnnotationStroke) {
+                    persistAnnotation(strokes = annoStrokes - st)
+                }
                 val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
                 val mcqOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson, richMedia) {
                     buildList {
@@ -652,13 +706,34 @@ fun McqTestScreen(
                         DarkCard(elevated = true) {
                             val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
                             if (!hideQText && q.questionText.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                    Text(q.questionText, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                    com.example.ui.components.CompactSpeakerButton(
-                                        contentKey = "mcq_${q.id}",
-                                        text = q.questionText,
-                                        tts = com.example.ui.components.rememberGlobalTts()
-                                    )
+                                com.example.ui.components.AnnotationPenBox(
+                                    block = "Q",
+                                    strokes = if (annoRevealed) annoStrokes.filter { it.block == "Q" } else emptyList(),
+                                    tool = if (annoRevealed) annoTool else "none",
+                                    activeColor = annoPenColor,
+                                    activeAlpha = annoPenAlpha,
+                                    onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
+                                    onRemoveStroke = { removeAnnotationStroke(it) }
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        com.example.ui.components.AnnotatableText(
+                                            block = "Q",
+                                            text = q.questionText,
+                                            highlights = if (annoRevealed) annoHighlights.filter { it.block == "Q" } else emptyList(),
+                                            tool = if (annoRevealed) annoTool else "none",
+                                            activeColor = annoHiColor,
+                                            activeAlpha = annoHiAlpha,
+                                            onHighlightRange = { st, en -> addAnnotationHighlight("Q", st, en) },
+                                            onRemoveHighlight = { removeAnnotationHighlight(it) },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        com.example.ui.components.CompactSpeakerButton(
+                                            contentKey = "mcq_${q.id}",
+                                            text = q.questionText,
+                                            tts = com.example.ui.components.rememberGlobalTts()
+                                        )
+                                    }
                                 }
                             }
                             if (!hideQText) {
@@ -704,11 +779,28 @@ fun McqTestScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
-                                        style = MaterialTheme.typography.bodyLarge,
+                                    com.example.ui.components.AnnotationPenBox(
+                                        block = "OPT_$key",
+                                        strokes = if (annoRevealed) annoStrokes.filter { it.block == "OPT_$key" } else emptyList(),
+                                        tool = if (annoRevealed) annoTool else "none",
+                                        activeColor = annoPenColor,
+                                        activeAlpha = annoPenAlpha,
+                                        onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
+                                        onRemoveStroke = { removeAnnotationStroke(it) },
                                         modifier = Modifier.weight(1f)
-                                    )
+                                    ) {
+                                        com.example.ui.components.AnnotatableText(
+                                            block = "OPT_$key",
+                                            text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
+                                            highlights = if (annoRevealed) annoHighlights.filter { it.block == "OPT_$key" } else emptyList(),
+                                            tool = if (annoRevealed) annoTool else "none",
+                                            activeColor = annoHiColor,
+                                            activeAlpha = annoHiAlpha,
+                                            onHighlightRange = { st, en -> addAnnotationHighlight("OPT_$key", st, en) },
+                                            onRemoveHighlight = { removeAnnotationHighlight(it) },
+                                            style = MaterialTheme.typography.bodyLarge
+                                        )
+                                    }
                                     if (optSlot.hasImage) {
                                         IconButton(
                                             onClick = { zoomImagePath = optSlot.imagePath },
@@ -732,9 +824,76 @@ fun McqTestScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = if (chosen.equals(q.correctOption, true)) ext.emerald else ext.gold
                                 )
+                                Spacer(Modifier.height(6.dp))
+                                com.example.ui.components.AnnotationToolbar(
+                                    tool = annoTool,
+                                    onToolChange = { annoTool = it },
+                                    highlightColor = annoHiColor,
+                                    onHighlightColor = { annoHiColor = it },
+                                    highlightAlpha = annoHiAlpha,
+                                    onHighlightAlpha = { annoHiAlpha = it },
+                                    penColor = annoPenColor,
+                                    onPenColor = { annoPenColor = it },
+                                    penAlpha = annoPenAlpha,
+                                    onPenAlpha = { annoPenAlpha = it },
+                                    hasAnnotations = annoHighlights.isNotEmpty() || annoStrokes.isNotEmpty() || annoPhotos.isNotEmpty(),
+                                    onAddPhoto = { uri ->
+                                        com.example.ui.components.copyAnnotationPhoto(context, uri, q.id)?.let { path ->
+                                            persistAnnotation(photos = annoPhotos + path)
+                                        }
+                                    },
+                                    onClear = { onDeleteAnnotation(q.id) }
+                                )
+                                if (annoPhotos.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        annoPhotos.forEach { path ->
+                                            androidx.compose.foundation.layout.Box {
+                                                coil.compose.AsyncImage(
+                                                    model = java.io.File(path),
+                                                    contentDescription = "નોંધ ફોટો",
+                                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(72.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable { zoomImagePath = path }
+                                                )
+                                                Text(
+                                                    "✕",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.coral,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(2.dp)
+                                                        .clickable { persistAnnotation(photos = annoPhotos - path) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (showExplanation && q.explanation.isNotBlank()) {
                                     Spacer(Modifier.height(4.dp))
-                                    Text(q.explanation, style = MaterialTheme.typography.bodySmall)
+                                    com.example.ui.components.AnnotationPenBox(
+                                        block = "EXP",
+                                        strokes = annoStrokes.filter { it.block == "EXP" },
+                                        tool = annoTool,
+                                        activeColor = annoPenColor,
+                                        activeAlpha = annoPenAlpha,
+                                        onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
+                                        onRemoveStroke = { removeAnnotationStroke(it) }
+                                    ) {
+                                        com.example.ui.components.AnnotatableText(
+                                            block = "EXP",
+                                            text = q.explanation,
+                                            highlights = annoHighlights.filter { it.block == "EXP" },
+                                            tool = annoTool,
+                                            activeColor = annoHiColor,
+                                            activeAlpha = annoHiAlpha,
+                                            onHighlightRange = { st, en -> addAnnotationHighlight("EXP", st, en) },
+                                            onRemoveHighlight = { removeAnnotationHighlight(it) },
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -781,6 +940,11 @@ fun McqTestScreen(
                 val marks = if (negativeMarkingEnabled) (correct * 2.0) - (incorrect * (2.0 / 3.0)) else correct * 2.0
                 val accuracy = if (attempted > 0) (correct * 100.0) / attempted else 0.0
 
+                var resTool by remember { mutableStateOf("none") }
+                var resHiColor by remember { mutableStateOf("#FDD835") }
+                var resPenColor by remember { mutableStateOf("#E53935") }
+                var resHiAlpha by remember { mutableStateOf(0.55f) }
+                var resPenAlpha by remember { mutableStateOf(1f) }
                 val subjMap = state.subjects.associateBy { it.id }
                 val weakSubjects = activeQuestions.groupBy { it.subjectId }.mapNotNull { (sId, qs) ->
                     val sAtt = qs.count { !selectedOptions[it.id].isNullOrBlank() }
@@ -813,14 +977,118 @@ fun McqTestScreen(
 
                     items(activeQuestions, key = { it.id }) { q ->
                         val sel = selectedOptions[q.id].orEmpty()
+                        val ann = annotations[q.id]
+                        val aHi = remember(ann?.highlightsJson) {
+                            com.example.ui.components.QuestionAnnotationCodec.decodeHighlights(ann?.highlightsJson ?: "[]")
+                        }
+                        val aSt = remember(ann?.strokesJson) {
+                            com.example.ui.components.QuestionAnnotationCodec.decodeStrokes(ann?.strokesJson ?: "[]")
+                        }
+                        val aPh = remember(ann?.photosJson) {
+                            com.example.ui.components.QuestionAnnotationCodec.decodePhotos(ann?.photosJson ?: "[]")
+                        }
+                        fun persistRes(
+                            highlights: List<com.example.ui.components.AnnotationHighlight> = aHi,
+                            strokes: List<com.example.ui.components.AnnotationStroke> = aSt,
+                            photos: List<String> = aPh
+                        ) {
+                            val base = ann ?: com.example.data.db.QuestionAnnotationEntity(questionId = q.id)
+                            onSaveAnnotation(
+                                base.copy(
+                                    highlightsJson = com.example.ui.components.QuestionAnnotationCodec.encodeHighlights(highlights),
+                                    strokesJson = com.example.ui.components.QuestionAnnotationCodec.encodeStrokes(strokes),
+                                    photosJson = com.example.ui.components.QuestionAnnotationCodec.encodePhotos(photos),
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
                         DarkCard {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(q.questionText, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                com.example.ui.components.AnnotationPenBox(
+                                    block = "Q",
+                                    strokes = aSt.filter { it.block == "Q" },
+                                    tool = resTool,
+                                    activeColor = resPenColor,
+                                    activeAlpha = resPenAlpha,
+                                    onAddStroke = { persistRes(strokes = aSt + it) },
+                                    onRemoveStroke = { persistRes(strokes = aSt - it) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    com.example.ui.components.AnnotatableText(
+                                        block = "Q",
+                                        text = q.questionText,
+                                        highlights = aHi.filter { it.block == "Q" },
+                                        tool = resTool,
+                                        activeColor = resHiColor,
+                                        activeAlpha = resHiAlpha,
+                                        onHighlightRange = { st, en ->
+                                            val filtered = aHi.filterNot { h ->
+                                                h.block == "Q" && !h.isLegacySentence && st < h.end && h.start < en
+                                            }
+                                            persistRes(
+                                                highlights = filtered + com.example.ui.components.AnnotationHighlight(
+                                                    "Q", st, en, resHiColor, resHiAlpha
+                                                )
+                                            )
+                                        },
+                                        onRemoveHighlight = { persistRes(highlights = aHi - it) },
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
                                 com.example.ui.components.VerificationBadge(q.verificationStatus)
                             }
                             Text("તમારો જવાબ: ${sel.ifBlank { "-" }} • સાચો: ${q.correctOption.ifBlank { "Unverified" }}", color = ext.gold)
+                            Spacer(Modifier.height(4.dp))
+                            com.example.ui.components.AnnotationToolbar(
+                                tool = resTool,
+                                onToolChange = { resTool = it },
+                                highlightColor = resHiColor,
+                                onHighlightColor = { resHiColor = it },
+                                highlightAlpha = resHiAlpha,
+                                onHighlightAlpha = { resHiAlpha = it },
+                                penColor = resPenColor,
+                                onPenColor = { resPenColor = it },
+                                penAlpha = resPenAlpha,
+                                onPenAlpha = { resPenAlpha = it },
+                                hasAnnotations = aHi.isNotEmpty() || aSt.isNotEmpty() || aPh.isNotEmpty(),
+                                onAddPhoto = { uri ->
+                                    com.example.ui.components.copyAnnotationPhoto(context, uri, q.id)?.let { path ->
+                                        persistRes(photos = aPh + path)
+                                    }
+                                },
+                                onClear = { onDeleteAnnotation(q.id) }
+                            )
                             if (q.explanation.isNotBlank()) {
-                                Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                com.example.ui.components.AnnotationPenBox(
+                                    block = "EXP",
+                                    strokes = aSt.filter { it.block == "EXP" },
+                                    tool = resTool,
+                                    activeColor = resPenColor,
+                                    activeAlpha = resPenAlpha,
+                                    onAddStroke = { persistRes(strokes = aSt + it) },
+                                    onRemoveStroke = { persistRes(strokes = aSt - it) }
+                                ) {
+                                    com.example.ui.components.AnnotatableText(
+                                        block = "EXP",
+                                        text = q.explanation,
+                                        highlights = aHi.filter { it.block == "EXP" },
+                                        tool = resTool,
+                                        activeColor = resHiColor,
+                                        activeAlpha = resHiAlpha,
+                                        onHighlightRange = { st, en ->
+                                            val filtered = aHi.filterNot { h ->
+                                                h.block == "EXP" && !h.isLegacySentence && st < h.end && h.start < en
+                                            }
+                                            persistRes(
+                                                highlights = filtered + com.example.ui.components.AnnotationHighlight(
+                                                    "EXP", st, en, resHiColor, resHiAlpha
+                                                )
+                                            )
+                                        },
+                                        onRemoveHighlight = { persistRes(highlights = aHi - it) },
+                                        style = MaterialTheme.typography.bodySmall.copy(color = ext.textMuted)
+                                    )
+                                }
                             }
                             if (q.additionalNotes.isNotBlank()) {
                                 Text("વધારાની નોંધ: ${q.additionalNotes}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
