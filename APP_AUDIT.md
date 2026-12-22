@@ -114,3 +114,17 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
   importer, offline drafts, manual add dialog) now inserts `NOT_VERIFIED`.
   `VERIFIED` is reachable only through the user's explicit action (editor
   checkbox, quick-toggle, bulk edit).
+
+## 2026-12-22 — Annotation v2: selection highlights, palette + light/dark, per-item remove
+
+- **Select-to-highlight**: with the highlight tool active, dragging across the
+  question / options / explanation highlights exactly the selected characters
+  (word/sentence/line). Tap removes the highlight under the finger; tapping
+  plain text adds a whole-sentence highlight. Ranges are stored per block with
+  alpha; pre-range (sentence) records still render and stay removable.
+- **Palette + shade**: 6 colors — blue, કેસરી (saffron), yellow, red, green,
+  black — with an આછું–ઘાટું alpha slider (0.2–1.0) for both highlight and pen.
+- **Per-item remove**: tap a pen stroke to delete just that stroke; ✕ on a
+  photo thumbnail removes that photo; toolbar ✕ કાઢો still clears everything.
+- **Surfaces**: practice instant-check review (post-tick), MCQ test reveal card,
+  MCQ result review list, practice result cards — all persist per question.

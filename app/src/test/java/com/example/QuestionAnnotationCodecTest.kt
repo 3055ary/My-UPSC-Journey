@@ -16,29 +16,63 @@ import org.robolectric.annotation.Config
 class QuestionAnnotationCodecTest {
 
     @Test
-    fun `highlights roundtrip preserves block sentence and color`() {
+    fun `range highlights roundtrip preserves block range color and alpha`() {
         val input = listOf(
-            AnnotationHighlight("Q", 0, "#FFF176"),
-            AnnotationHighlight("OPT_C", 2, "#90CAF9"),
-            AnnotationHighlight("EXP", 1, "#A5D6A7")
+            AnnotationHighlight("Q", 0, 12, "#2196F3", 0.4f),
+            AnnotationHighlight("OPT_C", 5, 30, "#FF9800", 1f),
+            AnnotationHighlight("EXP", 2, 9, "#43A047", 0.75f)
         )
         val decoded = QuestionAnnotationCodec.decodeHighlights(QuestionAnnotationCodec.encodeHighlights(input))
         assertEquals(input, decoded)
     }
 
     @Test
-    fun `strokes roundtrip preserves block color and normalized points`() {
+    fun `legacy sentence records decode with sentence index and no range`() {
+        // Pre-range format: {"b","s","c"} — no "e" key.
+        val legacy = """[{"b":"Q","s":2,"c":"#FDD835"}]"""
+        val decoded = QuestionAnnotationCodec.decodeHighlights(legacy)
+        assertEquals(1, decoded.size)
+        val h = decoded.single()
+        assertEquals("Q", h.block)
+        assertEquals(2, h.sentence)
+        assertTrue(h.isLegacySentence)
+        assertEquals("#FDD835", h.color)
+        // Re-encoding keeps the legacy shape (still decodable).
+        val again = QuestionAnnotationCodec.decodeHighlights(QuestionAnnotationCodec.encodeHighlights(decoded))
+        assertTrue(again.single().isLegacySentence)
+        assertEquals(2, again.single().sentence)
+    }
+
+    @Test
+    fun `out of order range endpoints are normalized on decode`() {
+        val decoded = QuestionAnnotationCodec.decodeHighlights("""[{"b":"Q","s":30,"e":5,"c":"#E53935","a":0.5}]""")
+        val h = decoded.single()
+        assertEquals(5, h.start)
+        assertEquals(30, h.end)
+        assertEquals(0.5f, h.alpha, 0.0001f)
+    }
+
+    @Test
+    fun `strokes roundtrip preserves block color alpha and normalized points`() {
         val input = listOf(
-            AnnotationStroke("Q", "#E53935", listOf(0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f)),
-            AnnotationStroke("OPT_A", "#212121", listOf(0.9f, 0.8f, 0.7f, 0.6f))
+            AnnotationStroke("Q", "#E53935", listOf(0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f), 0.6f),
+            AnnotationStroke("OPT_A", "#212121", listOf(0.9f, 0.8f, 0.7f, 0.6f), 1f)
         )
         val decoded = QuestionAnnotationCodec.decodeStrokes(QuestionAnnotationCodec.encodeStrokes(input))
         assertEquals(input.size, decoded.size)
         assertEquals(input[0].block, decoded[0].block)
         assertEquals(input[0].color, decoded[0].color)
-        assertEquals(input[0].points.size, decoded[0].points.size)
+        assertEquals(input[0].alpha, decoded[0].alpha, 0.0001f)
         assertEquals(input[0].points[2], decoded[0].points[2], 0.0001f)
         assertEquals(input[1].points, decoded[1].points)
+    }
+
+    @Test
+    fun `legacy stroke without alpha defaults to opaque`() {
+        val legacy = """[{"b":"Q","c":"#43A047","p":[0.1,0.2,0.3,0.4]}]"""
+        val st = QuestionAnnotationCodec.decodeStrokes(legacy).single()
+        assertEquals(1f, st.alpha, 0.0001f)
+        assertEquals(4, st.points.size)
     }
 
     @Test

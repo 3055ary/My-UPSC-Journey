@@ -1007,8 +1007,12 @@ private fun UpscNavGraph(
         }
 
         composable<McqTestRoute> {
+            val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
             McqTestScreen(
                 state = pyqState,
+                annotations = mcqAnnotations,
+                onSaveAnnotation = pyqVm::saveQuestionAnnotation,
+                onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
                 onBack = { navController.popBackStack() },
                 onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
                     pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}

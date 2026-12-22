@@ -845,8 +845,10 @@ fun PyqPracticeScreen(
                     com.example.ui.components.QuestionAnnotationCodec.decodePhotos(annotation?.photosJson ?: "[]")
                 }
                 var annoTool by remember(q.id) { mutableStateOf("none") }
-                var annoHiColor by remember { mutableStateOf("#FFF176") }
+                var annoHiColor by remember { mutableStateOf("#FDD835") }
                 var annoPenColor by remember { mutableStateOf("#E53935") }
+                var annoHiAlpha by remember { mutableStateOf(0.55f) }
+                var annoPenAlpha by remember { mutableStateOf(1f) }
                 fun persistAnnotation(
                     highlights: List<com.example.ui.components.AnnotationHighlight> = annoHighlights,
                     strokes: List<com.example.ui.components.AnnotationStroke> = annoStrokes,
@@ -862,15 +864,26 @@ fun PyqPracticeScreen(
                         )
                     )
                 }
-                fun toggleAnnotationHighlight(block: String, index: Int) {
-                    val exists = annoHighlights.any { it.block == block && it.sentence == index }
+                fun addAnnotationHighlight(block: String, start: Int, end: Int) {
+                    // Keep highlights in a block disjoint: drop ranges the new one covers.
+                    val filtered = annoHighlights.filterNot { h ->
+                        h.block == block && !h.isLegacySentence && start < h.end && h.start < end
+                    }
                     persistAnnotation(
-                        highlights = if (exists) {
-                            annoHighlights.filterNot { it.block == block && it.sentence == index }
-                        } else {
-                            annoHighlights + com.example.ui.components.AnnotationHighlight(block, index, annoHiColor)
-                        }
+                        highlights = filtered + com.example.ui.components.AnnotationHighlight(
+                            block = block,
+                            start = start,
+                            end = end,
+                            color = annoHiColor,
+                            alpha = annoHiAlpha
+                        )
                     )
+                }
+                fun removeAnnotationHighlight(h: com.example.ui.components.AnnotationHighlight) {
+                    persistAnnotation(highlights = annoHighlights - h)
+                }
+                fun removeAnnotationStroke(st: com.example.ui.components.AnnotationStroke) {
+                    persistAnnotation(strokes = annoStrokes - st)
                 }
                 val subjName = subjectMap[q.subjectId]?.name ?: ""
                 val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
@@ -1025,7 +1038,9 @@ fun PyqPracticeScreen(
                                     strokes = if (isRevealed) annoStrokes.filter { it.block == "Q" } else emptyList(),
                                     tool = if (isRevealed) annoTool else "none",
                                     activeColor = annoPenColor,
-                                    onAddStroke = { persistAnnotation(strokes = annoStrokes + it) }
+                                    activeAlpha = annoPenAlpha,
+                                    onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
+                                    onRemoveStroke = { removeAnnotationStroke(it) }
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                         com.example.ui.components.AnnotatableText(
@@ -1034,7 +1049,9 @@ fun PyqPracticeScreen(
                                             highlights = if (isRevealed) annoHighlights.filter { it.block == "Q" } else emptyList(),
                                             tool = if (isRevealed) annoTool else "none",
                                             activeColor = annoHiColor,
-                                            onToggleHighlight = { toggleAnnotationHighlight("Q", it) },
+                                            activeAlpha = annoHiAlpha,
+                                            onHighlightRange = { st, en -> addAnnotationHighlight("Q", st, en) },
+                                            onRemoveHighlight = { removeAnnotationHighlight(it) },
                                             style = MaterialTheme.typography.titleMedium,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -1141,7 +1158,9 @@ fun PyqPracticeScreen(
                                         strokes = if (isRevealed) annoStrokes.filter { it.block == "OPT_$key" } else emptyList(),
                                         tool = if (isRevealed) annoTool else "none",
                                         activeColor = annoPenColor,
+                                        activeAlpha = annoPenAlpha,
                                         onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
+                                        onRemoveStroke = { removeAnnotationStroke(it) },
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         com.example.ui.components.AnnotatableText(
@@ -1150,7 +1169,9 @@ fun PyqPracticeScreen(
                                             highlights = if (isRevealed) annoHighlights.filter { it.block == "OPT_$key" } else emptyList(),
                                             tool = if (isRevealed) annoTool else "none",
                                             activeColor = annoHiColor,
-                                            onToggleHighlight = { toggleAnnotationHighlight("OPT_$key", it) },
+                                            activeAlpha = annoHiAlpha,
+                                            onHighlightRange = { st, en -> addAnnotationHighlight("OPT_$key", st, en) },
+                                            onRemoveHighlight = { removeAnnotationHighlight(it) },
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = if (hideOptText) FontWeight.Bold else FontWeight.Normal
                                         )
@@ -1215,8 +1236,12 @@ fun PyqPracticeScreen(
                                         onToolChange = { annoTool = it },
                                         highlightColor = annoHiColor,
                                         onHighlightColor = { annoHiColor = it },
+                                        highlightAlpha = annoHiAlpha,
+                                        onHighlightAlpha = { annoHiAlpha = it },
                                         penColor = annoPenColor,
                                         onPenColor = { annoPenColor = it },
+                                        penAlpha = annoPenAlpha,
+                                        onPenAlpha = { annoPenAlpha = it },
                                         hasAnnotations = annoHighlights.isNotEmpty() || annoStrokes.isNotEmpty() || annoPhotos.isNotEmpty(),
                                         onAddPhoto = { uri ->
                                             com.example.ui.components.copyAnnotationPhoto(context, uri, q.id)?.let { path ->
@@ -1232,7 +1257,9 @@ fun PyqPracticeScreen(
                                             strokes = annoStrokes.filter { it.block == "EXP" },
                                             tool = annoTool,
                                             activeColor = annoPenColor,
-                                            onAddStroke = { persistAnnotation(strokes = annoStrokes + it) }
+                                            activeAlpha = annoPenAlpha,
+                                            onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
+                                            onRemoveStroke = { removeAnnotationStroke(it) }
                                         ) {
                                             com.example.ui.components.AnnotatableText(
                                                 block = "EXP",
@@ -1240,7 +1267,9 @@ fun PyqPracticeScreen(
                                                 highlights = annoHighlights.filter { it.block == "EXP" },
                                                 tool = annoTool,
                                                 activeColor = annoHiColor,
-                                                onToggleHighlight = { toggleAnnotationHighlight("EXP", it) },
+                                                activeAlpha = annoHiAlpha,
+                                                onHighlightRange = { st, en -> addAnnotationHighlight("EXP", st, en) },
+                                                onRemoveHighlight = { removeAnnotationHighlight(it) },
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                         }
@@ -1367,6 +1396,12 @@ fun PyqPracticeScreen(
                     )
                 }
 
+                var resTool by remember { mutableStateOf("none") }
+                var resHiColor by remember { mutableStateOf("#FDD835") }
+                var resPenColor by remember { mutableStateOf("#E53935") }
+                var resHiAlpha by remember { mutableStateOf(0.55f) }
+                var resPenAlpha by remember { mutableStateOf(1f) }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     contentPadding = PaddingValues(16.dp),
@@ -1482,6 +1517,31 @@ fun PyqPracticeScreen(
                         val sel = selectedOptions[q.id].orEmpty()
                         val isRight = sel.isNotBlank() && q.correctOption.equals(sel, true)
                         val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
+                        val ann = annotations[q.id]
+                        val aHi = remember(ann?.highlightsJson) {
+                            com.example.ui.components.QuestionAnnotationCodec.decodeHighlights(ann?.highlightsJson ?: "[]")
+                        }
+                        val aSt = remember(ann?.strokesJson) {
+                            com.example.ui.components.QuestionAnnotationCodec.decodeStrokes(ann?.strokesJson ?: "[]")
+                        }
+                        val aPh = remember(ann?.photosJson) {
+                            com.example.ui.components.QuestionAnnotationCodec.decodePhotos(ann?.photosJson ?: "[]")
+                        }
+                        fun persistRes(
+                            highlights: List<com.example.ui.components.AnnotationHighlight> = aHi,
+                            strokes: List<com.example.ui.components.AnnotationStroke> = aSt,
+                            photos: List<String> = aPh
+                        ) {
+                            val base = ann ?: com.example.data.db.QuestionAnnotationEntity(questionId = q.id)
+                            onSaveAnnotation(
+                                base.copy(
+                                    highlightsJson = com.example.ui.components.QuestionAnnotationCodec.encodeHighlights(highlights),
+                                    strokesJson = com.example.ui.components.QuestionAnnotationCodec.encodeStrokes(strokes),
+                                    photosJson = com.example.ui.components.QuestionAnnotationCodec.encodePhotos(photos),
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
                         DarkCard(
                             accentBorder = when {
                                 sel.isBlank() -> ext.cardBorder
@@ -1490,11 +1550,37 @@ fun PyqPracticeScreen(
                             }
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
-                                    style = MaterialTheme.typography.titleSmall,
+                                com.example.ui.components.AnnotationPenBox(
+                                    block = "Q",
+                                    strokes = aSt.filter { it.block == "Q" },
+                                    tool = resTool,
+                                    activeColor = resPenColor,
+                                    activeAlpha = resPenAlpha,
+                                    onAddStroke = { persistRes(strokes = aSt + it) },
+                                    onRemoveStroke = { persistRes(strokes = aSt - it) },
                                     modifier = Modifier.weight(1f)
-                                )
+                                ) {
+                                    com.example.ui.components.AnnotatableText(
+                                        block = "Q",
+                                        text = q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                                        highlights = aHi.filter { it.block == "Q" },
+                                        tool = resTool,
+                                        activeColor = resHiColor,
+                                        activeAlpha = resHiAlpha,
+                                        onHighlightRange = { st, en ->
+                                            val filtered = aHi.filterNot { h ->
+                                                h.block == "Q" && !h.isLegacySentence && st < h.end && h.start < en
+                                            }
+                                            persistRes(
+                                                highlights = filtered + com.example.ui.components.AnnotationHighlight(
+                                                    "Q", st, en, resHiColor, resHiAlpha
+                                                )
+                                            )
+                                        },
+                                        onRemoveHighlight = { persistRes(highlights = aHi - it) },
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
                                 com.example.ui.components.VerificationBadge(q.verificationStatus)
                             }
                             if (richMedia.questionMedia.hasImage) {
@@ -1510,9 +1596,58 @@ fun PyqPracticeScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (isRight) ext.emerald else ext.gold
                             )
+                            Spacer(Modifier.height(6.dp))
+                            com.example.ui.components.AnnotationToolbar(
+                                tool = resTool,
+                                onToolChange = { resTool = it },
+                                highlightColor = resHiColor,
+                                onHighlightColor = { resHiColor = it },
+                                highlightAlpha = resHiAlpha,
+                                onHighlightAlpha = { resHiAlpha = it },
+                                penColor = resPenColor,
+                                onPenColor = { resPenColor = it },
+                                penAlpha = resPenAlpha,
+                                onPenAlpha = { resPenAlpha = it },
+                                hasAnnotations = aHi.isNotEmpty() || aSt.isNotEmpty() || aPh.isNotEmpty(),
+                                onAddPhoto = { uri ->
+                                    com.example.ui.components.copyAnnotationPhoto(context, uri, q.id)?.let { path ->
+                                        persistRes(photos = aPh + path)
+                                    }
+                                },
+                                onClear = { onDeleteAnnotation(q.id) }
+                            )
                             if (q.explanation.isNotBlank() && !(richMedia.explanationMedia.hasImage && richMedia.explanationMedia.replaceText)) {
                                 Spacer(Modifier.height(4.dp))
-                                Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                com.example.ui.components.AnnotationPenBox(
+                                    block = "EXP",
+                                    strokes = aSt.filter { it.block == "EXP" },
+                                    tool = resTool,
+                                    activeColor = resPenColor,
+                                    activeAlpha = resPenAlpha,
+                                    onAddStroke = { persistRes(strokes = aSt + it) },
+                                    onRemoveStroke = { persistRes(strokes = aSt - it) }
+                                ) {
+                                    com.example.ui.components.AnnotatableText(
+                                        block = "EXP",
+                                        text = q.explanation,
+                                        highlights = aHi.filter { it.block == "EXP" },
+                                        tool = resTool,
+                                        activeColor = resHiColor,
+                                        activeAlpha = resHiAlpha,
+                                        onHighlightRange = { st, en ->
+                                            val filtered = aHi.filterNot { h ->
+                                                h.block == "EXP" && !h.isLegacySentence && st < h.end && h.start < en
+                                            }
+                                            persistRes(
+                                                highlights = filtered + com.example.ui.components.AnnotationHighlight(
+                                                    "EXP", st, en, resHiColor, resHiAlpha
+                                                )
+                                            )
+                                        },
+                                        onRemoveHighlight = { persistRes(highlights = aHi - it) },
+                                        style = MaterialTheme.typography.bodySmall.copy(color = ext.textMuted)
+                                    )
+                                }
                             }
                             if (richMedia.explanationMedia.hasImage) {
                                 Spacer(Modifier.height(6.dp))
