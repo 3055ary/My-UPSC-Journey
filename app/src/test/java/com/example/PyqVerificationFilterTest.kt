@@ -37,7 +37,14 @@ class PyqVerificationFilterTest {
 
     @Test
     fun entityDefaultMatchesOfficialSeedSemantics() {
-        val q = PyqQuestionEntity(questionText = "પ્રશ્ન", contentHash = "hash")
+        val q = PyqQuestionEntity(
+            questionText = "પ્રશ્ન",
+            optionA = "",
+            optionB = "",
+            optionC = "",
+            optionD = "",
+            contentHash = "hash"
+        )
         assertEquals("VERIFIED", q.verificationStatus)
     }
 }
