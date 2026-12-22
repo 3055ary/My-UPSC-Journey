@@ -210,6 +210,39 @@ class PyqTxtOptionCaptureTest {
     }
 
     @Test
+    fun structuredUserSampleWithBareNumberOptionsIsNotEatenByPageNoiseHeuristic() {
+        // Exact user report: counting question whose options are bare digits —
+        // the standalone page-noise pattern (\d{1,4} only) used to erase them.
+        val drafts = parseStructured(
+            """
+            QUESTION: 60. કેટલા સભ્યો શિક્ષકથી ઓછી આવક ધરાવે છે?
+
+            OPTIONS:
+
+            A. 1
+
+            B. 3
+
+            C. 5
+
+            D. 4
+
+            ANSWER: B
+
+            END QUESTION
+            """.trimIndent()
+        )
+        assertEquals(1, drafts.size)
+        val d = drafts[0]
+        assertTrue(d.questionText.contains("કેટલા સભ્યો"))
+        assertEquals("1", d.optionA)
+        assertEquals("3", d.optionB)
+        assertEquals("5", d.optionC)
+        assertEquals("4", d.optionD)
+        assertTrue(d.correctOption.equals("B", ignoreCase = true))
+    }
+
+    @Test
     fun classicLetterFormatsStillParseAfterRegexRefactor() {
         val drafts = parseStructured(
             """
