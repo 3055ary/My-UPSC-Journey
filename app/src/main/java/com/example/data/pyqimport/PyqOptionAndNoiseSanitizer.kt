@@ -36,6 +36,13 @@ object PyqOptionAndNoiseSanitizer {
         "A" to 0, "B" to 1, "C" to 2, "D" to 3, "E" to 4, "F" to 5
     )
 
+    /**
+     * A whole value that is nothing but a number ("1", "4", "500") is a real
+     * answer choice (counting questions have bare-digit options), never a page
+     * marker — page numbers appear beside content, not as the entire value.
+     */
+    private val bareNumberValueRegex = Regex("^\\s*\\d{1,4}\\s*$")
+
     private val standalonePagePatterns = listOf(
         Regex("(?i)^\\s*(?:page|pg\\.?|p\\.?\\s*no\\.?)\\s*\\d{1,4}(?:\\s*(?:of|/)\\s*\\d{1,4})?\\s*$"),
         Regex("^\\s*[-–—|•·]*\\s*\\d{1,4}\\s*[-–—|•·]*\\s*$"),
@@ -192,6 +199,9 @@ object PyqOptionAndNoiseSanitizer {
             .replace('\u00A0', ' ')
             .replace('\u200B', ' ')
             .trim()
+        // Never let the page-noise heuristic erase a value that is only a
+        // number: option "1" / "3" / "5" / "4" is an answer choice, not a page.
+        if (bareNumberValueRegex.matches(normalized)) return normalized to false
         val extraLower = extraNoiseLines.map { it.trim().lowercase() }.filter { it.length >= 6 }.toSet()
         val customClean = customNoisePhrases.map { it.trim() }.filter { it.length >= 3 }
 
