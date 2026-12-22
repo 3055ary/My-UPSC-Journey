@@ -74,7 +74,7 @@ object MainsTopperInsightStore {
 
     private fun loadLocked(file: File): List<TopperCopyInsights> {
         if (!file.exists()) return emptyList()
-        return runCatching { json.decodeFromString<List<TopperCopyInsights>>(file.readText) }
+        return runCatching { json.decodeFromString<List<TopperCopyInsights>>(file.readText()) }
             .getOrDefault(emptyList())
     }
 

@@ -942,7 +942,7 @@ fun EvaluationStep2UploadScriptsView(
                     Text(
                         "🏆 ટોપર કોપી અધ્યયન (વૈકલ્પિક)",
                         style = MaterialTheme.typography.titleSmall,
-                        color = LikhoPalette.DarkCardTitle,
+                        color = LikhoPalette.Ink,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = onStudyTopperCopy, enabled = !isStudyingTopper) {
@@ -956,7 +956,7 @@ fun EvaluationStep2UploadScriptsView(
                     Text(
                         "⏳ $topperProgress",
                         style = MaterialTheme.typography.labelMedium,
-                        color = LikhoPalette.TextMuted,
+                        color = LikhoPalette.Muted,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
@@ -964,7 +964,7 @@ fun EvaluationStep2UploadScriptsView(
                     Text(
                         "⚠ $topperError",
                         style = MaterialTheme.typography.labelMedium,
-                        color = LikhoPalette.RiskRed,
+                        color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
@@ -972,14 +972,14 @@ fun EvaluationStep2UploadScriptsView(
                     Text(
                         ins.summary,
                         style = MaterialTheme.typography.labelLarge,
-                        color = LikhoPalette.DarkCardTitle,
+                        color = LikhoPalette.Ink,
                         modifier = Modifier.padding(top = 8.dp)
                     )
                     if (ins.keywords.isNotEmpty()) {
                         Text(
                             "🔑 " + ins.keywords.take(8).joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = LikhoPalette.TextMuted,
+                            color = LikhoPalette.Muted,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
@@ -987,7 +987,7 @@ fun EvaluationStep2UploadScriptsView(
                         Text(
                             "✅ " + ins.strengths.take(3).joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = LikhoPalette.SuccessGreen,
+                            color = LikhoPalette.GreenText,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
@@ -995,14 +995,14 @@ fun EvaluationStep2UploadScriptsView(
                         Text(
                             "⚠ " + ins.weaknesses.take(3).joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = LikhoPalette.RiskRed,
+                            color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                     Text(
                         "આ બેન્ચમાર્ક પરથી દરેક નવા મૂલ્યાંકન અને મોડલ આન્સર અપગ્રેડ થશે ✓",
                         style = MaterialTheme.typography.labelSmall,
-                        color = LikhoPalette.SuccessGreen,
+                        color = LikhoPalette.GreenText,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
