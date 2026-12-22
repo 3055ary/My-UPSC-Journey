@@ -91,3 +91,10 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - **PYQ Bank** (`pyq_bank`, entry from the PYQ hub) is the single place showing **all** questions — seeded and imported — with filters for search, exam, subject, microtheme, topic, year, attempt status, and verified/unverified status chips (`matchesVerificationFilter`, unit-tested in `PyqVerificationFilterTest`).
 - `verificationStatus` (VERIFIED / NEEDS_REVIEW / NOT_VERIFIED / UNVERIFIED) can be set on any question from the bank card quick-toggle, by tapping the badge on the question detail screen, or via the bulk-edit dialog; `needsReview` stays in sync.
 - The same state is visible everywhere through the shared `VerificationBadge`: PYQ bank, question detail (incl. linked PYQs), pack practice, MCQ tests, mistake notebook, previous papers, and the standalone linked-PYQs screen.
+
+## Stability, Icon & Read-Aloud Fixes (2026-12-22)
+
+- **Crash fix**: `TtsReadingService` now starts the foreground service at most once (first show, while foreground); every later sentence/pause update only re-posts the notification. A refused background start (Android 12+ `ForegroundServiceStartNotAllowedException`) falls back to a plain notification whose actions still work (user taps are exempt). `hide`/`requestStop` also catch and clean up.
+- **Resume-in-place fix**: TTS progress callbacks (`onStart`/`onDone`/`onError`) are ignored while user-paused (no more stale callbacks flipping state), and resume flushes the engine queue before re-enqueueing from the exact paused sentence.
+- **Tap-to-read extended**: notebook page reader (view mode) and PYQ detail (question text + explanation) start reading from the tapped sentence via `TtsReadableText` (same session key as the speaker button).
+- **App icon**: launcher icons (legacy PNGs for API 24–25, adaptive icon for26+) replaced with the provided "Exam PREPARATION" badge artwork; adaptive background is the sampled deep purple `#3A1E5C`, foreground `@mipmap/ic_launcher_fg` at all densities.

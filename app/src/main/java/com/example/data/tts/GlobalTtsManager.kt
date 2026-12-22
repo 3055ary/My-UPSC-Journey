@@ -133,6 +133,9 @@ class GlobalTtsManager(context: Context) {
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String) {
                     synchronized(lock) {
+                        // Late callback from an utterance killed by pause() — ignore,
+                        // otherwise the session flips back to "playing" while stopped.
+                        if (_paused.value) return
                         val index = indexByUtterance[utteranceId] ?: return
                         _currentSentenceIndex.value = index
                         _speaking.value = true
@@ -143,6 +146,7 @@ class GlobalTtsManager(context: Context) {
 
                 override fun onDone(utteranceId: String) {
                     synchronized(lock) {
+                        if (_paused.value) return
                         val index = indexByUtterance[utteranceId] ?: return
                         lastFinishedIndex = index
                         enqueueUpTo(index + 1)
@@ -167,6 +171,7 @@ class GlobalTtsManager(context: Context) {
 
                 private fun handleError(utteranceId: String) {
                     synchronized(lock) {
+                        if (_paused.value) return
                         // Skip the broken sentence instead of repeating or stalling.
                         val index = indexByUtterance[utteranceId] ?: return
                         lastFinishedIndex = index
@@ -374,6 +379,9 @@ class GlobalTtsManager(context: Context) {
 
     private fun resumeLocked() {
         if (!_paused.value || _sessionKey.value == null || sentences.isEmpty()) return
+        // Flush anything the engine still holds, then continue from the exact
+        // sentence where reading was paused.
+        tts?.stop()
         val from = _currentSentenceIndex.value.coerceAtLeast(0)
         indexByUtterance.clear()
         nextIndex = from

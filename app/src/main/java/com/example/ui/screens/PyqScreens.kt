@@ -1059,7 +1059,12 @@ fun PyqDetailScreen(
                     if (!hideQText) {
                         val displayQText = if (showOriginalLanguage && question.originalText.isNotBlank()) question.originalText else question.questionText
                         if (displayQText.isNotBlank()) {
-                            Text(displayQText, style = MaterialTheme.typography.titleMedium)
+                            com.example.ui.components.TtsReadableText(
+                                contentKey = "pyq_${question.id}",
+                                text = displayQText,
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                style = MaterialTheme.typography.titleMedium
+                            )
                         }
                         if (extraStatements.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
@@ -1180,7 +1185,12 @@ fun PyqDetailScreen(
                         Spacer(Modifier.height(8.dp))
                         Text("સ્પષ્ટીકરણ:", style = MaterialTheme.typography.labelLarge, color = ext.gold)
                         if (!hideExpText && question.explanation.isNotBlank()) {
-                            Text(question.explanation, style = MaterialTheme.typography.bodySmall)
+                            com.example.ui.components.TtsReadableText(
+                                contentKey = "pyq_${question.id}",
+                                text = question.explanation,
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         if (expSlot.hasImage) {
                             Spacer(Modifier.height(6.dp))
