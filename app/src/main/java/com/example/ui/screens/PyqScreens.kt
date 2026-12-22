@@ -93,6 +93,27 @@ internal fun matchesVerificationFilter(qStatus: String, filter: String): Boolean
     else -> true
 }
 
+/** Normalized key for PYQ duplicate detection (case / punctuation / whitespace insensitive). */
+internal fun pyqDuplicateKey(questionText: String): String =
+    questionText.lowercase()
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+        .replace(Regex("\\s+"), " ")
+
+/**
+ * Ids of PYQ questions that are duplicates of each other — the same normalized
+ * text appearing in a cluster of two or more. Blank texts are ignored.
+ */
+internal fun pyqDuplicateIds(questions: List<PyqQuestionEntity>): Set<Long> {
+    val byKey = questions
+        .mapNotNull { q ->
+            val key = pyqDuplicateKey(q.questionText)
+            if (key.isBlank()) null else key to q.id
+        }
+        .groupBy({ it.first }, { it.second })
+    return byKey.filterValues { it.size > 1 }.values.flatten().toSet()
+}
+
 internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson: String): List<String> {
     if (statementsJson.isBlank() || statementsJson == "[]") return emptyList()
     return runCatching {
@@ -383,6 +404,7 @@ fun PyqBankScreen(
     var selectedTopicId by remember { mutableStateOf<Long?>(null) }
     var selectedYear by remember { mutableStateOf(-1) }
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
+    var showDuplicatesSeparately by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(false) }
 
     // Multi-select bulk mode
@@ -441,6 +463,10 @@ fun PyqBankScreen(
         }
         if (sortAscending) list.sortedBy { it.examYear } else list.sortedByDescending { it.examYear }
     }
+    val duplicateIds = remember(filtered) { pyqDuplicateIds(filtered) }
+    val showDupSection = showDuplicatesSeparately && duplicateIds.isNotEmpty()
+    val displayMain = if (showDupSection) filtered.filterNot { it.id in duplicateIds } else filtered
+    val displayDup = if (showDupSection) filtered.filter { it.id in duplicateIds } else emptyList()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -526,6 +552,14 @@ fun PyqBankScreen(
                     "NEEDS_REVIEW" to "… ચકાસણી"
                 ).forEach { (key, label) ->
                     FilterPill(label, statusFilter == key, { statusFilter = key })
+                }
+                if (duplicateIds.isNotEmpty()) {
+                    FilterPill(
+                        "🔁 ડુપ્લિકેટ (${duplicateIds.size})",
+                        showDuplicatesSeparately,
+                        { showDuplicatesSeparately = !showDuplicatesSeparately },
+                        Modifier.testTag("dup_separate_toggle")
+                    )
                 }
             }
 
@@ -626,7 +660,7 @@ fun PyqBankScreen(
                     contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(filtered, key = { it.id }) { q ->
+                    items(displayMain, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds
@@ -719,6 +753,14 @@ fun PyqBankScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             com.example.ui.components.VerificationBadge(q.verificationStatus)
+                            if (showDupSection && q.id in duplicateIds) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી અલગ બતાવેલી છે",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.pink
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = buildString {
@@ -729,6 +771,136 @@ fun PyqBankScreen(
                                 color = ext.textMuted
                             )
                         }
+                    }
+                    if (showDupSection) {
+                        item(key = "pyq_dup_section_header") {
+                            DarkCard(accentBorder = ext.pink) {
+                                Text(
+                                    "🔁 ડુપ્લિકેટ પ્રશ્નો (${duplicateIds.size}) — અલગ બતાવેલા",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.pink
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "એક જ પ્રશ્નની બે કોપી મળી આવી. જૂની કોપી દૂર કરવા સિલેક્ટ મોડમાંથી પસંદ કરી ડિલીટ કરો.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted
+                                )
+                            }
+                        }
+                        items(displayDup, key = { "dup_${it.id}" }) { q ->
+                        val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
+                        val attempt = state.latestAttemptMap[q.id]
+                        val isSelectedRow = q.id in selectedIds
+                        val linkedMicroNames = qMicroMap[q.id].orEmpty()
+                            .mapNotNull { mId -> microNameMap[mId]?.name }
+                            .take(2)
+                            .joinToString(", ")
+                        val topicLabel = q.topicName.takeIf { it.isNotBlank() }
+                        val metaExtras = listOfNotNull(topicLabel, linkedMicroNames.takeIf { it.isNotBlank() })
+                            .joinToString(" • ")
+                        DarkCard(
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                } else {
+                                    onOpenQuestionDetail(q.id)
+                                }
+                            },
+                            accentBorder = if (isSelectedRow) ext.cyan.copy(alpha = 0.7f) else null,
+                            modifier = Modifier.testTag("pyq_item_${q.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (selectionMode) {
+                                    Checkbox(
+                                        checked = isSelectedRow,
+                                        onCheckedChange = {
+                                            selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                        }
+                                    )
+                                }
+                                Text(
+                                    text = "${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else "N/A"} • $subjName • પૃ. ${q.sourcePageNumber}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.gold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (!selectionMode) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (attempt != null) {
+                                            Text(
+                                                text = if (attempt.isCorrect) "સાચો ✓" else "ખોટો ✗",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (attempt.isCorrect) ext.emerald else ext.coral
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val newStatus = if (q.verificationStatus == "VERIFIED") "NOT_VERIFIED" else "VERIFIED"
+                                                onToggleVerify(q.copy(verificationStatus = newStatus, needsReview = newStatus != "VERIFIED"))
+                                            },
+                                            modifier = Modifier.size(28.dp).testTag("verify_toggle_${q.id}")
+                                        ) {
+                                            Icon(
+                                                if (q.verificationStatus == "VERIFIED") Icons.Default.Verified else Icons.Default.GppMaybe,
+                                                contentDescription = "વેરિફાઇડ/અનવેરિફાઇડ બદલો",
+                                                tint = if (q.verificationStatus == "VERIFIED") ext.emerald else ext.textMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(onClick = { editingPyq = q; showPyqEditor = true }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Default.Edit, contentDescription = "સંપાદિત", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { movingPyq = q }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { deletingPyq = q }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { onToggleBookmark(q.copy(isBookmarked = !q.isBookmarked)) }, modifier = Modifier.size(28.dp)) {
+                                            Icon(
+                                                if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                                contentDescription = "બુકમાર્ક",
+                                                tint = if (q.isBookmarked) ext.gold else ext.textMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            com.example.ui.components.VerificationBadge(q.verificationStatus)
+                            if (showDupSection && q.id in duplicateIds) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી અલગ બતાવેલી છે",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.pink
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = buildString {
+                                    if (metaExtras.isNotBlank()) append("$metaExtras • ")
+                                    append(q.sourcePdfName.take(24))
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+                    }
                     }
                 }
             }
