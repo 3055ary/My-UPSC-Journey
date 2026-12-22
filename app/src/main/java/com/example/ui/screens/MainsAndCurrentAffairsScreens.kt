@@ -556,7 +556,14 @@ fun CurrentAffairsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("${ca.dateIso} • ${ca.source.ifBlank { "નોંધ" }} ${if (subj.isNotBlank()) "• $subj" else ""}", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
-                                Row {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    com.example.ui.components.CompactSpeakerButton(
+                                        contentKey = "ca_${ca.id}",
+                                        text = "${ca.title}\n${ca.description}",
+                                        tts = com.example.ui.components.rememberGlobalTts(),
+                                        tint = ext.cyan,
+                                        modifier = Modifier.size(28.dp)
+                                    )
                                     IconButton(onClick = { onSaveItem(ca.copy(isBookmarked = !ca.isBookmarked)) }, modifier = Modifier.size(28.dp)) {
                                         Icon(
                                             if (ca.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,

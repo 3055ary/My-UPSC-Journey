@@ -413,6 +413,16 @@ fun CapsulesScreen(
                                     Spacer(Modifier.width(4.dp))
                                     Text(if (capsule.isRead) "અવાંચ્યું કરો" else "વાંચ્યું કરો")
                                 }
+                                com.example.ui.components.CompactSpeakerButton(
+                                    contentKey = "capsule_${capsule.id}",
+                                    text = buildString {
+                                        append(capsule.title)
+                                        if (capsule.summary.isNotBlank()) { append("\n"); append(capsule.summary) }
+                                        if (capsule.content.isNotBlank()) { append("\n"); append(capsule.content) }
+                                    },
+                                    tts = com.example.ui.components.rememberGlobalTts(),
+                                    tint = ext.cyan
+                                )
                                 androidx.compose.material3.IconButton(onClick = { editing = capsule; showEditor = true }) {
                                     Icon(Icons.Default.Edit, contentDescription = "સંપાદિત", tint = ext.primaryPurple)
                                 }
@@ -565,6 +575,18 @@ fun PreviousPapersScreen(
                                 Text("${group.year} • ${group.examName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(group.paper, style = MaterialTheme.typography.bodySmall, color = ext.primaryPurple)
                             }
+                            com.example.ui.components.CompactSpeakerButton(
+                                contentKey = "paper_${group.key}",
+                                text = buildString {
+                                    append("${group.year} ${group.examName} ${group.paper}")
+                                    group.questions.forEach { q ->
+                                        append("\n")
+                                        append(q.questionText)
+                                    }
+                                },
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                tint = ext.primaryPurple
+                            )
                             Surface(shape = RoundedCornerShape(50), color = ext.primaryPurple.copy(alpha = 0.12f)) {
                                 Text("${group.questions.size} પ્રશ્નો", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = ext.primaryPurple)
                             }

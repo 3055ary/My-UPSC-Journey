@@ -247,7 +247,20 @@ fun SmartNotesScreen(
         AlertDialog(
             onDismissRequest = { viewingNote = null },
             containerColor = ext.cardElevated,
-            title = { Text(note.title, fontWeight = FontWeight.Bold) },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        note.title,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.example.ui.components.SpeakerButton(
+                        contentKey = "smart_note_${note.id}",
+                        text = note.title + "\n" + note.contentMarkdown,
+                        tts = com.example.ui.components.rememberGlobalTts()
+                    )
+                }
+            },
             text = {
                 LazyColumn(modifier = Modifier.height(420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {

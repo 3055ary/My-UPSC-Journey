@@ -405,6 +405,12 @@ private fun LiveMainsMockRunnerScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${currentQ.paperType} • ${currentQ.topic}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            com.example.ui.components.CompactSpeakerButton(
+                                contentKey = "mockq_${currentQ.questionId}",
+                                text = currentQ.questionText,
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                tint = ext.cyan
+                            )
                             Icon(Icons.Default.Timer, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("${currentQ.maxMarks.toInt()} ગુણ • ${currentQ.wordLimit} શબ્દો", style = MaterialTheme.typography.labelSmall, color = ext.cyan)

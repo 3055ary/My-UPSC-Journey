@@ -1088,6 +1088,21 @@ fun MicrothemeDetailScreen(
             }
 
             item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "સાંભળો",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted
+                    )
+                    com.example.ui.components.SpeakerButton(
+                        contentKey = "microtheme_${micro.id}",
+                        text = micro.name + (if (micro.notes.isNotBlank()) "\n" + micro.notes else ""),
+                        tts = com.example.ui.components.rememberGlobalTts()
+                    )
+                }
+            }
+
+            item {
                 DarkCard(elevated = true) {
                     Text(micro.name, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
