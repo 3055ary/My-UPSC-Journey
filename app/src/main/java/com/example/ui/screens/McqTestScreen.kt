@@ -814,7 +814,10 @@ fun McqTestScreen(
                     items(activeQuestions, key = { it.id }) { q ->
                         val sel = selectedOptions[q.id].orEmpty()
                         DarkCard {
-                            Text(q.questionText, style = MaterialTheme.typography.titleSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(q.questionText, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                com.example.ui.components.VerificationBadge(q.verificationStatus)
+                            }
                             Text("તમારો જવાબ: ${sel.ifBlank { "-" }} • સાચો: ${q.correctOption.ifBlank { "Unverified" }}", color = ext.gold)
                             if (q.explanation.isNotBlank()) {
                                 Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)

@@ -1227,7 +1227,10 @@ fun MicrothemeDetailScreen(
                                 Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            com.example.ui.components.VerificationBadge(q.verificationStatus)
+                        }
                     }
                 }
             }
@@ -1325,7 +1328,10 @@ fun MicrothemeDetailScreen(
                             }
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("${q.examName.ifBlank { q.examCategory }} ${q.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("${q.examName.ifBlank { q.examCategory }} ${q.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.gold, modifier = Modifier.weight(1f))
+                                    com.example.ui.components.VerificationBadge(q.verificationStatus)
+                                }
                                 Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
                         }

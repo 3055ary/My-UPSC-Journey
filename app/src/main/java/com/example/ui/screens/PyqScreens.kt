@@ -518,6 +518,17 @@ fun PyqBankScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "ALL" to "બધા",
+                    "VERIFIED" to "✓ વેરિફાઇડ",
+                    "UNVERIFIED" to "✕ અનવેરિફાઇડ",
+                    "NEEDS_REVIEW" to "… ચકાસણી"
+                ).forEach { (key, label) ->
+                    FilterPill(label, statusFilter == key, { statusFilter = key })
+                }
+            }
+
             if (state.exams.isNotEmpty()) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterPill("બધી પરીક્ષા", selectedExamId == null, { selectedExamId = null })
