@@ -619,6 +619,7 @@ class MainsAiService(
             $learnedTopperBlock
             - Calibrate marks, `gaps`, `beforeAfterUpgrades`, `diagramSuggestion` and `modelAnswer` against the learned benchmark above: treat its traits/keywords/structure/diagram habits as the standard, and where the student answer lacks them, name it precisely.
         """.trimIndent()
+        val langPaperSection = languagePaperSectionFor(paperType)
 
         val promptText = """
             Evaluate these ${pages.size} handwritten ${config.examType.label} answer sheet page(s) strictly as an expert examiner.
@@ -629,6 +630,7 @@ class MainsAiService(
             $wordLimitHint
             $qOverrideBlock
             $learnedSection
+            $langPaperSection
 
             LANGUAGE INSTRUCTION:
             The Question and Answer may be in different languages. Evaluate accurately regardless of question language.
@@ -779,6 +781,9 @@ class MainsAiService(
         val learnedTopperBlock = MainsTopperInsightStore.promptBlockFor(
             context?.let { MainsTopperInsightStore.latestFor(it, record.paperType) }
         )
+        val recordPaperType = MainsPaperType.entries.find {
+            it.code.equals(record.paperType, ignoreCase = true)
+        } ?: MainsPaperType.GS1
         val promptText = buildMainsModelAnswerPrompt(
             questionText = record.questionText,
             examType = record.examType,
@@ -788,7 +793,8 @@ class MainsAiService(
             directiveWord = MainsScoringMath.detectDirectiveWord(record.questionText),
             languageName = languageOption.englishName,
             languageNative = languageOption.nativeLabel,
-            learnedTopperBlock = learnedTopperBlock
+            learnedTopperBlock = learnedTopperBlock,
+            languagePaperNote = languagePaperSectionFor(recordPaperType)
         )
         return try {
             val res = if (GeminiDirectFallbackClient.hasUserApiKey(context)) {
@@ -865,6 +871,7 @@ class MainsAiService(
             $learnedTopperBlock
             - Calibrate marks, `gaps`, `beforeAfterUpgrades`, `diagramSuggestion` and `modelAnswer` against the learned benchmark above: treat its traits/keywords/structure/diagram habits as the standard, and where the student answer lacks them, name it precisely.
         """.trimIndent()
+        val langPaperSection = languagePaperSectionFor(paperType)
 
         val userPromptText = """
             Evaluate this $examLabel Civil Services Mains answer strictly according to the rubric.
@@ -874,6 +881,7 @@ class MainsAiService(
             Word Limit: $wordLimit words (student wrote ~${MainsScoringMath.countWords(cleanedAnswer)} words)
             Required Feedback & Model Answer Language: ${languageOption.englishName} (${languageOption.nativeLabel}). Write ALL feedback, strengths, gaps, improvements, analysisSummary, suggested rewrites, and modelAnswer in ${languageOption.englishName}.
             $learnedSection
+            $langPaperSection
 
             Rubric (total maxScore = 100):
             $rubricSpecText
@@ -1179,6 +1187,28 @@ private fun JSONArray?.toStringList(): List<String> {
 private fun JSONObject.optStringArray(key: String): List<String> = optJSONArray(key).toStringList()
 
 /**
+ * Language-paper mode block: UPSC Paper A (Indian Language) / Paper B (English)
+ * are evaluated strictly in the paper's own language — grammar, vocabulary,
+ * expression and fidelity checks become core criteria. Empty for other papers.
+ */
+internal fun languagePaperSectionFor(paperType: MainsPaperType): String {
+    val isLanguagePaper = paperType == MainsPaperType.LANG_EN || paperType == MainsPaperType.LANG_GU
+    if (!isLanguagePaper) return ""
+    val langName = if (paperType == MainsPaperType.LANG_EN) "English" else "Gujarati"
+    val paperLabel = if (paperType == MainsPaperType.LANG_EN) {
+        "Paper B (English)"
+    } else {
+        "Paper A (Indian Language — Gujarati, qualifying)"
+    }
+    return """
+        LANGUAGE PAPER MODE — UPSC $paperLabel. This answer must be checked strictly in $langName:
+        - Core criteria: $langName grammar, spelling, syntax, vocabulary/idiom usage, sentence formation, register and clarity.
+        - For comprehension / précis / translation / letter tasks: verify meaning fidelity to the source, prescribed word limits and format conventions; call out mistranslations or meaning drift.
+        - All feedback, suggestedRewrite, gaps and modelAnswer MUST be written in $langName.
+    """.trimIndent()
+}
+
+/**
  * Prompt for a topper-grade model answer. Always demands a clearly labeled
  * diagram (fenced text box) and mirrors the learned topper-copy benchmark
  * whenever one has been studied — so model answers keep upgrading.
@@ -1192,7 +1222,8 @@ internal fun buildMainsModelAnswerPrompt(
     directiveWord: String,
     languageName: String,
     languageNative: String,
-    learnedTopperBlock: String
+    learnedTopperBlock: String,
+    languagePaperNote: String = ""
 ): String {
     val isShort = maxMarks <= 10.5 || wordLimit <= 170
     val learnedRule = if (learnedTopperBlock.isBlank()) "" else """
@@ -1200,6 +1231,7 @@ internal fun buildMainsModelAnswerPrompt(
         $learnedTopperBlock
            Use its signature keywords, structure and presentation habits; make this answer match or beat that standard.
     """.trimIndent()
+    val langPaperRule = if (languagePaperNote.isBlank()) "" else "\n$languagePaperNote"
     return """
         Write an authentic UPSC / GPSC TOPPER-GRADE Model Answer strictly in $languageName ($languageNative).
         Exam & Paper: $examType • $paperDisplay
@@ -1214,7 +1246,7 @@ internal fun buildMainsModelAnswerPrompt(
            - Include **bold key terms**, specific Constitutional Articles / Acts / Supreme Court judgments / Committees / Schemes / verified data / global best practice where relevant.
            - MANDATORY DIAGRAM: include at least ONE clearly labeled diagram inside a fenced code block (```text ... ```) titled e.g. "📊 <diagram title>", drawn with arrows (A → B → C) or box-drawing lines — a flowchart, hub-spoke, timeline, comparison table or map that visually carries the core linkage. Diagrams are REQUIRED for every non-trivial question.
         3. **${if (isShort) "Conclusion" else "Way Forward & Conclusion"}** (${if (isShort) "20–25 words, 2 lines" else "35–45 words: 3 concrete reforms + 2-line vision"}): Forward-looking, balanced constitutional / SDG / committee-backed close (never repeat intro).
-        $learnedRule
+        $learnedRule$langPaperRule
 
         PRESENTATION: use ## / ### subheadings, **bold** keywords, numbered points, and a clean examiner-friendly layout — every paragraph must add new substance (no fluff, no repetition).
         Output clean markdown (no meta commentary like "Here is the model answer").

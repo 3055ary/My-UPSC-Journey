@@ -157,7 +157,11 @@ fun MainsEvaluatorScreen(
         MainsPaperType.entries.find { it.code.equals(initialPaper, true) } ?: MainsPaperType.GS1
     }
     val initialCategory = remember(initialPaperEnum) {
-        if (initialPaperEnum == MainsPaperType.ESSAY) PaperCategory.ESSAY else PaperCategory.GS
+        when (initialPaperEnum) {
+            MainsPaperType.ESSAY -> PaperCategory.ESSAY
+            MainsPaperType.LANG_EN, MainsPaperType.LANG_GU -> PaperCategory.LANGUAGE
+            else -> PaperCategory.GS
+        }
     }
     val launchedWithContent = initialQuestion.isNotBlank() || initialAnswer.isNotBlank() || parentEvalId.isNotBlank()
 
