@@ -1039,7 +1039,7 @@ fun PyqPracticeScreen(
                                     tool = if (isRevealed) annoTool else "none",
                                     activeColor = annoPenColor,
                                     activeAlpha = annoPenAlpha,
-                                    onAddStroke = { persistAnnotation(strokes = annoStrokes + it) }
+                                    onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
                                     onRemoveStroke = { removeAnnotationStroke(it) }
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1235,11 +1235,13 @@ fun PyqPracticeScreen(
                                         tool = annoTool,
                                         onToolChange = { annoTool = it },
                                         highlightColor = annoHiColor,
-                                        highlightAlpha = annoHiAlpha,
                                         onHighlightColor = { annoHiColor = it },
+                                        highlightAlpha = annoHiAlpha,
+                                        onHighlightAlpha = { annoHiAlpha = it },
                                         penColor = annoPenColor,
-                                        penAlpha = annoPenAlpha,
                                         onPenColor = { annoPenColor = it },
+                                        penAlpha = annoPenAlpha,
+                                        onPenAlpha = { annoPenAlpha = it },
                                         hasAnnotations = annoHighlights.isNotEmpty() || annoStrokes.isNotEmpty() || annoPhotos.isNotEmpty(),
                                         onAddPhoto = { uri ->
                                             com.example.ui.components.copyAnnotationPhoto(context, uri, q.id)?.let { path ->
@@ -1256,7 +1258,7 @@ fun PyqPracticeScreen(
                                             tool = annoTool,
                                             activeColor = annoPenColor,
                                             activeAlpha = annoPenAlpha,
-                                            onAddStroke = { persistAnnotation(strokes = annoStrokes + it) }
+                                            onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
                                             onRemoveStroke = { removeAnnotationStroke(it) }
                                         ) {
                                             com.example.ui.components.AnnotatableText(
