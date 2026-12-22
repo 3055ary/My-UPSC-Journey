@@ -1359,10 +1359,14 @@ fun PyqPracticeScreen(
                                 else -> ext.coral
                             }
                         ) {
-                            Text(
-                                q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
-                                style = MaterialTheme.typography.titleSmall
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                com.example.ui.components.VerificationBadge(q.verificationStatus)
+                            }
                             if (richMedia.questionMedia.hasImage) {
                                 Spacer(Modifier.height(6.dp))
                                 ScaledMediaSlotImage(
