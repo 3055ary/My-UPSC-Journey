@@ -36,7 +36,7 @@ class PyqVerificationFilterTest {
     }
 
     @Test
-    fun entityDefaultMatchesOfficialSeedSemantics() {
+    fun entityDefaultIsUnverifiedUntilUserMarksVerified() {
         val q = PyqQuestionEntity(
             questionText = "પ્રશ્ન",
             optionA = "",
@@ -45,6 +45,6 @@ class PyqVerificationFilterTest {
             optionD = "",
             contentHash = "hash"
         )
-        assertEquals("VERIFIED", q.verificationStatus)
+        assertEquals("NOT_VERIFIED", q.verificationStatus)
     }
 }
