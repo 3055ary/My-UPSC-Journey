@@ -864,6 +864,7 @@ private fun UpscNavGraph(
                     navController.navigate(PyqPracticeRoute(sId, mId, yr, mode))
                 },
                 onToggleBookmark = pyqVm::updateQuestion,
+                onToggleVerify = pyqVm::updateQuestion,
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onMovePyq = pyqVm::movePyq,
                 onDeletePyq = pyqVm::deletePyq,

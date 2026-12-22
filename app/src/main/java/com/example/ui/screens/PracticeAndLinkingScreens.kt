@@ -950,6 +950,7 @@ fun PyqPracticeScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    com.example.ui.components.VerificationBadge(q.verificationStatus)
                                     Surface(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
@@ -1520,7 +1521,10 @@ fun LinkedPyqsScreen(
                                 color = ext.cardElevated,
                                 onClick = { onOpenQuestion(it.id) }
                             ) {
-                                Text("1) (${it.examYear}) ${it.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("1) (${it.examYear}) ${it.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    com.example.ui.components.VerificationBadge(it.verificationStatus)
+                                }
                             }
                         }
                         q2?.let {
@@ -1530,7 +1534,10 @@ fun LinkedPyqsScreen(
                                 color = ext.cardElevated,
                                 onClick = { onOpenQuestion(it.id) }
                             ) {
-                                Text("2) (${it.examYear}) ${it.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("2) (${it.examYear}) ${it.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    com.example.ui.components.VerificationBadge(it.verificationStatus)
+                                }
                             }
                         }
                         if (link.note.isNotBlank()) {

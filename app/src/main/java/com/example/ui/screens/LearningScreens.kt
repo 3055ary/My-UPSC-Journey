@@ -608,7 +608,10 @@ fun PreviousPapersScreen(
                             Spacer(Modifier.height(8.dp))
                             group.questions.forEach { question ->
                                 DarkCard(onClick = { onOpenQuestion(question.id) }, modifier = Modifier.padding(vertical = 3.dp)) {
-                                    Text(question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        com.example.ui.components.VerificationBadge(question.verificationStatus)
+                                    }
                                     Text("${question.sourcePdfName.ifBlank { "સ્રોત નોંધેલ નથી" }} • પૃષ્ઠ ${question.sourcePageNumber}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                                 }
                             }
@@ -1004,7 +1007,10 @@ fun MistakeNotebookScreen(
                             )
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text("${question.examName} • ${question.examYear} • ${question.sourcePdfName.ifBlank { "સ્રોત નોંધેલ નથી" }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.example.ui.components.VerificationBadge(question.verificationStatus)
+                            Text("${question.examName} • ${question.examYear} • ${question.sourcePdfName.ifBlank { "સ્રોત નોંધેલ નથી" }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, modifier = Modifier.weight(1f))
+                        }
                         Spacer(Modifier.height(5.dp))
                         Text(
                             if (question.correctOption.isBlank()) "સાચો જવાબ: કી ઉપલબ્ધ નથી" else "સાચો જવાબ: ${question.correctOption}",
