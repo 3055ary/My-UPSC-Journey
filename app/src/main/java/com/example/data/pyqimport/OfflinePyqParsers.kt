@@ -18,6 +18,57 @@ object OfflinePyqParsers {
         return optionMapIndic[rawLetter.trim()] ?: clean.takeIf { it in listOf("A", "B", "C", "D", "E", "F") }.orEmpty()
     }
 
+    // ---- Shared option-line detection (structured + block parsers) ----
+    // Accepts letter markers "(A)" "A." "A)" "A:" "A -" and numbered markers
+    // "(1)" "1." "1)". Both regexes share the same capture layout:
+    //   group 1 = paren letter, 2 = inline letter, 3 = paren number,
+    //   4 = inline number, 5 = raw option text (captured verbatim).
+    private val optLineRegexFull = Regex(
+        "^\\s*(?:\\(([A-Fa-fકખગઘચ])\\)|([A-Fa-fકખગઘચ])\\s*[.):\\-–—]|\\(([1-6])\\)|([1-6])\\s*[.)])\\s*(.*)$"
+    )
+    private val optLineRegexLetterOnly = Regex(
+        "^\\s*(?:\\(([A-Fa-fકખગઘચ])\\)|([A-Fa-fકખગઘચ])\\s*[.):\\-–—])()()\\s*(.*)$"
+    )
+    private val narrowStatementsContextRegex =
+        Regex("(?i)consider\\s+(the\\s+)?following|following\\s+statements|statements\\s*:|કથન|कथन")
+
+    /** Maps an option-line match to its canonical key (A–F), or "" when none applies. */
+    fun optionKeyFromMatch(m: MatchResult): String {
+        val letter = m.groupValues[1].ifBlank { m.groupValues[2] }
+        if (letter.isNotBlank()) return mapOptionLetter(letter)
+        val num = m.groupValues[3].ifBlank { m.groupValues[4] }
+        val n = num.toIntOrNull()
+        return if (n != null && n in 1..6) ('A'.code + n - 1).toChar().toString() else ""
+    }
+
+    /** Raw option text captured by the match — verbatim, only edge-trimmed. */
+    fun optionTextFromMatch(m: MatchResult): String = m.groupValues[5].trim()
+
+    /**
+     * Whether a record's leading context may be read with numbered markers
+     * (1. / (1)). Numbered lines are statements (or the question number) when
+     * the record already carries letter options or an explicit statements
+     * lead-in; numbered-option packs never do.
+     */
+    fun numberedOptionsAllowed(leadingContext: String, hasLetterOptions: Boolean): Boolean =
+        !hasLetterOptions && !narrowStatementsContextRegex.containsMatchIn(leadingContext)
+
+    /**
+     * True when any line before the answer/explanation section is a letter
+     * option line. Section boundaries stop the scan so an "A." line inside an
+     * explanation cannot mask a numbered-option record.
+     */
+    fun recordHasLetterOptions(lines: List<String>): Boolean {
+        val sectionStart = Regex(
+            "(?i)^\\s*(?:ANSWER|ANS[.:]|CORRECT|EXPLANATION|SOLUTION|RATIONALE|EXP[.:]|NOTES?|ADDITIONAL|જવાબ|સમજૂતી|स्पष्टीकरण)"
+        )
+        for (line in lines) {
+            if (sectionStart.containsMatchIn(line)) return false
+            if (optLineRegexLetterOnly.containsMatchIn(line)) return true
+        }
+        return false
+    }
+
     /**
      * Mode 2: Normal Bulk Text Paste Parser (100% Offline).
      * Supports all 12 UPSC/GPSC question formats, Gujarati/Hindi/English,
@@ -388,7 +439,8 @@ object OfflinePyqParsers {
         val tagRegex = Regex(
             "(?i)^\\s*(YEAR|EXAM|PAPER|SUBJECT|TOPIC|SUBTOPIC|MICROTHEME|CHAPTER|UNIT|TAG|SOURCE|PAGE|QUESTION|STATEMENTS|OPTIONS|ANSWER|EXPLANATION|ADDITIONAL\\s+NOTES|NOTES)\\s*:\\s*(.*)$"
         )
-        val optLineRegex = Regex("^\\s*(?:\\(([A-Fa-fકખગઘચ])\\)|([A-Fa-fકખગઘચ])[.)])\\s*(.*)$")
+        val optLineRegex = optLineRegexFull
+        val hasLetterOptions = recordHasLetterOptions(lines)
 
         for (rawLine in lines) {
             val line = rawLine.trimEnd()
@@ -454,9 +506,9 @@ object OfflinePyqParsers {
                         if (value.isNotBlank()) {
                             val optM = optLineRegex.find(value)
                             if (optM != null) {
-                                val key = mapOptionLetter(optM.groupValues[1].ifBlank { optM.groupValues[2] })
+                                val key = optionKeyFromMatch(optM)
                                 if (key.isNotBlank()) {
-                                    optionsMap[key] = optM.groupValues[3].trim()
+                                    optionsMap[key] = optionTextFromMatch(optM)
                                     currentOptionKey = key
                                 }
                             }
@@ -479,16 +531,29 @@ object OfflinePyqParsers {
             }
 
             // Detect option lines even if OPTIONS: tag was omitted after QUESTION:
-            val optMatch = if (activeSection in listOf("OPTIONS", "QUESTION", "STATEMENTS", "")) {
-                optLineRegex.find(trimmed)
-            } else null
+            // Letter markers (A. / (a) / A: / A -) are options everywhere outside
+            // the answer/explanation sections. Numbered markers (1. / (1)) are only
+            // trusted inside an explicit OPTIONS section or when the record itself
+            // shows no letter options and no statements lead-in — otherwise "1." is
+            // a numbered statement or the question number.
+            val optMatch = when (activeSection) {
+                "OPTIONS" -> optLineRegex.find(trimmed)
+                "QUESTION", "" -> {
+                    val allowNumbers = questionBuf.isNotEmpty() &&
+                        numberedOptionsAllowed(questionBuf.toString(), hasLetterOptions)
+                    (if (allowNumbers) optLineRegex else optLineRegexLetterOnly).find(trimmed)
+                }
+                // Numbered lines inside STATEMENTS belong to the statement list.
+                "STATEMENTS" -> optLineRegexLetterOnly.find(trimmed)
+                else -> null
+            }
 
             if (optMatch != null) {
-                val key = mapOptionLetter(optMatch.groupValues[1].ifBlank { optMatch.groupValues[2] })
+                val key = optionKeyFromMatch(optMatch)
                 if (key.isNotBlank()) {
                     activeSection = "OPTIONS"
                     currentOptionKey = key
-                    optionsMap[key] = optMatch.groupValues[3].trim()
+                    optionsMap[key] = optionTextFromMatch(optMatch)
                     continue
                 }
             }
@@ -632,7 +697,8 @@ object OfflinePyqParsers {
         if (cleanedBlock.length < 6) return null
 
         val lines = cleanedBlock.lines()
-        val optLineRegex = Regex("^\\s*(?:\\(([A-Fa-fકખગઘચ])\\)|([A-Fa-fકખગઘચ])[.)])\\s+(.*)$")
+        val optLineRegex = optLineRegexFull
+        val hasLetterOptions = recordHasLetterOptions(lines)
         val inlineAnsRegex = Regex(
             "(?i)^\\s*(?:Correct\\s*Answer|Answer|Ans\\.?|સાચો\\s*જવાબ|જવાબ|सही\\s*उत्तर|उत्तर)\\s*[:.\\-–]?\\s*(.*)$"
         )
@@ -687,16 +753,22 @@ object OfflinePyqParsers {
                 continue
             }
 
-            if (section in listOf("STEM", "OPT")) {
-                val optM = optLineRegex.find(trimmed)
-                if (optM != null) {
-                    val key = mapOptionLetter(optM.groupValues[1].ifBlank { optM.groupValues[2] })
-                    if (key.isNotBlank()) {
-                        section = "OPT"
-                        currentOptKey = key
-                        optionsMap[key] = optM.groupValues[3].trim()
-                        continue
-                    }
+            val optMatch = when {
+                section == "OPT" -> optLineRegex.find(trimmed)
+                section == "STEM" -> {
+                    val allowNumbers = stemLines.isNotEmpty() &&
+                        numberedOptionsAllowed(stemLines.joinToString("\n"), hasLetterOptions)
+                    (if (allowNumbers) optLineRegex else optLineRegexLetterOnly).find(trimmed)
+                }
+                else -> null
+            }
+            if (optMatch != null) {
+                val key = optionKeyFromMatch(optMatch)
+                if (key.isNotBlank()) {
+                    section = "OPT"
+                    currentOptKey = key
+                    optionsMap[key] = optionTextFromMatch(optMatch)
+                    continue
                 }
             }
 

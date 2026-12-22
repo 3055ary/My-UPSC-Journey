@@ -1057,6 +1057,7 @@ class PyqAndPracticeViewModel(
             routeKey = "pyq_import"
         )
 
+        try {
         val items = toSave.map { d ->
             // New questions always enter unverified regardless of draft state.
             val verification = "NOT_VERIFIED"
@@ -1119,6 +1120,14 @@ class PyqAndPracticeViewModel(
         val savedMsg = "${report.importedCount} પ્રશ્નો PYQ બેંકમાં સફળતાપૂર્વક સેવ થયા!"
         statusMsg.value = savedMsg
         taskManager?.finishTask(taskId, "PYQ સેવ પૂર્ણ", savedMsg)
+        } catch (c: CancellationException) {
+            taskManager?.finishTask(taskId)
+            throw c
+        } catch (e: Exception) {
+            val errMsg = "PYQ સેવ કરવામાં નિષ્ફળ: ${e.message}"
+            statusMsg.value = errMsg
+            taskManager?.finishTask(taskId, "PYQ સેવ નિષ્ફળ", errMsg, isError = true)
+        }
     }
 
     fun discardOfflineDrafts() {
@@ -1252,6 +1261,7 @@ class PyqAndPracticeViewModel(
     }
 
     fun approveAndImportPreview() = appScope.launch {
+        try {
         val preview = previewState.value ?: return@launch
         val approved = preview.candidates.filter { it.selected && it.questionText.isNotBlank() }
         val toSave = approved.map { c ->
@@ -1284,6 +1294,11 @@ class PyqAndPracticeViewModel(
         lastReportState.value = report
         previewState.value = null
         statusMsg.value = "${report.importedCount} પ્રશ્નો PYQ બેંકમાં સફળતાપૂર્વક ઉમેરાયા!"
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            statusMsg.value = "પ્રશ્નો આયાત કરવામાં નિષ્ફળ: ${e.message}"
+        }
     }
 
     fun discardPreview() {

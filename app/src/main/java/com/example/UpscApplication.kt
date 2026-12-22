@@ -16,13 +16,32 @@ import com.example.data.tts.GlobalTtsManager
 import com.example.data.repository.AppRepository
 import com.example.worker.AppUpdateWorker
 import com.example.worker.RevisionNotificationScheduler
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 
 class UpscApplication : Application() {
-    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Last-resort handler for failures on [applicationScope]. An uncaught
+     * exception in any background/import coroutine used to reach the default
+     * handler and kill the process (the "app crashed while importing" class of
+     * reports). Log it and tell the user instead of crashing.
+     */
+    private val backgroundErrorHandler = CoroutineExceptionHandler { _, error ->
+        Log.e(TAG, "Unhandled application-scope coroutine failure", error)
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                Toast.makeText(this, "અણધાર્યી ભૂલ આવી — કૃપા કરીને ફરી પ્રયાસ કરો.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + backgroundErrorHandler)
 
     val database: UpscDatabase by lazy { UpscDatabase.getInstance(this) }
     val preferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepository(this) }
