@@ -555,6 +555,14 @@ class MainsEvaluatorViewModel(
                     )
                 }
 
+                if (records.isEmpty()) {
+                    val msg = "AI મૂલ્યાંકનનું પરિણામ ખાલી આવ્યું."
+                    _directStatus.value = DirectEvalUiStatus.Error(msg)
+                    _messages.value = null to msg
+                    taskManager?.finishTask(taskId, "AI મૂલ્યાંકન", msg, isError = true)
+                    return
+                }
+
                 val updatedLocal = (records + _localEvaluations.value).distinctBy { it.id }
                 _localEvaluations.value = updatedLocal
                 MainsLocalEvaluationStore.saveAll(app, updatedLocal)

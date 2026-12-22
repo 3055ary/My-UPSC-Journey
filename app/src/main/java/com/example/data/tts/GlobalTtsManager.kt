@@ -3,6 +3,8 @@ package com.example.data.tts
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -35,6 +37,9 @@ class GlobalTtsManager(context: Context) {
 
     private var tts: TextToSpeech? = null
     private val lock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    /** Bumped on every (re)start so stale delayed enqueues are ignored. */
+    private var requeueSeq = 0
 
     private val _status = MutableStateFlow(TtsStatus.UNINITIALIZED)
     val status: StateFlow<TtsStatus> = _status
@@ -250,7 +255,7 @@ class GlobalTtsManager(context: Context) {
             lastFinishedIndex = -1
             _paused.value = false
             _currentSentenceIndex.value = 0
-            enqueueUpTo(0)
+            scheduleEnqueue(0)
             _speaking.value = true
             updateNotificationLocked()
         }
@@ -275,7 +280,7 @@ class GlobalTtsManager(context: Context) {
                 indexByUtterance.clear()
                 nextIndex = resumeFrom
                 lastFinishedIndex = resumeFrom - 1
-                enqueueUpTo(resumeFrom)
+                scheduleEnqueue(resumeFrom)
             }
         }
     }
@@ -297,7 +302,7 @@ class GlobalTtsManager(context: Context) {
                 indexByUtterance.clear()
                 nextIndex = resumeFrom
                 lastFinishedIndex = resumeFrom - 1
-                enqueueUpTo(resumeFrom)
+                scheduleEnqueue(resumeFrom)
             }
         }
     }
@@ -336,8 +341,11 @@ class GlobalTtsManager(context: Context) {
         }
         tts?.stop()
         indexByUtterance.clear()
-        // Strip markdown/symbols/emoji so only real words & sentences are spoken.
-        sentences = splitSentences(TtsTextSanitizer.sanitize(text))
+        // Split the RAW text first (same split the UI taps/highlights use), then
+        // sanitize each sentence for speech — sanitizing the whole text first
+        // collapses newlines and shifts sentence indices, so taps/highlights
+        // landed on the wrong sentence.
+        sentences = splitSentences(text).map { TtsTextSanitizer.sanitize(it) }
         if (sentences.isEmpty()) return
         val from = startIndex.coerceIn(0, sentences.lastIndex)
         nextIndex = from
@@ -346,7 +354,7 @@ class GlobalTtsManager(context: Context) {
         _currentSentenceIndex.value = from
         _paused.value = false
         _speaking.value = true
-        enqueueUpTo(from)
+        scheduleEnqueue(from)
         updateNotificationLocked()
     }
 
@@ -388,8 +396,27 @@ class GlobalTtsManager(context: Context) {
         lastFinishedIndex = from - 1
         _paused.value = false
         _speaking.value = true
-        enqueueUpTo(from)
+        scheduleEnqueue(from)
         updateNotificationLocked()
+    }
+
+    /**
+     * Enqueues after a short delay. Google's engine can swallow speak() calls
+     * issued immediately after stop() (resume/readFrom used to silently start
+     * nothing); posting lets the stop flush land first. [requeueSeq] drops
+     * stale posts when another start/resume/stop happens within the delay.
+     */
+    private fun scheduleEnqueue(from: Int) {
+        val seq = ++requeueSeq
+        mainHandler.postDelayed({
+            synchronized(lock) {
+                if (seq != requeueSeq) return@synchronized
+                if (_sessionKey.value == null || sentences.isEmpty()) return@synchronized
+                if (_paused.value) return@synchronized
+                if (indexByUtterance.isNotEmpty()) return@synchronized
+                enqueueUpTo(from)
+            }
+        }, 80L)
     }
 
     /**
@@ -419,6 +446,7 @@ class GlobalTtsManager(context: Context) {
     }
 
     private fun clearSessionLocked() {
+        requeueSeq++
         sentences = emptyList()
         nextIndex = 0
         lastFinishedIndex = -1

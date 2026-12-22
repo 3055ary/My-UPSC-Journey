@@ -162,7 +162,7 @@ fun copyAnnotationPhoto(context: Context, uri: Uri, questionId: Long): String? =
 }.getOrDefault(null)
 
 /** Character ranges of each sentence inside the rendered (space-joined) text. */
-private fun sentenceRanges(sentences: List<String>): List<IntRange> {
+internal fun sentenceRanges(sentences: List<String>): List<IntRange> {
     val out = ArrayList<IntRange>(sentences.size)
     var cursor = 0
     sentences.forEach { s ->
@@ -176,17 +176,19 @@ private fun parseColor(hex: String, fallback: Color): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
 /** Resolves a highlight to a char range in the rendered text, or null. */
-private fun resolveRange(
+internal fun resolveRange(
     h: AnnotationHighlight,
     ranges: List<IntRange>,
     textLength: Int
 ): IntRange? {
     if (!h.isLegacySentence) {
-        if (h.start !in 0..textLength && h.end !in 0..textLength) return null
+        // Exclusive end (selection semantics): a drag to the very end of the
+        // text stores end == length; an inclusive end would make the renderer
+        // style past the last character and crash text layout on recomposition.
         val s = h.start.coerceIn(0, textLength)
         val e = h.end.coerceIn(0, textLength)
-        if (s == e) return null
-        return min(s, e)..max(s, e)
+        if (s >= e) return null
+        return s until e
     }
     val r = ranges.getOrNull(h.sentence) ?: return null
     return if (r.isEmpty()) null else r
@@ -225,10 +227,12 @@ fun AnnotatableText(
             highlights.forEach { h ->
                 if (h.block != block) return@forEach
                 val r = resolveRange(h, ranges, plain.length) ?: return@forEach
+                val start = r.first.coerceIn(0, plain.length)
+                val end = (r.last + 1).coerceIn(start, plain.length)
                 addStyle(
                     SpanStyle(background = parseColor(h.color, Color.Yellow).copy(alpha = h.alpha.coerceIn(0.1f, 1f))),
-                    r.first,
-                    r.last + 1
+                    start,
+                    end
                 )
             }
         }
