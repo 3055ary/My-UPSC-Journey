@@ -182,7 +182,16 @@ fun EvaluationStep1PaperSettingsView(
         }
     }
 
-    val safeSelectedPaper = if (config.paperType in availableGsPapers) config.paperType else availableGsPapers.first()
+    val safeSelectedPaper = when {
+        config.paperCategory == PaperCategory.LANGUAGE ->
+            if (config.paperType == MainsPaperType.LANG_EN || config.paperType == MainsPaperType.LANG_GU) {
+                config.paperType
+            } else {
+                MainsPaperType.LANG_GU
+            }
+        config.paperType in availableGsPapers -> config.paperType
+        else -> availableGsPapers.first()
+    }
     val effectiveConfig = config.copy(paperType = safeSelectedPaper)
     val remainingQuota = (quotaLimit - quotaUsed).coerceAtLeast(0)
 
@@ -329,11 +338,39 @@ fun EvaluationStep1PaperSettingsView(
                     onClick = { onConfigChange(effectiveConfig.copy(paperCategory = PaperCategory.ESSAY)) },
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 LikhoSelectCard(
                     label = "Optional",
                     icon = Icons.Default.Layers,
                     selected = effectiveConfig.paperCategory == PaperCategory.OPTIONAL,
                     onClick = { onConfigChange(effectiveConfig.copy(paperCategory = PaperCategory.OPTIONAL)) },
+                    modifier = Modifier.weight(1f)
+                )
+                LikhoSelectCard(
+                    label = "Language",
+                    icon = Icons.Default.Translate,
+                    selected = effectiveConfig.paperCategory == PaperCategory.LANGUAGE,
+                    onClick = {
+                        val keepLangPaper = if (
+                            effectiveConfig.paperType == MainsPaperType.LANG_EN ||
+                            effectiveConfig.paperType == MainsPaperType.LANG_GU
+                        ) {
+                            effectiveConfig.paperType
+                        } else {
+                            MainsPaperType.LANG_GU
+                        }
+                        onConfigChange(
+                            effectiveConfig.copy(
+                                paperCategory = PaperCategory.LANGUAGE,
+                                paperType = keepLangPaper,
+                                languageCode = if (keepLangPaper == MainsPaperType.LANG_EN) "EN" else "GU"
+                            )
+                        )
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -402,6 +439,74 @@ fun EvaluationStep1PaperSettingsView(
                     }
                 }
             }
+            PaperCategory.LANGUAGE -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StepSectionHeader(
+                        icon = Icons.Default.Translate,
+                        text = "2. SELECT LANGUAGE PAPER"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LikhoPaperPillCard(
+                            label = "Paper B • English",
+                            selected = effectiveConfig.paperType == MainsPaperType.LANG_EN,
+                            onClick = {
+                                onConfigChange(
+                                    effectiveConfig.copy(
+                                        paperType = MainsPaperType.LANG_EN,
+                                        languageCode = "EN"
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LikhoPaperPillCard(
+                            label = "Paper A • ગુજરાતી",
+                            selected = effectiveConfig.paperType == MainsPaperType.LANG_GU,
+                            onClick = {
+                                onConfigChange(
+                                    effectiveConfig.copy(
+                                        paperType = MainsPaperType.LANG_GU,
+                                        languageCode = "GU"
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    val langPaperName =
+                        if (effectiveConfig.paperType == MainsPaperType.LANG_EN) "English" else "ગુજરાતી"
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = LikhoPalette.TealSoft,
+                        border = BorderStroke(1.dp, LikhoPalette.TealBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Translate, contentDescription = null, tint = LikhoPalette.DeepTeal)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    "ભાષા પ્રમાણે ચકાસણે: $langPaperName",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LikhoPalette.DeepTeal
+                                )
+                                Text(
+                                    "વ્યાકરણ, જોડણી, શબ્દભંડોળ, અભિવ્યક્તિ અને પ્રસ્તુતિ — આખું મૂલ્યાંકન, ફીડબેક અને મોડલ આન્સર $langPaperName ભાષામાં જ થશે.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LikhoPalette.Muted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             PaperCategory.OPTIONAL -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     StepSectionHeader(icon = Icons.Default.Layers, text = "2. ENTER OPTIONAL SUBJECT")
@@ -446,6 +551,8 @@ fun EvaluationStep1PaperSettingsView(
             PaperCategory.ESSAY -> "ESSAY"
             PaperCategory.OPTIONAL -> effectiveConfig.optionalSubject.ifBlank { "OPTIONAL" }.uppercase()
             PaperCategory.GS -> "GS PAPER ${effectiveConfig.paperType.code.removePrefix("GS")}"
+            PaperCategory.LANGUAGE ->
+                if (effectiveConfig.paperType == MainsPaperType.LANG_EN) "LANGUAGE B (EN)" else "LANGUAGE A (GU)"
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StepSectionHeader(

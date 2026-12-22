@@ -165,6 +165,8 @@ object MainsScoringMath {
             MainsPaperType.GS3 -> 0.40 to 0.52
             MainsPaperType.GS4 -> 0.50 to 0.62
             MainsPaperType.ESSAY -> 0.48 to 0.60
+            MainsPaperType.LANG_EN -> 0.48 to 0.62
+            MainsPaperType.LANG_GU -> 0.48 to 0.62
         }
         val low = roundToQuarter(safeMax * lowPct).coerceAtLeast(0.25)
         val high = roundToQuarter(safeMax * highPct).coerceIn(low + 0.25, safeMax)
@@ -333,6 +335,13 @@ object MainsScoringMath {
                 "Practical & Ethical Justification" to 30,
                 "Constitutional & Philosophical Values" to 15,
                 "Structure, Tone & Word Limit" to 5
+            )
+            paperType == MainsPaperType.LANG_EN || paperType == MainsPaperType.LANG_GU -> listOf(
+                "Language Accuracy (Grammar, Spelling & Syntax)" to 30,
+                "Comprehension / Demand Fidelity" to 25,
+                "Vocabulary, Idiom & Expression" to 20,
+                "Structure, Coherence & Presentation" to 15,
+                "Word Limit & Format Compliance" to 10
             )
             else -> listOf(
                 "Demand of the Question" to 25,
@@ -775,7 +784,11 @@ object MainsScoringMath {
         pyqId: String,
         result: MainsEvaluationResult,
         examType: String = "UPSC",
-        paperCategory: String = if (paperType == MainsPaperType.ESSAY) "ESSAY" else "GS",
+        paperCategory: String = when (paperType) {
+            MainsPaperType.ESSAY -> "ESSAY"
+            MainsPaperType.LANG_EN, MainsPaperType.LANG_GU -> "LANGUAGE"
+            else -> "GS"
+        },
         optionalSubject: String = "",
         evalScope: String = "SINGLE",
         localPagePaths: List<String> = emptyList(),

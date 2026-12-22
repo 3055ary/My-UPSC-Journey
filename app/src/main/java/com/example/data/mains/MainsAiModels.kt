@@ -27,7 +27,8 @@ enum class EvaluationExamType(val code: String, val label: String) {
 enum class PaperCategory(val code: String, val label: String) {
     GS("GS", "General Studies"),
     ESSAY("ESSAY", "Essay"),
-    OPTIONAL("OPTIONAL", "Optional");
+    OPTIONAL("OPTIONAL", "Optional"),
+    LANGUAGE("LANGUAGE", "Language Paper");
 
     companion object {
         fun fromCode(code: String?): PaperCategory =
@@ -51,7 +52,9 @@ enum class MainsPaperType(val code: String, val label: String, val defaultMarks:
     GS2("GS2", "GS-2 (બંધારણ, શાસન, IR)", 15.0, 250),
     GS3("GS3", "GS-3 (અર્થતંત્ર, ટેક, પર્યાવરણ)", 15.0, 250),
     GS4("GS4", "GS-4 (નૈતિકતા / Case Study)", 20.0, 250),
-    ESSAY("ESSAY", "Essay (નિબંધ)", 125.0, 1000)
+    ESSAY("ESSAY", "Essay (નિબંધ)", 125.0, 1000),
+    LANG_EN("LANG_EN", "Language B • English", 15.0, 250),
+    LANG_GU("LANG_GU", "Language A • Gujarati", 15.0, 250)
 }
 
 enum class AnswerLanguage(val code: String, val displayLabel: String, val promptName: String) {
@@ -115,7 +118,14 @@ data class EvaluationSetupConfig(
     val languageCode: String = "GU"
 ) {
     val languageOption: ScriptLanguageOption
-        get() = ScriptLanguageOption.fromCode(languageCode)
+        get() = when {
+            // Language papers evaluate strictly in the paper's own language.
+            paperCategory == PaperCategory.LANGUAGE && paperType == MainsPaperType.LANG_EN ->
+                ScriptLanguageOption.fromCode("EN")
+            paperCategory == PaperCategory.LANGUAGE && paperType == MainsPaperType.LANG_GU ->
+                ScriptLanguageOption.fromCode("GU")
+            else -> ScriptLanguageOption.fromCode(languageCode)
+        }
 
     val contextBadge: String
         get() {
@@ -123,6 +133,8 @@ data class EvaluationSetupConfig(
             val paperLabel = when (paperCategory) {
                 PaperCategory.ESSAY -> "Essay"
                 PaperCategory.OPTIONAL -> optionalSubject.trim().ifBlank { "Optional" }
+                PaperCategory.LANGUAGE ->
+                    if (paperType == MainsPaperType.LANG_EN) "Language • English" else "Language • Gujarati"
                 PaperCategory.GS -> paperType.code
             }
             return "$prefix$paperLabel • ${scope.pillLabel}"
@@ -132,6 +144,7 @@ data class EvaluationSetupConfig(
         get() = when (paperCategory) {
             PaperCategory.ESSAY -> MainsPaperType.ESSAY
             PaperCategory.OPTIONAL -> MainsPaperType.GS1
+            PaperCategory.LANGUAGE -> paperType
             PaperCategory.GS -> paperType
         }
 
@@ -366,6 +379,9 @@ data class MainsEvaluationRecord(
                 "$prefix${optionalSubject.ifBlank { "Optional" }}"
             paperCategory.equals("ESSAY", ignoreCase = true) ->
                 "${prefix}Essay"
+            paperCategory.equals("LANGUAGE", ignoreCase = true) ->
+                if (paperType.equals("LANG_EN", ignoreCase = true)) "${prefix}Language B (English)"
+                else "${prefix}Language A (Gujarati)"
             else -> "$prefix$paperType"
         }
     }
