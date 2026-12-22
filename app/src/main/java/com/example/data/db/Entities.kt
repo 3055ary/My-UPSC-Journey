@@ -160,7 +160,7 @@ data class PyqQuestionEntity(
     val topicId: Long? = null,
     val sourcePdfName: String = "",
     val sourcePageNumber: Int = 0,
-    val verificationStatus: String = "VERIFIED", // VERIFIED, NEEDS_REVIEW, NOT_VERIFIED
+    val verificationStatus: String = "NOT_VERIFIED", // VERIFIED, NEEDS_REVIEW, NOT_VERIFIED
     val isBookmarked: Boolean = false,
     val needsReview: Boolean = false,
     val personalNotes: String = "",

@@ -114,7 +114,7 @@ class PyqLargeBankImportRegressionTest {
             questionsWithMicrothemes = entities,
             sourcePdfName = "additional_questions.pdf",
             totalDetected = parsed.size,
-            requiringReview = parsed.count { it.verificationStatus != "VERIFIED" },
+            requiringReview = parsed.size,
             failedPagesCsv = ""
         )
 
@@ -271,12 +271,7 @@ class PyqLargeBankImportRegressionTest {
 
         // Mirror saveSelectedOfflineDrafts(): only selected drafts are persisted.
         val items = outcome.drafts.filter { it.selected }.map { draft ->
-            val verification = when {
-                draft.status == DraftStatus.NEEDS_REVIEW || draft.status == DraftStatus.MISSING_OPTIONS ->
-                    "NEEDS_REVIEW"
-                draft.correctOption.isBlank() -> "NOT_VERIFIED"
-                else -> "VERIFIED"
-            }
+            val verification = "NOT_VERIFIED"
             val entity = PyqQuestionEntity(
                 questionText = draft.questionText.trim(),
                 optionA = draft.optionA.trim(),

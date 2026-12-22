@@ -398,6 +398,14 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Every pre-existing question becomes UNVERIFIED; status may change
+            // only through the user's explicit VERIFIED action.
+            db.execSQL("UPDATE `pyq_questions` SET `verificationStatus` = 'NOT_VERIFIED', `needsReview` = 1")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -409,7 +417,8 @@ object DatabaseMigrations {
         MIGRATION_8_9,
         MIGRATION_9_10,
         MIGRATION_10_11,
-        MIGRATION_11_12
+        MIGRATION_11_12,
+        MIGRATION_12_13
     )
 }
 
@@ -445,7 +454,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

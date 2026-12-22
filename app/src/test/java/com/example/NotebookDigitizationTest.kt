@@ -326,6 +326,40 @@ class NotebookDigitizationTest {
         assertTableExists(db, "notebooks")
     }
 
+    @Test
+    fun `migration 12 to 13 marks all existing questions unverified`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val db = helper.writableDatabase
+        // Minimal pyq_questions shape (only the columns the migration touches).
+        db.execSQL(
+            "CREATE TABLE `pyq_questions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`verificationStatus` TEXT NOT NULL, `needsReview` INTEGER NOT NULL)"
+        )
+        db.execSQL("INSERT INTO pyq_questions (id, verificationStatus, needsReview) VALUES (1, 'VERIFIED', 0)")
+        db.execSQL("INSERT INTO pyq_questions (id, verificationStatus, needsReview) VALUES (2, 'NEEDS_REVIEW', 1)")
+        db.execSQL("INSERT INTO pyq_questions (id, verificationStatus, needsReview) VALUES (3, 'NOT_VERIFIED', 1)")
+
+        DatabaseMigrations.MIGRATION_12_13.migrate(db)
+
+        db.query("SELECT COUNT(*) FROM pyq_questions WHERE verificationStatus = 'NOT_VERIFIED' AND needsReview = 1").use {
+            assertTrue("all rows must be unverified", it.moveToFirst())
+            assertEquals(3, it.getInt(0))
+        }
+        db.query("SELECT COUNT(*) FROM pyq_questions WHERE verificationStatus != 'NOT_VERIFIED'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+    }
+
     private fun assertTableExists(db: SupportSQLiteDatabase, name: String) {
         db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(name)).use {
             assertTrue("table $name missing", it.moveToFirst())

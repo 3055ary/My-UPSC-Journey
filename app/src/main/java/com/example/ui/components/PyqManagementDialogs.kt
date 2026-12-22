@@ -139,7 +139,7 @@ fun PyqEditorDialog(
     var correctOption by remember(initial) { mutableStateOf(initial?.correctOption.orEmpty()) }
     var explanation by remember(initial) { mutableStateOf(initial?.explanation.orEmpty()) }
     var notes by remember(initial) { mutableStateOf(initial?.personalNotes?.ifBlank { initial.additionalNotes } ?: initial?.additionalNotes.orEmpty()) }
-    var verified by remember(initial) { mutableStateOf(initial?.verificationStatus == "VERIFIED" || initial == null) }
+    var verified by remember(initial) { mutableStateOf(initial?.verificationStatus == "VERIFIED") }
 
     var richMedia by remember(initial) {
         mutableStateOf(PyqRichMediaCodec.parse(initial?.richMediaJson))
@@ -504,9 +504,8 @@ fun PyqEditorDialog(
                     val stmtsList = statementsText.lines().map { it.trim() }.filter { it.isNotBlank() }
                     val extraOptsJson = encodeExtraOptionE(optE)
                     val status = when {
-                        correctOption.isBlank() -> "NOT_VERIFIED"
                         verified -> "VERIFIED"
-                        else -> "NEEDS_REVIEW"
+                        else -> "NOT_VERIFIED"
                     }
                     val base = initial ?: PyqQuestionEntity(
                         questionText = questionText.trim(),

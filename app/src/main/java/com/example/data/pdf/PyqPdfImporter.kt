@@ -222,11 +222,9 @@ class PyqPdfImporter(private val context: Context) {
                 block.substring(ansMatch.range.last + 1).trim().take(1200)
             } else ""
 
-            val status = when {
-                optA.isBlank() || optB.isBlank() || optC.isBlank() || optD.isBlank() -> "NEEDS_REVIEW"
-                correctOpt.isBlank() -> "UNVERIFIED"
-                else -> "VERIFIED"
-            }
+            // New questions always enter unverified; only the user's explicit
+            // VERIFIED action may change status later.
+            val status = "NOT_VERIFIED"
 
             results.add(
                 ExtractedPyqCandidate(

@@ -1058,11 +1058,8 @@ class PyqAndPracticeViewModel(
         )
 
         val items = toSave.map { d ->
-            val verification = when {
-                d.status == DraftStatus.NEEDS_REVIEW || d.status == DraftStatus.MISSING_OPTIONS -> "NEEDS_REVIEW"
-                d.correctOption.isBlank() -> "NOT_VERIFIED"
-                else -> "VERIFIED"
-            }
+            // New questions always enter unverified regardless of draft state.
+            val verification = "NOT_VERIFIED"
             val entity = PyqQuestionEntity(
                 questionText = d.questionText.trim(),
                 optionA = d.optionA.trim(),
@@ -1270,8 +1267,8 @@ class PyqAndPracticeViewModel(
                 subjectId = c.suggestedSubjectId,
                 sourcePdfName = c.sourcePdfName,
                 sourcePageNumber = c.sourcePageNumber,
-                verificationStatus = c.verificationStatus,
-                needsReview = c.verificationStatus != "VERIFIED",
+                verificationStatus = "NOT_VERIFIED",
+                needsReview = true,
                 contentHash = repository.computeQuestionHash(c.questionText, c.optionA, c.optionB)
             )
             entity to emptyList<Long>()

@@ -99,3 +99,18 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - **Tap-to-read extended**: notebook page reader (view mode) and PYQ detail (question text + explanation) start reading from the tapped sentence via `TtsReadableText` (same session key as the speaker button).
 - **App icon**: launcher icons (legacy PNGs for API 24–25, adaptive icon for26+) replaced with the provided "Exam PREPARATION" badge artwork; adaptive background is the sampled deep purple `#3A1E5C`, foreground `@mipmap/ic_launcher_fg` at all densities.
 - Verification quick-row (બધા / ✓ વેરિફાઇડ / ✕ અનવેરિફાઇડ / … ચકાસણી) now sits directly under the PYQ bank search field (synced with the status chips row), and `VerificationBadge` covers the MCQ review list, practice results, microtheme linked-PYQ cards and the microtheme link picker as well — 15+ question surfaces total.
+
+## 2026-12-22 — Practice annotations + verification defaults
+
+- **Practice annotations (PR #22):** in the instant-check practice review state
+  (after the option is ticked and answer + explanation show), the question,
+  options and explanation accept sentence highlights (4 colors), freehand pen
+  strokes (4 colors) and attached photos. Toolbar appears only in that revealed
+  state; annotations persist per question (`question_annotations`, migration
+  11→12) and reappear on every attempt. Photo files live in app-private
+  `filesDir/q_annotations/`.
+- **Verification defaults:** all existing questions are reset to
+  `NOT_VERIFIED` (migration 12→13); every creation path (bundled seed, PDF
+  importer, offline drafts, manual add dialog) now inserts `NOT_VERIFIED`.
+  `VERIFIED` is reachable only through the user's explicit action (editor
+  checkbox, quick-toggle, bulk edit).
