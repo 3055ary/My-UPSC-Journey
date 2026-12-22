@@ -224,7 +224,6 @@ fun UpscAppShell(app: UpscApplication) {
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
-    val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
     val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
     val evalState by evalVm.uiState.collectAsStateWithLifecycle()
@@ -895,6 +894,7 @@ private fun UpscNavGraph(
 
         composable<PyqPracticeRoute> { entry ->
             val args = entry.toRoute<PyqPracticeRoute>()
+            val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
             PyqPracticeScreen(
                 initialSubjectId = args.subjectId,
                 initialMicrothemeId = args.microthemeId,
