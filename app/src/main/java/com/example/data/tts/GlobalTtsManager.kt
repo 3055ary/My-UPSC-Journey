@@ -401,7 +401,7 @@ class GlobalTtsManager(context: Context) {
 
     private fun isNetworkAvailable(): Boolean = try {
         @Suppress("DEPRECATION")
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         cm?.activeNetwork != null || cm?.allNetworkInfo?.any { it.isConnected == true } == true
     } catch (e: Exception) {
         false

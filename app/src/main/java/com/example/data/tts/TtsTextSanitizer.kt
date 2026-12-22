@@ -48,25 +48,28 @@ object TtsTextSanitizer {
 
     private fun isReadable(ch: Char): Boolean {
         if (ch.isWhitespace()) return true
-        return when (Character.getType(ch)) {
-            Character.UPPERCASE_LETTER,
-            Character.LOWERCASE_LETTER,
-            Character.TITLECASE_LETTER,
-            Character.MODIFIER_LETTER,
-            Character.OTHER_LETTER,
-            Character.NON_SPACING_MARK,          // matras (e.g. િ ી ा)
-            Character.COMBINING_SPACING_MARK,
-            Character.ENCLOSING_MARK,
-            Character.DECIMAL_DIGIT_NUMBER,
-            Character.LETTER_NUMBER,
-            Character.OTHER_NUMBER,
-            Character.DASH_PUNCTUATION,
-            Character.START_PUNCTUATION,
-            Character.END_PUNCTUATION,
-            Character.INITIAL_QUOTE_PUNCTUATION,
-            Character.FINAL_QUOTE_PUNCTUATION,
-            Character.OTHER_PUNCTUATION,         // includes . , ! ? and दंडा ।
-            Character.CONNECTOR_PUNCTUATION -> true
+        // Normalize to Int: Character.getType / its constants differ in
+        // Byte-vs-Int mapping across Kotlin/Java interop versions.
+        val type = Character.getType(ch).toInt()
+        return when (type) {
+            Character.UPPERCASE_LETTER.toInt(),
+            Character.LOWERCASE_LETTER.toInt(),
+            Character.TITLECASE_LETTER.toInt(),
+            Character.MODIFIER_LETTER.toInt(),
+            Character.OTHER_LETTER.toInt(),
+            Character.NON_SPACING_MARK.toInt(),   // matras (e.g.િી ा)
+            Character.COMBINING_SPACING_MARK.toInt(),
+            Character.ENCLOSING_MARK.toInt(),
+            Character.DECIMAL_DIGIT_NUMBER.toInt(),
+            Character.LETTER_NUMBER.toInt(),
+            Character.OTHER_NUMBER.toInt(),
+            Character.DASH_PUNCTUATION.toInt(),
+            Character.START_PUNCTUATION.toInt(),
+            Character.END_PUNCTUATION.toInt(),
+            Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+            Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+            Character.OTHER_PUNCTUATION.toInt(),  // includes . , ! ? and दंडा ।
+            Character.CONNECTOR_PUNCTUATION.toInt() -> true
             else -> false
         }
     }
