@@ -85,3 +85,9 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - TTS speed lives in `GlobalTtsManager`'s own `SharedPreferences` (single source of truth) rather than `UserPreferencesRepository`, to avoid two preferences for one value.
 - Tests: `NotebookDigitizationTest` (Robolectric) covers Unicode normalization stability, FTS query building, sentence chunking, script/language mapping, TXT/DOCX structure and XML escaping, word-box serialization, and executes `MIGRATION_10_11` against a fresh DB verifying tables, indexes, triggers, FTS round-trip on UPDATE/DELETE and Gujarati unicode61 tokenization. Native OCR libraries are never loaded in unit tests (fake/pre-check only).
 - Manual/device validation still required (no local device in this environment): camera capture flow, PDF import of a multi-page file, end-to-end OCR accuracy per language, searchable-PDF text selection in a PDF viewer, DOCX opening in Word/LibreOffice, and TTS voice availability prompts on a device without Gujarati voices.
+
+## Unified Question Bank & Verification (2026-12-22)
+
+- **PYQ Bank** (`pyq_bank`, entry from the PYQ hub) is the single place showing **all** questions — seeded and imported — with filters for search, exam, subject, microtheme, topic, year, attempt status, and verified/unverified status chips (`matchesVerificationFilter`, unit-tested in `PyqVerificationFilterTest`).
+- `verificationStatus` (VERIFIED / NEEDS_REVIEW / NOT_VERIFIED / UNVERIFIED) can be set on any question from the bank card quick-toggle, by tapping the badge on the question detail screen, or via the bulk-edit dialog; `needsReview` stays in sync.
+- The same state is visible everywhere through the shared `VerificationBadge`: PYQ bank, question detail (incl. linked PYQs), pack practice, MCQ tests, mistake notebook, previous papers, and the standalone linked-PYQs screen.

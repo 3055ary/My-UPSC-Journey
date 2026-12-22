@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -83,6 +85,13 @@ import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
 import org.json.JSONArray
 import java.io.File
+
+/** Verified/unverified filter used by the PYQ bank status chips (unit-tested). */
+internal fun matchesVerificationFilter(qStatus: String, filter: String): Boolean = when (filter) {
+    "VERIFIED" -> qStatus == "VERIFIED"
+    "UNVERIFIED" -> qStatus != "VERIFIED"
+    else -> true
+}
 
 internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson: String): List<String> {
     if (statementsJson.isBlank() || statementsJson == "[]") return emptyList()
@@ -358,6 +367,7 @@ fun PyqBankScreen(
     onOpenQuestionDetail: (Long) -> Unit,
     onStartFilteredPractice: (Long, Long, Int, String) -> Unit,
     onToggleBookmark: (PyqQuestionEntity) -> Unit,
+    onToggleVerify: (PyqQuestionEntity) -> Unit = { onToggleBookmark(it) },
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit = { _, _, _, _ -> },
     onDeletePyq: (PyqQuestionEntity) -> Unit = {},
@@ -423,6 +433,7 @@ fun PyqBankScreen(
                 "INCORRECT" -> attempt?.isCorrect == false
                 "BOOKMARKED" -> q.isBookmarked
                 "NEEDS_REVIEW" -> q.needsReview || q.verificationStatus != "VERIFIED"
+                "VERIFIED", "UNVERIFIED" -> matchesVerificationFilter(q.verificationStatus, statusFilter)
                 "OTHERS" -> isOtherUnlinkedPyq(q, qMicroMap[q.id].orEmpty())
                 else -> true
             }
@@ -558,6 +569,8 @@ fun PyqBankScreen(
                     "INCORRECT" to "ખોટા",
                     "BOOKMARKED" to "બુકમાર્ક",
                     "NEEDS_REVIEW" to "ચકાસણી",
+                    "VERIFIED" to "✓ વેરિફાઇડ",
+                    "UNVERIFIED" to "✕ અનવેરિફાઇડ",
                     "OTHERS" to "અન્ય"
                 ).forEach { (key, label) ->
                     FilterPill(label, statusFilter == key, { statusFilter = key })
@@ -653,6 +666,20 @@ fun PyqBankScreen(
                                             )
                                             Spacer(Modifier.width(4.dp))
                                         }
+                                        IconButton(
+                                            onClick = {
+                                                val newStatus = if (q.verificationStatus == "VERIFIED") "NOT_VERIFIED" else "VERIFIED"
+                                                onToggleVerify(q.copy(verificationStatus = newStatus, needsReview = newStatus != "VERIFIED"))
+                                            },
+                                            modifier = Modifier.size(28.dp).testTag("verify_toggle_${q.id}")
+                                        ) {
+                                            Icon(
+                                                if (q.verificationStatus == "VERIFIED") Icons.Default.Verified else Icons.Default.GppMaybe,
+                                                contentDescription = "વેરિફાઇડ/અનવેરિફાઇડ બદલો",
+                                                tint = if (q.verificationStatus == "VERIFIED") ext.emerald else ext.textMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                         IconButton(onClick = { editingPyq = q; showPyqEditor = true }, modifier = Modifier.size(28.dp)) {
                                             Icon(Icons.Default.Edit, contentDescription = "સંપાદિત", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
                                         }
@@ -680,11 +707,12 @@ fun PyqBankScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(4.dp))
+                            com.example.ui.components.VerificationBadge(q.verificationStatus)
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = buildString {
-                                    append("સ્થિતિ: ${q.verificationStatus}")
-                                    if (metaExtras.isNotBlank()) append(" • $metaExtras")
-                                    append(" • ${q.sourcePdfName.take(24)}")
+                                    if (metaExtras.isNotBlank()) append("$metaExtras • ")
+                                    append(q.sourcePdfName.take(24))
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
@@ -988,10 +1016,29 @@ fun PyqDetailScreen(
             item {
                 DarkCard(elevated = true) {
                     Text(
-                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.examCategory} • ${question.originalLanguage} • ${question.verificationStatus}",
+                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.examCategory} • ${question.originalLanguage}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.cyan
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.ui.components.VerificationBadge(question.verificationStatus)
+                        Text(
+                            if (question.verificationStatus == "VERIFIED") "બદલવા અહીં દબાવો (→ અનવેરિફાઇડ)"
+                            else "બદલવા અહીં દબાવો (→ વેરિફાઇડ)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            modifier = Modifier.clickable {
+                                val newStatus = if (question.verificationStatus == "VERIFIED") "NOT_VERIFIED" else "VERIFIED"
+                                onUpdateQuestion(
+                                    question.copy(
+                                        verificationStatus = newStatus,
+                                        needsReview = newStatus != "VERIFIED"
+                                    )
+                                )
+                            }
+                        )
+                    }
                     if (question.sourceBook.isNotBlank() || question.paper.isNotBlank() || question.topicName.isNotBlank()) {
                         Text(
                             listOf(question.paper, question.topicName, question.sourceBook).filter { it.isNotBlank() }.joinToString(" • "),
@@ -1193,7 +1240,10 @@ fun PyqDetailScreen(
                                     onClick = { onOpenQuestion(otherQ.id) }
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("${link.relationshipType} • ${otherQ.examName.ifBlank { otherQ.examCategory }} ${otherQ.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("${link.relationshipType} • ${otherQ.examName.ifBlank { otherQ.examCategory }} ${otherQ.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.cyan, modifier = Modifier.weight(1f))
+                                            com.example.ui.components.VerificationBadge(otherQ.verificationStatus)
+                                        }
                                         Text(otherQ.questionText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         if (link.note.isNotBlank()) {
                                             Text("નોંધ: ${link.note}", style = MaterialTheme.typography.labelSmall, color = ext.gold)

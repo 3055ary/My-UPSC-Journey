@@ -639,11 +639,15 @@ fun McqTestScreen(
                         }
                     }
                     item {
-                        Text(
-                            "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size} • ${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else ""}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ext.cyan
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "પ્રશ્ન ${currentIndex + 1} / ${activeQuestions.size} • ${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else ""}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ext.cyan,
+                                modifier = Modifier.weight(1f)
+                            )
+                            com.example.ui.components.VerificationBadge(q.verificationStatus)
+                        }
                         Spacer(Modifier.height(4.dp))
                         DarkCard(elevated = true) {
                             val hideQText = richMedia.questionMedia.hasImage && richMedia.questionMedia.replaceText
