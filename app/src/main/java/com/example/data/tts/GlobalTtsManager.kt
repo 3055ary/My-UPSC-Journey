@@ -64,6 +64,28 @@ class GlobalTtsManager(context: Context) {
     private val _voiceMissing = MutableStateFlow(false)
     val voiceMissing: StateFlow<Boolean> = _voiceMissing
 
+    /**
+     * When on (default), reading stays visible outside the app via the ongoing
+     * notification / media controls ([TtsReadingService]). Master switch in Settings.
+     */
+    private val _notificationEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_NOTIFICATION, true)
+    )
+    val notificationEnabled: StateFlow<Boolean> = _notificationEnabled
+
+    /** Master switch for the outside-app reading notification system. */
+    fun setNotificationEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            _notificationEnabled.value = enabled
+            prefs.edit().putBoolean(KEY_NOTIFICATION, enabled).apply()
+            if (enabled) {
+                updateNotificationLocked()
+            } else {
+                TtsReadingService.hide(appContext)
+            }
+        }
+    }
+
     /** Content key of the current session (used by speaker buttons to sync). */
     private val _sessionKey = MutableStateFlow<String?>(null)
     val sessionKey: StateFlow<String?> = _sessionKey
@@ -71,7 +93,7 @@ class GlobalTtsManager(context: Context) {
     // session state
     private var sentences: List<String> = emptyList()
     private var nextIndex = 0
-    private var pendingRead: Pair<String, String>? = null
+    private var pendingRead: Triple<String, String, Int>? = null
     private var utteranceSeq = 0L
     private val indexByUtterance = HashMap<String, Int>()
     private var lastFinishedIndex = -1
@@ -98,7 +120,9 @@ class GlobalTtsManager(context: Context) {
                         pendingRead = null
                         if (pending != null) {
                             // Play what was requested before we were ready.
-                            synchronized(lock) { startSessionLocked(pending.first, pending.second) }
+                            synchronized(lock) {
+                                startSessionLocked(pending.first, pending.second, pending.third)
+                            }
                         }
                     } else {
                         _status.value = TtsStatus.ERROR
@@ -113,6 +137,7 @@ class GlobalTtsManager(context: Context) {
                         _currentSentenceIndex.value = index
                         _speaking.value = true
                         _paused.value = false
+                        updateNotificationLocked()
                     }
                 }
 
@@ -126,6 +151,7 @@ class GlobalTtsManager(context: Context) {
                             _paused.value = false
                             _currentSentenceIndex.value = -1
                             _sessionKey.value = null
+                            TtsReadingService.requestStop(appContext)
                         }
                     }
                 }
@@ -149,6 +175,7 @@ class GlobalTtsManager(context: Context) {
                             _speaking.value = false
                             _currentSentenceIndex.value = -1
                             _sessionKey.value = null
+                            TtsReadingService.requestStop(appContext)
                         }
                     }
                 }
@@ -191,6 +218,19 @@ class GlobalTtsManager(context: Context) {
     fun stop() {
         synchronized(lock) {
             tts?.stop()
+            val hadSession = _sessionKey.value != null
+            clearSessionLocked()
+            if (hadSession) TtsReadingService.requestStop(appContext)
+        }
+    }
+
+    /**
+     * Stop called from the notification's Stop action — the service shuts
+     * itself down afterwards, so no stop request is sent back to it.
+     */
+    fun stopFromNotification() {
+        synchronized(lock) {
+            tts?.stop()
             clearSessionLocked()
         }
     }
@@ -207,6 +247,7 @@ class GlobalTtsManager(context: Context) {
             _currentSentenceIndex.value = 0
             enqueueUpTo(0)
             _speaking.value = true
+            updateNotificationLocked()
         }
     }
 
@@ -282,9 +323,9 @@ class GlobalTtsManager(context: Context) {
 
     // -------------------------------------------------------------- internals
 
-    private fun startSessionLocked(key: String, text: String) {
+    private fun startSessionLocked(key: String, text: String, startIndex: Int = 0) {
         if (_status.value != TtsStatus.READY) {
-            pendingRead = key to text
+            pendingRead = Triple(key, text, startIndex)
             initialize() // retry init if it failed earlier
             return
         }
@@ -293,13 +334,33 @@ class GlobalTtsManager(context: Context) {
         // Strip markdown/symbols/emoji so only real words & sentences are spoken.
         sentences = splitSentences(TtsTextSanitizer.sanitize(text))
         if (sentences.isEmpty()) return
-        nextIndex = 0
-        lastFinishedIndex = -1
+        val from = startIndex.coerceIn(0, sentences.lastIndex)
+        nextIndex = from
+        lastFinishedIndex = from - 1
         _sessionKey.value = key
-        _currentSentenceIndex.value = 0
+        _currentSentenceIndex.value = from
         _paused.value = false
         _speaking.value = true
-        enqueueUpTo(0)
+        enqueueUpTo(from)
+        updateNotificationLocked()
+    }
+
+    /**
+     * Starts (or restarts) reading [text] for [key] **from sentence
+     * [sentenceIndex]** — used by tap-to-read so touching a line begins there.
+     */
+    fun readFrom(key: String, text: String, sentenceIndex: Int) {
+        synchronized(lock) { startSessionLocked(key, text, sentenceIndex) }
+    }
+
+    /** Shows/refreshes the outside-app reading notification (settings-gated). */
+    private fun updateNotificationLocked() {
+        if (!_notificationEnabled.value) return
+        if (_sessionKey.value == null || sentences.isEmpty()) return
+        val index = _currentSentenceIndex.value.coerceAtLeast(0)
+        val title = TtsTextSanitizer.sanitize(sentences.first()).take(70)
+        val position = "વાક્ય ${index + 1}/${sentences.size} • ${_speed.value}×"
+        TtsReadingService.show(appContext, title, position, _paused.value)
     }
 
     private fun pauseLocked() {
@@ -308,6 +369,7 @@ class GlobalTtsManager(context: Context) {
         _paused.value = true
         _speaking.value = false
         // Keep _currentSentenceIndex so resume continues from the same sentence.
+        updateNotificationLocked()
     }
 
     private fun resumeLocked() {
@@ -319,6 +381,7 @@ class GlobalTtsManager(context: Context) {
         _paused.value = false
         _speaking.value = true
         enqueueUpTo(from)
+        updateNotificationLocked()
     }
 
     /**
@@ -418,6 +481,7 @@ class GlobalTtsManager(context: Context) {
         private const val PREFS_NAME = "global_tts"
         private const val KEY_SPEED = "speed"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_NOTIFICATION = "notification_enabled"
         private const val BATCH_SIZE = 40
 
         /**

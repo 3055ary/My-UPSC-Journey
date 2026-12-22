@@ -1,0 +1,47 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.tts.GlobalTtsManager
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Outside-app reading notification system: master switch defaults on and
+ * persists; toggling never starts/stops playback by itself.
+ */
+@RunWith(RobolectricTestRunner::class)
+class TtsReadingSystemTest {
+
+    private fun manager(): GlobalTtsManager =
+        GlobalTtsManager(ApplicationProvider.getApplicationContext<Context>())
+
+    @Test
+    fun notificationSystemDefaultsToOn() {
+        assertTrue(manager().notificationEnabled.value)
+    }
+
+    @Test
+    fun masterSwitchPersists() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val m = GlobalTtsManager(ctx)
+        m.setNotificationEnabled(false)
+        assertFalse(m.notificationEnabled.value)
+        // New manager instance reads the persisted preference back.
+        assertTrue(!GlobalTtsManager(ctx).notificationEnabled.value)
+        m.setNotificationEnabled(true)
+        assertTrue(GlobalTtsManager(ctx).notificationEnabled.value)
+    }
+
+    @Test
+    fun readFromApiIsSafeBeforeEngineReady() {
+        val m = manager()
+        // Engine is not READY under Robolectric — must queue, not crash.
+        m.readFrom("k", "એક વાક્ય. બે વાક્ય.", 1)
+        m.stop()
+        m.stopFromNotification()
+    }
+}

@@ -70,6 +70,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -641,6 +642,42 @@ fun SettingsScreen(
                                     notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
                                     onUpdateNotifications(enable, state.preferences.dailyReminderHour, state.preferences.dailyReminderMinute)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            item {
+                val tts = com.example.ui.components.rememberGlobalTts()
+                val notifOn by tts.notificationEnabled.collectAsState()
+                val ttsPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted) tts.setNotificationEnabled(true)
+                }
+                DarkCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("વાંચન બહાર પણ દેખાય", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "સ્ટેટસ-બાર/લોક સ્ક્રીન નોટિફિકેશન + play/pause/stop • ઍપ બહાર પણ વાંચન ચાલુ રહે",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+                        Switch(
+                            checked = notifOn,
+                            onCheckedChange = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    ttsPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    tts.setNotificationEnabled(enable)
                                 }
                             }
                         )
