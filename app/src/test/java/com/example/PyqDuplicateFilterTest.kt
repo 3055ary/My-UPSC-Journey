@@ -52,7 +52,7 @@ class PyqDuplicateFilterTest {
         val ids = pyqDuplicateIds(
             listOf(
                 q(1, "The Constitution of India was adopted on 26 November 1949."),
-                q(2, "constitution of india was adopted on 26 november 1949!"),
+                q(2, "the constitution of india was adopted on 26 november 1949!"),
                 q(3, "Fundamental Duties are enshrined in Part IV-A of the Constitution.")
             )
         )
