@@ -4,12 +4,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * DY.SO. prelims paper (ADV-08, 2025) supplied by the user, shipped as an asset and
- * added to the PYQ bank once per install. Subjects and microthemes are referenced by
- * name/alias (not id) so they resolve safely against a user-edited catalog.
+ * A previous-year paper supplied by the user, shipped as an asset and added to the
+ * PYQ bank once per install. Subjects and microthemes are referenced by name/alias
+ * (not id) so they resolve safely against a user-edited catalog.
  */
 @Serializable
-data class DysoPyqBank(
+data class PyqBank(
     val exam: String,
     val examYear: Int,
     val source: String,
@@ -39,10 +39,17 @@ data class DysoPyqBank(
         val microtheme: String
     )
 
-    companion object {
-        const val ASSET_PATH = "pyq/dyso_2025_adv08.json"
-        const val VERSION = 1
+    /**
+     * One shipped paper. [versionKey] remembers, per paper, that this install already
+     * received it, so adding a new paper never restores questions deleted from an old one.
+     */
+    data class Bundle(val assetPath: String, val versionKey: String, val version: Int = 1)
 
-        fun parse(json: String): DysoPyqBank = Json.decodeFromString(serializer(), json)
+    companion object {
+        val DYSO_2025 = Bundle("pyq/dyso_2025_adv08.json", "dyso_bank_version")
+        val STI_2024 = Bundle("pyq/sti_2024.json", "sti_bank_version")
+        val BUNDLES = listOf(DYSO_2025, STI_2024)
+
+        fun parse(json: String): PyqBank = Json.decodeFromString(serializer(), json)
     }
 }

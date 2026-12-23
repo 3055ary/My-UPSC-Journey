@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.DarkThemeStyle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
@@ -41,7 +42,6 @@ data class UserPreferences(
     val lastStudyDateIso: String = "",
     val fatal5CriteriaCsv: String = "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
     val pyqSeedVersion: Int = 0,
-    val dysoBankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val fontScale: Float = 1.0f
 ) {
@@ -92,7 +92,6 @@ class UserPreferencesRepository internal constructor(
         val LAST_STUDY_DATE = stringPreferencesKey("last_study_date")
         val FATAL5_CRITERIA = stringPreferencesKey("fatal5_criteria")
         val PYQ_SEED_VERSION = intPreferencesKey("pyq_seed_version")
-        val DYSO_BANK_VERSION = intPreferencesKey("dyso_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
@@ -120,7 +119,6 @@ class UserPreferencesRepository internal constructor(
             fatal5CriteriaCsv = prefs[Keys.FATAL5_CRITERIA]
                 ?: "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
             pyqSeedVersion = prefs[Keys.PYQ_SEED_VERSION] ?: 0,
-            dysoBankVersion = prefs[Keys.DYSO_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
@@ -203,8 +201,11 @@ class UserPreferencesRepository internal constructor(
         dataStore.edit { it[Keys.PYQ_SEED_VERSION] = version }
     }
 
-    suspend fun updateDysoBankVersion(version: Int) {
-        dataStore.edit { it[Keys.DYSO_BANK_VERSION] = version }
+    suspend fun pyqBankVersion(key: String): Int =
+        dataStore.data.first()[intPreferencesKey(key)] ?: 0
+
+    suspend fun updatePyqBankVersion(key: String, version: Int) {
+        dataStore.edit { it[intPreferencesKey(key)] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {

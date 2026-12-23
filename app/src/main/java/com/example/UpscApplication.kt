@@ -96,10 +96,10 @@ class UpscApplication : Application() {
                 Log.e(TAG, "Unable to initialize local catalog", error)
             }
             // Skipped under Robolectric: unit tests expect an empty PYQ bank and call
-            // ensureDysoPyqBank() themselves when they need it.
+            // ensureBundledPyqBanks() themselves when they need it.
             if (android.os.Build.FINGERPRINT != "robolectric") {
-                runCatching { repository.ensureDysoPyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the DY.SO. question paper", error)
+                runCatching { repository.ensureBundledPyqBanks() }.onFailure { error ->
+                    Log.e(TAG, "Unable to add the bundled question papers", error)
                 }
             }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->

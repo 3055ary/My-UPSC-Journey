@@ -40,7 +40,7 @@ import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.pyqimport.QuestionHashes
 import com.example.data.seed.BundledSeedHashes
-import com.example.data.seed.DysoPyqBank
+import com.example.data.seed.PyqBank
 import com.example.data.seed.MicrothemeSeedData
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
@@ -211,23 +211,25 @@ class AppRepository(
     }
 
     /**
-     * Adds the DY.SO. 2025 paper ([DysoPyqBank]) to the PYQ bank, creating the exam,
+     * Adds the DY.SO. 2025 paper ([PyqBank]) to the PYQ bank, creating the exam,
      * subjects and microthemes it needs. Runs once per install, so questions the user
      * later edits or deletes are not restored. A question the user already imported
      * from the same text file is re-filed in place instead of being duplicated.
      */
-    suspend fun ensureDysoPyqBank() {
+    suspend fun ensureBundledPyqBanks() {
         seedMutex.withLock {
-            if (preferencesRepository.preferencesFlow.first().dysoBankVersion >= DysoPyqBank.VERSION) return
-            val bank = DysoPyqBank.parse(
-                context.assets.open(DysoPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
-            )
-            db.withTransaction { insertDysoBank(bank) }
-            preferencesRepository.updateDysoBankVersion(DysoPyqBank.VERSION)
+            PyqBank.BUNDLES.forEach { bundle ->
+                if (preferencesRepository.pyqBankVersion(bundle.versionKey) >= bundle.version) return@forEach
+                val bank = PyqBank.parse(
+                    context.assets.open(bundle.assetPath).bufferedReader().use { it.readText() }
+                )
+                db.withTransaction { insertPyqBank(bank) }
+                preferencesRepository.updatePyqBankVersion(bundle.versionKey, bundle.version)
+            }
         }
     }
 
-    private suspend fun insertDysoBank(bank: DysoPyqBank) {
+    private suspend fun insertPyqBank(bank: PyqBank) {
         val exams = syllabusDao.getAllExamsSync()
         val examId = exams.find { it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true) }?.id
             ?: syllabusDao.upsertExam(
