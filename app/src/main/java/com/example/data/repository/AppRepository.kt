@@ -42,6 +42,7 @@ import com.example.data.pyqimport.QuestionHashes
 import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.MicrothemeSeedData
+import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
@@ -329,6 +330,49 @@ class AppRepository(
         }
     )
 
+    /**
+     * Adds the STI (State Tax Inspector, Class-3) 2026 paper, ADV 27/2025-26
+     * ([Sti2026PyqBank]) to the PYQ bank. Runs once per install, so questions the user
+     * later edits or deletes are not restored. Shares the STI exam row and the whole
+     * subject/microtheme catalog with the 2024 paper instead of duplicating them.
+     */
+    suspend fun ensureSti2026PyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().sti2026BankVersion >= Sti2026PyqBank.VERSION) return
+            val bank = Sti2026PyqBank.parse(
+                context.assets.open(Sti2026PyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            db.withTransaction { insertSti2026Bank(bank) }
+            preferencesRepository.updateSti2026BankVersion(Sti2026PyqBank.VERSION)
+        }
+    }
+
+    private suspend fun insertSti2026Bank(bank: Sti2026PyqBank) = insertPyqBank(
+        exam = bank.exam,
+        examYear = bank.examYear,
+        source = bank.source,
+        examColorHex = "#10B981",
+        newSubjectPaperTag = "STI • Prelims",
+        newSubjectColorHex = "#047857",
+        subjects = bank.subjects.map { BankSubject(it.englishAlias, it.name) },
+        microthemes = bank.microthemes.map { BankMicrotheme(it.subject, it.name, it.englishAlias) },
+        questions = bank.questions.map {
+            BankQuestion(
+                question = it.question,
+                optionA = it.optionA,
+                optionB = it.optionB,
+                optionC = it.optionC,
+                optionD = it.optionD,
+                answer = it.answer,
+                explanation = it.explanation,
+                needsReview = it.needsReview,
+                page = it.page,
+                subject = it.subject,
+                microtheme = it.microtheme
+            )
+        }
+    )
+
     private data class BankSubject(val englishAlias: String, val name: String)
 
     private data class BankMicrotheme(val subject: String, val name: String, val englishAlias: String)
@@ -348,7 +392,7 @@ class AppRepository(
     )
 
     /**
-     * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024).
+     * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024, STI 2026).
      * Creates the exam if missing, resolves every subject/microtheme by alias or name —
      * adding the ones the catalog does not have yet — and inserts the questions, linking
      * each to its microtheme. Questions already present (same text and first two options)
