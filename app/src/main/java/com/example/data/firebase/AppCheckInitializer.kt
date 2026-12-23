@@ -1,4 +1,3 @@
-
 package com.example.data.firebase
 
 import android.content.Context
@@ -8,7 +7,7 @@ import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
+import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "AppCheckInit"
@@ -16,6 +15,10 @@ private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
+
+// Firebase Console માં નોંધાવેલી Android reCAPTCHA Enterprise Site Key
+private const val RECAPTCHA_SITE_KEY =
+    "6LcYtUUuAAAAAJtbbrtFOTMAcb0UeJps-wHuCHbF"
 
 private val appCheckInstalled = AtomicBoolean(false)
 
@@ -27,11 +30,14 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseApp.initializeApp(appContext)
         }
 
+        val firebaseAppCheck = FirebaseAppCheck.getInstance()
+
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
 
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
+
                 val prefs = appContext.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
@@ -45,17 +51,21 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             }
 
             if (appCheckInstalled.compareAndSet(false, true)) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                firebaseAppCheck.installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
-                Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+
+                Log.d(TAG, "Debug App Check Provider installed.")
             }
         } else {
             if (appCheckInstalled.compareAndSet(false, true)) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    PlayIntegrityAppCheckProviderFactory.getInstance()
+                firebaseAppCheck.installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(
+                        RECAPTCHA_SITE_KEY
+                    )
                 )
-                Log.d(TAG, "PlayIntegrityAppCheckProviderFactory installed.")
+
+                Log.d(TAG, "reCAPTCHA Enterprise App Check Provider installed.")
             }
         }
     } catch (e: Exception) {
