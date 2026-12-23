@@ -267,3 +267,12 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - **Settings:** the now-dead "ઝડપી ઍક્સેસ ટાઇલ્સ" toggle removed; quote/countdown toggles untouched and still working (the stored preference is passed through unchanged — no data loss).
 - **Library folders gathered:** the root folder list now groups folders by `categoryGroup` with a gold section header per group (અભ્યાસ સામગ્રી → નોંટ્સ & લખાણ → વિષયવાર → સામાન્ય → અન્ય), so NCERT/Standard Books/PYQ Papers/Current Affairs sit together, Notes together, etc. Search results and sub-folders stay flat; no folder or file was deleted or moved (zero content loss).
 - **Kept on purpose:** dashboard data views (tasks, countdown+add-exam, subject progress, recent activity, greeting/streak) are views, not duplicate launchers; in-screen contextual buttons (syllabus → all microthemes) stay.
+
+## 2026-12-24 — Mission card in 5 × 2 format; home shortcut tiles + mission chips restored
+- **User request (Gujarati, screenshot of the merged mission card):** "make this in 5 × 2 size" and "bring back the shortcuts that were on the home page" (clarified: quick-access tiles + mission chips).
+- **Card → 5 × 2 stat grid:** the scattered widgets (Today ring, સજ્જતા ring, minutes line, three mini-stats, પ્રતિસાદ row, daily-goal row) are replaced by `MissionStatGrid` — ten boxes, five per row over two rows, each box = bold value + label with ellipsis:
+  - Row 1: આજે % • સજ્જતા % • પ્રયાસ • ચોકસાઈ % • કૅપ્સ્યૂલ
+  - Row 2: આજે મિનિટ • સપ્તાહ મિનિટ • પ્રતિસાદ x/3 • લક્ષ્ય x/y • સ્ટ્રીક
+  - The "નવો વિચાર" pill moved to the header's right; actions row keeps વિગતવાર એનાલિટિક્સ (always) + સમય ઉમેરો (quote-gated, as before). All figures come from the existing state — no new calculation paths.
+- **Shortcuts restored (PR #41 partial revert per user choice):** the "કસ્ટમ શોર્ટકટ ટાઇલ્સ" section (8 default tiles + add/rename/move dialogs + the five `on*Tile` params + `visibleTiles`) and the mission card's four chips (વિષયવાર ક્વિઝ • ગત વર્ષના પેપર • કૅપ્સ્યૂલ • ફોકસ ટાઇમર) with their params, plus the settings toggle "ઝડપી ઍક્સેસ ટાઇલ્સ" that controls the section.
+- **Still removed (not requested back):** mind-map card, AI-studio row, pastel folder/planner/analytics/revisions tiles, lavender feature cards, countdown's "મેનેજર" button. MoreHub dedup and library category grouping from PR #41 stay untouched.

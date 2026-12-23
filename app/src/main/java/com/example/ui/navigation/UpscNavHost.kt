@@ -708,6 +708,11 @@ private fun UpscNavGraph(
                 onToggleTask = homeVm::toggleTaskCompleted,
                 onAddQuickTask = homeVm::addQuickTask,
                 onLogStudyTime = homeVm::logStudySession,
+                onMoveTile = homeVm::moveDashboardTile,
+                onRenameTile = homeVm::renameDashboardTile,
+                onDeleteOrHideTile = homeVm::deleteOrHideDashboardTile,
+                onAddCustomTile = homeVm::addCustomDashboardTile,
+                onRestoreTiles = homeVm::restoreAllDefaultTiles,
                 capsules = modulesState.capsules
             )
         }

@@ -104,7 +104,11 @@ fun DashboardMissionCard(
     targetMinutes: Int = 1,
     onNextQuote: () -> Unit = {},
     onLogTime: () -> Unit = {},
-    onOpenAnalytics: () -> Unit
+    onOpenAnalytics: () -> Unit,
+    onOpenCapsules: () -> Unit,
+    onOpenPreviousPapers: () -> Unit,
+    onOpenSubjectQuizzes: () -> Unit,
+    onOpenFocusTimer: () -> Unit
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
@@ -192,87 +196,71 @@ fun DashboardMissionCard(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                Text(
-                    "આજે ${todayMinutes} મિનિટ • આ સપ્તાહ ${weeklyMinutes} મિનિટ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.86f)
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MissionMiniStat("પ્રયાસ", "$attempted", Color.White)
-                    MissionMiniStat("ચોકસાઈ", "${accuracy.toInt()}%", Color(0xFFFFE599))
-                    MissionMiniStat("કૅપ્સ્યૂલ", "$capsuleCount", Color.White)
-                }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (quote != null) {
-                    CircularProgressRing(
-                        progress = dailyProgress,
-                        centerLabel = "${(dailyProgress * 100).toInt()}%",
-                        subLabel = "Today",
-                        size = 68.dp,
-                        strokeWidth = 7.dp,
-                        ringColor = ext.gold,
-                        trackColorOverride = Color.White.copy(alpha = 0.22f),
-                        centerLabelColor = Color.White,
-                        subLabelColor = Color.White.copy(alpha = 0.80f)
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .combinedClickable(onClick = onNextQuote),
-                        shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+            if (quote != null) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .combinedClickable(onClick = onNextQuote),
+                    shape = RoundedCornerShape(50),
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = "નવો વિચાર",
-                                tint = Color(0xFFFFE599),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                        }
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "નવો વિચાર",
+                            tint = Color(0xFFFFE599),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
-                CircularProgressRing(
-                    progress = readiness,
-                    centerLabel = "${(readiness * 100).toInt()}%",
-                    subLabel = "સજ્જતા",
-                    size = 68.dp,
-                    strokeWidth = 7.dp,
-                    ringColor = ext.gold,
-                    trackColorOverride = Color.White.copy(alpha = 0.22f),
-                    centerLabelColor = Color.White,
-                    subLabelColor = Color.White.copy(alpha = 0.82f)
-                )
             }
         }
+
+        // 5 × 2 stat grid: ten key figures, five per row, each in its own box.
         Spacer(Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("પ્રતિસાદ સ્તર: ${if (confidence == 0) "ડેટા આવશ્યક" else "$confidence/3"}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f))
-            TextButton(onClick = onOpenAnalytics) { Text("વિગતવાર એનાલિટિક્સ", color = Color.White) }
-        }
-        if (quote != null) {
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "દૈનિક લક્ષ્ય: $todayMinutes / $targetMinutes મિનિટ",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.88f)
+        MissionStatGrid(
+            rows = listOf(
+                listOf(
+                    MissionStat("આજે", "${(dailyProgress * 100).toInt()}%", ext.gold),
+                    MissionStat("સજ્જતા", "${(readiness * 100).toInt()}%", ext.emerald),
+                    MissionStat("પ્રયાસ", "$attempted", Color.White),
+                    MissionStat("ચોકસાઈ", "${accuracy.toInt()}%", Color(0xFFFFE599)),
+                    MissionStat("કૅપ્સ્યૂલ", "$capsuleCount", Color.White)
+                ),
+                listOf(
+                    MissionStat("આજે મિનિટ", "$todayMinutes", Color.White),
+                    MissionStat("સપ્તાહ મિનિટ", "$weeklyMinutes", Color.White),
+                    MissionStat("પ્રતિસાદ", "$confidence/3", ext.cyan),
+                    MissionStat("લક્ષ્ય", "$todayMinutes/$targetMinutes", Color(0xFFFFB39A)),
+                    MissionStat("સ્ટ્રીક", "${state.preferences.studyStreakDays}", ext.gold)
                 )
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MissionAction("વિષયવાર ક્વિઝ", onOpenSubjectQuizzes)
+            MissionAction("ગત વર્ષના પેપર", onOpenPreviousPapers)
+            MissionAction("કૅપ્સ્યૂલ", onOpenCapsules)
+            MissionAction("ફોકસ ટાઇમર", onOpenFocusTimer)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onOpenAnalytics) { Text("વિગતવાર એનાલિટિક્સ", color = Color.White) }
+            if (quote != null) {
                 TextButton(onClick = onLogTime) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                     Spacer(Modifier.width(4.dp))
@@ -283,11 +271,67 @@ fun DashboardMissionCard(
     }
 }
 
+private data class MissionStat(val label: String, val value: String, val color: Color)
+
+/**
+ * 5 × 2 stat grid — the mission card's ten key figures arranged as five
+ * boxes per row over two rows; every value and label ellipsizes instead of
+ * overlapping.
+ */
 @Composable
-private fun MissionMiniStat(label: String, value: String, color: Color) {
-    Column {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
+private fun MissionStatGrid(rows: List<List<MissionStat>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                row.forEach { stat ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = stat.value,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = stat.color,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stat.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissionAction(label: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clip(RoundedCornerShape(50)),
+        shape = RoundedCornerShape(50),
+        color = Color.White.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
+    ) {
+        TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
