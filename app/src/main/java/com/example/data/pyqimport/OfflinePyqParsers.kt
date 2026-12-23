@@ -911,13 +911,24 @@ object OfflinePyqParsers {
         if (incompleteOpts) reasons.add("ઓછામાં ઓછા 2 વિકલ્પો જરૂરી છે")
         if (partialOpts) reasons.add("4માંથી ફક્ત $optCount વિકલ્પો મળ્યા")
         if (missingAns) reasons.add("જવાબ ઉપલબ્ધ નથી (ખાલી રાખેલ)")
-        if (draft.isDuplicate) reasons.add(draft.duplicateMatchPreview.ifBlank { "ડુપ્લિકેટ પ્રશ્ન" })
+        if (draft.isDuplicate) {
+            reasons.add(
+                if (draft.duplicateResolution == DuplicateResolution.NOT_DUPLICATE) {
+                    "✓ ડુપ્લિકેટ નહીં — નિશ્ચિત; નવા પ્રશ્ન તરીકે ઉમેરાશે"
+                } else {
+                    draft.duplicateMatchPreview.ifBlank { "ડુપ્લિકેટ પ્રશ્ન" }
+                }
+            )
+        }
         reasons.addAll(extraReviewReasons)
 
         val status = when {
             missingQ || incompleteOpts -> DraftStatus.INCOMPLETE_QUESTION
             partialOpts -> DraftStatus.MISSING_OPTIONS
-            draft.isDuplicate && draft.duplicateResolution != DuplicateResolution.SAVE_SEPARATE -> DraftStatus.DUPLICATE_QUESTION
+            draft.isDuplicate && draft.duplicateResolution !in setOf(
+                DuplicateResolution.SAVE_SEPARATE,
+                DuplicateResolution.NOT_DUPLICATE
+            ) -> DraftStatus.DUPLICATE_QUESTION
             missingAns -> DraftStatus.MISSING_ANSWER
             extraReviewReasons.isNotEmpty() && !draft.reviewedByUser -> DraftStatus.NEEDS_REVIEW
             else -> DraftStatus.SUCCESSFULLY_PARSED
@@ -929,6 +940,7 @@ object OfflinePyqParsers {
                 DuplicateResolution.SKIP -> false
                 DuplicateResolution.REVIEW -> draft.selected
                 DuplicateResolution.SAVE_SEPARATE -> true
+                DuplicateResolution.NOT_DUPLICATE -> true
             }
             else -> draft.selected
         }

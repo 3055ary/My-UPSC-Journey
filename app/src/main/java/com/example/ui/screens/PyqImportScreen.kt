@@ -1169,6 +1169,23 @@ private fun OfflineDraftPreviewCard(
             )
         }
 
+        if (draft.isDuplicate) {
+            Spacer(Modifier.height(6.dp))
+            Text("ડુપ્લિકેટ ક્રિયા પસંદ કરો:", style = MaterialTheme.typography.labelSmall, color = ext.pink)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DuplicateResolution.entries.forEach { res ->
+                    FilterPill(
+                        label = res.labelGu,
+                        selected = draft.duplicateResolution == res,
+                        onClick = { onDuplicateResolution(res) }
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(6.dp))
         Text(draft.questionText.ifBlank { "(ખાલી પ્રશ્ન)" }, style = MaterialTheme.typography.bodyMedium)
 
@@ -1219,23 +1236,6 @@ private fun OfflineDraftPreviewCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.cyan
             )
-        }
-
-        if (draft.isDuplicate) {
-            Spacer(Modifier.height(8.dp))
-            Text("ડુપ્લિકેટ ક્રિયા પસંદ કરો:", style = MaterialTheme.typography.labelSmall, color = ext.pink)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DuplicateResolution.entries.forEach { res ->
-                    FilterPill(
-                        label = res.labelGu,
-                        selected = draft.duplicateResolution == res,
-                        onClick = { onDuplicateResolution(res) }
-                    )
-                }
-            }
         }
     }
 }

@@ -41,6 +41,7 @@ enum class DraftStatus(val labelGu: String, val labelEn: String) {
 }
 
 enum class DuplicateResolution(val labelGu: String) {
+    NOT_DUPLICATE("ડુપ્લિકેટ નથી (ઉમેરો)"),
     SKIP("અવગણો (Skip)"),
     REVIEW("ચકાસો (Review)"),
     SAVE_SEPARATE("અલગ સેવ (Separate)")
@@ -99,6 +100,17 @@ data class OfflinePyqDraft(
                 add(it.label.uppercase() to it.text)
             }
         }
+
+    /**
+     * True when the user chose to keep this duplicate-flagged question anyway
+     * (confirmed NOT a duplicate, or explicitly saved separate): the import
+     * must insert it as a new row even when its content hash already exists.
+     */
+    val forceSaveAsSeparate: Boolean
+        get() = isDuplicate && duplicateResolution in setOf(
+            DuplicateResolution.SAVE_SEPARATE,
+            DuplicateResolution.NOT_DUPLICATE
+        )
 }
 
 @Serializable
