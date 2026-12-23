@@ -176,8 +176,8 @@ class PyqAnalysisLogicTest {
         assertEquals(30, PyqAnalysisLogic.applyTopFilter(stats, "TOP30").size)
         assertEquals(80, PyqAnalysisLogic.applyTopFilter(stats, "TOP80").size)
         assertEquals(100, PyqAnalysisLogic.applyTopFilter(stats, "ALL").size)
-        // Top-N keeps the highest-count themes first
-        assertEquals(1, PyqAnalysisLogic.applyTopFilter(stats, "TOP10").first().pyqCount)
+        // Top-N keeps the highest-count themes first (stats arrive pre-sorted)
+        assertEquals(100, PyqAnalysisLogic.applyTopFilter(stats, "TOP10").first().pyqCount)
     }
 
     @Test
