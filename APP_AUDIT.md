@@ -251,3 +251,11 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
   - **ટોપ 10 માઇક્રો થીમ્સ** — visual ranking bars feeding the list below (`chart_top_themes_bars`).
 - **Logic:** `PyqAnalysisLogic.countsBy(questions, key)` (count desc, name asc ties) and `examLabel(question, examById)` (linked exam name → row label → "UPSC"); `buildStats` now reuses `examLabel` (same behaviour, one code path). Empty selections render an honest "પસંદગીમાં પ્રશ્નો નથી" state.
 - **Tests:** +2 plain-JVM (16 total): `countsBy` ordering/tie-break + blank-type fallback, `examLabel` linked/legacy/unknown-id fallbacks.
+
+## 2026-12-23 — PYQ analysis: topper/coaching stat boxes, insight strip, overlap fixes
+- **User request (Gujarati, analysis screenshot):** show complete topper/coaching-institute-style analysis with figures in boxes, and fix text that is invisible, half-visible or truncated on the analysis screen.
+- **Overlap fixes (5 headers):** every `Row(SpaceBetween)` header now weights the left child and ellipsizes the title (`maxLines = 1`) — year-distribution header (the screenshot bug where "…પ્રશ્નો • 2021…" was drawn over the title), the Top-N list header, bars/donut card titles, and the year-trend line-graph title. Right-hand counts keep their intrinsic width; titles truncate instead of colliding.
+- **New "એક નજરમાં — આંકડાના ખાના"** (`analysis_stat_grid`) — a 2-column box grid right under the section header: scoped question count, themes covered vs total, top subject + share %, hottest year, top type + share %, accuracy `correct/attempted` — every figure in its own bordered box (value / label / detail, all ellipsized).
+- **New "કોચિંગ-સ્ટાઇલ વિશ્લેષણ ચોકડી"** (`coaching_insights_card`) after the top-themes bars: 6–7 auto-generated Gujarati lines, each carrying its figures — subject weightage (top-3 share), year trend (peak + average), source concentration, type mix, most-repeated theme, syllabus coverage vs the 80% target, accuracy vs the 80% topper level (or an honest "no attempts yet").
+- **Logic:** `PyqAnalysisLogic.coachingInsights(...)` — pure function over the existing distributions; scoped theme ids derived from `questionMicrothemeLinks` within `chartScopeQuestions`.
+- **Tests:** +2 plain-JVM (18 total): empty selection → no lines; full input → 7 lines with the expected figures.

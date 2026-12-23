@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -206,6 +207,36 @@ fun PyqMicrothemeAnalysisScreen(
         PyqAnalysisLogic.yearDistribution(state.questions, state.exams, selectedExamIds, selectedYears)
     }
 
+    val chartScopedThemeIds = remember(chartScopeQuestions, state.questionMicrothemeLinks) {
+        val ids = chartScopeQuestions.mapTo(mutableSetOf()) { it.id }
+        state.questionMicrothemeLinks
+            .filter { it.questionId in ids }
+            .mapTo(mutableSetOf()) { it.microthemeId }
+    }
+    val attemptAccuracy = remember(state.latestAttemptMap) {
+        val attempts = state.latestAttemptMap
+        attempts.size to attempts.values.count { it.isCorrect }
+    }
+    val insightLines = remember(
+        chartSubjectCounts, yearCounts, chartSourceCounts, chartTypeCounts,
+        chartTopThemeRows, chartScopeQuestions, state.microthemes,
+        chartScopedThemeIds, attemptAccuracy
+    ) {
+        PyqAnalysisLogic.coachingInsights(
+            subjectCounts = chartSubjectCounts,
+            yearCounts = yearCounts,
+            sourceCounts = chartSourceCounts,
+            typeCounts = chartTypeCounts,
+            topThemeName = chartTopThemeRows.firstOrNull()?.first,
+            topThemeCount = chartTopThemeRows.firstOrNull()?.second ?: 0,
+            totalQuestions = chartScopeQuestions.size,
+            totalMicrothemes = state.microthemes.size,
+            coveredThemes = chartScopedThemeIds.size,
+            attempted = attemptAccuracy.first,
+            correct = attemptAccuracy.second
+        )
+    }
+
     val maxPyqs = allStatsList.firstOrNull()?.pyqCount?.coerceAtLeast(1) ?: 1
     val totalPyqsSum = allStatsList.sumOf { it.pyqCount }
 
@@ -369,6 +400,19 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            item {
+                AnalysisStatGrid(
+                    totalQuestions = chartScopeQuestions.size,
+                    totalMicrothemes = state.microthemes.size,
+                    coveredThemes = chartScopedThemeIds.size,
+                    topSubject = chartSubjectCounts.firstOrNull(),
+                    peakYear = yearCounts.maxByOrNull { it.second },
+                    topType = chartTypeCounts.firstOrNull(),
+                    attempted = attemptAccuracy.first,
+                    correct = attemptAccuracy.second
+                )
+            }
+
             // Year-wise bars: differences across all years for the selection.
             item {
                 YearDistributionCard(yearCounts = yearCounts)
@@ -430,6 +474,10 @@ fun PyqMicrothemeAnalysisScreen(
                     total = chartScopeQuestions.size,
                     testTag = "chart_top_themes_bars"
                 )
+            }
+
+            item {
+                CoachingInsightsCard(lines = insightLines)
             }
 
             // 2. Top Important Filter Chips (All, Top 10, Top 20, Top 30, Top 80)
@@ -570,7 +618,10 @@ fun PyqMicrothemeAnalysisScreen(
                         text = label,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = "${displayList.size} થીમ્સ",
@@ -967,7 +1018,10 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         Icons.Default.TrendingUp,
                         contentDescription = null,
@@ -979,6 +1033,8 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                         text = "વર્ષ મુજબ પ્રશ્નો — તફાવતો",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = ext.gold
                     )
                 }
@@ -1185,7 +1241,10 @@ private fun AnalysisBarsCard(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "${rows.sumOf { it.second }} પ્રશ્નો",
@@ -1234,7 +1293,10 @@ private fun AnalysisDonutCard(title: String, rows: List<Pair<String, Int>>, test
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "$total પ્રશ્નો",
@@ -1365,7 +1427,10 @@ private fun YearTrendLineCard(yearCounts: List<Pair<Int, Int>>) {
                     text = "વર્ષ ટ્રેન્ડ — લાઇન ગ્રાફ",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "${yearCounts.sumOf { it.second }} પ્રશ્નો",
@@ -1448,6 +1513,170 @@ private fun YearTrendLineCard(yearCounts: List<Pair<Int, Int>>) {
                             topLeft = Offset(p.x - yearText.size.width / 2f, padTop + chartH + 6.dp.toPx())
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+private data class AnalysisStatBox(
+    val value: String,
+    val label: String,
+    val sub: String,
+    val color: Color
+)
+
+/**
+ * Coaching-style stat boxes — the complete key figures in one grid so the
+ * screen presents the analysis the way institutes do (every figure in its
+ * own box; nothing truncated or overlapping).
+ */
+@Composable
+private fun AnalysisStatGrid(
+    totalQuestions: Int,
+    totalMicrothemes: Int,
+    coveredThemes: Int,
+    topSubject: Pair<String, Int>?,
+    peakYear: Pair<Int, Int>?,
+    topType: Pair<String, Int>?,
+    attempted: Int,
+    correct: Int
+) {
+    val ext = LocalUpscColors.current
+    if (totalQuestions == 0) return
+    fun pctOf(n: Int): Int = (n * 100 + totalQuestions / 2) / totalQuestions
+    val boxes = buildList {
+        add(AnalysisStatBox("$totalQuestions", "કુલપ્રશ્નો", "પસંદગી મુજબ", ext.cyan))
+        add(AnalysisStatBox("$coveredThemes", "થીમ્સ કવર", "$totalMicrothemesમાંથી", ext.emerald))
+        if (topSubject != null)
+            add(AnalysisStatBox("${pctOf(topSubject.second)}%", "ટોપ વિષય", "${topSubject.first} • ${topSubject.second} પ્રશ્નો", ext.gold))
+        else
+            add(AnalysisStatBox("—", "ટોપ વિષય", "ડેટા નથી", ext.textMuted))
+        if (peakYear != null)
+            add(AnalysisStatBox("${peakYear.first}", "ગરમ વર્ષ", "${peakYear.second} પ્રશ્નો", ext.coral))
+        else
+            add(AnalysisStatBox("—", "ગરમ વર્ષ", "ડેટા નથી", ext.textMuted))
+        if (topType != null)
+            add(AnalysisStatBox("${pctOf(topType.second)}%", "ટોપ પ્રકાર", "${topType.first} • ${topType.second}", ext.primaryPurple))
+        else
+            add(AnalysisStatBox("—", "ટોપ પ્રકાર", "ડેટા નથી", ext.textMuted))
+        if (attempted > 0) {
+            val acc = (correct * 100 + attempted / 2) / attempted
+            add(AnalysisStatBox("$acc%", "ચોકસાઈ", "$correct/$attempted સાચા", if (acc >= 80) ext.emerald else ext.gold))
+        } else {
+            add(AnalysisStatBox("—", "ચોકસાઈ", "પ્રયાસ નથી", ext.textMuted))
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("analysis_stat_grid"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "એક નજરમાં — આંકડાના ખાના",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = ext.gold
+        )
+        boxes.chunked(2).forEach { rowBoxes ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowBoxes.forEach { box ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = ext.cardSurface,
+                        border = BorderStroke(1.dp, ext.cardBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = box.value,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = box.color,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = box.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = box.sub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (rowBoxes.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Coaching-style insight strip — the box figures turned into plain Gujarati
+ * sentences (weightage, year trend, sources, type mix, repeatability,
+ * coverage vs the 80% target, accuracy vs the 80% topper level).
+ */
+@Composable
+private fun CoachingInsightsCard(lines: List<String>) {
+    if (lines.isEmpty()) return
+    val ext = LocalUpscColors.current
+    DarkCard(
+        elevated = true,
+        accentBorder = ext.emerald.copy(alpha = 0.45f),
+        modifier = Modifier.testTag("coaching_insights_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = ext.emerald,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "કોચિંગ-સ્ટાઇલ વિશ્લેષણ ચોકડી",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.emerald
+                )
+            }
+            Text(
+                text = "આંકડાપરથી આપોઆપ બનેલી સમજૂતી — દરેક લીટીમાં પૂરા આંકડા",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            lines.forEach { line ->
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(
+                        modifier = Modifier.padding(top = 6.dp).size(6.dp).background(ext.emerald, CircleShape)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
