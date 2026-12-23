@@ -12,6 +12,9 @@ import com.example.data.db.LibraryFileEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MainsAnswerEntity
 import com.example.data.db.MicrothemeEntity
+import com.example.data.db.NotebookEntity
+import com.example.data.db.NotebookPageEntity
+import com.example.data.db.QuestionAnnotationEntity
 import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqImportReportEntity
@@ -56,7 +59,11 @@ data class UpscFullBackup(
     val pyqImportReports: List<PyqImportReportEntity> = emptyList(),
     val dashboardTiles: List<DashboardTileConfigEntity> = emptyList(),
     val omrSheets: List<OmrSheetEntity> = emptyList(),
-    val importJobs: List<ImportJobEntity> = emptyList()
+    val importJobs: List<ImportJobEntity> = emptyList(),
+    // v2 additions (older JSON backups decode with defaults)
+    val questionAnnotations: List<QuestionAnnotationEntity> = emptyList(),
+    val notebooks: List<NotebookEntity> = emptyList(),
+    val notebookPages: List<NotebookPageEntity> = emptyList()
 )
 
 object BackupJsonCodec {

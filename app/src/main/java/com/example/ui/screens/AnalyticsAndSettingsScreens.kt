@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
@@ -351,6 +354,8 @@ fun SettingsScreen(
     onSaveBackupToUri: (android.net.Uri) -> Unit,
     onRestoreFromUri: (android.net.Uri) -> Unit,
     onRestoreFromJson: (String) -> Unit,
+    onExportCloneZipToUri: (android.net.Uri) -> Unit,
+    onRestoreCloneZipFromUri: (android.net.Uri) -> Unit,
     onResetDaily: () -> Unit,
     onResetPlans: () -> Unit,
     onFactoryReset: () -> Unit,
@@ -395,6 +400,12 @@ fun SettingsScreen(
     }
     val openRestoreDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onRestoreFromUri(uri)
+    }
+    val createCloneDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) onExportCloneZipToUri(uri)
+    }
+    val openCloneDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onRestoreCloneZipFromUri(uri)
     }
     val notificationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         onUpdateNotifications(granted, state.preferences.dailyReminderHour, state.preferences.dailyReminderMinute)
@@ -803,6 +814,63 @@ fun SettingsScreen(
             }
 
             item {
+                DarkCard(elevated = true, accentBorder = ext.gold.copy(alpha = 0.45f)) {
+                    Text(
+                        "APK + પૂર્ણ Clone (આખી એપ મિત્રને આપો)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.gold
+                    )
+                    Text(
+                        "APK = એપના features/સ્ક્રીન. Clone ZIP = તમારો સંપૂર્ણ ડેટા — PYQs, PDF/ફાઇલો, નોટબુક, annotations, ફ્લેશકાર્ડ્સ, પ્લાનર, મેઇન્સ જવાબો, ડેશબોર્ડ. મિત્ર APK install + Clone ZIP restore = 100% clone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(APK_DOWNLOAD_URL))
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        "APK ડાઉનલોડ ખોલી શકાઈ નહીં: ${it.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f).testTag("apk_download_btn")
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("APK ડાઉનલોડ")
+                        }
+                        Button(
+                            onClick = { createCloneDoc.launch("my_upsc_clone_${DateTimeUtils.todayIso()}.zip") },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                            modifier = Modifier.weight(1f).testTag("clone_zip_export_btn")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Clone ZIP બનાવો", color = Color.Black)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { openCloneDoc.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        modifier = Modifier.fillMaxWidth().testTag("clone_zip_restore_btn")
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Clone ZIP રિસ્ટોર કરો")
+                    }
+                }
+            }
+
+            item {
                 DarkCard(accentBorder = ext.coral.copy(alpha = 0.5f)) {
                     Text("એપ Reset અને Data Management", style = MaterialTheme.typography.titleMedium, color = ext.coral)
                     Spacer(Modifier.height(8.dp))
@@ -1057,3 +1125,7 @@ fun MoreHubScreen(
         }
     }
 }
+
+/** Latest-release APK asset; GitHub redirects /latest/download to the newest tag. */
+private const val APK_DOWNLOAD_URL =
+    "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk"

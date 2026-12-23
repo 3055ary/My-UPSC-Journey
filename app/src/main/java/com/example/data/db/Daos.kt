@@ -614,11 +614,17 @@ interface QuestionAnnotationDao {
     @Query("SELECT * FROM question_annotations")
     fun observeAll(): Flow<List<QuestionAnnotationEntity>>
 
+    @Query("SELECT * FROM question_annotations")
+    suspend fun getAllSync(): List<QuestionAnnotationEntity>
+
     @Query("SELECT * FROM question_annotations WHERE questionId = :questionId")
     suspend fun get(questionId: Long): QuestionAnnotationEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(annotation: QuestionAnnotationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(annotations: List<QuestionAnnotationEntity>)
 
     @Query("DELETE FROM question_annotations WHERE questionId = :questionId")
     suspend fun delete(questionId: Long)

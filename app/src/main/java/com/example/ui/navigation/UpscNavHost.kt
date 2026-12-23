@@ -1468,6 +1468,8 @@ private fun UpscNavGraph(
                 onSaveBackupToUri = modulesVm::exportBackupToUri,
                 onRestoreFromUri = modulesVm::restoreFromUri,
                 onRestoreFromJson = modulesVm::restoreFromJsonString,
+                onExportCloneZipToUri = modulesVm::exportCloneZipToUri,
+                onRestoreCloneZipFromUri = modulesVm::restoreCloneZipFromUri,
                 onResetDaily = modulesVm::resetDailyProgress,
                 onResetPlans = modulesVm::resetStudyPlans,
                 onFactoryReset = modulesVm::factoryReset,

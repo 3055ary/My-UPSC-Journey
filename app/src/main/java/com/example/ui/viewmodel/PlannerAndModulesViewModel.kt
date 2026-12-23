@@ -480,6 +480,54 @@ class PlannerAndModulesViewModel(
         }
     }
 
+    fun exportCloneZipToUri(uri: Uri) = appScope.launch {
+        val taskId = "clone_export"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "પૂર્ણ Clone ZIP",
+            detail = "Clone ફાઇલ બની રહી છે (ડેટા + ફાઇલો)...",
+            routeKey = "settings"
+        )
+        runCatching {
+            app.contentResolver.openOutputStream(uri)?.use { out ->
+                repository.exportCloneZip(out)
+            } ?: error("ફાઇલ ખોલી શકાઈ નહીં")
+        }.onSuccess {
+            val msg = "પૂર્ણ Clone ZIP સેવ થયો! APK + આ ZIP = મિત્ર માટે આખી એપ."
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "Clone પૂર્ણ", msg)
+        }.onFailure {
+            val msg = "Clone ZIP નિષ્ફળ: ${it.message}"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "Clone ભૂલ", msg, isError = true)
+        }
+    }
+
+    fun restoreCloneZipFromUri(uri: Uri) = appScope.launch {
+        val taskId = "clone_restore"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "Clone ZIP રિસ્ટોર",
+            detail = "ડેટા + ફાઇલો restore થઈ રહ્યા છે...",
+            routeKey = "settings"
+        )
+        runCatching {
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                repository.restoreCloneZip(input).getOrThrow()
+            } ?: error("ફાઇલ વાંચી શકાઈ નહીં")
+        }.onSuccess { count ->
+            val msg = "Clone restore થયો ($count રેકોર્ડ્સ + બધી ફાઇલો)!"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "Restore પૂર્ણ", msg)
+        }.onFailure {
+            val msg = "Clone restore નિષ્ફળ: ${it.message}"
+            statusMsg.value = msg
+            taskManager?.finishTask(taskId, "Restore ભૂલ", msg, isError = true)
+        }
+    }
+
     fun resetDailyProgress() = viewModelScope.launch {
         repository.resetDailyProgressOnly()
         statusMsg.value = "આજની પ્રગતિ રીસેટ થઈ"

@@ -57,6 +57,9 @@ interface NotebookDao {
     @Query("SELECT * FROM notebooks WHERE id = :id LIMIT 1")
     suspend fun getNotebook(id: Long): NotebookEntity?
 
+    @Query("SELECT * FROM notebooks ORDER BY id ASC")
+    suspend fun getAllSync(): List<NotebookEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotebook(notebook: NotebookEntity): Long
 
@@ -80,6 +83,9 @@ interface NotebookPageDao {
 
     @Query("SELECT * FROM notebook_pages WHERE id = :id LIMIT 1")
     suspend fun getPage(id: Long): NotebookPageEntity?
+
+    @Query("SELECT * FROM notebook_pages ORDER BY id ASC")
+    suspend fun getAllSync(): List<NotebookPageEntity>
 
     @Query("SELECT * FROM notebook_pages WHERE notebookId = :notebookId ORDER BY pageNumber ASC, id ASC")
     suspend fun getPages(notebookId: Long): List<NotebookPageEntity>
