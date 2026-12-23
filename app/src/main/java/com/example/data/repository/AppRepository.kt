@@ -1883,7 +1883,7 @@ class AppRepository(
     }
 
     /**
-     * Restores a clone pack: extracts every `files/**` entry into filesDir,
+     * Restores a clone pack: extracts every entry under the files/ prefix into filesDir,
      * rewrites foreign device paths inside snapshot.json to this device's
      * filesDir, then runs the full DB restore. Returns restored record count.
      */
