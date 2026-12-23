@@ -65,7 +65,7 @@ private const val CLONE_SNAPSHOT_ENTRY = "snapshot.json"
 private const val CLONE_README_ENTRY = "README.txt"
 private const val CLONE_FILES_PREFIX = "files/"
 /** Any device-rooted app-private files dir, up to and including `/files/`. */
-private val CLONE_FOREIGN_FILES_ROOT = Regex("/data/(?:data|user/\\d+)/[^"\\\\]*?/files/")
+private val CLONE_FOREIGN_FILES_ROOT = Regex("""/data/(?:data|user/\d+)/[^"\\]*?/files/""")
 
 private val CLONE_README = """
 My UPSC Journey — પૂર્ણ Clone Pack
