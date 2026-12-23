@@ -276,3 +276,8 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
   - The "નવો વિચાર" pill moved to the header's right; actions row keeps વિગતવાર એનાલિટિક્સ (always) + સમય ઉમેરો (quote-gated, as before). All figures come from the existing state — no new calculation paths.
 - **Shortcuts restored (PR #41 partial revert per user choice):** the "કસ્ટમ શોર્ટકટ ટાઇલ્સ" section (8 default tiles + add/rename/move dialogs + the five `on*Tile` params + `visibleTiles`) and the mission card's four chips (વિષયવાર ક્વિઝ • ગત વર્ષના પેપર • કૅપ્સ્યૂલ • ફોકસ ટાઇમર) with their params, plus the settings toggle "ઝડપી ઍક્સેસ ટાઇલ્સ" that controls the section.
 - **Still removed (not requested back):** mind-map card, AI-studio row, pastel folder/planner/analytics/revisions tiles, lavender feature cards, countdown's "મેનેજર" button. MoreHub dedup and library category grouping from PR #41 stay untouched.
+
+## 2026-12-24 — Home: pastel tiles + lavender feature cards restored
+- **User request (Gujarati):** "pastel tiles, lavender cards — add them back where they were."
+- **Restored in their original slots** (between the tasks section and the subject-progress snapshot): the "4 Canonical Pastel Quick Access Tiles" block (My Folders → library, Study Planner → planner, Analytics → analytics, Revisions → revisions) and the "Full-Width Light Lavender Feature Cards" block (દૈનિક રૂટિન & આદતો → revisions, MCQ SHEET & પ્રેક્ટિસ સેન્ટર → pyq_hub, PYQ Import Center → pyq_import, Smart Flash Cards → flashcards).
+- **Still removed (not requested):** mind-map card, AI-studio row, countdown "મેનેજર" button. The 5 × 2 mission grid, quick-access tiles section and mission chips from the previous release are untouched.

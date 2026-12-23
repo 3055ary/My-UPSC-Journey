@@ -549,6 +549,105 @@ fun HomeDashboardScreen(
             }
         }
 
+        // 6. 4 Canonical Pastel Quick Access Tiles (Matches Reference Screenshot)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "લાઇબ્રેરી & અભ્યાસ ફોલ્ડર્સ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.primaryPurple
+                    )
+                    TextButton(onClick = { onNavigateRoute("planner") }) {
+                        Text("બધા ટાસ્ક જુઓ →", color = ext.primaryPurple)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelQuickTile(
+                        title = "My Folders",
+                        subtitle = "${state.subjects.size} વિષય ફોલ્ડર્સ",
+                        icon = Icons.Default.Folder,
+                        backgroundColor = ext.primaryPurple.copy(alpha = 0.11f),
+                        iconTint = ext.primaryPurple,
+                        onClick = { onNavigateRoute("library") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_folders")
+                    )
+                    PastelQuickTile(
+                        title = "Study Planner",
+                        subtitle = "& Tasks (${pendingAll.size})",
+                        icon = Icons.Default.CalendarMonth,
+                        backgroundColor = ext.emerald.copy(alpha = 0.12f),
+                        iconTint = ext.emerald,
+                        onClick = { onNavigateRoute("planner") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_planner")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PastelQuickTile(
+                        title = "Analytics",
+                        subtitle = "${state.practiceSessions.size} ટેસ્ટ રિપોર્ટ",
+                        icon = Icons.Default.Analytics,
+                        backgroundColor = ext.gold.copy(alpha = 0.13f),
+                        iconTint = ext.gold,
+                        onClick = { onNavigateRoute("analytics") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_analytics")
+                    )
+                    PastelQuickTile(
+                        title = "Revisions",
+                        subtitle = "${todayRevisions.size} આજે • ${upcomingRevisions.size} આગામી",
+                        icon = Icons.Default.EmojiEvents,
+                        backgroundColor = ext.coral.copy(alpha = 0.12f),
+                        iconTint = ext.coral,
+                        onClick = { onNavigateRoute("revisions") },
+                        modifier = Modifier.weight(1f).testTag("pastel_tile_revisions")
+                    )
+                }
+            }
+        }
+
+        // 7. Full-Width Light Lavender Feature Cards (Matches Reference Screenshot)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavenderFeatureCard(
+                    title = "દૈનિક રૂટિન & આદતો",
+                    subtitle = "સ્ટ્રીક્સ • અભ્યાસ સમય • આજના રિવિઝન",
+                    icon = Icons.Default.LocalFireDepartment,
+                    onClick = { onNavigateRoute("revisions") },
+                    centeredLayout = true
+                )
+                LavenderFeatureCard(
+                    title = "MCQ SHEET & પ્રેક્ટિસ સેન્ટર",
+                    subtitle = "વિષય સંચાલન • પ્રશ્ન બેંક (${state.pyqQuestions.size}) • લાઇવ ટેસ્ટ • પરિણામ વિશ્લેષણ",
+                    icon = Icons.Default.Quiz,
+                    onClick = { onNavigateRoute("pyq_hub") }
+                )
+                LavenderFeatureCard(
+                    title = "PYQ Import Center (Exact PDF + Offline)",
+                    subtitle = "AI સચોટ PDF/Photo → PYQ • Bulk Text • Structured Import",
+                    icon = Icons.Default.PictureAsPdf,
+                    onClick = { onNavigateRoute("pyq_import") },
+                    modifier = Modifier.testTag("lavender_offline_pyq_import_card")
+                )
+                LavenderFeatureCard(
+                    title = "Smart Flash Cards (${state.flashcards.size})",
+                    subtitle = "$dueFlashcards બાકી • Leitner 5-Box સ્પેસ્ડ રિપીટિશન",
+                    icon = Icons.Default.Style,
+                    onClick = { onNavigateRoute("flashcards") },
+                    modifier = Modifier.testTag("lavender_flashcards_card")
+                )
+            }
+        }
+
         // 8. Subject-wise Progress Snapshot
         item {
             val masteredMicrothemes = state.microthemes.count { it.isMastered }
