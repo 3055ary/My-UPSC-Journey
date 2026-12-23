@@ -1090,7 +1090,7 @@ class PyqAndPracticeViewModel(
                 extraOptionsJson = jsonCodec.encodeToString(d.extraOptions),
                 additionalNotes = d.additionalNotes.trim()
             )
-            val forceSeparate = d.isDuplicate && d.duplicateResolution == DuplicateResolution.SAVE_SEPARATE
+            val forceSeparate = d.forceSaveAsSeparate
             Triple(entity, d.suggestedMicrothemeIds, forceSeparate)
         }
 
