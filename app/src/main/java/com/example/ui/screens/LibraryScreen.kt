@@ -194,6 +194,23 @@ fun LibraryScreen(
         }
     }
 
+    // Same-work folders gathered in one place: root folders are grouped by
+    // their category (study material, notes, subject, general) with a header
+    // per group; search results and sub-folders stay flat.
+    val folderRows = remember(visibleFolders, currentFolderId, searchQuery) {
+        if (currentFolderId != null || searchQuery.isNotBlank()) {
+            visibleFolders.map { LibraryFolderRow.Folder(it) }
+        } else {
+            val order = listOf("STUDY", "NOTES", "SUBJECT", "GENERAL")
+            val grouped = visibleFolders.groupBy { it.categoryGroup.ifBlank { "GENERAL" } }
+            val keys = order.filter { grouped.containsKey(it) } + (grouped.keys - order.toSet()).sorted()
+            keys.flatMap { key ->
+                listOf(LibraryFolderRow.Header(key, libraryGroupLabel(key))) +
+                    grouped.getValue(key).map { LibraryFolderRow.Folder(it) }
+            }
+        }
+    }
+
     val visibleFiles = remember(state.libraryFiles, currentFolderId, searchQuery, activeFilter) {
         val scoped = when {
             searchQuery.isNotBlank() || activeFilter == "FAVORITES" || activeFilter == "PDF" || activeFilter == "NOTE" -> {
@@ -420,7 +437,18 @@ fun LibraryScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    items(visibleFolders, key = { "f_${it.id}" }) { folder ->
+                    items(folderRows, key = { it.rowKey }) { row ->
+                        if (row is LibraryFolderRow.Header) {
+                            Text(
+                                text = row.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ext.gold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                            return@items
+                        }
+                        val folder = (row as LibraryFolderRow.Folder).folder
                         val childFoldersCount = state.libraryFolders.count { it.parentFolderId == folder.id }
                         val directFilesCount = state.libraryFiles.count { it.folderId == folder.id }
                         var showFolderMenu by remember { mutableStateOf(false) }
@@ -848,4 +876,17 @@ fun LibraryScreen(
             onDismiss = onDismissDuplicatePdf
         )
     }
+}
+
+private sealed class LibraryFolderRow(val rowKey: String) {
+    class Header(key: String, val title: String) : LibraryFolderRow("gh_$key")
+    class Folder(val folder: LibraryFolderEntity) : LibraryFolderRow("f_${folder.id}")
+}
+
+private fun libraryGroupLabel(group: String): String = when (group) {
+    "STUDY" -> "અભ્યાસ સામગ્રી"
+    "NOTES" -> "નોંટ્સ & લખાણ"
+    "SUBJECT" -> "વિષયવાર"
+    "GENERAL" -> "સામાન્ય"
+    else -> "અન્ય"
 }

@@ -104,11 +104,7 @@ fun DashboardMissionCard(
     targetMinutes: Int = 1,
     onNextQuote: () -> Unit = {},
     onLogTime: () -> Unit = {},
-    onOpenAnalytics: () -> Unit,
-    onOpenCapsules: () -> Unit,
-    onOpenPreviousPapers: () -> Unit,
-    onOpenSubjectQuizzes: () -> Unit,
-    onOpenFocusTimer: () -> Unit
+    onOpenAnalytics: () -> Unit
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
@@ -265,15 +261,6 @@ fun DashboardMissionCard(
             Text("પ્રતિસાદ સ્તર: ${if (confidence == 0) "ડેટા આવશ્યક" else "$confidence/3"}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f))
             TextButton(onClick = onOpenAnalytics) { Text("વિગતવાર એનાલિટિક્સ", color = Color.White) }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MissionAction("વિષયવાર ક્વિઝ", onOpenSubjectQuizzes)
-            MissionAction("ગત વર્ષના પેપર", onOpenPreviousPapers)
-            MissionAction("કૅપ્સ્યૂલ", onOpenCapsules)
-            MissionAction("ફોકસ ટાઇમર", onOpenFocusTimer)
-        }
         if (quote != null) {
             Spacer(Modifier.height(4.dp))
             Row(
@@ -301,20 +288,6 @@ private fun MissionMiniStat(label: String, value: String, color: Color) {
     Column {
         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
-    }
-}
-
-@Composable
-private fun MissionAction(label: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.clip(RoundedCornerShape(50)),
-        shape = RoundedCornerShape(50),
-        color = Color.White.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
-    ) {
-        TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 
