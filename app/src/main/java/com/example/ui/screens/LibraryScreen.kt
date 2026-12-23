@@ -448,7 +448,7 @@ fun LibraryScreen(
                             )
                             return@items
                         }
-                        val folder = row.folder
+                        val folder = (row as LibraryFolderRow.Folder).folder
                         val childFoldersCount = state.libraryFolders.count { it.parentFolderId == folder.id }
                         val directFilesCount = state.libraryFiles.count { it.folderId == folder.id }
                         var showFolderMenu by remember { mutableStateOf(false) }
