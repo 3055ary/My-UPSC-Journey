@@ -1,5 +1,8 @@
 package com.example.ui.viewmodel
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.DashboardTileConfigEntity
@@ -109,6 +112,28 @@ class HomeAndSyllabusViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeSyllabusUiState()
     )
+
+    // Exam + year scope for the syllabus/microtheme screens (empty = all).
+    // Lives here so the Syllabus card, subject detail, microtheme list and
+    // microtheme detail all show the same selection's questions and microthemes.
+    var scopeExamIds by mutableStateOf(setOf<Long>())
+    var scopeYears by mutableStateOf(setOf<Int>())
+
+    fun toggleScopeExam(examId: Long) {
+        scopeExamIds = if (examId in scopeExamIds) scopeExamIds - examId else scopeExamIds + examId
+    }
+
+    fun toggleScopeYear(year: Int) {
+        scopeYears = if (year in scopeYears) scopeYears - year else scopeYears + year
+    }
+
+    fun clearScopeExams() {
+        scopeExamIds = emptySet()
+    }
+
+    fun clearScopeYears() {
+        scopeYears = emptySet()
+    }
 
     fun updateUserName(name: String) = viewModelScope.launch {
         repository.preferencesRepository.updateUserName(name)

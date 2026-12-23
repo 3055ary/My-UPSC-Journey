@@ -326,4 +326,63 @@ class PyqAnalysisLogicTest {
         val all = PyqAnalysisLogic.yearDistribution(questions, exams, emptySet())
         assertEquals(listOf(2020 to 2, 2021 to 1), all) // undated row excluded
     }
+
+    @Test
+    fun syllabusScopeInactiveWhenNothingSelected() {
+        val scope = PyqAnalysisLogic.syllabusScope(
+            questions = listOf(q(1, year = 2020)),
+            links = emptyList(),
+            microthemes = listOf(micro(1, historical = 5)),
+            exams = exams,
+            selectedExamIds = emptySet(),
+            selectedYears = emptySet()
+        )
+        assertFalse(scope.active)
+        assertTrue(scope.questionIds.isEmpty())
+        assertTrue(scope.microthemeIds.isEmpty())
+        assertTrue(scope.subjectIds.isEmpty())
+    }
+
+    @Test
+    fun syllabusScopeNarrowsQuestionsMicrothemesAndSubjects() {
+        val themes = listOf(micro(1, historical = 500)) // subject 10
+        val links = listOf(
+            QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 1),
+            QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 3)
+        )
+        val questions = listOf(
+            q(1, year = 2020, subjectId = 10L),
+            q(2, year = 2021, subjectId = 10L),
+            q(3, year = 2020, examId = 2L, examName = "GPSC", examCategory = "GPSC", subjectId = 30L)
+        )
+
+        // Year-only scope keeps both 2020 rows (any exam); 2021 drops out.
+        val byYear = PyqAnalysisLogic.syllabusScope(
+            questions, links, themes, exams,
+            selectedExamIds = emptySet(), selectedYears = setOf(2020)
+        )
+        assertTrue(byYear.active)
+        assertEquals(setOf(1L, 3L), byYear.questionIds)
+        assertEquals(setOf(1L), byYear.microthemeIds)
+        // Subject set = owners of scoped microthemes + subjects of scoped questions.
+        assertEquals(setOf(10L, 30L), byYear.subjectIds)
+
+        // Exam-only scope (no year filter) keeps every UPSC row: q1 and q2.
+        val byExam = PyqAnalysisLogic.syllabusScope(
+            questions, links, themes, exams,
+            selectedExamIds = setOf(1L), selectedYears = emptySet()
+        )
+        assertEquals(setOf(1L, 2L), byExam.questionIds)
+        assertEquals(setOf(1L), byExam.microthemeIds) // only q1 has a link
+        assertEquals(setOf(10L), byExam.subjectIds)
+
+        // A scoped question with no links still keeps its subject visible.
+        val noLinks = PyqAnalysisLogic.syllabusScope(
+            questions, emptyList(), themes, exams,
+            selectedExamIds = setOf(1L), selectedYears = emptySet()
+        )
+        assertEquals(setOf(1L, 2L), noLinks.questionIds)
+        assertTrue(noLinks.microthemeIds.isEmpty())
+        assertEquals(setOf(10L), noLinks.subjectIds)
+    }
 }

@@ -164,6 +164,53 @@ object PyqAnalysisLogic {
     }
 
     /**
+     * Which content falls inside the syllabus screens' exam+year scope. When
+     * [active] is false (no exam and no year selected) consumers show everything
+     * as before; when active, only the ids listed here may be displayed.
+     */
+    data class SyllabusScope(
+        val active: Boolean,
+        val questionIds: Set<Long> = emptySet(),
+        val microthemeIds: Set<Long> = emptySet(),
+        val subjectIds: Set<Long> = emptySet()
+    )
+
+    /**
+     * Derives the syllabus scope from the current selection: the questions that
+     * match exam + year, the microthemes linked to those questions, and the
+     * subjects that own either of them (a subject stays visible when it has
+     * scoped questions even if no microtheme is linked).
+     */
+    fun syllabusScope(
+        questions: List<PyqQuestionEntity>,
+        links: List<QuestionMicrothemeCrossRef>,
+        microthemes: List<MicrothemeEntity>,
+        exams: List<ExamEntity>,
+        selectedExamIds: Set<Long>,
+        selectedYears: Set<Int>
+    ): SyllabusScope {
+        if (selectedExamIds.isEmpty() && selectedYears.isEmpty()) {
+            return SyllabusScope(active = false)
+        }
+        val qIds = scopeQuestions(
+            questions = questions,
+            exams = exams,
+            selectedExamIds = selectedExamIds,
+            selectedYears = selectedYears
+        ).mapTo(mutableSetOf()) { it.id }
+        val mIds = links.filterTo(mutableSetOf()) { it.questionId in qIds }.map { it.microthemeId }.toSet()
+        val sIds = mutableSetOf<Long>()
+        microthemes.forEach { m -> if (m.id in mIds) sIds.add(m.subjectId) }
+        questions.forEach { q -> if (q.id in qIds) q.subjectId?.let { sIds.add(it) } }
+        return SyllabusScope(
+            active = true,
+            questionIds = qIds,
+            microthemeIds = mIds,
+            subjectIds = sIds
+        )
+    }
+
+    /**
      * examYear -> question count for the exam (and optional year) selection,
      * ascending, so the chart shows how the yearly load differs. Rows with no
      * year (0) are excluded.
