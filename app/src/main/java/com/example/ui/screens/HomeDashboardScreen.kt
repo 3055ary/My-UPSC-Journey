@@ -254,134 +254,22 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Reference-style mission snapshot. The existing hero and all lower cards remain below it.
+        // Merged hero: mission stats + quote/daily-goal in ONE card-sized block.
         item {
             DashboardMissionCard(
                 state = state,
                 capsuleCount = capsules.size,
+                quote = if (state.preferences.showQuoteCard) quote else null,
+                dailyProgress = dailyProgress,
+                targetMinutes = targetMinutes,
+                onNextQuote = onNextQuote,
+                onLogTime = { showLogTimeDialog = true },
                 onOpenAnalytics = { onNavigateRoute("analytics") },
                 onOpenCapsules = { onNavigateRoute("capsules") },
                 onOpenPreviousPapers = { onNavigateRoute("previous_papers") },
                 onOpenSubjectQuizzes = { onNavigateRoute("subject_quizzes") },
                 onOpenFocusTimer = { onNavigateRoute("focus_timer") }
             )
-        }
-
-        // 2. Hero Motivational & Daily Target Card
-        if (state.preferences.showQuoteCard) {
-            item {
-                GradientHeroCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = DateTimeUtils.gujaratiDateBanner(today),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.80f)
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ext.gold.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.65f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.EmojiEvents,
-                                        contentDescription = null,
-                                        tint = ext.gold,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "UPSC • GPSC મિશન",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFFFE599)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = "“${quote.first}”",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = quote.second,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.84f)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressRing(
-                                progress = dailyProgress,
-                                centerLabel = "${(dailyProgress * 100).toInt()}%",
-                                subLabel = "Today",
-                                size = 78.dp,
-                                ringColor = ext.gold,
-                                trackColorOverride = Color.White.copy(alpha = 0.22f),
-                                centerLabelColor = Color.White,
-                                subLabelColor = Color.White.copy(alpha = 0.80f)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .combinedClickable(onClick = onNextQuote),
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.Refresh,
-                                        contentDescription = "નવો વિચાર",
-                                        tint = Color(0xFFFFE599),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "દૈનિક લક્ષ્ય: $todayMinutes / $targetMinutes મિનિટ",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.88f)
-                        )
-                        TextButton(onClick = { showLogTimeDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                            Spacer(Modifier.width(4.dp))
-                            Text("સમય ઉમેરો", color = Color.White)
-                        }
-                    }
-                }
-            }
         }
 
         // 2.4 Live 3D Mind-Map hub — everything driven from one 3D map
