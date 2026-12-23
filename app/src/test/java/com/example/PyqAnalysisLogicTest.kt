@@ -46,7 +46,10 @@ class PyqAnalysisLogicTest {
         year: Int,
         examId: Long? = 1L,
         examName: String = "UPSC CSE",
-        examCategory: String = "UPSC"
+        examCategory: String = "UPSC",
+        subjectId: Long? = 10L,
+        source: String = "Bank.pdf",
+        qType: String = "MCQ"
     ) = PyqQuestionEntity(
         id = id,
         questionText = "Q$id",
@@ -55,9 +58,12 @@ class PyqAnalysisLogicTest {
         optionC = "C",
         optionD = "D",
         examYear = year,
+        subjectId = subjectId,
+        sourcePdfName = source,
         examId = examId,
         examName = examName,
         examCategory = examCategory,
+        questionType = qType,
         contentHash = "hash$id"
     )
 
@@ -218,5 +224,106 @@ class PyqAnalysisLogicTest {
 
         val gpscOnly = PyqAnalysisLogic.yearDistribution(questions, exams, setOf(2L))
         assertEquals(listOf(2021 to 1), gpscOnly)
+    }
+
+    @Test
+    fun yearSelectionNarrowsStatsAndBreakdowns() {
+        val themes = listOf(micro(1, historical = 500))
+        val links = listOf(
+            QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 1),
+            QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 2)
+        )
+        val questions = listOf(q(1, year = 2020), q(2, year = 2021))
+
+        val all = PyqAnalysisLogic.buildStats(themes, listOf(subject), exams, links, questions, emptyMap())
+        assertEquals(2, all.first().pyqCount)
+
+        val y2020 = PyqAnalysisLogic.buildStats(
+            themes, listOf(subject), exams, links, questions, emptyMap(), selectedYears = setOf(2020)
+        )
+        assertEquals(1, y2020.first().pyqCount)
+        assertEquals(listOf(2020 to 1), y2020.first().yearCounts)
+    }
+
+    @Test
+    fun breakdownsAggregateYearsExamsSourcesAndTypes() {
+        val themes = listOf(micro(1, historical = 500))
+        val links = (1L..4L).map { QuestionMicrothemeCrossRef(microthemeId = 1, questionId = it) }
+        val questions = listOf(
+            q(1, year = 2020, examId = 1L, source = "Polity.pdf", qType = "MCQ"),
+            q(2, year = 2020, examId = 2L, examName = "GPSC", examCategory = "GPSC",
+                source = "Polity.pdf", qType = "STATEMENT"),
+            q(3, year = 2021, examId = 1L, source = "Laxmi.pdf", qType = "MCQ"),
+            q(4, year = 0, examId = 1L, source = "", qType = "")
+        )
+        val stat = PyqAnalysisLogic.buildStats(
+            themes, listOf(subject), exams, links, questions, emptyMap()
+        ).first()
+
+        assertEquals(listOf(2020 to 2, 2021 to 1), stat.yearCounts) // year 0 excluded
+        assertEquals(listOf("UPSC CSE" to 3, "GPSC" to 1), stat.examCounts)
+        assertEquals(listOf("Polity.pdf" to 2, "Laxmi.pdf" to 1, "અન્ય" to 1), stat.sourceCounts)
+        assertEquals(listOf("MCQ" to 3, "STATEMENT" to 1), stat.typeCounts) // blank -> MCQ
+        assertEquals(setOf(1L, 2L, 3L, 4L), stat.distinctQuestionIds)
+    }
+
+    @Test
+    fun scopeQuestionsHonoursExamYearAndSubject() {
+        val questions = listOf(
+            q(1, year = 2020, subjectId = 10L),
+            q(2, year = 2021, subjectId = 10L),
+            q(3, year = 2020, examId = 2L, examName = "GPSC", examCategory = "GPSC", subjectId = 20L),
+            q(4, year = 0, subjectId = 10L)
+        )
+
+        assertEquals(4, PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet()).size)
+
+        val upsc2020 = PyqAnalysisLogic.scopeQuestions(
+            questions, exams, setOf(1L), emptySet(), setOf(2020)
+        )
+        assertEquals(listOf(1L), upsc2020.map { it.id })
+
+        val polityOnly = PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), setOf(10L))
+        assertEquals(listOf(1L, 2L, 4L), polityOnly.map { it.id })
+
+        val gpsc2020Polity = PyqAnalysisLogic.scopeQuestions(
+            questions, exams, setOf(2L), setOf(10L), setOf(2020)
+        )
+        assertTrue(gpsc2020Polity.isEmpty()) // GPSC row is subject 20
+
+        val nullSubject = PyqAnalysisLogic.scopeQuestions(
+            listOf(q(9, year = 2020, subjectId = null)), exams, emptySet(), setOf(10L)
+        )
+        assertTrue(nullSubject.isEmpty()) // null subject never matches a subject pill
+    }
+
+    @Test
+    fun topCoveredUsesDistinctQuestionsAcrossThemes() {
+        val t1 = stat(1, 3).copy(distinctQuestionIds = setOf(1L, 2L, 3L))
+        val t2 = stat(2, 2).copy(distinctQuestionIds = setOf(3L, 4L))
+
+        val (distinct, total, pct) = PyqAnalysisLogic.topCovered(listOf(t1, t2), scopeCount = 10)
+        assertEquals(4, distinct) // question 3 counted once
+        assertEquals(10, total)
+        assertEquals(40, pct)
+
+        val fiveOfSix = PyqAnalysisLogic.topCovered(
+            listOf(t1.copy(distinctQuestionIds = setOf(1L, 2L, 3L, 4L, 5L))), scopeCount = 6
+        )
+        assertEquals(83, fiveOfSix.third) // (5*100 + 3) / 6 rounded
+
+        assertEquals(0, PyqAnalysisLogic.topCovered(listOf(t1), scopeCount = 0).third)
+        assertEquals(0, PyqAnalysisLogic.topCovered(emptyList(), scopeCount = 10).first)
+    }
+
+    @Test
+    fun yearDistributionHonoursYearSelection() {
+        val questions = listOf(q(1, year = 2020), q(2, year = 2020), q(3, year = 2021), q(4, year = 0))
+
+        val only2020 = PyqAnalysisLogic.yearDistribution(questions, exams, emptySet(), setOf(2020))
+        assertEquals(listOf(2020 to 2), only2020)
+
+        val all = PyqAnalysisLogic.yearDistribution(questions, exams, emptySet())
+        assertEquals(listOf(2020 to 2, 2021 to 1), all) // undated row excluded
     }
 }
