@@ -40,6 +40,7 @@ import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.pyqimport.QuestionHashes
 import com.example.data.seed.BundledSeedHashes
+import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.MicrothemeSeedData
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
@@ -205,6 +206,130 @@ class AppRepository(
         db.withTransaction {
             hashes.chunked(500).forEach { chunk ->
                 pyqDao.deleteQuestionsByContentHashes(chunk)
+            }
+        }
+    }
+
+    /**
+     * Adds the DY.SO. 2025 paper ([DysoPyqBank]) to the PYQ bank, creating the exam,
+     * subjects and microthemes it needs. Runs once per install, so questions the user
+     * later edits or deletes are not restored. A question the user already imported
+     * from the same text file is re-filed in place instead of being duplicated.
+     */
+    suspend fun ensureDysoPyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().dysoBankVersion >= DysoPyqBank.VERSION) return
+            val bank = DysoPyqBank.parse(
+                context.assets.open(DysoPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            db.withTransaction { insertDysoBank(bank) }
+            preferencesRepository.updateDysoBankVersion(DysoPyqBank.VERSION)
+        }
+    }
+
+    private suspend fun insertDysoBank(bank: DysoPyqBank) {
+        val exams = syllabusDao.getAllExamsSync()
+        val examId = exams.find { it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true) }?.id
+            ?: syllabusDao.upsertExam(
+                ExamEntity(name = bank.exam, shortCode = bank.exam, colorHex = "#F59E0B", sortOrder = exams.size + 1)
+            )
+
+        val subjects = syllabusDao.getAllSubjectsSync().toMutableList()
+        val subjectIds = bank.subjects.associate { wanted ->
+            val found = subjects.find {
+                it.englishAlias.equals(wanted.englishAlias, true) || it.name == wanted.name
+            }
+            val subject = found ?: SubjectEntity(
+                id = (subjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(14L) + 1,
+                name = wanted.name,
+                gujaratiName = wanted.name,
+                paperTag = "GS-I • Prelims",
+                colorHex = "#B45309",
+                sortOrder = (subjects.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+                isCustom = true,
+                englishAlias = wanted.englishAlias
+            ).also {
+                syllabusDao.upsertSubject(it)
+                subjects.add(it)
+            }
+            wanted.englishAlias to subject.id
+        }
+
+        val microthemes = syllabusDao.getAllMicrothemesSync().toMutableList()
+        var nextMicrothemeId = (microthemes.maxOfOrNull { it.id } ?: 0L) + 1
+        val microthemeIds = bank.microthemes.associate { wanted ->
+            val subjectId = subjectIds.getValue(wanted.subject)
+            val siblings = microthemes.filter { it.subjectId == subjectId }
+            val found = siblings.find {
+                it.name == wanted.name || it.englishAlias.equals(wanted.englishAlias, true)
+            }
+            val microtheme = found ?: MicrothemeEntity(
+                id = nextMicrothemeId++,
+                subjectId = subjectId,
+                srNo = (siblings.maxOfOrNull { it.srNo } ?: 0) + 1,
+                name = wanted.name,
+                historicalQuestionCount = 0,
+                isCustom = true,
+                englishAlias = wanted.englishAlias
+            ).also {
+                syllabusDao.upsertMicrotheme(it)
+                microthemes.add(it)
+            }
+            (wanted.subject to wanted.name) to microtheme.id
+        }
+
+        fun key(vararg parts: String) =
+            parts.joinToString("|").filterNot { it.isWhitespace() }.lowercase()
+        val existing = getAllQuestionsSync().associateBy { key(it.questionText, it.optionA, it.optionB) }
+
+        bank.questions.forEach { q ->
+            val subjectId = subjectIds.getValue(q.subject)
+            val old = existing[key(q.question, q.optionA, q.optionB)]
+            val questionId = if (old != null) {
+                pyqDao.updateQuestion(
+                    old.copy(
+                        examId = examId,
+                        examName = bank.exam,
+                        examCategory = bank.exam,
+                        examYear = if (old.examYear == 0) bank.examYear else old.examYear,
+                        subjectId = old.subjectId ?: subjectId,
+                        topicName = old.topicName.ifBlank { q.microtheme },
+                        correctOption = old.correctOption.ifBlank { q.answer },
+                        explanation = old.explanation.ifBlank { q.explanation }
+                    )
+                )
+                old.id
+            } else {
+                pyqDao.insertQuestionIgnore(
+                    PyqQuestionEntity(
+                        questionText = q.question,
+                        optionA = q.optionA,
+                        optionB = q.optionB,
+                        optionC = q.optionC,
+                        optionD = q.optionD,
+                        correctOption = q.answer,
+                        explanation = q.explanation,
+                        examYear = bank.examYear,
+                        subjectId = subjectId,
+                        topicName = q.microtheme,
+                        sourcePdfName = bank.source,
+                        sourcePageNumber = q.page,
+                        verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
+                        needsReview = q.needsReview,
+                        contentHash = computeQuestionHash(q.question, q.optionA, q.optionB),
+                        examName = bank.exam,
+                        examCategory = bank.exam,
+                        examId = examId,
+                        paper = "${bank.exam} Prelims",
+                        originalText = q.question,
+                        originalLanguage = "GU"
+                    )
+                )
+            }
+            if (questionId > 0L) {
+                pyqDao.insertQuestionMicrothemeLink(
+                    QuestionMicrothemeCrossRef(questionId, microthemeIds.getValue(q.subject to q.microtheme))
+                )
             }
         }
     }
