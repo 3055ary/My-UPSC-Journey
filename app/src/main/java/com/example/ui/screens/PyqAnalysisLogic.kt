@@ -217,12 +217,87 @@ object PyqAnalysisLogic {
         val sIds = mutableSetOf<Long>()
         microthemes.forEach { m -> if (m.id in mIds) sIds.add(m.subjectId) }
         questions.forEach { q -> if (q.id in qIds) q.subjectId?.let { sIds.add(it) } }
-        return SyllabusScope(
+    
+    return SyllabusScope(
             active = true,
             questionIds = qIds,
             microthemeIds = mIds,
             subjectIds = sIds
         )
+    }
+
+    /**
+     * Coaching-style auto insights (Gujarati) for the analysis screen — every
+     * line carries the figures it is based on (weightage, trends, coverage,
+     * accuracy), so the reader sees the complete topper/coaching summary;
+     * empty when the selection has no questions.
+     */
+    fun coachingInsights(
+        subjectCounts: List<Pair<String, Int>>,
+        yearCounts: List<Pair<Int, Int>>,
+        sourceCounts: List<Pair<String, Int>>,
+        typeCounts: List<Pair<String, Int>>,
+        topThemeName: String?,
+        topThemeCount: Int,
+        totalQuestions: Int,
+        totalMicrothemes: Int,
+        coveredThemes: Int,
+        attempted: Int,
+        correct: Int
+    ): List<String> {
+        if (totalQuestions == 0) return emptyList()
+        fun pct(n: Int): Int = (n * 100 + totalQuestions / 2) / totalQuestions
+        val out = mutableListOf<String>()
+
+        if (subjectCounts.isNotEmpty()) {
+            val top3 = subjectCounts.take(3)
+            val share = pct(top3.sumOf { it.second })
+            val names = top3.joinToString(", ") { it.first }
+            out += if (subjectCounts.size >= 3)
+                "ભારેત્વ: $names = $share% પ્રશ્નો — પહેલા એમને વધુ સમય આપો."
+            else
+                "વિષય ભારેત્વ: $names = $share% પ્રશ્નો."
+        }
+
+        if (yearCounts.isNotEmpty()) {
+            val peak = yearCounts.maxBy { it.second }
+            val avg = (totalQuestions + yearCounts.size / 2) / yearCounts.size
+            out += "વર્ષ ટ્રેન્ડ: ${peak.first}માં સૌથી વધુ ${peak.second} પ્રશ્નો • સરેરાશ $avg/વર્ષ."
+        }
+
+        if (sourceCounts.isNotEmpty()) {
+            val top = sourceCounts.first()
+            out += "સ્રોત: ${top.first}માંથી ${pct(top.second)}% પ્રશ્નો — અન્ય સ્રોત પણ આવરતા રાખો."
+        }
+
+        if (typeCounts.isNotEmpty()) {
+            val top = typeCounts.first()
+            out += "પ્રકાર: ${top.first} ${pct(top.second)}% — એ પ્રકારના mock વધુ આપો."
+        }
+
+        if (!topThemeName.isNullOrBlank() && topThemeCount > 0) {
+            out += "વારંવાર પૂછાતી થીમ: $topThemeName — $topThemeCount પ્રશ્નો."
+        }
+
+        if (totalMicrothemes > 0) {
+            val cov = (coveredThemes * 100 + totalMicrothemes / 2) / totalMicrothemes
+            out += if (cov >= 80)
+                "સિલેબસ કવરેજ $cov% — 80% ટાર્ગેટ પૂર્ણ ✓."
+            else
+                "સિલેબસ કવરેજ $cov% — 80% ટાર્ગેટથી ${80 - cov}% દૂર."
+        }
+
+        if (attempted > 0) {
+            val acc = (correct * 100 + attempted / 2) / attempted
+            out += if (acc >= 80)
+                "ચોકસાઈ $acc% — 80%+ ટોપર-સ્તરનું લક્ષ્ય પૂર્ણ ✓."
+            else
+                "ચોકસાઈ $acc% — 80%+ સુધી પહોંચવા ${80 - acc}% વધારો જરૂરી."
+        } else {
+            out += "હજુ કોઈ પ્રયાસ નોંધાયો નથી — પ્રેક્ટિસ શરૂ કરો."
+        }
+
+        return out
     }
 
     /**

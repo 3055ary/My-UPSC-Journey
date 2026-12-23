@@ -416,4 +416,47 @@ class PyqAnalysisLogicTest {
             PyqAnalysisLogic.examLabel(q(3, year = 2020, examId = 99L, examName = ""), byId)
         )
     }
+
+
+    @Test
+    fun coachingInsightsEmptyWithoutQuestions() {
+        val lines = PyqAnalysisLogic.coachingInsights(
+            subjectCounts = emptyList(),
+            yearCounts = emptyList(),
+            sourceCounts = emptyList(),
+            typeCounts = emptyList(),
+            topThemeName = null,
+            topThemeCount = 0,
+            totalQuestions = 0,
+            totalMicrothemes = 100,
+            coveredThemes = 0,
+            attempted = 0,
+            correct = 0
+        )
+        assertTrue(lines.isEmpty())
+    }
+
+    @Test
+    fun coachingInsightsCarryFigures() {
+        val lines = PyqAnalysisLogic.coachingInsights(
+            subjectCounts = listOf("ઇતિહાસ" to 40, "પોલિટી" to 30, "ભૂગોળ" to 30),
+            yearCounts = listOf(2020 to 50, 2021 to 50),
+            sourceCounts = listOf("A.pdf" to 60),
+            typeCounts = listOf("MCQ" to 90),
+            topThemeName = "Theme X",
+            topThemeCount = 12,
+            totalQuestions = 100,
+            totalMicrothemes = 200,
+            coveredThemes = 100,
+            attempted = 10,
+            correct = 9
+        )
+        assertEquals(7, lines.size)
+        assertTrue(lines[0].contains("100%"))
+        assertTrue(lines[1].contains("50"))
+        assertTrue(lines[2].contains("60%"))
+        assertTrue(lines[4].contains("12"))
+        assertTrue(lines[5].contains("50%"))
+        assertTrue(lines[6].contains("90%"))
+    }
 }
