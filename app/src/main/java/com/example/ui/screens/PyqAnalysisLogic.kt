@@ -13,15 +13,26 @@ data class MicrothemePyqStat(
     val subjectColor: String,
     val pyqCount: Int,
     val attemptedCount: Int,
-    val correctCount: Int
+    val correctCount: Int,
+    /** year -> question count (desc, then year asc); only years > 0. */
+    val yearCounts: List<Pair<Int, Int>> = emptyList(),
+    /** exam name -> question count (desc). */
+    val examCounts: List<Pair<String, Int>> = emptyList(),
+    /** source PDF/book -> question count (desc); blank source lands under "અન્ય". */
+    val sourceCounts: List<Pair<String, Int>> = emptyList(),
+    /** questionType (MCQ/STATEMENT/…) -> count (desc). */
+    val typeCounts: List<Pair<String, Int>> = emptyList(),
+    /** Distinct question ids behind this stat — used for coverage math. */
+    val distinctQuestionIds: Set<Long> = emptySet()
 )
 
 /**
- * Pure computation behind PyqMicrothemeAnalysisScreen: per-microtheme stats, the
- * Top-N filter, syllabus coverage and the year-wise distribution. Free of Compose
- * so unit tests can pin the behaviour — in particular that counts reflect the
- * questions actually linked in the bank (never the historical PDF metadata), so
- * the numbers stay accurate as the user adds their own questions.
+ * Pure computation behind PyqMicrothemeAnalysisScreen: per-microtheme stats
+ * (with year/exam/source/type breakdowns for side-by-side comparison), the
+ * Top-N filter, syllabus coverage, exam-scope coverage for the top-N box and
+ * the year-wise distribution. Free of Compose so unit tests can pin it — counts
+ * always reflect the questions actually linked under the current exam/year
+ * selection, never the historical PDF metadata.
  */
 object PyqAnalysisLogic {
 
@@ -46,9 +57,9 @@ object PyqAnalysisLogic {
 
     /**
      * One stat per microtheme, sorted by actual linked-question count (descending).
-     * [selectedExamIds] narrows the linked questions to the chosen exams. pyqCount
-     * is always the number of real linked questions — a microtheme with no linked
-     * questions reports 0, never the bundled `historicalQuestionCount` metadata.
+     * [selectedExamIds] and [selectedYears] narrow the linked questions; empty = all.
+     * pyqCount is always the number of real linked questions — a microtheme with
+     * no linked questions reports 0, never the bundled historical metadata.
      */
     fun buildStats(
         microthemes: List<MicrothemeEntity>,
@@ -57,15 +68,18 @@ object PyqAnalysisLogic {
         links: List<QuestionMicrothemeCrossRef>,
         questions: List<PyqQuestionEntity>,
         attemptMap: Map<Long, LatestQuestionAttemptRow>,
-        selectedExamIds: Set<Long>
+        selectedExamIds: Set<Long> = emptySet(),
+        selectedYears: Set<Int> = emptySet()
     ): List<MicrothemePyqStat> {
         val subjectById = subjects.associateBy { it.id }
         val questionById = questions.associateBy { it.id }
+        val examNameById = exams.associateBy { it.id }
         val linksByMicrotheme = links.groupBy { it.microthemeId }
         return microthemes.map { micro ->
             val linked = linksByMicrotheme[micro.id].orEmpty()
                 .mapNotNull { questionById[it.questionId] }
                 .filter { matchesExam(it, exams, selectedExamIds) }
+                .filter { selectedYears.isEmpty() || it.examYear in selectedYears }
 
             var attempted = 0
             var correct = 0
@@ -83,7 +97,20 @@ object PyqAnalysisLogic {
                 subjectColor = subject?.colorHex ?: "#6366F1",
                 pyqCount = linked.size,
                 attemptedCount = attempted,
-                correctCount = correct
+                correctCount = correct,
+                yearCounts = linked.filter { it.examYear > 0 }
+                    .groupingBy { it.examYear }.eachCount()
+                    .toList()
+                    .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first }),
+                examCounts = linked.groupingBy { q ->
+                    q.examId?.let { id -> examNameById[id]?.name }?.takeIf { it.isNotBlank() }
+                        ?: q.examName.ifBlank { "UPSC" }
+                }.eachCount().toList().sortedByDescending { it.second },
+                sourceCounts = linked.groupingBy { it.sourcePdfName.ifBlank { "અન્ય" } }
+                    .eachCount().toList().sortedByDescending { it.second },
+                typeCounts = linked.groupingBy { it.questionType.ifBlank { "MCQ" } }
+                    .eachCount().toList().sortedByDescending { it.second },
+                distinctQuestionIds = linked.mapTo(mutableSetOf()) { it.id }
             )
         }.sortedByDescending { it.pyqCount }
     }
@@ -107,16 +134,52 @@ object PyqAnalysisLogic {
     }
 
     /**
-     * examYear → question count for the exam selection, ascending, so the chart
-     * shows how the yearly load differs. Rows with no year (0) are excluded.
+     * The questions in scope for the current exam + year + subject selection —
+     * the denominator for "what % of the selected exams do the top themes cover".
+     * Empty sets mean "all" on that axis; subject membership uses question.subjectId.
+     */
+    fun scopeQuestions(
+        questions: List<PyqQuestionEntity>,
+        exams: List<ExamEntity>,
+        selectedExamIds: Set<Long>,
+        selectedSubjectIds: Set<Long> = emptySet(),
+        selectedYears: Set<Int> = emptySet()
+    ): List<PyqQuestionEntity> =
+        questions.filter { q ->
+            matchesExam(q, exams, selectedExamIds) &&
+                (selectedYears.isEmpty() || q.examYear in selectedYears) &&
+                (selectedSubjectIds.isEmpty() ||
+                    (q.subjectId != null && q.subjectId in selectedSubjectIds))
+        }
+
+    /**
+     * (distinct questions inside [topStats], total scope questions, covered %):
+     * a question linked to several top themes counts once; the share is of the
+     * current exam/year/subject scope.
+     */
+    fun topCovered(topStats: List<MicrothemePyqStat>, scopeCount: Int): Triple<Int, Int, Int> {
+        val distinct = topStats.flatMapTo(mutableSetOf()) { it.distinctQuestionIds }.size
+        val percent = if (scopeCount == 0) 0 else (distinct * 100 + scopeCount / 2) / scopeCount
+        return Triple(distinct, scopeCount, percent)
+    }
+
+    /**
+     * examYear -> question count for the exam (and optional year) selection,
+     * ascending, so the chart shows how the yearly load differs. Rows with no
+     * year (0) are excluded.
      */
     fun yearDistribution(
         questions: List<PyqQuestionEntity>,
         exams: List<ExamEntity>,
-        selectedExamIds: Set<Long>
+        selectedExamIds: Set<Long>,
+        selectedYears: Set<Int> = emptySet()
     ): List<Pair<Int, Int>> =
         questions
-            .filter { it.examYear > 0 && matchesExam(it, exams, selectedExamIds) }
+            .filter {
+                it.examYear > 0 &&
+                    matchesExam(it, exams, selectedExamIds) &&
+                    (selectedYears.isEmpty() || it.examYear in selectedYears)
+            }
             .groupingBy { it.examYear }
             .eachCount()
             .toList()

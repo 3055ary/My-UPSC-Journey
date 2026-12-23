@@ -20,16 +20,19 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -40,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,7 +59,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -75,8 +81,12 @@ fun PyqMicrothemeAnalysisScreen(
 ) {
     val ext = LocalUpscColors.current
     var selectedTopFilter by remember { mutableStateOf("ALL") } // ALL, TOP10, TOP20, TOP30, TOP80
-    var selectedSubjectId by remember { mutableStateOf<Long?>(null) } // null = all subjects
+    var selectedSubjectIds by remember { mutableStateOf(setOf<Long>()) } // empty = all subjects (multi-select)
     var selectedExamIds by remember { mutableStateOf(setOf<Long>()) } // empty = all exams (multi-select)
+    var selectedYears by remember { mutableStateOf(setOf<Int>()) } // empty = all years (multi-select)
+    var customTopN by remember { mutableStateOf("") } // top-N box; blank = preset chip / ALL
+    var compareIds by remember { mutableStateOf(setOf<Long>()) } // pinned for comparison (max 3)
+    var showCompareDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
@@ -86,7 +96,7 @@ fun PyqMicrothemeAnalysisScreen(
     // numbers stay accurate as the user adds their own questions.
     val allStatsList = remember(
         state.microthemes, state.subjects, state.exams, state.questions,
-        state.questionMicrothemeLinks, state.latestAttemptMap, selectedExamIds
+        state.questionMicrothemeLinks, state.latestAttemptMap, selectedExamIds, selectedYears
     ) {
         PyqAnalysisLogic.buildStats(
             microthemes = state.microthemes,
@@ -95,16 +105,17 @@ fun PyqMicrothemeAnalysisScreen(
             links = state.questionMicrothemeLinks,
             questions = state.questions,
             attemptMap = state.latestAttemptMap,
-            selectedExamIds = selectedExamIds
+            selectedExamIds = selectedExamIds,
+            selectedYears = selectedYears
         )
     }
 
-    // Filter by subject if selected
-    val subjectFilteredList = remember(allStatsList, selectedSubjectId) {
-        if (selectedSubjectId == null) {
+    // Filter by subject(s) if selected (multi-select: empty = all)
+    val subjectFilteredList = remember(allStatsList, selectedSubjectIds) {
+        if (selectedSubjectIds.isEmpty()) {
             allStatsList
         } else {
-            allStatsList.filter { it.microtheme.subjectId == selectedSubjectId }
+            allStatsList.filter { it.microtheme.subjectId in selectedSubjectIds }
         }
     }
 
@@ -120,9 +131,32 @@ fun PyqMicrothemeAnalysisScreen(
         }
     }
 
-    // Apply Top 10 / 20 / 30 / 80 filter
-    val displayList = remember(searchFilteredList, selectedTopFilter) {
-        PyqAnalysisLogic.applyTopFilter(searchFilteredList, selectedTopFilter)
+    // Effective Top-N: the box overrides the preset chips; blank box = chip / ALL.
+    val chipTopN = when (selectedTopFilter) {
+        "TOP10" -> 10
+        "TOP20" -> 20
+        "TOP30" -> 30
+        "TOP80" -> 80
+        else -> null
+    }
+    val effectiveTopN = customTopN.toIntOrNull()?.takeIf { it in 1..1000 } ?: chipTopN
+    val displayList = remember(searchFilteredList, effectiveTopN) {
+        effectiveTopN?.let { searchFilteredList.take(it) } ?: searchFilteredList
+    }
+
+    // Questions in the current exam + year + subject scope (top-N coverage denominator).
+    val scopeQuestions = remember(state.questions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears) {
+        PyqAnalysisLogic.scopeQuestions(
+            questions = state.questions,
+            exams = state.exams,
+            selectedExamIds = selectedExamIds,
+            selectedSubjectIds = selectedSubjectIds,
+            selectedYears = selectedYears
+        )
+    }
+    // Top-N box summary: distinct questions inside the shown themes vs the scope.
+    val (topQCount, scopeTotal, topCoverPct) = remember(displayList, scopeQuestions) {
+        PyqAnalysisLogic.topCovered(displayList, scopeQuestions.size)
     }
 
     // Syllabus coverage for the subject-filtered scope: themes that actually have
@@ -132,8 +166,8 @@ fun PyqMicrothemeAnalysisScreen(
     }
 
     // Year-wise distribution for the exam selection (shows how years differ).
-    val yearCounts = remember(state.questions, state.exams, selectedExamIds) {
-        PyqAnalysisLogic.yearDistribution(state.questions, state.exams, selectedExamIds)
+    val yearCounts = remember(state.questions, state.exams, selectedExamIds, selectedYears) {
+        PyqAnalysisLogic.yearDistribution(state.questions, state.exams, selectedExamIds, selectedYears)
     }
 
     val maxPyqs = allStatsList.firstOrNull()?.pyqCount?.coerceAtLeast(1) ?: 1
@@ -173,7 +207,7 @@ fun PyqMicrothemeAnalysisScreen(
                                 Icon(Icons.Default.TrendingUp, contentDescription = null, tint = ext.gold, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "UPSC Prelims પ્રશ્નભારણ રેન્કિંગ",
+                                    text = "પ્રશ્નભારણ રેન્કિંગ (પસંદગી મુજબ)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = ext.gold
@@ -244,6 +278,44 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            // 1b2. Year multi-select: narrows stats, the graph and coverage.
+            item {
+                val allYears = remember(state.questions) {
+                    state.questions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
+                }
+                if (allYears.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "વર્ષ પસંદગી (એક થી વધુ):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.textMuted
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterPill(
+                                label = "બધા વર્ષો",
+                                selected = selectedYears.isEmpty(),
+                                onClick = { selectedYears = emptySet() },
+                                modifier = Modifier.testTag("filter_year_all")
+                            )
+                            allYears.forEach { y ->
+                                FilterPill(
+                                    label = "$y",
+                                    selected = y in selectedYears,
+                                    onClick = {
+                                        selectedYears = if (y in selectedYears) selectedYears - y else selectedYears + y
+                                    },
+                                    modifier = Modifier.testTag("filter_year_$y")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1c. Year-wise graph: differences across all years for the selection.
             item {
                 YearDistributionCard(yearCounts = yearCounts)
@@ -286,11 +358,43 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            // 2b. Top-N box: write the count of most-important themes to show;
+            // summary = distinct questions inside those themes vs the selected scope.
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customTopN,
+                        onValueChange = { input -> customTopN = input.filter { it.isDigit() }.take(4) },
+                        label = { Text("Top N થીમ") },
+                        placeholder = { Text("N") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.width(128.dp).testTag("top_n_input")
+                    )
+                    Text(
+                        text = if (scopeTotal == 0) {
+                            "પસંદ કરેલા વ્યાપમાં પ્રશ્નો નથી"
+                        } else {
+                            "${displayList.size} થીમ્સમાં $topQCount પ્રશ્નો • પસંદ કરેલામાંથી $topCoverPct% કવર"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (scopeTotal == 0) ext.textMuted else if (topCoverPct >= 80) ext.emerald else ext.gold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             // 3. Subject Filter Strip (Horizontal Scroll)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "વિષય અનુસાર ફિલ્ટર:",
+                        text = "વિષય પસંદગી (એક થી વધુ):",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ext.textMuted
@@ -303,14 +407,18 @@ fun PyqMicrothemeAnalysisScreen(
                     ) {
                         FilterPill(
                             label = "બધા વિષયો",
-                            selected = selectedSubjectId == null,
-                            onClick = { selectedSubjectId = null }
+                            selected = selectedSubjectIds.isEmpty(),
+                            onClick = { selectedSubjectIds = emptySet() }
                         )
                         state.subjects.forEach { subject ->
                             FilterPill(
                                 label = subject.name,
-                                selected = selectedSubjectId == subject.id,
-                                onClick = { selectedSubjectId = subject.id }
+                                selected = subject.id in selectedSubjectIds,
+                                onClick = {
+                                    selectedSubjectIds =
+                                        if (subject.id in selectedSubjectIds) selectedSubjectIds - subject.id
+                                        else selectedSubjectIds + subject.id
+                                }
                             )
                         }
                     }
@@ -338,11 +446,13 @@ fun PyqMicrothemeAnalysisScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val label = when (selectedTopFilter) {
-                        "TOP10" -> "Top 10 મોસ્ટ Important માઇક્રો થીમ્સ"
-                        "TOP20" -> "Top 20 મોસ્ટ Important માઇક્રો થીમ્સ"
-                        "TOP30" -> "Top 30 મોસ્ટ Important માઇક્રો થીમ્સ"
-                        "TOP80" -> "Top 80 મોસ્ટ Important માઇક્રો થીમ્સ"
+                    val label = when {
+                        effectiveTopN != null && chipTopN == null ->
+                            "Top $effectiveTopN મોસ્ટ Important માઇક્રો થીમ્સ"
+                        selectedTopFilter == "TOP10" -> "Top 10 મોસ્ટ Important માઇક્રો થીમ્સ"
+                        selectedTopFilter == "TOP20" -> "Top 20 મોસ્ટ Important માઇક્રો થીમ્સ"
+                        selectedTopFilter == "TOP30" -> "Top 30 મોસ્ટ Important માઇક્રો થીમ્સ"
+                        selectedTopFilter == "TOP80" -> "Top 80 મોસ્ટ Important માઇક્રો થીમ્સ"
                         else -> "બધી માઇક્રો થીમ્સ (સૌથી વધુ -> ઓછા PYQ)"
                     }
                     Text(
@@ -357,6 +467,53 @@ fun PyqMicrothemeAnalysisScreen(
                         fontWeight = FontWeight.Bold,
                         color = ext.cyan
                     )
+                }
+            }
+
+            // 5b. Compare bar: pin up to 3 microthemes and view them side by side.
+            item {
+                val pinned = allStatsList.filter { it.microtheme.id in compareIds }
+                if (pinned.isNotEmpty()) {
+                    DarkCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "સરખામણી માટે ${pinned.size} થીમ પસંદ (વધુમાં 3)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ext.textMuted,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = { showCompareDialog = true },
+                                    enabled = pinned.size >= 2,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (pinned.size >= 2) ext.gold else ext.cardBorder,
+                                        disabledContainerColor = ext.cardBorder
+                                    ),
+                                    modifier = Modifier.testTag("compare_open_btn")
+                                ) {
+                                    Text(
+                                        text = "સરખાવો",
+                                        color = if (pinned.size >= 2) Color.Black else ext.textMuted,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (pinned.size < 2) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "ઓછામાં ઓછી 2 થીમ પસંદ કરો",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -484,6 +641,66 @@ fun PyqMicrothemeAnalysisScreen(
 
                         Spacer(Modifier.height(10.dp))
 
+                        // Full breakdown: which years/exams/sources/types — comparable across cards.
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            if (itemStat.yearCounts.isNotEmpty()) {
+                                BreakdownLine(
+                                    "વર્ષો",
+                                    itemStat.yearCounts.take(4).joinToString(" • ") { "${it.first}(${it.second})" },
+                                    if (itemStat.yearCounts.size > 4) " +${itemStat.yearCounts.size - 4} વધુ" else ""
+                                )
+                            }
+                            if (itemStat.examCounts.isNotEmpty()) {
+                                BreakdownLine(
+                                    "પરીક્ષા",
+                                    itemStat.examCounts.take(3).joinToString(" • ") { "${it.first}(${it.second})" },
+                                    ""
+                                )
+                            }
+                            if (itemStat.sourceCounts.isNotEmpty()) {
+                                BreakdownLine(
+                                    "ક્યાંથી",
+                                    itemStat.sourceCounts.take(2).joinToString(" • ") { "${it.first}(${it.second})" },
+                                    ""
+                                )
+                            }
+                            if (itemStat.typeCounts.isNotEmpty()) {
+                                BreakdownLine(
+                                    "કેવા",
+                                    itemStat.typeCounts.take(4).joinToString(" • ") { "${it.first}(${it.second})" },
+                                    ""
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterPill(
+                                label = if (itemStat.microtheme.id in compareIds) "✓ સરખાવો (${compareIds.size})"
+                                else "⇄ સરખાવો",
+                                selected = itemStat.microtheme.id in compareIds,
+                                onClick = {
+                                    compareIds = when {
+                                        itemStat.microtheme.id in compareIds -> compareIds - itemStat.microtheme.id
+                                        compareIds.size < 3 -> compareIds + itemStat.microtheme.id
+                                        else -> compareIds
+                                    }
+                                },
+                                modifier = Modifier.testTag("compare_pill_${itemStat.microtheme.id}")
+                            )
+                            Text(
+                                text = "મહત્તમ 3 સાથે સરખાવો",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
                         // Practice Button
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -531,6 +748,90 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
         }
+    }
+
+    if (showCompareDialog) {
+        val pinned = allStatsList.filter { it.microtheme.id in compareIds }
+        AlertDialog(
+            onDismissRequest = { showCompareDialog = false },
+            containerColor = ext.cardElevated,
+            title = {
+                Text(
+                    text = "માઇક્રોથીમ સરખામણી",
+                    fontWeight = FontWeight.Bold,
+                    color = ext.gold
+                )
+            },
+            text = {
+                val rows: List<Pair<String, (MicrothemePyqStat) -> String>> = listOf(
+                    "પ્રશ્નો" to { s -> "${s.pyqCount}" },
+                    "વિષય" to { s -> s.subjectName },
+                    "વર્ષો" to { s ->
+                        s.yearCounts.take(4).joinToString(" • ") { "${it.first}(${it.second})" }
+                            .ifBlank { "—" }
+                    },
+                    "પરીક્ષા" to { s ->
+                        s.examCounts.joinToString(" • ") { "${it.first}(${it.second})" }.ifBlank { "—" }
+                    },
+                    "ક્યાંથી" to { s ->
+                        s.sourceCounts.take(2).joinToString(" • ") { "${it.first}(${it.second})" }
+                            .ifBlank { "—" }
+                    },
+                    "કેવા" to { s ->
+                        s.typeCounts.joinToString(" • ") { "${it.first}(${it.second})" }.ifBlank { "—" }
+                    },
+                    "પ્રયાસ" to { s ->
+                        if (s.attemptedCount == 0) "—" else "${s.correctCount}/${s.attemptedCount} સાચા"
+                    }
+                )
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    Column {
+                        Spacer(Modifier.height(30.dp))
+                        rows.forEach { (label, _) ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.gold,
+                                modifier = Modifier.width(68.dp).padding(vertical = 6.dp)
+                            )
+                        }
+                    }
+                    pinned.forEach { stat ->
+                        Column(modifier = Modifier.padding(start = 8.dp)) {
+                            Text(
+                                text = stat.microtheme.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(132.dp).height(30.dp)
+                            )
+                            rows.forEach { (_, format) ->
+                                Text(
+                                    text = format(stat),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(132.dp).padding(vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showCompareDialog = false }) { Text("બંધ કરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    compareIds = emptySet()
+                    showCompareDialog = false
+                }) { Text("પસંદગી રદ") }
+            }
+        )
     }
 }
 
@@ -651,5 +952,33 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                 }
             }
         }
+    }
+}
+
+
+
+/**
+ * One comparable info row inside a microtheme card: fixed gold label plus the
+ * values (with counts) — ellipsizes instead of stretching the card.
+ */
+@Composable
+private fun BreakdownLine(label: String, value: String, suffix: String) {
+    val ext = LocalUpscColors.current
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "$label:",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = ext.gold,
+            modifier = Modifier.width(64.dp)
+        )
+        Text(
+            text = value + suffix,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
