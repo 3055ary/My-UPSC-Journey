@@ -179,6 +179,9 @@ interface PyqDao {
     @Query("DELETE FROM pyq_questions")
     suspend fun deleteAllQuestions()
 
+    @Query("DELETE FROM pyq_questions WHERE contentHash IN (:hashes)")
+    suspend fun deleteQuestionsByContentHashes(hashes: List<String>): Int
+
     @Query("DELETE FROM pyq_questions WHERE examYear = :year")
     suspend fun deleteQuestionsByExamYear(year: Int)
 

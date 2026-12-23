@@ -38,8 +38,9 @@ import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.pyqimport.QuestionHashes
+import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.MicrothemeSeedData
-import com.example.data.seed.PyqSeedLoader
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +49,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.security.MessageDigest
 import java.util.UUID
 
 enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
@@ -181,10 +181,30 @@ class AppRepository(
             // bundled entry when its seed id is already taken by a different subject.
             val subjectPlacement = ensureBundledSubjects()
             seedReasoningTopicsIfMissing(subjectPlacement[13L] ?: 13L)
-            if (prefs.pyqSeedVersion < PyqSeedLoader.CURRENT_SEED_VERSION) {
-                PyqSeedLoader.seedVerifiedPyqsIfPresent(context, this, subjectPlacement)
-                resolveSeededPyqTopicIds()
-                preferencesRepository.updatePyqSeedVersion(PyqSeedLoader.CURRENT_SEED_VERSION)
+            // The bundled PYQ bank (upsc_pyq_seed.json) was removed from the APK: never
+            // seed it again, and purge any bundled rows this device already received —
+            // exactly once. User imports and manual adds carry other hashes (or a
+            // force-save suffix) and are never matched by the purge.
+            if (prefs.pyqSeedVersion < BundledSeedHashes.PURGE_VERSION) {
+                purgeBundledSeedQuestions()
+                preferencesRepository.updatePyqSeedVersion(BundledSeedHashes.PURGE_VERSION)
+            }
+        }
+    }
+
+    /**
+     * One-time removal of the bundled PYQ bank rows (see BundledSeedHashes): deletes
+     * only questions whose contentHash matches a bundled row. Cascade foreign keys
+     * clear the microtheme links, annotations and practice responses with them, and
+     * user-added questions are never matched. Chunked because SQLite caps the number
+     * of bound parameters in a single statement.
+     */
+    suspend fun purgeBundledSeedQuestions() {
+        val hashes = BundledSeedHashes.ALL
+        if (hashes.isEmpty()) return
+        db.withTransaction {
+            hashes.chunked(500).forEach { chunk ->
+                pyqDao.deleteQuestionsByContentHashes(chunk)
             }
         }
     }
@@ -250,26 +270,6 @@ class AppRepository(
             .toSet()
         wanted.filterNot { it.name in existing }
             .forEach { syllabusDao.upsertTopic(it) }
-    }
-
-    // Seeded rows carry a topicName label; pyqTopicOptions only shows chips backed by a real
-    // topicId, so resolve label → topic once the bank (and any pre-existing v5 rows) are in.
-    private suspend fun resolveSeededPyqTopicIds() {
-        val topics = syllabusDao.getAllTopicsSync()
-        if (topics.isEmpty()) return
-        val byKey = topics.associate { (it.subjectId to it.name.trim()) to it.id }
-        val pending = getAllQuestionsSync().filter { q ->
-            (q.topicId == null || q.topicId == 0L) && q.topicName.isNotBlank()
-        }
-        if (pending.isEmpty()) return
-        db.withTransaction {
-            pending.forEach { q ->
-                val topicId = byKey[q.subjectId to q.topicName.trim()]
-                if (topicId != null && topicId != 0L && topicId != q.topicId) {
-                    pyqDao.updateQuestion(q.copy(topicId = topicId))
-                }
-            }
-        }
     }
 
     private suspend fun syncBuiltInGujaratiLabels() {
@@ -899,14 +899,8 @@ class AppRepository(
         }
     }
 
-    fun computeQuestionHash(questionText: String, optionA: String, optionB: String): String {
-        val normalized = (questionText + "|" + optionA + "|" + optionB)
-            .lowercase()
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }.take(24)
-    }
+    fun computeQuestionHash(questionText: String, optionA: String, optionB: String): String =
+        QuestionHashes.compute(questionText, optionA, optionB)
 
     suspend fun importValidatedPyqs(
         questionsWithMicrothemes: List<Pair<PyqQuestionEntity, List<Long>>>,
