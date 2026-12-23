@@ -58,11 +58,38 @@ class StiPyqBankTest {
         assertTrue(bank.questions.all { (it.subject to it.microtheme) in known })
         assertTrue(bank.questions.all { q -> bank.subjects.any { it.englishAlias == q.subject } })
 
-        // Four questions are marked CANCELLED in the source key: kept, unanswered,
+        // Answers come from GPSC's official final key (Series M, 24-02-2025). Six of the
+        // questions in this paper are cancelled in that key: they are kept, unanswered,
         // flagged for review — never given an invented answer.
-        assertEquals(4, bank.questions.count { it.answer.isEmpty() })
+        assertEquals(6, bank.questions.count { it.answer.isEmpty() })
         assertTrue(bank.questions.filter { it.answer.isEmpty() }.all { it.needsReview })
         assertTrue(bank.questions.all { it.answer in setOf("A", "B", "C", "D", "") })
+        assertEquals(16, bank.questions.count { it.needsReview })
+
+        // 26 answers were corrected to the final key. Each one says so in its
+        // explanation, and names the answer the supplied file had.
+        val corrected = bank.questions.filter { it.explanation.startsWith("\u2139\ufe0f") }
+        assertEquals(23, corrected.size)
+        assertTrue(corrected.all { it.answer.isNotEmpty() && it.explanation.contains("ફાઇલમાં") })
+
+        // Spot checks against the final key: Q3 was D in the file and is C in the key;
+        // Q72 was B in the file but the key cancels it; Q135 is keyed "A&B", which this
+        // app stores as A with a note saying B is accepted too.
+        val byText = bank.questions.associateBy { it.question }
+        val q3 = byText.getValue(
+            "બે વ્યક્તિઓ A અને B એક જ સ્થળોથી અનુક્રમે સવારે 6:00 વાગે અને બપોરે 2:00 વાગે પ્રવાસ શરૂ કરે છે જો તેઓ એક જ દિશામાં અનુક્રમે 5 કિમી પ્રતિ કલાક અને 12 કિમી પ્રતિ કલાકની ઝડપે પ્રસ્થાન કરે તો એકબીજાને કેટલા વાગ્યે મળશે?"
+        )
+        assertEquals("C", q3.answer)
+        val q72 = byText.getValue(
+            "આજે પણ કૃષિ એ ભારતમાં રોજગારી આપતું સૌથી મોટું ક્ષેત્ર છે, 2020 માં કૃષિ અને સંલગ્ન પ્રવૃત્તિઓમાં સંકળાયેલી વસતીની ટકાવારી કેટલી હતી?"
+        )
+        assertEquals("", q72.answer)
+        assertTrue(q72.needsReview)
+        assertTrue(q72.explanation.contains("B"))
+        val q135 = byText.getValue("યાત્રાધામ સબરીમાલા વિશે શું સાચું છે?")
+        assertEquals("A", q135.answer)
+        assertTrue(q135.needsReview)
+        assertTrue(q135.explanation.contains("A અને B બંને"))
 
         // Every bundled-statement stem was split into separate paragraphs: no question
         // still carries "1. … 2. …" crammed into a single line.
@@ -88,7 +115,7 @@ class StiPyqBankTest {
         assertTrue(rows.all { it.subjectId != null && it.examId != null })
         assertTrue(rows.all { it.topicName.isNotBlank() })
         assertTrue(rows.all { it.sourcePdfName == "STI ADV 28/2024-25" && it.originalLanguage == "GU" })
-        assertEquals(4, rows.count { it.correctOption.isBlank() && it.needsReview })
+        assertEquals(6, rows.count { it.correctOption.isBlank() && it.needsReview })
 
         // Subjects and microthemes resolve against the existing catalog instead of
         // duplicating it: the 14 bundled subjects stay 14.
