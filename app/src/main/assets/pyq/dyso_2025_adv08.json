@@ -1,0 +1,3232 @@
+{
+ "exam": "DY.SO.",
+ "examYear": 2025,
+ "source": "DY.SO. ADV-08",
+ "subjects": [
+  {
+   "englishAlias": "Polity",
+   "name": "ભારતીય રાજવ્યવસ્થા"
+  },
+  {
+   "englishAlias": "Economics",
+   "name": "ભારતીય અર્થતંત્ર"
+  },
+  {
+   "englishAlias": "Geography",
+   "name": "ભૂગોળ"
+  },
+  {
+   "englishAlias": "Agriculture",
+   "name": "કૃષિ"
+  },
+  {
+   "englishAlias": "Modern History",
+   "name": "આધુનિક ભારતનો ઇતિહાસ"
+  },
+  {
+   "englishAlias": "Environment",
+   "name": "પર્યાવરણ અને પરિસ્થિતિકી"
+  },
+  {
+   "englishAlias": "International Relations",
+   "name": "આંતરરાષ્ટ્રીય સંબંધો"
+  },
+  {
+   "englishAlias": "Governance",
+   "name": "શાસન વ્યવસ્થા"
+  },
+  {
+   "englishAlias": "Art & Culture, Arts & Culture",
+   "name": "કલા અને સંસ્કૃતિ"
+  },
+  {
+   "englishAlias": "Science & Technology",
+   "name": "વિજ્ઞાન અને ટેક્નોલોજી"
+  },
+  {
+   "englishAlias": "Off Topics",
+   "name": "અન્ય વિષયો"
+  },
+  {
+   "englishAlias": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "તર્ક"
+  },
+  {
+   "englishAlias": "Current Affairs",
+   "name": "કરંટ અફેર્સ"
+  },
+  {
+   "englishAlias": "Ancient and Medieval History",
+   "name": "પ્રાચીન અને મધ્યકાલીન ભારતનો ઇતિહાસ"
+  }
+ ],
+ "microthemes": [
+  {
+   "subject": "Ancient and Medieval History",
+   "name": "મૌર્ય અને અનુમૌર્ય કાળ",
+   "englishAlias": "Mauryan and Post-Mauryan Period"
+  },
+  {
+   "subject": "Ancient and Medieval History",
+   "name": "સોલંકી કાળ અને ગુજરાતનો મધ્યકાલીન ઇતિહાસ",
+   "englishAlias": "Solanki Period and Medieval Gujarat"
+  },
+  {
+   "subject": "Ancient and Medieval History",
+   "name": "સલ્તનત અને મુઘલ કાળ",
+   "englishAlias": "Sultanate and Mughal Period"
+  },
+  {
+   "subject": "Ancient and Medieval History",
+   "name": "મરાઠા શાસન",
+   "englishAlias": "Maratha Rule"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ગુજરાતી સાહિત્ય અને સામયિકો",
+   "englishAlias": "Gujarati Literature and Periodicals"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ગુજરાતનાં તીર્થધામો",
+   "englishAlias": "Pilgrimage Centres of Gujarat"
+  },
+  {
+   "subject": "Polity",
+   "name": "બંધારણની વિશેષતાઓ અને સિદ્ધાંતો",
+   "englishAlias": "Constitutional Features and Doctrines"
+  },
+  {
+   "subject": "Polity",
+   "name": "બંધારણનો ઐતિહાસિક વિકાસ",
+   "englishAlias": "Constitutional History"
+  },
+  {
+   "subject": "Polity",
+   "name": "બંધારણીય પદાધિકારીઓ",
+   "englishAlias": "Constitutional Functionaries"
+  },
+  {
+   "subject": "Polity",
+   "name": "સ્વતંત્રતા પછીની રાજકીય ઘટનાઓ",
+   "englishAlias": "Post-Independence Politics"
+  },
+  {
+   "subject": "Economics",
+   "name": "અર્થશાસ્ત્રના મૂળભૂત ખ્યાલો",
+   "englishAlias": "Basic Economic Concepts"
+  },
+  {
+   "subject": "Economics",
+   "name": "જાહેર દેવું",
+   "englishAlias": "Public Debt"
+  },
+  {
+   "subject": "Economics",
+   "name": "માનવ વિકાસ સૂચકાંક",
+   "englishAlias": "Human Development Index"
+  },
+  {
+   "subject": "Economics",
+   "name": "ગુજરાતનું અર્થતંત્ર અને ઔદ્યોગિક વિકાસ",
+   "englishAlias": "Gujarat Economy and Industry"
+  },
+  {
+   "subject": "Geography",
+   "name": "ગુજરાતની ભૂગોળ",
+   "englishAlias": "Geography of Gujarat"
+  },
+  {
+   "subject": "Geography",
+   "name": "વસ્તી અને માનવ ભૂગોળ",
+   "englishAlias": "Population and Human Geography"
+  },
+  {
+   "subject": "Geography",
+   "name": "આર્થિક ભૂગોળ",
+   "englishAlias": "Economic Geography"
+  },
+  {
+   "subject": "International Relations",
+   "name": "વિદેશોની રાજકીય વ્યવસ્થા",
+   "englishAlias": "Political Systems of Other Countries"
+  },
+  {
+   "subject": "Current Affairs",
+   "name": "આંતરરાષ્ટ્રીય ઘટનાઓ",
+   "englishAlias": "International Current Events"
+  },
+  {
+   "subject": "Current Affairs",
+   "name": "કુદરતી આપત્તિઓ અને રાષ્ટ્રીય ઘટનાઓ",
+   "englishAlias": "Disasters and National Events"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "દિશા કસોટી",
+   "englishAlias": "Direction Sense"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "કોયડા (Puzzles)",
+   "englishAlias": "Puzzles"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "બેઠક વ્યવસ્થા",
+   "englishAlias": "Seating Arrangement"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "ન્યાયવાક્ય (Syllogism)",
+   "englishAlias": "Syllogism"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "અસમાનતા",
+   "englishAlias": "Inequalities"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "શ્રેણી અને ખૂટતું પદ",
+   "englishAlias": "Series and Missing Term"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "કોડિંગ-ડિકોડિંગ",
+   "englishAlias": "Coding-Decoding"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "લોહીના સંબંધો",
+   "englishAlias": "Blood Relations"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "સંખ્યા પદ્ધતિ અને સમીકરણ",
+   "englishAlias": "Numbers and Equations"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "ટકાવારી",
+   "englishAlias": "Percentage"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "ઉંમર આધારિત પ્રશ્નો",
+   "englishAlias": "Problems on Ages"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "સમય અને કાર્ય",
+   "englishAlias": "Time and Work"
+  },
+  {
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "name": "સમય, ઘડિયાળ અને કેલેન્ડર",
+   "englishAlias": "Time, Clock and Calendar"
+  },
+  {
+   "subject": "Polity",
+   "name": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો",
+   "englishAlias": "Fundamental Rights and Duties"
+  },
+  {
+   "subject": "Polity",
+   "name": "ન્યાયતંત્ર",
+   "englishAlias": "Judiciary"
+  },
+  {
+   "subject": "Polity",
+   "name": "૫મી અને ૬ઠ્ઠી અનુસૂચિ",
+   "englishAlias": "5th & 6th Schedules"
+  },
+  {
+   "subject": "Polity",
+   "name": "સ્થાનિક સ્વરાજ્યની સંસ્થાઓ",
+   "englishAlias": "Local Self-Government"
+  },
+  {
+   "subject": "Polity",
+   "name": "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ",
+   "englishAlias": "Non-Constitutional/Statutory Bodies"
+  },
+  {
+   "subject": "Polity",
+   "name": "ચૂંટણી અને સીમાંકન (Delimitation)",
+   "englishAlias": "Elections, Delimitation"
+  },
+  {
+   "subject": "Polity",
+   "name": "બંધારણીય સુધારા",
+   "englishAlias": "Amendment"
+  },
+  {
+   "subject": "Polity",
+   "name": "નાણાપંચ (Finance Commission)",
+   "englishAlias": "Finance Commission"
+  },
+  {
+   "subject": "Polity",
+   "name": "સંઘવાદ (Federalism)",
+   "englishAlias": "Federalism"
+  },
+  {
+   "subject": "Polity",
+   "name": "આમુખ (Preamble)",
+   "englishAlias": "Preamble"
+  },
+  {
+   "subject": "Polity",
+   "name": "કટોકટીની જોગવાઈઓ",
+   "englishAlias": "Emergency"
+  },
+  {
+   "subject": "Polity",
+   "name": "રીટ (Writs)",
+   "englishAlias": "Writs"
+  },
+  {
+   "subject": "Polity",
+   "name": "નિયંત્રક અને મહાલેખાપરીક્ષક (CAG)",
+   "englishAlias": "Comptroller and Auditor General CAG"
+  },
+  {
+   "subject": "Economics",
+   "name": "બજેટ અને રાજકોષીય નીતિ",
+   "englishAlias": "Budget, Fiscal Policy"
+  },
+  {
+   "subject": "Economics",
+   "name": "RBI અને તરલતા વ્યવસ્થાપન",
+   "englishAlias": "RBI Liquidity Management"
+  },
+  {
+   "subject": "Economics",
+   "name": "નાણાકીય અને મૂડી બજાર",
+   "englishAlias": "Finance/Capital Market"
+  },
+  {
+   "subject": "Economics",
+   "name": "RBI ના કાર્યો",
+   "englishAlias": "RBI Functions"
+  },
+  {
+   "subject": "Economics",
+   "name": "આંતરરાષ્ટ્રીય વેપાર",
+   "englishAlias": "Trade"
+  },
+  {
+   "subject": "Economics",
+   "name": "માળખાકીય ક્ષેત્ર (Infrastructure)",
+   "englishAlias": "Infrastructure Sector"
+  },
+  {
+   "subject": "Economics",
+   "name": "રાષ્ટ્રીય આવક ગણતરી (GDP)",
+   "englishAlias": "National Income Accounting (GDP)"
+  },
+  {
+   "subject": "Economics",
+   "name": "BoP, FDI, FPI અને બાહ્ય ધિરાણ",
+   "englishAlias": "BoP, FDI, FPI, External Financing"
+  },
+  {
+   "subject": "Economics",
+   "name": "વિદેશી હૂંડિયામણ અને ચલણ અવમૂલ્યન",
+   "englishAlias": "Foreign Exchange, Currency Devaluation"
+  },
+  {
+   "subject": "Economics",
+   "name": "વસ્તી વિષયક લાભાંશ (Demographic Dividend)",
+   "englishAlias": "Demographic Dividend"
+  },
+  {
+   "subject": "Geography",
+   "name": "જંગલો અને કુદરતી વનસ્પતિ",
+   "englishAlias": "Forests vegetation"
+  },
+  {
+   "subject": "Geography",
+   "name": "આબોહવાશાસ્ત્ર અને વાતાવરણ",
+   "englishAlias": "Climatology Atmosphere"
+  },
+  {
+   "subject": "Geography",
+   "name": "સમુદ્રશાસ્ત્ર (Oceanography)",
+   "englishAlias": "Oceanography"
+  },
+  {
+   "subject": "Geography",
+   "name": "ભારતીય ભૂગોળ: નકશા આધારિત",
+   "englishAlias": "Indian Geography: Map Based"
+  },
+  {
+   "subject": "Geography",
+   "name": "ભારતીય ભૂગોળ: પર્વતો અને ટેકરીઓ",
+   "englishAlias": "Indian Geography: Mountains, Hills"
+  },
+  {
+   "subject": "Geography",
+   "name": "ભૂ-આકૃતિ વિજ્ઞાન (Geomorphology)",
+   "englishAlias": "Geomorphology"
+  },
+  {
+   "subject": "Geography",
+   "name": "બ્રહ્માંડ, સૂર્યમંડળ અને પૃથ્વી",
+   "englishAlias": "Universe, Solar System and Earth"
+  },
+  {
+   "subject": "Geography",
+   "name": "આબોહવાશાસ્ત્ર: પવનો અને દબાણ પટ્ટાઓ",
+   "englishAlias": "Climatology Wind and Pressure Systems"
+  },
+  {
+   "subject": "Geography",
+   "name": "આબોહવાશાસ્ત્ર: તાપમાન અને ઉષ્મા બજેટ",
+   "englishAlias": "Climatology Temperature and Heat Budget"
+  },
+  {
+   "subject": "Geography",
+   "name": "વિશ્વ ભૂગોળ: અયનકાળ (Solstice)",
+   "englishAlias": "World Geography: Solstice"
+  },
+  {
+   "subject": "Geography",
+   "name": "ચોક પોઇન્ટ્સ, કનેક્ટિવિટી પ્રોજેક્ટ્સ અને પાઇપલાઇન્સ",
+   "englishAlias": "Choke Points, Connectivity Projects, Pipelines"
+  },
+  {
+   "subject": "Geography",
+   "name": "રાષ્ટ્રીય ઉદ્યાનો",
+   "englishAlias": "National Parks"
+  },
+  {
+   "subject": "Agriculture",
+   "name": "પાક-વિશિષ્ટ વિગતો",
+   "englishAlias": "Crop-specific details"
+  },
+  {
+   "subject": "Agriculture",
+   "name": "જમીનના પ્રકારો",
+   "englishAlias": "Soils"
+  },
+  {
+   "subject": "Modern History",
+   "name": "સામાજિક સુધારા આંદોલનો",
+   "englishAlias": "Movement Social Reform"
+  },
+  {
+   "subject": "Modern History",
+   "name": "સત્યાગ્રહ આંદોલનો",
+   "englishAlias": "Satyagrah"
+  },
+  {
+   "subject": "Modern History",
+   "name": "ક્રાંતિકારી આંદોલન",
+   "englishAlias": "Revolutionary Movement"
+  },
+  {
+   "subject": "Environment",
+   "name": "પ્રદૂષણ અને તેના સ્ત્રોતો",
+   "englishAlias": "Pollution Sources"
+  },
+  {
+   "subject": "Environment",
+   "name": "પર્યાવરણીય આંતરરાષ્ટ્રીય સંગઠનો અને સંધિઓ",
+   "englishAlias": "International Org, Treaties Environment"
+  },
+  {
+   "subject": "Environment",
+   "name": "રિયો સંમેલન / UNFCCC / IPCC",
+   "englishAlias": "Rio Family/UNFCCC/IPCC"
+  },
+  {
+   "subject": "Environment",
+   "name": "પરિસ્થિતિકી સિદ્ધાંતો",
+   "englishAlias": "Ecological Theory"
+  },
+  {
+   "subject": "Environment",
+   "name": "ભારતીય પર્યાવરણ કાયદાઓ",
+   "englishAlias": "Indian Environment Acts"
+  },
+  {
+   "subject": "Environment",
+   "name": "પ્રદૂષણની અસરો અને ઉપાયો",
+   "englishAlias": "Pollution Impact & remediation"
+  },
+  {
+   "subject": "Environment",
+   "name": "ભારતની પર્યાવરણ નીતિ અને સંસ્થાઓ",
+   "englishAlias": "India Environmental Policy/Body"
+  },
+  {
+   "subject": "Environment",
+   "name": "જળવાયુ પરિવર્તન",
+   "englishAlias": "Climate Change"
+  },
+  {
+   "subject": "Environment",
+   "name": "પ્રજાતિઓ પરના જોખમો અને સંરક્ષણ પ્રયાસો",
+   "englishAlias": "Species Threats and Conservation efforts"
+  },
+  {
+   "subject": "International Relations",
+   "name": "સંયુક્ત રાષ્ટ્ર (UN), એજન્સીઓ અને સંલગ્ન સંસ્થાઓ",
+   "englishAlias": "United Nations, Agencies, Adjacent Bodies"
+  },
+  {
+   "subject": "International Relations",
+   "name": "પ્રાદેશિક જૂથો અને સંગઠનો",
+   "englishAlias": "Groupings Regional"
+  },
+  {
+   "subject": "International Relations",
+   "name": "સંઘર્ષ વિસ્તારો અને વ્યૂહાત્મક પ્રદેશો",
+   "englishAlias": "Conflict Zones/Areas of Interest broad-based"
+  },
+  {
+   "subject": "International Relations",
+   "name": "પરમાણુ આંતરરાષ્ટ્રીય સંગઠનો અને સંધિઓ",
+   "englishAlias": "International Org, Treaties Nuclear"
+  },
+  {
+   "subject": "International Relations",
+   "name": "દ્વિપક્ષીય સંબંધો",
+   "englishAlias": "Bilateral Relations"
+  },
+  {
+   "subject": "International Relations",
+   "name": "પડોશી દેશો સાથે દ્વિપક્ષીય સંબંધો",
+   "englishAlias": "Bilateral Neighbourhood"
+  },
+  {
+   "subject": "Governance",
+   "name": "સરકારી કાર્યક્રમો",
+   "englishAlias": "Govt. Programs"
+  },
+  {
+   "subject": "Governance",
+   "name": "ગ્રામીણ અને કૃષિ યોજનાઓ",
+   "englishAlias": "Scheme Rural/Agri"
+  },
+  {
+   "subject": "Governance",
+   "name": "આરોગ્ય યોજનાઓ",
+   "englishAlias": "Scheme Health"
+  },
+  {
+   "subject": "Governance",
+   "name": "નબળા અને વંચિત વર્ગો માટેની યોજનાઓ",
+   "englishAlias": "Scheme Vulnerable"
+  },
+  {
+   "subject": "Governance",
+   "name": "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ",
+   "englishAlias": "Non-Constitutional/Statutory Bodies"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ઐતિહાસિક સ્ત્રોતો અને સાહિત્ય",
+   "englishAlias": "Sources Literature"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "બૌદ્ધ ધર્મ અને દર્શન",
+   "englishAlias": "Buddhism Philosophy"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "મંદિર સ્થાપત્ય",
+   "englishAlias": "Architecture Temple"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ભારતીય સંગીત કલા",
+   "englishAlias": "Art Music"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "મધ્યકાલીન વહીવટી તંત્ર",
+   "englishAlias": "Medieval Administration"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ચિત્રકલા",
+   "englishAlias": "Art Painting"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "સિંધુ ખીણની સંસ્કૃતિ",
+   "englishAlias": "Indus Valley Civilization"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ભક્તિ અને સૂફી આંદોલન",
+   "englishAlias": "Bhakti and Sufi Movements"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "વૈદિક સંસ્કૃતિ",
+   "englishAlias": "Vedic Culture"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "ભારતીય દર્શન શાખાઓ",
+   "englishAlias": "Philosophical Schools"
+  },
+  {
+   "subject": "Art & Culture, Arts & Culture",
+   "name": "શિલ્પકલા",
+   "englishAlias": "Sculptures"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "સામાન્ય ભૌતિકશાસ્ત્ર",
+   "englishAlias": "Physics General"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "સંરક્ષણ ટેક્નોલોજી",
+   "englishAlias": "Defence"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "રસાયણશાસ્ત્ર",
+   "englishAlias": "Chemistry"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "ઉભરતી IT અને ડિજિટલ ટેક્નોલોજી",
+   "englishAlias": "Emerging Tech IT"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "પુનઃપ્રાપ્ય ઊર્જા ટેક્નોલોજી",
+   "englishAlias": "Renewable Energy Technology"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "ભારતીય અવકાશ કાર્યક્રમો (ISRO)",
+   "englishAlias": "Space Programs IND"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "આંતરરાષ્ટ્રીય અવકાશ કાર્યક્રમો",
+   "englishAlias": "Space Programs Intl"
+  },
+  {
+   "subject": "Science & Technology",
+   "name": "ભૌતિકશાસ્ત્ર: પ્રકાશ ઊર્જા",
+   "englishAlias": "Physics Light energy"
+  },
+  {
+   "subject": "Off Topics",
+   "name": "રાષ્ટ્રીય અને આંતરરાષ્ટ્રીય પુરસ્કારો (નોબેલ સિવાય)",
+   "englishAlias": "National, International Prize (Not Nobel)"
+  }
+ ],
+ "questions": [
+  {
+   "question": "દક્ષિણ ગુજરાતમાં સિંધુ ખીણની સંસ્કૃતિની વસાહતો પ્રકાશમાં આવી હોય તેવાં સ્થળો ક્યાં છે? 1. ભાગાતળાવ 2. મહેગામ 3. તેલોદ 4. આટકોટ",
+   "optionA": "1, 2, 3 અને 4",
+   "optionB": "ફક્ત 2, 3 અને 4",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "ફક્ત 4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 2,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "સિંધુ ખીણની સંસ્કૃતિ"
+  },
+  {
+   "question": "પ્રાચીન ભારતમાં ‘વિતસ્તા’ નામે ઓળખાતી નદી આજે ક્યા નામે ઓળખાય છે?",
+   "optionA": "સતલજ",
+   "optionB": "રાવી",
+   "optionC": "ઝેલમ",
+   "optionD": "બિયાસ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 2,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "વૈદિક સંસ્કૃતિ"
+  },
+  {
+   "question": "મૌર્યકાળના સમય સંદર્ભે નીચેનાં વિધાનો ધ્યાને લો:\n1. ‘કૌટિલ્યનું અર્થશાસ્ત્ર’ પ્રાકૃત ભાષામાં લખાયેલું છે.\n2. મૌર્યકાળ દરમિયાન ચાર વર્ણો અને ચાર આશ્રમોનો આદર્શ પ્રચલિત હતો.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 2,
+   "subject": "Ancient and Medieval History",
+   "microtheme": "મૌર્ય અને અનુમૌર્ય કાળ"
+  },
+  {
+   "question": "દક્ષિણાપથના સાતવાહન વંશના રાજાઓ અને તેમના વંશ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. સાતવાહન વંશના રાજાઓ મુખ્યત્વે ક્ષત્રિય વર્ણના હતા.\n2. સાતવાહન વંશનો ગૌતમી શાતકર્ણી ખૂબ પરાક્રમી રાજા હતો.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 2,
+   "subject": "Ancient and Medieval History",
+   "microtheme": "મૌર્ય અને અનુમૌર્ય કાળ"
+  },
+  {
+   "question": "અનુગુપ્તકાલીન સાહિત્યના કર્તા અને તેમનાં સાહિત્યનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\na. ભારવિ\nb. ભટ્ટી\nc. ભવભૂતિ\nd. કવિ હર્ષ\nસાહિત્ય: 1. માલતિમાધવ 2. રત્નાવલી 3. કિરાતાર્જુનીય 4. રાવણવધ",
+   "optionA": "a-1, b-2, c-3, d-4",
+   "optionB": "a-3, b-4, c-1, d-2",
+   "optionC": "a-4, b-3, c-2, d-1",
+   "optionD": "a-2, b-3, c-1, d-4",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 3,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ઐતિહાસિક સ્ત્રોતો અને સાહિત્ય"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n1. રામાનુજાચાર્યે ‘વિશિષ્ટાદ્વૈત’નો પ્રચાર કર્યો.\n2. નિબાંકાચાર્ય દ્વૈતાદ્વૈતમતની સ્થાપના કરી.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 3,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ભારતીય દર્શન શાખાઓ"
+  },
+  {
+   "question": "‘જાતિ પાંતિ પૂછે નહિ કોઈ, હરિ કો ભજે સો હરિકા હોઈ’ પ્રસ્તુત પંક્તિ ભક્તિ આંદોલન સાથે સંકળાયેલ કયા સંતની છે?",
+   "optionA": "સંત તુલસીદાસ",
+   "optionB": "સંત વલ્લભાચાર્ય",
+   "optionC": "સંત રામાનંદ",
+   "optionD": "ચૈતન્ય મહાપ્રભુ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 3,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ભક્તિ અને સૂફી આંદોલન"
+  },
+  {
+   "question": "મરાઠા શાસન દરમિયાન જાણીતા બનેલા ‘ચોથ’ અને ‘સરદેશમુખી’ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. ‘સરદેશમુખી’ એટલે સરકારી આવકના 1/10 ટકા ભાગનો હિસ્સો.\n2. મરાઠા શાસનમાં પોતાના રાજ્ય તેમજ પડોશી રાજ્ય પાસેથી પણ ‘ચોથ’ ઉઘરાવવામાં આવતી હતી.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 3,
+   "subject": "Ancient and Medieval History",
+   "microtheme": "મરાઠા શાસન"
+  },
+  {
+   "question": "સોલંકીકાળના રાજવહીવટ અંગે નીચેનામાંથી ખોટા વિધાનનો વિકલ્પ પસંદ કરો.",
+   "optionA": "રાજાના અધિકારીઓમાં મહામાત્ય સહુથી ઉચ્ચ સ્થાન ધરાવતો હતો.",
+   "optionB": "રાજ્યના મુખ્ય વહીવટી વિભાગને ‘મંડલ’ કહેતા.",
+   "optionC": "નગરોનો વહીવટ રાજા પોતે કરતો હતો.",
+   "optionD": "રાજ્યની આવકનું મુખ્ય સાધન જમીનમહેસૂલ હતું.",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 4,
+   "subject": "Ancient and Medieval History",
+   "microtheme": "સોલંકી કાળ અને ગુજરાતનો મધ્યકાલીન ઇતિહાસ"
+  },
+  {
+   "question": "મધ્યકાલીન સમયના ગુજરાતનાં મંદિર અને તેનાં સ્થળનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\na. કોટાયનું શિવમંદિર\nb. ત્રિનેત્રેશ્વર શિવાલય\nc. સંભવનાથ મંદિર\nd. ધર્માદિત્ય મંદિર\nસ્થળ: 1. પ્રાચી 2. કુંભારિયા 3. તરણેતર 4. કચ્છ",
+   "optionA": "a-1, b-2, c-3, d-4",
+   "optionB": "a-4, b-2, c-3, d-1",
+   "optionC": "a-4, b-3, c-2, d-1",
+   "optionD": "a-2, b-3, c-1, d-4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 4,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "મંદિર સ્થાપત્ય"
+  },
+  {
+   "question": "મધ્યકાલીન ચિત્રકલા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. જહાંગીર માનવસૌંદર્યનાં ચિત્રોનો ચાહક હતો.\n2. રાજપૂત ચિત્રકલાના રાજસ્થાની અને પહાડી એમ બે ભાગ પડે છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 4,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ચિત્રકલા"
+  },
+  {
+   "question": "સલ્તનતકાળના વહીવટદારો અને તેમની જવાબદારીનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\na. શિકદાર\nb. મુશરિફ\nc. આમિલ\nd. કાનૂનગો\nજવાબદારી: 1. કર ઉઘરાવનાર 2. ખેતી વિષયક જવાબદારી 3. પ્રાદેશિક વિભાગોનો વડો 4. પરગાણાનો વહીવટી વડો",
+   "optionA": "a-1, b-2, c-3, d-4",
+   "optionB": "a-4, b-3, c-2, d-1",
+   "optionC": "a-3, b-1, c-4, d-2",
+   "optionD": "a-2, b-3, c-4, d-1",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 5,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "મધ્યકાલીન વહીવટી તંત્ર"
+  },
+  {
+   "question": "મુઘલકાળમાં સિક્કાઓ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. આ સમયગાળા દરમિયાન ‘કોરી’નું ચલણ હતું.\n2. તાંબાના સિક્કા ‘ઢીંગલો’, ‘દોકડો’, કે ત્રાંબિયો નામે ઓળખાતા.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 5,
+   "subject": "Ancient and Medieval History",
+   "microtheme": "સલ્તનત અને મુઘલ કાળ"
+  },
+  {
+   "question": "સામાજિક-ધાર્મિક સુધારણાના આંદોલન વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. આત્મીયસભામાંથી બ્રહ્મોસમાજની શરૂઆત થઈ.\n2. વેદસમાજની સ્થાપના મુંબઈમાં થઈ.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 5,
+   "subject": "Modern History",
+   "microtheme": "સામાજિક સુધારા આંદોલનો"
+  },
+  {
+   "question": "વિદેશમાં ચાલતા ક્રાંતિકારી આંદોલન અને ક્રાંતિકારીઓ દ્વારા શરૂ થયેલાં સામયિકોનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\na. શ્યામજી કૃષ્ણ વર્મા\nb. મેડમ ભીખાયજી કામા\nc. તારકનાથ\nd. હરદયાળ\nસામયિક: 1. મુક્તહિન્દ 2. ગદર 3. વંદે માતરમ 4. ઇન્ડિયન સોશિયોલોજિસ્ટ",
+   "optionA": "a-1, b-2, c-3, d-4",
+   "optionB": "a-4, b-3, c-1, d-2",
+   "optionC": "a-3, b-4, c-1, d-2",
+   "optionD": "a-2, b-4, c-3, d-1",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 6,
+   "subject": "Modern History",
+   "microtheme": "ક્રાંતિકારી આંદોલન"
+  },
+  {
+   "question": "જલિયાંવાલા બાગ હત્યાકાંડ સંબંધિત ઘટનાઓ અને પગલાંનો સાચો ક્રમ દર્શાવતા વિધાનનો વિકલ્પ પસંદ કરો.",
+   "optionA": "માઇકલ ઓડવાયરે ડૉ. કિચલુ અને ડૉ. સત્યપાલની ધરપકડ કરી; જનરલ ડાયર દ્વારા ગોળીબાર; રવીન્દ્રનાથ ટાગોરે નાઇટહૂડનો ખિતાબ પરત આપ્યો; અસહકાર આંદોલનની શરૂઆત.",
+   "optionB": "જનરલ ડાયર દ્વારા ગોળીબાર; રૉલેટ કાયદાનું વિરોધ પ્રદર્શન; ગાંધીજીની ધરપકડ; કૉંગ્રેસ દ્વારા હંટર કમિટી રચના.",
+   "optionC": "રૉલેટ અધિનિયમ પસાર; લાહોર, ગુજરાનવાલા વગેરેમાં તોફાનો; ટાગોરે ગાંધીજીને પત્ર લખ્યો; ડાયરને ઇંગ્લૅન્ડમાં તલવાર અને ફંડ મળ્યું.",
+   "optionD": "કોંગ્રેસે અવ્યવસ્થાના વિરોધમાં હડતાળનો નિર્ણય લીધો; ગુજરાનવાલા, શેખપુરા વગેરેમાં માર્શલ લૉ લાગુ; ગાંધીજીએ સંપૂર્ણ સ્વરાજ્યની માંગ ઉઠાવી; રૉલેટ અધિનિયમ પાછો ખેંચાયો.",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 6,
+   "subject": "Modern History",
+   "microtheme": "સત્યાગ્રહ આંદોલનો"
+  },
+  {
+   "question": "આઝાદ હિન્દ ફોજ અને કામચલાઉ સરકાર વિશે નીચેનાં વિધાનોમાંથી કયું સાચું નથી?",
+   "optionA": "આઝાદ હિન્દ ફોજની સ્થાપના સુભાષચંદ્ર બોઝે કરી હતી.",
+   "optionB": "કામચલાઉ સરકાર દ્વારા રાષ્ટ્રીય ગીત ‘વંદે માતરમ’ સ્વીકારવામાં આવ્યું.",
+   "optionC": "કામચલાઉ સરકારનું સિંગાપુરમાં ઉદઘાટન કરવામાં આવ્યું.",
+   "optionD": "કામચલાઉ સરકારે ઇંગ્લેન્ડ અને અમેરિકા સામે યુદ્ધની ઘોષણા કરી.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 6,
+   "subject": "Modern History",
+   "microtheme": "ક્રાંતિકારી આંદોલન"
+  },
+  {
+   "question": "પ્રારંભિક વૈદિક સમાજમાં મુખ્ય પુરોહિત વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. મુખ્ય પુરોહિત ખૂબ જ મહત્વપૂર્ણ હતા.\n2. તેઓ નાના અભિયાનો અને પશુઓના હુમલાઓનો હવાલો સંભાળતા હતા.\n3. તેઓ જાદુઈ વિધિઓ કરી અને વિજયના મંત્રોચ્ચાર કરતા હતા.\n4. તેઓ દ્વારા યુદ્ધ પહેલાં અને પછી વિધિ કરવામાં આવતી હતી.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 3 અને 4",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "ફક્ત 1, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 7,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "વૈદિક સંસ્કૃતિ"
+  },
+  {
+   "question": "‘કુરુક્ષેત્ર’ નામે લખાયેલી કૃતિઓ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. ‘કુરુક્ષેત્ર’ એ ન્હાનાલાલે કરેલો મહાકાવ્યનો પ્રયોગ છે.\n2. ‘કુરુક્ષેત્ર’ નામે દર્શકે નવલકથા લખેલી છે.\n3. ‘કુરુક્ષેત્ર’ નામે સુંદરમે ટૂંકીવાર્તા લખેલી છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2",
+   "optionC": "ફક્ત 1",
+   "optionD": "1, 2 અને 3",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 7,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ગુજરાતી સાહિત્ય અને સામયિકો"
+  },
+  {
+   "question": "ગુજરાતનાં તીર્થધામો વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. કાયાવરોહણ એ પાશુપત સંપ્રદાયનું પવિત્ર તીર્થધામ છે.\n2. ભૃગુઋષિનો આશ્રમ સાબરમતી નદીના કાંઠે આવેલો છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 7,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ગુજરાતનાં તીર્થધામો"
+  },
+  {
+   "question": "ગુજરાતનાં યાત્રાધામોનાં સ્થળ અને તેનાં જિલ્લાનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\na. ભોયણી\nb. ભદ્રેશ્વર\nc. સંજાણ\nd. ખંભોળજ\nજિલ્લા: 1. કચ્છ 2. મહેસાણા 3. આણંદ 4. વલસાડ",
+   "optionA": "a-4, b-2, c-3, d-1",
+   "optionB": "a-3, b-2, c-1, d-4",
+   "optionC": "a-2, b-1, c-4, d-3",
+   "optionD": "a-4, b-3, c-2, d-1",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 8,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ગુજરાતનાં તીર્થધામો"
+  },
+  {
+   "question": "સુધારક યુગના ગુજરાતી સાહિત્યનાં સામયિકોનાં સંપાદક અને સામયિકોનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\na. કરસનદાસ મૂળજી\nb. નર્મદ\nc. ઇચ્છારામ દેસાઇ\nd. દાદાભાઈ નવરોજી\nસામયિક: 1. રાસ્તગોફતર 2. ગુજરાતી 3. ડાંડિયો 4. સત્યપ્રકાશ",
+   "optionA": "a-1, b-2, c-3, d-4",
+   "optionB": "a-3, b-4, c-1, d-2",
+   "optionC": "a-2, b-1, c-3, d-4",
+   "optionD": "a-4, b-3, c-2, d-1",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 8,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ગુજરાતી સાહિત્ય અને સામયિકો"
+  },
+  {
+   "question": "મધ્યકાલીન સમયમાં સંગીત વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. સલ્તનતકાળમાં ભારતીય સંગીત ક્ષેત્રે તાનસેનનું પ્રદાન નોંધપાત્ર છે.\n2. રાજા માનસિંહે ‘દ્રુપદ’ ગાયકીનો વિકાસ કર્યો.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 8,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ભારતીય સંગીત કલા"
+  },
+  {
+   "question": "પ્રાચીન ભારતની શિલ્પકલા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. મથુરા અને અમરાવતી શૈલીની શિલ્પકૃતિઓમાં માનવશિલ્પનું પ્રાધાન્ય રહેલું છે.\n2. મથુરા કલા મૌર્યકાળથી ખીલી હતી.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 9,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "શિલ્પકલા"
+  },
+  {
+   "question": "1930થી 1948 દરમિયાન ગુજરાતી સાહિત્ય પર મહાત્મા ગાંધીના પ્રભાવ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. આ સમયગાળાના લેખકો ગાંધીવાદી આદર્શોથી પ્રભાવિત હતા.\n2. આ યુગનું સાહિત્ય ફક્ત શહેરી મુદ્દાઓ પર કેન્દ્રિત હતું.\n3. ઝવેરચંદ મેઘાણી અને પન્નાલાલ પટેલ જેવા લેખકોએ ગ્રામીણ ગુજરાતને મહત્વ આપ્યું.\n4. ગાંધીવાદી પ્રભાવ હેઠળ સામાજિક સુધારા મુખ્ય વિષય બન્યા.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1, 3 અને 4",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 9,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "ગુજરાતી સાહિત્ય અને સામયિકો"
+  },
+  {
+   "question": "ગૌતમ બુદ્ધ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n1. તેઓ ગૌતમ ગોત્રના અને મહાવીરના સમકાલીન હતા.\n2. તેમણે વેદોનો સ્વીકાર કર્યો.\n3. પીપળાના ઝાડ નીચે બેસીને તેમણે પરમ જ્ઞાન પ્રાપ્ત કર્યું.\n4. જ્ઞાન પ્રાપ્તિ પછી તેઓ બુદ્ધ, તથાગત અને શાક્યમુનિ તરીકે જાણીતા થયા.",
+   "optionA": "ફક્ત 1, 3 અને 4",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 9,
+   "subject": "Art & Culture, Arts & Culture",
+   "microtheme": "બૌદ્ધ ધર્મ અને દર્શન"
+  },
+  {
+   "question": "ગુજરાતના કયા સોલંકી શાસકને ગઝનીના મહમૂદ દ્વારા લૂંટાયા પછી પથ્થરમાંથી સોમનાથ મંદિરનું પુનર્નિર્માણ કરવાનો શ્રેય આપવામાં આવે છે?",
+   "optionA": "કુમારપાલ",
+   "optionB": "ભીમદેવ પહેલો",
+   "optionC": "સિદ્ધરાજ જયસિંહ",
+   "optionD": "મૂળરાજા",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 10,
+   "subject": "Ancient and Medieval History",
+   "microtheme": "સોલંકી કાળ અને ગુજરાતનો મધ્યકાલીન ઇતિહાસ"
+  },
+  {
+   "question": "ભારતીય સંઘીય વ્યવસ્થાને તેની મજબૂત કેન્દ્રીકરણ વૃત્તિઓને કારણે “અર્ધ-સંઘીય” તરીકે વર્ણવવામાં આવી છે. નીચેનામાંથી કઈ વિશેષતા સંઘીય વ્યવસ્થાનું લક્ષણ છે?",
+   "optionA": "અનુચ્છેદ 3 હેઠળ રાજ્યની સીમાઓનું પુનર્ગઠન કરવાની સંસદની સત્તા",
+   "optionB": "રાજ્ય વહીવટમાં અખિલ ભારતીય સેવાઓનું વર્ચસ્વ",
+   "optionC": "અનુચ્છેદ 163 હેઠળ રાજ્યપાલની વિવેકાધીન સત્તા",
+   "optionD": "કેન્દ્રમાં દ્વિગૃહી વિધાનગૃહનું અસ્તિત્વ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 10,
+   "subject": "Polity",
+   "microtheme": "સંઘવાદ (Federalism)"
+  },
+  {
+   "question": "એસ.આર. બોમ્મઈ વિ. ભારત સંઘ (1994) કેસમાં સર્વોચ્ચ અદાલતે અનુચ્છેદ 356 હેઠળ જાહેરનામાઓની ન્યાયીતા પર સીમાચિહ્નરૂપ ચુકાદો આપ્યો. આ કેસ કયો મહત્વપૂર્ણ સિદ્ધાંત સ્થાપિત કરે છે?",
+   "optionA": "પક્ષપલટા વિરોધી કાયદા હેઠળ રાજકીય પક્ષો પર પ્રતિબંધ.",
+   "optionB": "અનુચ્છેદ 356 હેઠળ રાષ્ટ્રપતિ શાસનની ન્યાયિક સમીક્ષા.",
+   "optionC": "ભારતમાં સમલૈંગિક લગ્નોને કાયદેસર બનાવ્યા.",
+   "optionD": "રાષ્ટ્રીય ગ્રીન ટ્રિબ્યુનલના અધિકારક્ષેત્રની સ્થાપના.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 10,
+   "subject": "Polity",
+   "microtheme": "કટોકટીની જોગવાઈઓ"
+  },
+  {
+   "question": "એક જાહેર હિતની અરજી તમામ ચૂંટણીમાં મતદાન ફરજિયાત બનાવવાની માંગ કરે છે. આ માટેનો સૌથી મજબૂત બંધારણીય વિરોધી દલીલ શું હોઈ શકે?",
+   "optionA": "તે અનુચ્છેદ હેઠળ વિવેકબુદ્ધિની સ્વતંત્રતાનું ઉલ્લંઘન કરે છે.",
+   "optionB": "તે નાગરિક ફરજને કાનૂની જવાબદારી સાથે જોડે છે.",
+   "optionC": "તે અપ્રમાણસર રીતે હાંસિયામાં ધકેલાઈ ગયેલા જૂથોને અસર કરે છે.",
+   "optionD": "તે ગુપ્ત મતદાન સુરક્ષાને નબળી પાડે છે.",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 10,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "મ્યુનિસિપલ કોર્પોરેશન ‘જાહેર આરોગ્ય કટોકટી’નો હવાલો આપીને પુનર્વસન વિના ઝૂંપડપટ્ટીઓ તોડી પાડે છે. કયું અધિકાર વિશ્લેષણ સૌથી સુસંગત છે?",
+   "optionA": "કાર્યવાહી યોગ્ય પ્રક્રિયાને અનુસરે છે અને પ્રમાણસર છે કે નહિ.",
+   "optionB": "ઝૂંપડપટ્ટીમાં રહેતા લોકોને પૂરતું રાજકીય પ્રતિનિધિત્વ આપવામાં આવ્યું હતું કે નહિ.",
+   "optionC": "રાજ્યએ આવાસ માટેના તેના નિર્દેશક સિદ્ધાંતોનું પાલન કર્યું છે કે નહિ.",
+   "optionD": "વૈકલ્પિક જાહેર આરોગ્ય પગલાં પહેલા પૂર્ણ કરવામાં આવ્યા હતા કે નહિ.",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 11,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "ભારતીય બંધારણના આમુખ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. તે વિધાનમંડળ માટે શક્તિનો સ્રોત છે.\n2. તેમાં અનુચ્છેદ 368 હેઠળ સુધારો કરી શકાય છે.\n3. તેને બંધારણના ઓળખપત્ર તરીકે વર્ણવવામાં આવ્યું છે.\n4. તે નાગરિકોને લાગુ પાડી શકાય તેવા અધિકારો પ્રદાન કરે છે.",
+   "optionA": "ફક્ત 1 અને 4",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "ફક્ત 3 અને 4",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 11,
+   "subject": "Polity",
+   "microtheme": "આમુખ (Preamble)"
+  },
+  {
+   "question": "નીચેનામાંથી કયું ભારતમાં “કાયદાના શાસન”ની વિભાવનાને પ્રતિબિંબિત કરે છે?\n\n1. અનુચ્છેદ 14 હેઠળ કાયદા સમક્ષ સમાનતા\n2. બંધારણની સર્વોચ્ચતા\n3. વહીવટી કાર્યવાહીની ન્યાયિક સમીક્ષા\n4. ન્યાયતંત્ર પર સંસદીય સાર્વભૌમત્વ",
+   "optionA": "ફક્ત 1, 2 અને 3",
+   "optionB": "ફક્ત 2 અને 4",
+   "optionC": "ફક્ત 1 અને 4",
+   "optionD": "ફક્ત 1, 3 અને 4",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 11,
+   "subject": "Polity",
+   "microtheme": "બંધારણની વિશેષતાઓ અને સિદ્ધાંતો"
+  },
+  {
+   "question": "ભારતના બંધારણની નીચેની વિશેષતાઓ ધ્યાનમાં લો:\n\n1. ફક્ત મૂળભૂત અધિકારો જ નહીં, પણ કાનૂની અધિકારોના અમલ માટે પણ અનુચ્છેદ 226 હેઠળ રીટ જારી કરી શકે છે.\n2. તેના પ્રાદેશિક અધિકારક્ષેત્રમાં આવતી તમામ ગૌણ અદાલતો પર દેખરેખ.\n3. સમગ્ર ભારતમાં નાગરિકોના મૂળભૂત અધિકારોને લગતા કેસોમાં મૂળ અધિકારક્ષેત્ર.\nઉપરોક્તમાંથી કયું ફક્ત ભારતની સર્વોચ્ચ અદાલતને જ લાગુ પડે છે?",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "ફક્ત 2 અને 3",
+   "answer": "",
+   "explanation": "આ પ્રશ્ન સત્તાવાર જવાબવહીમાં રદ (CANCELLED) થયેલ છે. સંભવિત ઉત્તર B: સમગ્ર ભારત પર મૂળ અધિકારક્ષેત્ર ફક્ત સર્વોચ્ચ અદાલતનું છે.",
+   "needsReview": true,
+   "page": 12,
+   "subject": "Polity",
+   "microtheme": "રીટ (Writs)"
+  },
+  {
+   "question": "પ્રથમ બંધારણીય સુધારા અધિનિયમ (1951)ની માન્યતાને મિલકતના અધિકારમાં ઘટાડો કરવા અને વાણી સ્વાતંત્ર્ય પર પ્રતિબંધ મૂકવા બદલ પડકારવામાં આવ્યો હતો. કયા કેસમાં સૌ પ્રથમ વાર અદાલતે મૂળભૂત અધિકારો સહિત બંધારણમાં સુધારો કરવાની સંસદની સત્તાને સમર્થન આપ્યું?",
+   "optionA": "ગોલકનાથ વિ. પંજાબ રાજ્ય",
+   "optionB": "શંકરી પ્રસાદ વિ. યુનિયન ઓફ ઈન્ડિયા",
+   "optionC": "એ.કે. ગોપાલન વિ. મદ્રાસ રાજ્ય",
+   "optionD": "કેશवानંદ ભારતી વિ. કેરળ રાજ્ય",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 12,
+   "subject": "Polity",
+   "microtheme": "બંધારણીય સુધારા"
+  },
+  {
+   "question": "ખાનગી ઉદ્યોગોમાં સ્થાનિકો માટે 100% નોકરીઓ અનામત રાખતા કાયદાને કલમ 19(1)(જી)નું ઉલ્લંઘન કરવા બદલ પડકારવામાં આવ્યો છે. કયો બંધારણીય સિદ્ધાંત તેને અમાન્ય ઠેરવવા માટે શ્રેષ્ઠ રહેશે?",
+   "optionA": "પ્રમાણસરતાનો સિદ્ધાંત",
+   "optionB": "મૂળભૂત માળખાનો સિદ્ધાંત",
+   "optionC": "કાયદા સમક્ષ સમાનતા (અનુચ્છેદ 14)",
+   "optionD": "રાજ્યનીતિના માર્ગદર્શક સિદ્ધાંતો (અનુચ્છેદ 39)",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 12,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "ઇન્દ્રા સાહની વિરુદ્ધ ભારત સંઘ (1992)ના સીમાચિહ્નરૂપ કેસમાં અનામત મર્યાદા, પછાતપણાની વિભાવના અને ક્રીમી લેયરને બાકાત રાખવા સંબંધિત મહત્વપૂર્ણ સિદ્ધાંતો સ્પષ્ટ કરવામાં આવ્યા. આ ચુકાદામાં નીચેનામાંથી કયો ચુકાદો આપવામાં આવ્યો હતો?",
+   "optionA": "અનુસૂચિતજાતિ/અનુસૂચિત જનજાતિ માટે બઢતીમાં અનામત બંધારણીય છે.",
+   "optionB": "અસાધારણ પરિસ્થિતિઓ સિવાય કુલ અનામત 50%થી વધુ ન હોઈ શકે.",
+   "optionC": "રાષ્ટ્રપતિ શાસન દરમિયાન મૂળભૂત અધિકારો સ્થગિત કરી શકાય છે.",
+   "optionD": "નિર્દેશક સિદ્ધાંતો કોર્ટ દ્વારા લાગુ કરી શકાય છે.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 13,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "કટોકટી દરમિયાન અનુચ્છેદ 21ના સંકુચિત અર્થઘટન માટે હેબિયસ કોર્પસ કેસ (ADM જબલપુર, 1976)ની ઘણીવાર ટીકા કરવામાં આવે છે. કે.એસ. પુટ્ટાસ્વામીના ચુકાદાએ તેને પરોક્ષ રીતે કેવી રીતે રદ કર્યું?",
+   "optionA": "કટોકટી દરમિયાન પણ મૂળભૂત અધિકારોને સ્થગિત કરી શકાતા નથી તેવું જાહેર કરીને.",
+   "optionB": "જીવનના અધિકારમાં સ્વતંત્રતા જેવા “અવિભાજ્ય” અધિકારોનો સમાવેશ થાય છે તેની પુષ્ટિ કરીને.",
+   "optionC": "ન્યાયિક સમીક્ષા મૂળભૂત માળખાનો ભાગ છે તેવું જાહેર કરીને.",
+   "optionD": "અનુચ્છેદ 19ને વિસ્તૃત કરીને ગોપનીયતાને વાણી સ્વતંત્રતાના એક પાસાં તરીકે સમાવીને.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 13,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "બંધારણમાં સમાવિષ્ટ લઘુમતીઓ અને સંઘીય રાજ્યવ્યવસ્થાના રક્ષણ સાથે સંસદ પ્રત્યે જવાબદાર સંસદીય સરકારનો સ્રોત નીચેનામાંથી કયો છે?",
+   "optionA": "1918 – ભારતીય રાષ્ટ્રીય કોંગ્રેસનું મુંબઈ અધિવેશન",
+   "optionB": "1925 – ભારતીય કોમનવેલ્થ બિલ",
+   "optionC": "1927 – કોંગ્રેસના મદ્રાસ અધિવેશનનો ઠરાવ",
+   "optionD": "1928 – નેહરુ સમિતિનો અહેવાલ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 13,
+   "subject": "Polity",
+   "microtheme": "બંધારણનો ઐતિહાસિક વિકાસ"
+  },
+  {
+   "question": "લોકસભા ચૂંટણી દરમિયાન 16.21 લાખ મતદારો લાયક હતા અને 10.26 લાખ મતદારોએ મતદાન કર્યું. XYZ પક્ષના ઉમેદવાર કુલ મતદાનના 50.91% મતો સાથે જીત્યા. XYZ પક્ષના ઉમેદવારને ચૂંટાયેલા જાહેર કરવાનું મુખ્ય કારણ શું હતું?",
+   "optionA": "ઉમેદવારે કુલ મતદાનના અડધાથી વધુ મત મેળવ્યા.",
+   "optionB": "ઉમેદવારે બધા સ્પર્ધકોમાં સૌથી વધુ મત મેળવ્યા.",
+   "optionC": "ઉમેદવારે કુલ લાયક મતદારોની સંખ્યાના અડધાથી વધુ મત મેળવ્યા.",
+   "optionD": "અન્ય પક્ષો સાથે ગઠબંધન કરાર કરવામાં આવ્યો.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 13,
+   "subject": "Polity",
+   "microtheme": "ચૂંટણી અને સીમાંકન (Delimitation)"
+  },
+  {
+   "question": "નિવેદન: બંધારણ વ્યક્તિગત સ્વતંત્રતાઓનું રક્ષણ કરવા માટે સરકારી સત્તાઓને પ્રતિબંધિત કરે છે.\nકારણ: તે નાગરિકોના અધિકારોનું રક્ષણ કરવા માટે મૂળભૂત અધિકારોની ખાતરી આપે છે.",
+   "optionA": "નિવેદન અને કારણ બંને સાચાં છે, અને કારણ એ નિવેદનની સાચી સમજૂતી છે.",
+   "optionB": "નિવેદન અને કારણ બંને સાચાં છે, પરંતુ કારણ એ નિવેદનની સાચી સમજૂતી નથી.",
+   "optionC": "નિવેદન સાચું છે, પરંતુ કારણ ખોટું છે.",
+   "optionD": "નિવેદન ખોટું છે, પરંતુ કારણ સાચું છે.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 14,
+   "subject": "Polity",
+   "microtheme": "બંધારણની વિશેષતાઓ અને સિદ્ધાંતો"
+  },
+  {
+   "question": "નિવેદન: કટોકટીના કારણે પ્રેસની સ્વતંત્રતા સહિત નાગરિક સ્વતંત્રતાઓ સ્થગિત થઈ ગઈ.\nકારણ: સરકારે બંધારણની કલમ 352નો ઉપયોગ કરીને આંતરિક અશાંતિને કાબુમાં લેવા માટે કટોકટી જરૂરી હોવાનો દાવો કર્યો હતો.",
+   "optionA": "વિધાન અને કારણ બંને સાચાં છે, અને કારણ એ વિધાન માટે યોગ્ય સમજૂતી છે.",
+   "optionB": "વિધાન અને કારણ બંને સાચાં છે, પરંતુ કારણ એ વિધાન માટે યોગ્ય સમજૂતી નથી.",
+   "optionC": "વિધાન સાચું છે, પરંતુ કારણ ખોટું છે.",
+   "optionD": "વિધાન ખોટું છે, પરંતુ કારણ સાચું છે.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 14,
+   "subject": "Polity",
+   "microtheme": "કટોકટીની જોગવાઈઓ"
+  },
+  {
+   "question": "નીચેના રાજકીય આંદોલનોને તેમના નેતાઓ સાથે યોગ્ય રીતે જોડો:\na. સંપૂર્ણ ક્રાંતિ\nb. રેલ્વે હડતાળ\nc. ગરીબી હટાવો\nનેતા: 1. જ્યોર્જ ફર્નાન્ડિસ 2. ઇન્દિરા ગાંધી 3. જયપ્રકાશ નારાયણ",
+   "optionA": "a-1, b-2, c-3",
+   "optionB": "a-3, b-1, c-2",
+   "optionC": "a-2, b-3, c-1",
+   "optionD": "a-3, b-2, c-1",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 14,
+   "subject": "Polity",
+   "microtheme": "સ્વતંત્રતા પછીની રાજકીય ઘટનાઓ"
+  },
+  {
+   "question": "નીચેનામાંથી કયો બંધારણના અનુચ્છેદ 21નો ભાગ છે?\n\n1. પ્રતિષ્ઠાનો અધિકાર\n2. ડૉક્ટરની સહાયનો અધિકાર\n3. વિદેશ જવાનો અધિકાર",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 15,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "ભારતના સંઘીય માળખા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ભારતની બંધારણીય વ્યવસ્થા મૂળભૂત રીતે સંઘીય છે, પરંતુ તેમાં નોંધપાત્ર એકાત્મક તત્વો પણ સામેલ છે.\n2. ભારતીય સંઘને સ્વાયત્ત રાજ્યો વચ્ચેના કોઈપણ કરાર અથવા કરારનું પરિણામ ગણી શકાય નહીં.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 15,
+   "subject": "Polity",
+   "microtheme": "સંઘવાદ (Federalism)"
+  },
+  {
+   "question": "કોમ્પ્ટ્રોલર અને ઓડિટર જનરલ ઓફ ઇન્ડિયા નીચેનામાંથી કયું/ક્યાં ઓડિટ કરે છે?\n\n1. નાણાકીય અને અનુપાલન ઓડિટ\n2. શાસન, નીતિ અને સામાજિક ઓડિટ\n3. કામગીરી ઓડિટ અને ઇલેક્ટ્રોનિક ડેટા પ્રોસેસિંગ ઓડિટ",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 1 અને 2",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 15,
+   "subject": "Polity",
+   "microtheme": "નિયંત્રક અને મહાલેખાપરીક્ષક (CAG)"
+  },
+  {
+   "question": "પંચાયત (અનુસૂચિત વિસ્તારોનું વિસ્તરણ) અધિનિયમ, જેને PESA તરીકે ઓળખવામાં આવે છે, તે 1996માં નવ રાજ્યોના આદિવાસી પ્રદેશોમાં પંચાયતની જોગવાઈઓ લાગુ કરવા માટે ઘડવામાં આવ્યો હતો. નીચેનામાંથી કયું રાજ્ય પાંચમા અનુસૂચિત ક્ષેત્રમાં સામેલ નથી?",
+   "optionA": "ગુજરાત",
+   "optionB": "મહારાષ્ટ્ર",
+   "optionC": "હિમાચલ પ્રદેશ",
+   "optionD": "પશ્ચિમ બંગાળ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 16,
+   "subject": "Polity",
+   "microtheme": "૫મી અને ૬ઠ્ઠી અનુસૂચિ"
+  },
+  {
+   "question": "નીચેનામાંથી ગ્રામ પંચાયતની કઈ કઈ જવાબદારીઓ છે?\n\n1. પાણીના સ્રોત, રસ્તા, ડ્રેનેજ સિસ્ટમ, શાળાની માળખાકીય સુવિધાઓ અને અન્ય સામુદાયિક સંપત્તિઓનું નિર્માણ અને જાળવણી.\n2. સ્થાનિક કર લાદવા અને એકત્રિત કરવા.\n3. ગામમાં રોજગારીની તકો ઊભી કરવાના હેતુથી સરકારી પહેલોનો અમલ કરવો.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "1, 2 અને 3",
+   "optionD": "ફક્ત 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 16,
+   "subject": "Polity",
+   "microtheme": "સ્થાનિક સ્વરાજ્યની સંસ્થાઓ"
+  },
+  {
+   "question": "મેનકા ગાંધી વિરુદ્ધ ભારત સંઘ, 1978નો કેસ નીચેનામાંથી કઈ કલમ સાથે સંબંધિત છે?",
+   "optionA": "કલમ 16, તકની સમાનતા",
+   "optionB": "કલમ 21, વ્યક્તિની સ્વતંત્રતા અથવા વ્યક્તિગત સ્વતંત્રતા",
+   "optionC": "કલમ 22, નિવારક અટકાયત",
+   "optionD": "કલમ 25–28, અંતરાત્મા અને સ્વતંત્ર વ્યવસાયની સ્વતંત્રતા",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 16,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "સ્માર્ટ સિટી મિશન દ્વારા અપેક્ષિત સ્માર્ટ સિટી સુવિધાઓના નીચેનાં પાસાંઓ ધ્યાને લો:\n\n1. વિસ્તાર-આધારિત વિકાસમાં મિશ્ર જમીન ઉપયોગને પ્રોત્સાહન.\n2. પરિવહન પર કેન્દ્રિત વિકાસ.\n3. વપરાશકર્તા-ચુકવણી પ્રણાલી પર શાસન આધારિત અમલ.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "ફક્ત 3",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 16,
+   "subject": "Governance",
+   "microtheme": "સરકારી કાર્યક્રમો"
+  },
+  {
+   "question": "ભારતીય સ્વતંત્રતા અધિનિયમ, 1947 વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. જ્યાં સુધી નવું બંધારણ ન બને ત્યાં સુધી, સંઘીય અને પ્રાંતીય બંને સરકારો ભારત સરકાર અધિનિયમ, 1935 દ્વારા સંચાલિત રહેશે.\n2. આ કાયદાએ ભારતીય રાજ્યો પર તાજના આધિપત્યનો અંત આવ્યો.\n3. મહામહિમ સંઘીય વિધાનસભાની ભલામણ મુજબ ગવર્નર-જનરલની નિમણૂક કરશે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "1, 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "ફક્ત 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 17,
+   "subject": "Polity",
+   "microtheme": "બંધારણનો ઐતિહાસિક વિકાસ"
+  },
+  {
+   "question": "કેન્દ્રીય તકેદારી આયોગના મુખ્ય હેતુઓ ક્યા છે?\n\n1. સરકારી સંસ્થા દ્વારા તકેદારીના દૃષ્ટિકોણથી હાથ ધરવામાં આવેલા બાંધકામ કાર્યોનું ટેકનિકલ ઓડિટ.\n2. લાંચ, ભત્રીજાવાદ અને ઉચાપત સંબંધિત ચોક્કસ ફરિયાદોની તપાસ.\n3. દિલ્હીમાં ટેકનિકલ બાબતો અને મિલકતોના મૂલ્યાંકન અંગે CBIને તેમની તપાસમાં મદદ કરવી.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 1 અને 2",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 17,
+   "subject": "Polity",
+   "microtheme": "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ"
+  },
+  {
+   "question": "પંચાયતો વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ગ્રામસભામાં ગામમાં રહેતા તમામ વ્યક્તિઓનો સમાવેશ થાય છે.\n2. મધ્યવર્તી સ્તર પર પંચાયતી સમિતિ અસ્તિત્વમાં રહેશે.\n3. ઓછી માં 50% બેઠકો SC/ST શ્રેણીઓની મહિલાઓ માટે ફાળવવામાં આવે છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2",
+   "optionC": "ફક્ત 3",
+   "optionD": "ફક્ત 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 17,
+   "subject": "Polity",
+   "microtheme": "સ્થાનિક સ્વરાજ્યની સંસ્થાઓ"
+  },
+  {
+   "question": "નીચેનામાંથી “પ્રમાણપત્ર” (Certificate) અને “પ્રતિબંધ” (Prohibition) આપવાના કારણો ક્યાં છે?\n\n1. નિવારક અટકાયત\n2. અધિકારક્ષેત્રની ખામી\n3. કુદરતી ન્યાયના નિયમોનું પાલન ન કરવું",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "",
+   "explanation": "આ પ્રશ્ન સત્તાવાર જવાબવહીમાં રદ (CANCELLED) થયેલ છે. સંભવિત ઉત્તર C: અધિકારક્ષેત્રની ખામી અને કુદરતી ન્યાયનો ભંગ આ રીટના આધાર છે.",
+   "needsReview": true,
+   "page": 18,
+   "subject": "Polity",
+   "microtheme": "રીટ (Writs)"
+  },
+  {
+   "question": "નીચેનામાંથી ઝોનલ કાઉન્સિલના ઉદ્દેશો કયા નથી?\n\n1. રાષ્ટ્રીય એકીકરણને આગળ ધપાવવું.\n2. કેન્દ્ર અને રાજ્યોને સહકાર અને વિચારો અને અનુભવોનું આદાનપ્રદાન કરવા સક્ષમ બનાવવું.\n3. કાઉન્સિલની ભલામણોના આધારે લેવામાં આવેલા નિર્ણયોના અમલીકરણ પર દેખરેખ રાખવી.\n4. સહકારનું વાતાવરણ સ્થાપિત કરવું.",
+   "optionA": "ફક્ત 1, 2 અને 3",
+   "optionB": "ફક્ત 1, 2 અને 4",
+   "optionC": "ફક્ત 2, 3 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "",
+   "explanation": "આ પ્રશ્ન સત્તાવાર જવાબવહીમાં રદ (CANCELLED) થયેલ છે. ઝોનલ કાઉન્સિલ સલાહકાર સંસ્થા છે; નિર્ણયોના અમલ પર દેખરેખ (3) તેનો ઉદ્દેશ નથી, પરંતુ વિકલ્પોમાં 'ફક્ત 3' નથી.",
+   "needsReview": true,
+   "page": 18,
+   "subject": "Polity",
+   "microtheme": "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ"
+  },
+  {
+   "question": "ભારત સત્તાના વિભાજનના સિદ્ધાંતનું પાલન કરે છે પરંતુ તેમાં નિયંત્રણ અને સંતુલનની પ્રણાલીઓ પણ છે. ખાસ કરીને ભારત જેવા લોકશાહીમાં આ વ્યવસ્થા શા માટે જરૂરી છે?",
+   "optionA": "કારણ કે ફક્ત રાષ્ટ્રપતિએ જ બધા નિર્ણયો લેવા જોઈએ.",
+   "optionB": "કારણ કે ન્યાયાધીશો સીધી ચૂંટાયેલી સરકારોને બદલી શકે છે.",
+   "optionC": "કારણ કે તે સત્તાના કેન્દ્રીકરણને અટકાવે છે અને કોઈપણ એક શાખા દ્વારા સત્તાના સંભવિત દુરુપયોગ સામે નાગરિકોના અધિકારોનું રક્ષણ કરે છે.",
+   "optionD": "કારણ કે સંસદ કોઈ કાયદો પસાર કરી શકતી નથી.",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 18,
+   "subject": "Polity",
+   "microtheme": "બંધારણની વિશેષતાઓ અને સિદ્ધાંતો"
+  },
+  {
+   "question": "એક સાહસિક પ્રવાસી દક્ષિણ દિશામાં પોતાની યાત્રા શરૂ કરે છે. પહેલાં તે 90° જમણે વળે છે અને 10 મીટર ચાલે છે, પછી ફરીથી 90° ડાબે વળે છે અને 5 મીટર ચાલે છે, ત્યારબાદ 90° જમણે વળી 15 મીટર ચાલે છે, અચાનક તે 180° ઘૂમી જાય છે અને 20 મીટર આગળ વધે છે, છેલ્લે, તે 90° ડાબે વળી 10 મીટર ચાલે છે. આટલી બધી દિશાઓ બદલ્યા પછી, તે પ્રવાસી અત્યારે કઈ દિશામાં ચાલી રહ્યો છે?",
+   "optionA": "પૂર્વ",
+   "optionB": "પશ્ચિમ",
+   "optionC": "ઉત્તર",
+   "optionD": "દક્ષિણ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 19,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "દિશા કસોટી"
+  },
+  {
+   "question": "પ્રશ્ન 58–60 માટેનો કોયડો: P, Q, R, S, T, V અને W એમ કુલ 7 સભ્યોનું એક પરિવાર છે. તેમાથી ત્રણ સ્ત્રીઓ છે. દરેક વ્યક્તિ અલગ વ્યવસાયમાં છે: વકીલ, ચાર્ટર્ડ એકાઉન્ટન્ટ, એન્જિનિયર, શિક્ષક, ડોક્ટર, આર્કિટેક્ટ અને ફાર્માસિસ્ટ.\n\n1. કોઈ પણ સ્ત્રી ફાર્માસિસ્ટ કે ચાર્ટર્ડ એકાઉન્ટન્ટ નથી.\n2. દરેક વ્યક્તિની આવક અલગ છે.\n3. CA સૌથી વધુ આવક ધરાવે છે.\n4. S (એન્જિનિયર)ની આવક V (ડોક્ટર) કરતાં ઓછી છે.\n5. R (શિક્ષક)ની આવક P કરતાં વધુ અને S કરતાં ઓછી છે.\n6. Wની પત્ની સૌથી ઓછી આવક ધરાવે છે.\n7. T, એક અવિવાહિત સ્ત્રી છે અને તે વકીલ છે; તેની આવક Q કરતાં વધુ અને P કરતાં ઓછી છે.\n8. ફાર્માસિસ્ટની આવક સૌથી ઓછી નથી.\n\nપ્રશ્ન: નીચેનામાંથી કોની આવક સૌથી ઓછી છે?",
+   "optionA": "P",
+   "optionB": "Q",
+   "optionC": "P અથવા Q",
+   "optionD": "R",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 19,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "પ્રશ્ન 58–60 માટેનો કોયડો: P, Q, R, S, T, V અને W એમ કુલ 7 સભ્યોનું એક પરિવાર છે. તેમાથી ત્રણ સ્ત્રીઓ છે. દરેક વ્યક્તિ અલગ વ્યવસાયમાં છે: વકીલ, ચાર્ટર્ડ એકાઉન્ટન્ટ, એન્જિનિયર, શિક્ષક, ડોક્ટર, આર્કિટેક્ટ અને ફાર્માસિસ્ટ.\n\n1. કોઈ પણ સ્ત્રી ફાર્માસિસ્ટ કે ચાર્ટર્ડ એકાઉન્ટન્ટ નથી.\n2. દરેક વ્યક્તિની આવક અલગ છે.\n3. CA સૌથી વધુ આવક ધરાવે છે.\n4. S (એન્જિનિયર)ની આવક V (ડોક્ટર) કરતાં ઓછી છે.\n5. R (શિક્ષક)ની આવક P કરતાં વધુ અને S કરતાં ઓછી છે.\n6. Wની પત્ની સૌથી ઓછી આવક ધરાવે છે.\n7. T, એક અવિવાહિત સ્ત્રી છે અને તે વકીલ છે; તેની આવક Q કરતાં વધુ અને P કરતાં ઓછી છે.\n8. ફાર્માસિસ્ટની આવક સૌથી ઓછી નથી.\n\nપ્રશ્ન: Pનો વ્યવસાય શો છે?",
+   "optionA": "ફાર્માસિસ્ટ",
+   "optionB": "વકીલ",
+   "optionC": "શિક્ષક",
+   "optionD": "નક્કી કરી શકાય નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 19,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "પ્રશ્ન 58–60 માટેનો કોયડો: P, Q, R, S, T, V અને W એમ કુલ 7 સભ્યોનું એક પરિવાર છે. તેમાથી ત્રણ સ્ત્રીઓ છે. દરેક વ્યક્તિ અલગ વ્યવસાયમાં છે: વકીલ, ચાર્ટર્ડ એકાઉન્ટન્ટ, એન્જિનિયર, શિક્ષક, ડોક્ટર, આર્કિટેક્ટ અને ફાર્માસિસ્ટ.\n\n1. કોઈ પણ સ્ત્રી ફાર્માસિસ્ટ કે ચાર્ટર્ડ એકાઉન્ટન્ટ નથી.\n2. દરેક વ્યક્તિની આવક અલગ છે.\n3. CA સૌથી વધુ આવક ધરાવે છે.\n4. S (એન્જિનિયર)ની આવક V (ડોક્ટર) કરતાં ઓછી છે.\n5. R (શિક્ષક)ની આવક P કરતાં વધુ અને S કરતાં ઓછી છે.\n6. Wની પત્ની સૌથી ઓછી આવક ધરાવે છે.\n7. T, એક અવિવાહિત સ્ત્રી છે અને તે વકીલ છે; તેની આવક Q કરતાં વધુ અને P કરતાં ઓછી છે.\n8. ફાર્માસિસ્ટની આવક સૌથી ઓછી નથી.\n\nપ્રશ્ન: કેટલા સભ્યો શિક્ષકથી ઓછી આવક ધરાવે છે?",
+   "optionA": "1",
+   "optionB": "3",
+   "optionC": "5",
+   "optionD": "4",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 19,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "નીચેના કોષ્ટકમાં પ્રશ્નાર્થ (?) ની જગ્યા પર શું આવશે? ઉપરની લાઇન: 4, 7, 6, ?, 3. નીચેની લાઇન: 12, 42, 30, 20, 6.",
+   "optionA": "1",
+   "optionB": "2",
+   "optionC": "5",
+   "optionD": "8",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 20,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "શ્રેણી અને ખૂટતું પદ"
+  },
+  {
+   "question": "નિવેદન: C < O ≤ D = S > A ≥ P ≥ Q. આ નિવેદનના આધારે નીચે આપેલા તારણોની યોગ્યતા તપાસો: I. Q < D. II. C < A.",
+   "optionA": "માત્ર તારણ I સાચું છે.",
+   "optionB": "માત્ર તારણ II સાચું છે.",
+   "optionC": "તારણ I અને II બંને સાચાં છે.",
+   "optionD": "તારણ I અને II બંને ખોટાં છે.",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 20,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "અસમાનતા"
+  },
+  {
+   "question": "વિધાનો: બધી ચાવીઓ સ્ટેપલર છે. બધા સ્ટેપલર બ્લેડ છે. કેટલીક બ્લેડ ઇરેઝર છે. કેટલાક ઇરેઝર શાર્પનર છે. નિષ્કર્ષ: I. કેટલાક શાર્પનર ચાવીઓ છે. II. બધી ચાવીઓ બ્લેડ છે. III. કેટલાક ઇરેઝર ચાવીઓ છે.",
+   "optionA": "ફક્ત I અને II અનુસરે છે",
+   "optionB": "ફક્ત I અનુસરે છે",
+   "optionC": "ફક્ત II અનુસરે છે",
+   "optionD": "બધા અનુસરે છે",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 20,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "ન્યાયવાક્ય (Syllogism)"
+  },
+  {
+   "question": "A, B, C, D, E અને F એ છ, એક અંકની પ્રાકૃતિક સંખ્યાઓ છે જેવી કે A+B=C+D=E. જો A, B, C અને D અવિભાજ્ય સંખ્યાઓ હોય તો Fની મહત્તમ કિંમત શોધો.",
+   "optionA": "9",
+   "optionB": "8",
+   "optionC": "6",
+   "optionD": "5",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 21,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સંખ્યા પદ્ધતિ અને સમીકરણ"
+  },
+  {
+   "question": "એક દુકાનદાર એક વસ્તુની છાપેલી કિંમત 30% વધારે છે અને પછી તેને 20% ઘટાડે છે. તો વસ્તુની છાપેલી કિંમતમાં શો ફેરફાર થશે?",
+   "optionA": "4%નો વધારો",
+   "optionB": "4%નો ઘટાડો",
+   "optionC": "10%નો ઘટાડો",
+   "optionD": "10%નો વધારો",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 21,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "ટકાવારી"
+  },
+  {
+   "question": "પ્રશ્ન 66–68 માટેનો કોયડો: પાંચ મિત્રો આકાશ, બિજા, કિરણ, દીપક અને ઈશા મુંબઈથી પાંચ જુદા જુદા શહેરો અમદાવાદ, વડોદરા, રાજકોટ, સુરત અને ભાવનગરની યાત્રા પાંચ જુદા જુદા પરિવહન માધ્યમો બસ, ટ્રેન, વિમાન, કાર અને હોડી દ્વારા કરી.\n\n1. જે વ્યક્તિ અમદાવાદ ગયો તેણે હોડી દ્વારા મુસાફરી કરી ન હતી.\n2. કિરણ કાર દ્વારા સુરત ગયો અને બિજા વિમાન દ્વારા વડોદરા ગયો.\n3. દીપકે હોડી દ્વારા મુસાફરી કરી જ્યારે ઈશાએ ટ્રેન દ્વારા મુસાફરી કરી.\n4. મુંબઈ બસ દ્વારા અમદાવાદ અને રાજકોટ સાથે જોડાયેલું નથી.\n\nપ્રશ્ન: વ્યક્તિ અને પરિવહન માધ્યમનું નીચેનામાંથી કયું સંયોજન સાચું નથી?",
+   "optionA": "ઈશા – વિમાન",
+   "optionB": "કિરણ – કાર",
+   "optionC": "દીપક – હોડી",
+   "optionD": "આકાશ – બસ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 21,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "પ્રશ્ન 66–68 માટેનો કોયડો: પાંચ મિત્રો આકાશ, બિજા, કિરણ, દીપક અને ઈશા મુંબઈથી પાંચ જુદા જુદા શહેરો અમદાવાદ, વડોદરા, રાજકોટ, સુરત અને ભાવનગરની યાત્રા પાંચ જુદા જુદા પરિવહન માધ્યમો બસ, ટ્રેન, વિમાન, કાર અને હોડી દ્વારા કરી.\n\n1. જે વ્યક્તિ અમદાવાદ ગયો તેણે હોડી દ્વારા મુસાફરી કરી ન હતી.\n2. કિરણ કાર દ્વારા સુરત ગયો અને બિજા વિમાન દ્વારા વડોદરા ગયો.\n3. દીપકે હોડી દ્વારા મુસાફરી કરી જ્યારે ઈશાએ ટ્રેન દ્વારા મુસાફરી કરી.\n4. મુંબઈ બસ દ્વારા અમદાવાદ અને રાજકોટ સાથે જોડાયેલું નથી.\n\nપ્રશ્ન: દીપક માટે નીચેનામાંથી કયું સંયોજન સાચું છે?",
+   "optionA": "રાજકોટ – બસ",
+   "optionB": "રાજકોટ – હોડી",
+   "optionC": "અમદાવાદ – બસ",
+   "optionD": "નક્કી કરી શકાતું નથી",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 21,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "પ્રશ્ન 66–68 માટેનો કોયડો: પાંચ મિત્રો આકાશ, બિજા, કિરણ, દીપક અને ઈશા મુંબઈથી પાંચ જુદા જુદા શહેરો અમદાવાદ, વડોદરા, રાજકોટ, સુરત અને ભાવનગરની યાત્રા પાંચ જુદા જુદા પરિવહન માધ્યમો બસ, ટ્રેન, વિમાન, કાર અને હોડી દ્વારા કરી.\n\n1. જે વ્યક્તિ અમદાવાદ ગયો તેણે હોડી દ્વારા મુસાફરી કરી ન હતી.\n2. કિરણ કાર દ્વારા સુરત ગયો અને બિજા વિમાન દ્વારા વડોદરા ગયો.\n3. દીપકે હોડી દ્વારા મુસાફરી કરી જ્યારે ઈશાએ ટ્રેન દ્વારા મુસાફરી કરી.\n4. મુંબઈ બસ દ્વારા અમદાવાદ અને રાજકોટ સાથે જોડાયેલું નથી.\n\nપ્રશ્ન: નીચેનામાંથી અમદાવાદ કોણ ગયું?",
+   "optionA": "ઈશા",
+   "optionB": "દીપક",
+   "optionC": "કિરણ",
+   "optionD": "નક્કી કરી શકાતું નથી",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 22,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "X $ Y એટલે Y એ X નો પિતા છે, X # Y એટલે Y એ X ની માતા છે, X & Y એટલે Y એ X ની બહેન છે, X @ Y એટલે Y એ X નો પતિ છે. નીચેનામાંથી કયું દર્શાવે છે કે N એ P ની દાદી/નાની છે?",
+   "optionA": "P & Q # M $ N",
+   "optionB": "P @ Q $ M # N",
+   "optionC": "P # Q $ N & M",
+   "optionD": "આમાંથી કોઈ પણ નહીં",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 22,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "લોહીના સંબંધો"
+  },
+  {
+   "question": "તનિષ ઉત્તર દિશા તરફ મુખ રાખીને ઊભો છે. જમણી તરફ વળીને, તે 45 મીટર ચાલે છે. પછી તે ડાબી તરફ વળે છે અને 50 મીટર ચાલે છે. તે, વધુમાં, તેની જમણી તરફ 45 મીટર ચાલે છે. પછી તે ફરીથી તેની જમણી તરફ વળે છે અને 75 મીટર ચાલે છે. અંતે, તે જમણી તરફ વળે છે અને 60 મીટર ચાલે છે. તે હવે તેના પ્રારંભિક બિંદુથી કઈ દિશામાં છે?",
+   "optionA": "દક્ષિણ-પૂર્વ",
+   "optionB": "દક્ષિણ",
+   "optionC": "ઉત્તર-પશ્ચિમ",
+   "optionD": "દક્ષિણ-પશ્ચિમ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 22,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "દિશા કસોટી"
+  },
+  {
+   "question": "વિધાનો: કેટલીક ચેનલ એ મોબાઈલ છે. કેટલાક મોબાઈલ એ કમ્પ્યુટર છે. કેટલાક કમ્પ્યુટર એ સ્ટેશન છે. તારણો: I. કેટલાક સ્ટેશન એ ચેનલ છે. II. કેટલાક મોબાઈલ એ સ્ટેશન છે. III. કેટલાક કમ્પ્યુટર એ ચેનલ છે. IV. બધી ચેનલ એ સ્ટેશન છે.",
+   "optionA": "એક પણ અનુસરતું નથી",
+   "optionB": "ફક્ત I અને II અનુસરે છે",
+   "optionC": "ફક્ત I, II અને III અનુસરે છે",
+   "optionD": "ફક્ત II અને III અનુસરે છે",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 22,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "ન્યાયવાક્ય (Syllogism)"
+  },
+  {
+   "question": "પ્રશ્ન 72–74 માટેનો કોયડો: છ શિક્ષકો અદિતિ, ભાવના, ચારુ, દિનેશ, ઇશા અને ફૈઝલ છ અલગ અલગ વિષયો શીખવે છે: ફિલોસોફી, એન્થ્રોપોલોજી, સાયકોલોજી, ઇકોનોમિક્સ, પોલિટિકલ સાયન્સ અને એન્વાયર્નમેન્ટલ સાયન્સ. તેમાં ફક્ત ચાર મહિલા વ્યાખ્યાતાઓ છે.\n\n1. ભાવના એન્થ્રોપોલોજી શીખવે છે.\n2. કોઈપણ મહિલા વ્યાખ્યાતા ઇકોનોમિક્સ કે એન્વાયર્નમેન્ટલ સાયન્સ શીખવતી નથી.\n3. અદિતિ, જે ફિલોસોફી શીખવે છે, તે સૌથી વૃદ્ધ છે.\n4. ચારુ પોલિટિકલ સાયન્સ શીખવે છે અને ફૈઝલ કરતાં મોટી છે.\n5. સૌથી નાની વયનો વ્યાખ્યાતા એન્વાયર્નમેન્ટલ સાયન્સ શીખવે છે, અને ઇશા સૌથી નાની નથી.\n6. દિનેશ ઇકોનોમિક્સ શીખવે છે અને ચારુ કરતાં મોટો છે પણ ભાવના અને ઇશા કરતાં નાનો છે.\n\nપ્રશ્ન: સૌથી નાની વયનું શિક્ષક કોણ છે?",
+   "optionA": "ચારુ",
+   "optionB": "દિનેશ",
+   "optionC": "ફૈઝલ",
+   "optionD": "ઇશા",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 23,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "પ્રશ્ન 72–74 માટેનો કોયડો: છ શિક્ષકો અદિતિ, ભાવના, ચારુ, દિનેશ, ઇશા અને ફૈઝલ છ અલગ અલગ વિષયો શીખવે છે: ફિલોસોફી, એન્થ્રોપોલોજી, સાયકોલોજી, ઇકોનોમિક્સ, પોલિટિકલ સાયન્સ અને એન્વાયર્નમેન્ટલ સાયન્સ. તેમાં ફક્ત ચાર મહિલા વ્યાખ્યાતાઓ છે.\n\n1. ભાવના એન્થ્રોપોલોજી શીખવે છે.\n2. કોઈપણ મહિલા વ્યાખ્યાતા ઇકોનોમિક્સ કે એન્વાયર્નમેન્ટલ સાયન્સ શીખવતી નથી.\n3. અદિતિ, જે ફિલોસોફી શીખવે છે, તે સૌથી વૃદ્ધ છે.\n4. ચારુ પોલિટિકલ સાયન્સ શીખવે છે અને ફૈઝલ કરતાં મોટી છે.\n5. સૌથી નાની વયનો વ્યાખ્યાતા એન્વાયર્નમેન્ટલ સાયન્સ શીખવે છે, અને ઇશા સૌથી નાની નથી.\n6. દિનેશ ઇકોનોમિક્સ શીખવે છે અને ચારુ કરતાં મોટો છે પણ ભાવના અને ઇશા કરતાં નાનો છે.\n\nપ્રશ્ન: ઇશા કયો વિષય શીખવે છે?",
+   "optionA": "સાયકોલોજી",
+   "optionB": "પોલિટિકલ સાયન્સ",
+   "optionC": "ઇકોનોમિક્સ",
+   "optionD": "એન્વાયર્નમેન્ટલ સાયન્સ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 23,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "પ્રશ્ન 72–74 માટેનો કોયડો: છ શિક્ષકો અદિતિ, ભાવના, ચારુ, દિનેશ, ઇશા અને ફૈઝલ છ અલગ અલગ વિષયો શીખવે છે: ફિલોસોફી, એન્થ્રોપોલોજી, સાયકોલોજી, ઇકોનોમિક્સ, પોલિટિકલ સાયન્સ અને એન્વાયર્નમેન્ટલ સાયન્સ. તેમાં ફક્ત ચાર મહિલા વ્યાખ્યાતાઓ છે.\n\n1. ભાવના એન્થ્રોપોલોજી શીખવે છે.\n2. કોઈપણ મહિલા વ્યાખ્યાતા ઇકોનોમિક્સ કે એન્વાયર્નમેન્ટલ સાયન્સ શીખવતી નથી.\n3. અદિતિ, જે ફિલોસોફી શીખવે છે, તે સૌથી વૃદ્ધ છે.\n4. ચારુ પોલિટિકલ સાયન્સ શીખવે છે અને ફૈઝલ કરતાં મોટી છે.\n5. સૌથી નાની વયનો વ્યાખ્યાતા એન્વાયર્નમેન્ટલ સાયન્સ શીખવે છે, અને ઇશા સૌથી નાની નથી.\n6. દિનેશ ઇકોનોમિક્સ શીખવે છે અને ચારુ કરતાં મોટો છે પણ ભાવના અને ઇશા કરતાં નાનો છે.\n\nપ્રશ્ન: ઉંમર મુજબ ફૈઝલથી એક ક્રમ ઉપર મોટા શિક્ષક કોણ હશે?",
+   "optionA": "અદિતિ",
+   "optionB": "ભાવના",
+   "optionC": "ચારુ",
+   "optionD": "ઇશા",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 23,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોયડા (Puzzles)"
+  },
+  {
+   "question": "જો FIRM શબ્દને 2746 તરીકે કોડ કરવામાં આવ્યો હોય અને BOND શબ્દને 1638 તરીકે કોડ કરવામાં આવ્યો હોય, તો DRIB શબ્દને કેવી રીતે કોડ કરવામાં આવશે?",
+   "optionA": "8471",
+   "optionB": "3842",
+   "optionC": "8342",
+   "optionD": "8742",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 23,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "કોડિંગ-ડિકોડિંગ"
+  },
+  {
+   "question": "છ વ્યક્તિઓ મહેશ, નીરવ, ઓમ, પ્રકાશ, કૌશલ અને રવિ વર્તુળમાં કેન્દ્ર તરફ મોં કરીને પત્તા રમી રહ્યા છે. રવિ, મહેશ અને નીરવની વચ્ચે બેઠો છે. કૌશલ, ઓમ અને પ્રકાશની વચ્ચે બેઠો છે. પ્રકાશ મહેશની તરત જ જમણી બાજુએ બેઠો છે. ઓમની તરત જ ડાબી બાજુએ કોણ બેઠું છે?",
+   "optionA": "રવિ",
+   "optionB": "મહેશ",
+   "optionC": "કૌશલ",
+   "optionD": "પ્રકાશ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 24,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "બેઠક વ્યવસ્થા"
+  },
+  {
+   "question": "ભરત પોતાની શાળાથી ઉત્તર દિશામાં 10 કિમી જાય છે. હવે, ડાબી બાજુ વળીને, તે 20 કિમી જાય છે અને ફરીથી ડાબી બાજુ વળીને 10 કિમી જાય છે. તે તેની શાળાથી કેટલો દૂર છે અને કઈ દિશામાં છે?",
+   "optionA": "20 કિમી, શાળાથી દક્ષિણમાં",
+   "optionB": "20 કિમી, શાળાથી ઉત્તરમાં",
+   "optionC": "20 કિમી, શાળાથી પશ્ચિમમાં",
+   "optionD": "20 કિમી, શાળાથી પૂર્વમાં",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 24,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "દિશા કસોટી"
+  },
+  {
+   "question": "અનન્યા સવારે 7 કલાકમાં 20 મિનિટ બાકી હતી ત્યારે તેની કઝીન મીરાને મળવા રેલવે સ્ટેશન જવા ઘરેથી નીકળે છે. તેને સ્ટેશન પહોંચવામાં 25 મિનિટ લાગે છે. તેઓ પ્લેટફોર્મ પર ચા પીવામાં અને વાતો કરવામાં 15 મિનિટ વિતાવે છે. જો તેઓ 7:55 AM વાગ્યે તેમના ગંતવ્ય સ્થાને પહોંચ્યા હોય, તો તેઓ સ્ટેશન પરથી ટ્રેનમાં કયા સમયે બેઠા હતા?",
+   "optionA": "7:40 AM",
+   "optionB": "7:20 AM",
+   "optionC": "7:45 AM",
+   "optionD": "7:15 AM",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 24,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સમય, ઘડિયાળ અને કેલેન્ડર"
+  },
+  {
+   "question": "જો ઘડિયાળમાં 12ને બદલે 6, 1ને બદલે 7, 2ને બદલે 8 આ રીતે તમામ અંક બદલવામાં આવ્યા હોય, તો સામાન્ય ઘડિયાળમાં “પાંચ વાગીને દસ મિનિટ” સમય નવી બદલાયેલ ઘડિયાળમાં શું બતાવશે?",
+   "optionA": "11:10",
+   "optionB": "11:40",
+   "optionC": "5:10",
+   "optionD": "5:40",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 24,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સમય, ઘડિયાળ અને કેલેન્ડર"
+  },
+  {
+   "question": "AMV, BNW, COX, ?, EQZ. પ્રશ્નાર્થચિહ્નના સ્થાન પર શું આવશે?",
+   "optionA": "DPO",
+   "optionB": "DPY",
+   "optionC": "DYP",
+   "optionD": "DPZ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 24,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "શ્રેણી અને ખૂટતું પદ"
+  },
+  {
+   "question": "એક સંશોધન ઇન્ટર્નશિપ કાર્યક્રમમાં પ્રથમ પાંચ અઠવાડિયાની પસંદગીઓ ક્રમશઃ 1, 2, 4, 7 અને 11 રહી છે. જો પસંદગીઓમાં આવો જ ગુપ્ત વિકસતા ક્રમનો અનુસરન થાય, તો દશમા અઠવાડિયે કેટલા ઉમેદવારો પસંદ થવાની શક્યતા છે?",
+   "optionA": "35",
+   "optionB": "46",
+   "optionC": "37",
+   "optionD": "48",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 25,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "શ્રેણી અને ખૂટતું પદ"
+  },
+  {
+   "question": "એક છાત્ર 10 કલાકમાં એક પુસ્તક લખી શકે છે, બીજો છાત્ર એજ પુસ્તક લખવા માટે 15 કલાક લે છે. જો બંને છાત્રો મળીને એ પુસ્તક લખે, તો કેટલા કલાકમાં પુસ્તક લખાઈ જશે?",
+   "optionA": "7 કલાક",
+   "optionB": "8 કલાક",
+   "optionC": "6 કલાક",
+   "optionD": "9 કલાક",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 25,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સમય અને કાર્ય"
+  },
+  {
+   "question": "7 વર્ષ પહેલા, રાધિકા અને તેના પતિ મયંકની ઉંમરનો સરવાળો ‘અ’ વર્ષ હતો. 5 વર્ષ પછી, તેમના બે બાળકો, અર્પણ અને કૃપાની ઉંમરનો સરવાળો ‘બ’ વર્ષ હશે. તો બધાની હાલની કુલ ઉંમરનો સરવાળો કેટલો હશે?",
+   "optionA": "અ + બ + 14",
+   "optionB": "અ + બ + 10",
+   "optionC": "અ + બ + 4",
+   "optionD": "અ + બ + 2",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 25,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "ઉંમર આધારિત પ્રશ્નો"
+  },
+  {
+   "question": "એક સંખ્યાને પાંચ ગણી કરી તે સંખ્યા ઉમેરતાં 186 થાય તો તે સંખ્યા કઈ?",
+   "optionA": "28",
+   "optionB": "31",
+   "optionC": "34",
+   "optionD": "37",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 25,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સંખ્યા પદ્ધતિ અને સમીકરણ"
+  },
+  {
+   "question": "એક વ્યક્તિ પાસે ₹10, ₹20, ₹50, ₹100 અને ₹200 ની કેટલીક નોટો છે. દરેક પ્રકારની નોટોની સંખ્યા સમાન છે. તે વ્યક્તિ પાસે કુલ ₹7,600 છે. તો વ્યક્તિ પાસે કુલ નોટોની સંખ્યા કેટલી હશે?",
+   "optionA": "80",
+   "optionB": "90",
+   "optionC": "100",
+   "optionD": "110",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 25,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સંખ્યા પદ્ધતિ અને સમીકરણ"
+  },
+  {
+   "question": "15 ઑગસ્ટ 1947ના દિવસથી શરૂ કરીને આજ દિન સુધીમાં કુલ કેટલા લીપ વર્ષો જેને 4 વડે ભાગી શકાય છે?",
+   "optionA": "19",
+   "optionB": "20",
+   "optionC": "21",
+   "optionD": "22",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 25,
+   "subject": "Reasoning, Logical Reasoning, રિઝનિંગ",
+   "microtheme": "સમય, ઘડિયાળ અને કેલેન્ડર"
+  },
+  {
+   "question": "અર્થશાસ્ત્રની મૂળભૂત સમસ્યા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. અછત એટલા માટે ઊભી થાય છે કારણ કે માનવીની ઈચ્છાઓ મર્યાદિત છે પરંતુ સંસાધનો અમર્યાદિત છે.\n2. પસંદગી કરવાની જરૂરિયાત એ અછતનું સીધું પરિણામ છે.\n3. વૈકલ્પિક ખર્ચ એટલે જ્યારે કોઈ પસંદગી કરવામાં આવે ત્યારે ત્યાગ કરવામાં આવેલા બીજા શ્રેષ્ઠ વિકલ્પનું મૂલ્ય.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 26,
+   "subject": "Economics",
+   "microtheme": "અર્થશાસ્ત્રના મૂળભૂત ખ્યાલો"
+  },
+  {
+   "question": "ભારતમાં વિનિવેશ નીતિના સંદર્ભમાં નીચેનાં વિધાનો ધ્યાને લો:\n\n1. 1990ના દાયકાની શરૂઆતમાં વિનિવેશનો પ્રાથમિક ઉદ્દેશ્ય મુખ્યત્વે રાજકોષીય ખાધને ઘટાડવાનો હતો.\n2. વ્યૂહાત્મક વેચાણ, જ્યાં વ્યવસ્થાપન નિયંત્રણ સાથે બહુમતી હિસ્સો વેચવામાં આવે છે, તે પછીથી વિનિવેશની મુખ્ય પદ્ધતિ બની.\n3. વિનિવેશમાંથી ઉત્પન્ન થયેલા ભંડોળનો ઉપયોગ ફક્ત સામાજિક ક્ષેત્રની યોજનાઓ અને મૂડી ખર્ચના ભંડોળ માટે થાય છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "",
+   "explanation": "આ પ્રશ્ન સત્તાવાર જવાબવહીમાં રદ (CANCELLED) થયેલ છે. સંભવિત ઉત્તર A: વિનિવેશની રકમ ફક્ત સામાજિક ક્ષેત્ર અને મૂડી ખર્ચ માટે જ વપરાય છે તે વિધાન ચોક્કસ નથી.",
+   "needsReview": true,
+   "page": 26,
+   "subject": "Economics",
+   "microtheme": "બજેટ અને રાજકોષીય નીતિ"
+  },
+  {
+   "question": "ભારતમાં વસ્તીનાં વલણો વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. આઝાદી પછી ભારતના વસ્તીવૃદ્ધિ દરમાં દર દાયકે સતત વધારો જોવા મળ્યો છે.\n2. ભારતમાં એકંદર લિંગ ગુણોત્તર 1951 પછીની તમામ દાયકાવાળી વસ્તી ગણતરીઓમાં સતત ઘટતો રહ્યો છે.\n3. ભારતના તમામ મુખ્ય રાજ્યોમાં કુલ પ્રજનન દર રિપ્લેસમેન્ટ સ્તરથી નીચે ઘટી ગયો છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 3",
+   "optionD": "ત્રણેમાંથી એક પણ નહિ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 26,
+   "subject": "Economics",
+   "microtheme": "વસ્તી વિષયક લાભાંશ (Demographic Dividend)"
+  },
+  {
+   "question": "ભારતમાં જાહેર દેવા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. બાહ્ય દેવાની સરખામણીમાં ભારતની કુલ જાહેર દેવામાં આંતરિક દેવાનો નોંધપાત્ર મોટો ભાગ છે.\n2. ઊંચો અને વધતો જતો જાહેર દેવા-થી-જીડીપી ગુણોત્તર ભારત જેવી વિકાસશીલ અર્થવ્યવસ્થા માટે તાત્કાલિક રાજકોષીય કટોકટી તરફ દોરી જાય છે.\n3. માર્કેટ સ્ટેબિલાઇઝેશન સ્કીમ બોન્ડ્સ રિઝર્વ બેંક ઓફ ઇન્ડિયા દ્વારા તરલતાનું સંચાલન કરવા માટે બહાર પાડવામાં આવે છે અને તે જાહેર દેવાનો એક ભાગ છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 27,
+   "subject": "Economics",
+   "microtheme": "જાહેર દેવું"
+  },
+  {
+   "question": "સુધારા પછીના સમયગાળામાં ભારતના વિદેશી વેપારનાં વલણો વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. 1990ના દાયકાથી વૈશ્વિક વેપારમાં ભારતનો હિસ્સો સતત વધ્યો છે.\n2. છેલ્લા બે દાયકામાં ભારતના વેપારી માલની નિકાસ અને આયાત બંનેના સંપૂર્ણ મૂલ્યમાં સામાન્ય રીતે ઊર્ધ્વગામી વલણ જોવા મળ્યું છે.\n3. સેવા ક્ષેત્ર ભારત માટે ચોખ્ખા વિદેશી હૂંડિયામણ કમાનાર તરીકે ઉભરી આવ્યું છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 27,
+   "subject": "Economics",
+   "microtheme": "આંતરરાષ્ટ્રીય વેપાર"
+  },
+  {
+   "question": "ભારતના વિદેશી હૂંડિયામણ અનામત વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ભારતના FERમાં મુખ્યત્વે વિદેશી ચલણની સંપત્તિ, સોનું, સ્પેશિયલ ડ્રોઇંગ રાઇટ્સ અને IMF સાથે રિઝર્વ ટ્રાન્ચે પોઝિશનનો સમાવેશ થાય છે.\n2. FERમાં મજબૂત અને સતત વધારો હંમેશા તંદુરસ્ત અને ટકાઉ બાહ્ય ક્ષેત્રની સ્થિતિ સૂચવે છે.\n3. RBI ભારતની વિદેશી હૂંડિયામણ અનામતનો રક્ષક છે અને તેને RBI અધિનિયમ, 1934 હેઠળ સંચાલિત કરે છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ D છે, પરંતુ સાચો જવાબ C હોવાની શક્યતા છે — FERમાં સતત વધારો 'હંમેશા' તંદુરસ્ત સ્થિતિ સૂચવે તે જરૂરી નથી, તેથી વિધાન 2 ખોટું છે.",
+   "needsReview": true,
+   "page": 27,
+   "subject": "Economics",
+   "microtheme": "વિદેશી હૂંડિયામણ અને ચલણ અવમૂલ્યન"
+  },
+  {
+   "question": "ગુજરાતમાં ખાણકામ અને ઔદ્યોગિક ક્ષેત્ર વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ગુજરાત ભારતમાં બોક્સાઇટ, ચૂનાના પત્થર અને લિગ્નાઇટનું મુખ્ય ઉત્પાદક છે.\n2. રાજ્યની ઔદ્યોગિક નીતિ મુખ્યત્વે મોટા પાયાના ઉત્પાદન એકમો પર ધ્યાન કેન્દ્રિત કરે છે, જેમાં MSMEs માટે મર્યાદિત સમર્થન છે.\n3. ગુજરાતમાં સંકલિત ઔદ્યોગિક વિકાસને પ્રોત્સાહન આપવા માટે ઘણા PCPIRsની સ્થાપના કરવામાં આવી છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 28,
+   "subject": "Economics",
+   "microtheme": "ગુજરાતનું અર્થતંત્ર અને ઔદ્યોગિક વિકાસ"
+  },
+  {
+   "question": "ગુજરાતના આર્થિક અને સામાજિક માળખાકીય વિકાસ પ્રત્યેના અભિગમને ધ્યાનમાં લેતા:\n\n1. ગુજરાત સરકારે માળખાકીય પ્રોજેક્ટ્સ માટે જાહેર-ખાનગી ભાગીદારી મોડેલનો વ્યાપકપણે ઉપયોગ કર્યો છે.\n2. રાજ્યમાં ક્લાઇમેટ ચેન્જ માટે સમર્પિત વિભાગ છે, જે કૃષિ અને દરિયાકાંઠાના વિસ્તારો પર તેની અસર ઘટાડવા માટે નીતિઓ અમલમાં મૂકે છે.\n3. ગુજરાતમાં શહેરી વિકાસ નીતિ ફક્ત સ્માર્ટ શહેરો બનાવવા પર ભાર મૂકે છે અને ગ્રામીણ માળખાકીય સુવિધાઓને અવગણે છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 28,
+   "subject": "Economics",
+   "microtheme": "ગુજરાતનું અર્થતંત્ર અને ઔદ્યોગિક વિકાસ"
+  },
+  {
+   "question": "અર્થવ્યવસ્થામાં પ્રવાહિતા સરળ બનાવવા માટે આરબીઆઈ દ્વારા 6 જૂન 2025ના રોજ તેના નાણાકીય નીતિ ઠરાવમાં નીચેનામાંથી કયું પગલું લેવામાં આવ્યું છે?",
+   "optionA": "રેપોમાં ઘટાડો",
+   "optionB": "રોકડ અનામત પ્રમાણમાં ઘટાડો",
+   "optionC": "સીમાંત સ્થાયી સુવિધામાં વધારો",
+   "optionD": "રિવર્સ રેપોમાં ઘટાડો",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 28,
+   "subject": "Economics",
+   "microtheme": "RBI અને તરલતા વ્યવસ્થાપન"
+  },
+  {
+   "question": "નીચેનામાંથી ભારતમાં માંગ નાણા બજારનું સાધન કયું નથી?",
+   "optionA": "ટ્રેઝરી બિલ્સ",
+   "optionB": "ડિપોઝીટનું પ્રમાણપત્ર",
+   "optionC": "બેંકર સ્વીકૃતિ",
+   "optionD": "તારીખવાળી સિક્યોરિટીઝ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 29,
+   "subject": "Economics",
+   "microtheme": "નાણાકીય અને મૂડી બજાર"
+  },
+  {
+   "question": "નીચેનામાંથી ક્યાં પરિબળો અર્થતંત્રમાં અતિશય નાણાકીયકરણમાં ફાળો આપે છે?\n\n1. છૂટક રોકાણકારો દ્વારા શેરબજારમાં ભાગીદારીનું ઝડપી વિસ્તરણ\n2. આર્થિક વિકાસ માટે સંપત્તિના ભાવ વધારા પર નિર્ભરતા\n3. બજારમાં રોકાણ કરતાં બેંક ડિપોઝિટમાં ઘરગથ્થુ બચતમાં વધારો",
+   "optionA": "ફક્ત 1 અને 3",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 2",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ D છે, પરંતુ સાચો જવાબ C હોવાની શક્યતા છે — બેંક ડિપોઝિટમાં બચત વધવાથી અતિશય નાણાકીયકરણ વધતું નથી, તેથી વિધાન 3 લાગુ પડતું નથી.",
+   "needsReview": true,
+   "page": 29,
+   "subject": "Economics",
+   "microtheme": "નાણાકીય અને મૂડી બજાર"
+  },
+  {
+   "question": "દેવા-થી-જીડીપી ગુણોત્તરમાં વધારા ની નીચેની અસરોને ધ્યાને લો:\n\n1. સોવરિન ક્રેડિટ રેટિંગ ડાઉનગ્રેડ થવાનું જોખમ વધારે છે.\n2. વધુ પડતા સરકારી ઋણગ્રહણને કારણે ફુગાવામાં વધારો થાય છે.\n3. રોકાણકારોનો વિશ્વાસ વધ્યો જેના કારણે મૂડી પ્રવાહમાં વધારો થયો.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "ઉપરોક્ત બધાં જ",
+   "optionD": "એક પણ નહિ",
+   "answer": "B",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ B છે, પરંતુ સાચો જવાબ A હોવાની શક્યતા છે — દેવા-થી-જીડીપી ગુણોત્તર વધવાથી રેટિંગ ડાઉનગ્રેડનું જોખમ વધે છે (વિધાન 1); વિધાન 2 પણ સાચું ગણાય તો વિકલ્પોમાં '1 અને 2' નથી.",
+   "needsReview": true,
+   "page": 29,
+   "subject": "Economics",
+   "microtheme": "જાહેર દેવું"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. કુલ મૂલ્ય વર્ધનએ આર્થિક વૃદ્ધિનો અંદાજ કાઢવા માટે પુરવઠા બાજુનું માપ છે.\n2. કુલ ઘરેલું ઉત્પાદનએ આર્થિક વૃદ્ધિનો અંદાજ કાઢવા માટે માંગ બાજુનું માપ છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 30,
+   "subject": "Economics",
+   "microtheme": "રાષ્ટ્રીય આવક ગણતરી (GDP)"
+  },
+  {
+   "question": "માંગ અને પુરવઠા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. જો કોઈ વસ્તુની કિંમત વધવાની અપેક્ષા હોય તો તેની વર્તમાન માંગ ઘટશે.\n2. જો કોઈ વસ્તુની કિંમત ઘટવાની અપેક્ષા હોય તો તેનો વર્તમાન પુરવઠો ઘટશે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ B છે, પરંતુ સાચો જવાબ D હોવાની શક્યતા છે — ભાવ વધવાની અપેક્ષાએ વર્તમાન માંગ વધે છે અને ભાવ ઘટવાની અપેક્ષાએ વર્તમાન પુરવઠો વધે છે, તેથી બંને વિધાન ખોટાં છે.",
+   "needsReview": true,
+   "page": 30,
+   "subject": "Economics",
+   "microtheme": "અર્થશાસ્ત્રના મૂળભૂત ખ્યાલો"
+  },
+  {
+   "question": "વસ્તી વિષયક સંક્રમણ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. જો કોઈ દેશ વસ્તી વિષયક સંક્રમણના પ્રથમ તબક્કામાં હોય તો તેની વસ્તી સ્થિર રહે છે.\n2. જો કોઈ દેશ વસ્તી વિષયક સંક્રમણના ત્રીજા તબક્કામાં હોય તો તેની વસ્તી અતિ ઝડપથી વધે છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 30,
+   "subject": "Economics",
+   "microtheme": "વસ્તી વિષયક લાભાંશ (Demographic Dividend)"
+  },
+  {
+   "question": "લેણદેણ તુલા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. દેશ દ્વારા પ્રાપ્ત થયેલા રેમિટન્સ લેણદેણની તુલના ચાલુ ખાતામાં નોંધવામાં આવે છે.\n2. દેશ દ્વારા પ્રાપ્ત થયેલા વિદેશી પોર્ટફોલિયો રોકાણ લેણદેણની તુલના મૂડી ખાતામાં નોંધાય છે.\n3. દેશ દ્વારા પ્રાપ્ત થયેલા વિદેશી પ્રત્યક્ષ રોકાણ લેણદેણની તુલના મૂડી ખાતામાં નોંધાય છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 31,
+   "subject": "Economics",
+   "microtheme": "BoP, FDI, FPI અને બાહ્ય ધિરાણ"
+  },
+  {
+   "question": "બેંક રેટ વિશે નીચેનામાંથી કયું વર્ણન સાચું છે?",
+   "optionA": "વેપારી બેંકો દ્વારા ધિરાણ લેનારાઓ પાસેથી વસૂલવામાં આવતો વ્યાજદર",
+   "optionB": "વેપારી બેંકો તેમના દેવાદારોના બીલને વટાવ કરે તે વ્યાજદર",
+   "optionC": "વેપારી બેંકો દ્વારા તેમના થાપણદારોને ચૂકવવામાં આવતો વ્યાજદર",
+   "optionD": "કોઈ પણ માન્ય જામીનગીરીઓ વિના RBI અનુસુચિત વેપારી બેન્કોને લાંબાગાળાની લોન આપે છે.",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 31,
+   "subject": "Economics",
+   "microtheme": "RBI ના કાર્યો"
+  },
+  {
+   "question": "માનવ વિકાસ સૂચકાંક વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. HDIનું સૂચક મૂલ્ય શૂન્ય અને સો વચ્ચે હોય છે.\n2. દેશોને સૂચકાંક મૂલ્યને આધારે ચાર શ્રેણીઓમાં જૂથબદ્ધ કરવામાં આવ્યા છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 31,
+   "subject": "Economics",
+   "microtheme": "માનવ વિકાસ સૂચકાંક"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. મૂડીવાદી અર્થતંત્રનો એક ફાયદો એ છે કે સંસાધનોનો શ્રેષ્ઠ ઉપયોગ થાય છે.\n2. સમાજવાદી અર્થતંત્રના ગેરફાયદામાંનો એક-ગ્રાહક સાર્વભૌમત્વનો અભાવ છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 32,
+   "subject": "Economics",
+   "microtheme": "અર્થશાસ્ત્રના મૂળભૂત ખ્યાલો"
+  },
+  {
+   "question": "નીચેનામાંથી નાણાપંચની ભલામણનો કયો લાભ છે?",
+   "optionA": "સંસાધનોની વધુ સારી ફાળવણી",
+   "optionB": "પારદર્શિતા અને ઉત્તરદાયિત્વમાં વધારો",
+   "optionC": "નાણાકીય સંઘવાદમાં સુધારો",
+   "optionD": "ઉપરોક્ત બધા જ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 32,
+   "subject": "Polity",
+   "microtheme": "નાણાપંચ (Finance Commission)"
+  },
+  {
+   "question": "પીએમ ગતિ શક્તિ, એક ડિજિટલ પ્લેટફોર્મ શરૂ કરવામાં આવ્યું હતું. આ પ્લેટફોર્મની મુખ્ય વિશેષતાઓ નીચે મુજબ છે:\n\n1. ઈન્ફ્રાસ્ટ્રક્ચર પ્રોજેક્ટ્સના સંકલિત આયોજન અને અમલીકરણ માટે રેલ્વે અને રોડવેઝ મંત્રાલયોનો તેમાં સમાવેશ થાય છે.\n2. તે વ્યવસાયોને તેમની જરૂરિયાત મુજબ જરૂરી મંજૂરીઓ ઓળખવામાં અને અરજી કરવામાં સહાય કરવા માટે રચાયેલ ડિજિટલ પ્લેટફોર્મ છે.\n3. પીએમ ગતિ શક્તિને પૂરક બનાવવા માટે, રાષ્ટ્રીય લોજિસ્ટિક્સ નીતિ 2022માં શરૂ કરવામાં આવી હતી.\nઉપરોક્તમાંથી કયું વિધાન ખોટું છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "ફક્ત 3",
+   "optionD": "એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 32,
+   "subject": "Economics",
+   "microtheme": "માળખાકીય ક્ષેત્ર (Infrastructure)"
+  },
+  {
+   "question": "કૃષિમાં અદ્યતન ટેકનોલોજીને પ્રોત્સાહન આપવા માટે ડ્રોન ટેકનોલોજીથી આધુનિક ખેતી ઇકોસિસ્ટમને પરિવર્તિત કરવા માટે એક ખાસ યોજના શરૂ કરવામાં આવી છે. તે સંદર્ભે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. “નમો ડ્રોન દીદી” યોજનાનો હેતુ મહિલા સ્વ-સહાય જૂથોને સશક્ત બનાવવાનો પણ છે.\n2. તેનો હેતુ નેનો-ખાતરોના ઉપયોગને પ્રોત્સાહન આપવા અને જંતુનાશકો અને ખાતરોના ઉપયોગને શ્રેષ્ઠ બનાવવાનો પણ છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 33,
+   "subject": "Governance",
+   "microtheme": "ગ્રામીણ અને કૃષિ યોજનાઓ"
+  },
+  {
+   "question": "જળ જીવન મિશન વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. તેનો ઉદ્દેશ્ય 2024 સુધીમાં તમામ શહેરી ઘરોને પાઇપ દ્વારા પાણી પુરવઠો પૂરો પાડવાનો છે.\n2. તે ગ્રામીણ વિસ્તારોમાં સમુદાય-આગેવાની હેઠળના પાણી વ્યવસ્થાપન અને સ્ત્રોત ટકાઉપણા પર ભાર મૂકે છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 33,
+   "subject": "Governance",
+   "microtheme": "સરકારી કાર્યક્રમો"
+  },
+  {
+   "question": "ખાદ્ય સુરક્ષાને પહોંચી વળવા માટે ભારત સરકારે નીચેનામાંથી કઈ યોજનાઓ શરૂ કરી છે?\n\n1. જાહેર વિતરણ વ્યવસ્થા\n2. રાષ્ટ્રીય ખાદ્ય સુરક્ષા કાયદો\n3. પીએમ-કિસાન\n4. પ્રધાનમંત્રી ગરીબ કલ્યાણ અન્ન યોજના\nનીચેનામાંથી ખોટો વિકલ્પ પસંદ કરો.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 3",
+   "optionC": "ફક્ત 4",
+   "optionD": "ફક્ત 3 અને 4",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 33,
+   "subject": "Governance",
+   "microtheme": "સરકારી કાર્યક્રમો"
+  },
+  {
+   "question": "કાયાકલ્પ અને શહેરી પરિવર્તન માટેનું અટલ મિશન નાગરિકોને નીચેના ઉદ્દેશ્યો સાથે લાભ આપી રહ્યું છે:\n\n1. પાણી પુરવઠા પ્રણાલીમાં સુધારો\n2. જળ સંસ્થાઓના પુનર્જીવિતકરણ દ્વારા સ્થાનિક જળ સંસાધનોમાં વધારો અને ભૂગર્ભજળ રિચાર્જમાં વધારો\n3. પારગમ્ય ભીની/લીલી જગ્યાઓમાં વધારો\n4. ગંદા પાણીના રિસાયક્લિંગ અને પુનઃઉપયોગને પ્રોત્સાહન\n5. ઊર્જા કાર્યક્ષમતા સુધારાઓનો અમલ",
+   "optionA": "ફક્ત 1, 3 અને 5",
+   "optionB": "ફક્ત 2 અને 4",
+   "optionC": "ફક્ત 3",
+   "optionD": "1, 2, 3, 4 અને 5",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 34,
+   "subject": "Governance",
+   "microtheme": "સરકારી કાર્યક્રમો"
+  },
+  {
+   "question": "નીચેનામાંથી કયું ભારતના એકીકૃત ભંડોળમાં સમાવિષ્ટ નથી?",
+   "optionA": "કર-મહેસૂલ",
+   "optionB": "સરકારે લીધેલી લોન",
+   "optionC": "ભારતના જાહેર ખાતાંઓ",
+   "optionD": "કરવેરા સિવાયની આવક",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 34,
+   "subject": "Economics",
+   "microtheme": "બજેટ અને રાજકોષીય નીતિ"
+  },
+  {
+   "question": "ભારતીય રિઝર્વ બેંક દ્વારા સંચાલિત ભારતના વિદેશી વિનિમય ભંડારમાં નીચેનામાંથી કયાનો સમાવેશ થાય છે?\n\n1. વિદેશી ચલણ સંપત્તિ\n2. સોનું\n3. ખાસ ડ્રોઇંગ રાઇટ્સ\n4. રિઝર્વ ટ્રેન્ચ પોઝિશન",
+   "optionA": "ફક્ત 1, 2 અને 3",
+   "optionB": "ફક્ત 2, 3 અને 4",
+   "optionC": "ફક્ત 1, 3 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 34,
+   "subject": "Economics",
+   "microtheme": "વિદેશી હૂંડિયામણ અને ચલણ અવમૂલ્યન"
+  },
+  {
+   "question": "મહાત્મા ગાંધી રાષ્ટ્રીય ગ્રામીણ રોજગાર ગેરંટી યોજનાના ઉદ્દેશ્યો કયા છે?\n\n1. નિર્ધારિત ગુણવત્તા અને ટકાઉપણાની ઉત્પાદક સંપત્તિનું નિર્માણ\n2. ગરીબોના આજીવિકા સંસાધન આધારને મજબૂત બનાવવો\n3. સામાજિક સમાનતા સક્રિય રીતે સુનિશ્ચિત કરવી\n4. પંચાયતી રાજ સંસ્થાઓને મજબૂત બનાવવી",
+   "optionA": "ફક્ત 1, 2 અને 3",
+   "optionB": "ફક્ત 1, 2 અને 4",
+   "optionC": "ફક્ત 2, 3 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 35,
+   "subject": "Governance",
+   "microtheme": "ગ્રામીણ અને કૃષિ યોજનાઓ"
+  },
+  {
+   "question": "નીચેનામાંથી SEZ કાયદાના મુખ્ય ઉદ્દેશ્યો કયા છે?\n\n1. વધારાની આર્થિક પ્રવૃત્તિનું નિર્માણ\n2. ફક્ત સેવાઓની નિકાસને પ્રોત્સાહન\n3. ફક્ત વિદેશી સ્રોતોમાંથી રોકાણને પ્રોત્સાહન\n4. માળખાકીય સુવિધાઓનો વિકાસ",
+   "optionA": "ફક્ત 1, 2 અને 3",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 2, 3 અને 4",
+   "optionD": "ફક્ત 1 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 35,
+   "subject": "Economics",
+   "microtheme": "આંતરરાષ્ટ્રીય વેપાર"
+  },
+  {
+   "question": "ભારત સરકારની મહેસૂલ આવકમાં નીચેનામાંથી કોનો સમાવેશ થાય છે?\n\n1. જાહેર ક્ષેત્રના ઉપક્રમો તરફથી મળેલ ડિવિડન્ડ.\n2. અન્ય લોકોને આપવામાં આવેલી લોનની વસુલાત.\n3. ભારત સરકાર દ્વારા આપવામાં આવતી સેવાઓ માટે ફી અને અન્ય રસીદો.\n4. વિદેશી દેશો અને આંતરરાષ્ટ્રીય સંસ્થાઓ તરફથી રોકડ ગ્રાન્ટ-ઇન-એઇડ.\n5. PSU ડિસઇન્વેસ્ટમેન્ટથી થતી આવક.",
+   "optionA": "ફક્ત 1, 3, 4 અને 5",
+   "optionB": "ફક્ત 2, 3 અને 5",
+   "optionC": "ફક્ત 1, 3 અને 4",
+   "optionD": "ફક્ત 1, 2, 3 અને 4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 35,
+   "subject": "Economics",
+   "microtheme": "બજેટ અને રાજકોષીય નીતિ"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. પૃથ્વી સૂર્યથી ત્રીજો ગ્રહ છે અને વસવાટ યોગ્ય ક્ષેત્રમાં આવેલો છે.\n2. શુક્ર કદમાં પૃથ્વીથી વધુ સમાન છે, પરંતુ તેમાં ચુંબકીય ક્ષેત્રનો અભાવ છે.\n3. એસ્ટરોઇડ પટ્ટો પાર્થિવ અને જોવિયન ગ્રહોને અલગ કરે છે.\nઉપર પૈકી કયાં વિધાનો ખોટાં છે?",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "ત્રણેયમાંથી એક પણ નહિ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 36,
+   "subject": "Geography",
+   "microtheme": "બ્રહ્માંડ, સૂર્યમંડળ અને પૃથ્વી"
+  },
+  {
+   "question": "ગેડ પર્વતો વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. હિમાલય અને રોકીઝ જૂના ગેડ પર્વતોના ઉદાહરણો છે.\n2. ગેડ પર્વતો તીવ્ર ભૂકંપ અને જ્વાળામુખી પ્રવૃત્તિ ક્ષેત્રો સાથે સંકળાયેલા છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 36,
+   "subject": "Geography",
+   "microtheme": "ભૂ-આકૃતિ વિજ્ઞાન (Geomorphology)"
+  },
+  {
+   "question": "વાતાવરણના બંધારણ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. નાઇટ્રોજન અને ઓક્સિજન પછી આર્ગોન વાતાવરણમાં ત્રીજો સૌથી વધુ વિપુલ પ્રમાણમાં રહેલ વાયુ છે.\n2. ભેજની ટકાવારી ઊંચાઈ સાથે વધે છે અને મધ્યાવરણમાં સૌથી વધુ છે.\n3. કાર્બન ડાયોક્સાઇડ પાર્થિવ વિકિરણોના શોષણ દ્વારા પૃથ્વીના તાપમાનને નિયંત્રિત કરવામાં મહત્વપૂર્ણ ભૂમિકા ભજવે છે.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો ખોટું/ખોટાં છે?",
+   "optionA": "ફક્ત 3",
+   "optionB": "ફક્ત 2",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 36,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર અને વાતાવરણ"
+  },
+  {
+   "question": "વાતાવરણીય દબાણ અને પવનની ગતિની નીચે આપેલ લાક્ષણિકતાઓમાંથી કઈ સાચી છે?\n\n1. દબાણ પટ્ટાઓનું નિર્માણ મુખ્યત્વે પૃથ્વીની સપાટીનું વિભિન્ન રીતે ગરમ થવાના કારણે થાય છે.\n2. કોરિઓલિસ બળ ઉત્તર ગોળાર્ધમાં પવનોને ડાબી બાજુ વાળે છે.\n3. જેટ સ્ટ્રીમ્સ સાંકડા વિસ્તારમાં પ્રવાહિત, ઉચ્ચ ગતિવાળા પવનો છે, જે નીચલા સમતાપ આવરણમાં વહે છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 36,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર: પવનો અને દબાણ પટ્ટાઓ"
+  },
+  {
+   "question": "વાયુ સમુચ્ચય (Air Masses) વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ખંડીય ધ્રુવીય વાયુ સમુચ્ચય સામાન્ય રીતે ઠંડા અને ભેજવાળા હોય છે.\n2. દરિયાઈ ઉષ્ણકટિબંધીય વાયુ સમુચ્ચય દરિયાકાંઠાના પ્રદેશોમાં ભેજ અને ગરમી લાવે છે.\n3. વાયુ સમુચ્ચયમાં ફેરફાર ત્યારે થાય છે જ્યારે વાયુ સમુચ્ચય વિવિધ સપાટીની પરિસ્થિતિઓ ધરાવતા પ્રદેશમાંથી પસાર થાય છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 37,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર અને વાતાવરણ"
+  },
+  {
+   "question": "નીચેનામાંથી કયું/કયાં વિધાન/વિધાનો યોગ્ય રીતે સમજાવે છે કે સમુદ્રી પ્રવાહો નજીકના દરિયાકાંઠાના પ્રદેશોના વાતાવરણને કેવી રીતે અસર કરે છે?\n\n1. ઠંડા સમુદ્રી પ્રવાહો, જેમ કે કેલિફોર્નિયા પ્રવાહ, ઉત્તર અમેરિકાના પશ્ચિમ કિનારા પર ઠંડી અને સૂકી હવા લાવે છે.\n2. બ્રાઝિલ પ્રવાહ જેવા ગરમ સમુદ્રી પ્રવાહો, દક્ષિણ અમેરિકાના દક્ષિણપૂર્વ કિનારા પર ગરમ પાણી લઈ જાય છે.\n3. અલ-નીનો દરમિયાન સમુદ્રી પ્રવાહોમાં ફેરફાર, સામાન્ય રીતે ઠંડા પેરુ પ્રવાહને નબળો પાડે છે, જેના કારણે પેરુ અને ઇક્વાડોરના સામાન્ય રીતે શુષ્ક દરિયાકાંઠે અસામાન્ય ગરમી અને ભારે વરસાદ પડે છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 37,
+   "subject": "Geography",
+   "microtheme": "સમુદ્રશાસ્ત્ર (Oceanography)"
+  },
+  {
+   "question": "દરિયાઈ પ્રદેશની જૈવિક ઉત્પાદકતા નક્કી કરવામાં નીચેનામાંથી કયાં પરિબળો મુખ્ય ભૂમિકા ભજવે છે?\n\n1. પ્રકાશસંશ્લેષણ માટે સૂર્યપ્રકાશની ઉપલબ્ધતા\n2. ઉપર તરફ જતા પ્રવાહો જે પોષક તત્વો સપાટી પર લાવે છે\n3. ઉચ્ચ ક્ષારતા અને તાપમાન, જે પ્લાન્કટોન (plankton) વૃદ્ધિમાં વધારો કરે છે",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 38,
+   "subject": "Geography",
+   "microtheme": "સમુદ્રશાસ્ત્ર (Oceanography)"
+  },
+  {
+   "question": "નીચેનામાંથી કયું/કયાં વિધાન/વિધાનો ખંડીય છાજલી અને ખંડીય ઢાળ વચ્ચેનો તફાવત યોગ્ય રીતે સમજાવે છે?\n\n1. ખંડીય છાજલીઓ ખંડોના છીછરા, ડૂબી ગયેલો ભાગ છે, જ્યારે ઢોળાવ ખંડોની સાચી ધાર (છેડો) દર્શાવે છે.\n2. છાજલીઓ સૂર્યપ્રકાશ અને પોષક તત્વોની ઉપલબ્ધતાને કારણે ઉચ્ચ જૈવિક ઉત્પાદકતા ધરાવતા સ્થળો છે.\n3. નદીઓ દ્વારા લાવવામાં આવેલા કાંપના નિક્ષેપને કારણે સમુદ્રી ઢોળાવનું નિર્માણ થાય છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 1 અને 2",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 38,
+   "subject": "Geography",
+   "microtheme": "સમુદ્રશાસ્ત્ર (Oceanography)"
+  },
+  {
+   "question": "નીચે આપેલા રાષ્ટ્રીય ઉદ્યાનોની જોડી અને તેમના સંબંધિત સ્થાનો ધ્યાનમાં લો:\n(1) વાલ્મીકિ - બિહાર\n(2) સાયલન્ટ વેલી - કેરળ\n(3) કાંચનજંગા - સિક્કિમ\n(4) રણ (ડેઝર્ટ) રાષ્ટ્રીય ઉદ્યાન - ગુજરાત\nઉપરોક્ત જોડીઓમાંથી કઈ જોડ યોગ્ય રીતે જોડાયેલી છે?",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 38,
+   "subject": "Geography",
+   "microtheme": "રાષ્ટ્રીય ઉદ્યાનો"
+  },
+  {
+   "question": "ગુજરાત જિલ્લાઓ અને તેમના વસ્તીવૃદ્ધિના વલણો (2001-2011)નાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\nજિલ્લા:\na. સુરત\nb. કચ્છ\nc. ડાંગ\nd. આણંદ\nવૃદ્ધિ વિશેષતા:\n\n1. ઉચ્ચ સ્થળાંતર-આધારિત વૃદ્ધિ\n2. ભૂકંપ પછીના પુનર્વસનને કારણે વૃદ્ધિ\n3. શહેરી વિસ્તરણને કારણે મધ્યમ વૃદ્ધિ\n4. આદિવાસી સમુદાયોમાં કુદરતી વૃદ્ધિ",
+   "optionA": "a-1, b-2, c-3, d-4",
+   "optionB": "a-1, b-2, c-4, d-3",
+   "optionC": "a-2, b-1, c-4, d-3",
+   "optionD": "a-3, b-2, c-4, d-1",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 39,
+   "subject": "Geography",
+   "microtheme": "ગુજરાતની ભૂગોળ"
+  },
+  {
+   "question": "વૈશ્વિક વ્યાવસાયિક માળખા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. વિકસિત દેશોમાં તૃતીય આર્થિક ક્ષેત્ર કાર્યબળના સૌથી મોટા પ્રમાણને રોજગારી આપે છે.\n2. તાજેતરની વસ્તી ગણતરી મુજબ ભારતનું કાર્યબળ મુખ્યત્વે પ્રાથમિક ક્ષેત્રમાં કાર્યરત છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 39,
+   "subject": "Geography",
+   "microtheme": "વસ્તી અને માનવ ભૂગોળ"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. સાગરમાલા પ્રોજેક્ટ બંદર-સંચાલિત વિકાસ અને મલ્ટી-મોડલ લોજિસ્ટિક્સ પર ધ્યાન કેન્દ્રિત કરે છે.\n2. ભારતમાલા પ્રોજેક્ટ રાષ્ટ્રીય ધોરીમાર્ગો અને સરહદી વિસ્તાર કનેક્ટિવિટી પર ધ્યાન કેન્દ્રિત કરે છે.\n3. ગતિ શક્તિ માસ્ટર પ્લાન એ કોરિડોર આયોજન માટે લોજિસ્ટિક્સ, ઇન્ફ્રાસ્ટ્રક્ચર અને ડિજિટલ મેપિંગને એકીકૃત કરે છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 39,
+   "subject": "Geography",
+   "microtheme": "ચોક પોઇન્ટ્સ, કનેક્ટિવિટી પ્રોજેક્ટ્સ અને પાઇપલાઇન્સ"
+  },
+  {
+   "question": "વાતાવરણીય વિક્ષેપો અને તેમની લાક્ષણિકતાઓનાં જોડકાંને જોડતો યોગ્ય વિકલ્પ પસંદ કરો:\nવાતાવરણીય વિક્ષેપો:\na. ચક્રવાત\nb. એન્ટિસાયક્લોન\nc. ટોર્નેડો\nd. અલ નીનો\nલાક્ષણિકતાઓ:\n\n1. ઉચ્ચ દબાણ, સ્પષ્ટ હવામાન\n2. નીચું દબાણ, તીવ્ર પવન\n3. ફનલ આકારનો ઝડપથી ફરતો સ્તંભ\n4. પેસિફિક મહાસાગરના પાણીનું ગરમ થવું",
+   "optionA": "a-4, b-1, c-2, d-3",
+   "optionB": "a-1, b-3, c-2, d-4",
+   "optionC": "a-2, b-1, c-3, d-4",
+   "optionD": "a-2, b-4, c-1, d-3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 40,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર અને વાતાવરણ"
+  },
+  {
+   "question": "નીચેનામાંથી ભારતમાં મુખ્ય કુદરતી વનસ્પતિનાં જંગલના પ્રકાર/પ્રકારો કયા/કયા છે?\n\n1. ઉષ્ણકટિબંધીય પાનખર જંગલો\n2. આલ્પાઇન જંગલો\n3. શંકુદ્રુમ જંગલો",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 40,
+   "subject": "Geography",
+   "microtheme": "જંગલો અને કુદરતી વનસ્પતિ"
+  },
+  {
+   "question": "ગુજરાતની ભૌગોલિકતા વિશે નીચેનામાંથી કયું સાચું નથી?",
+   "optionA": "કચ્છનું રણ એક ખારું કળણ છે.",
+   "optionB": "કાઠિયાવાડ દ્વીપકલ્પ એક જ્વાળામુખી ઉચ્ચપ્રદેશ છે.",
+   "optionC": "ગિરનાર ગુજરાતનું સૌથી ઊંચું શિખર છે.",
+   "optionD": "સમુદ્રને મળતાં પહેલાં તાપી નદી મુખત્રિકોણ પ્રદેશ બનાવે છે.",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 40,
+   "subject": "Geography",
+   "microtheme": "ગુજરાતની ભૂગોળ"
+  },
+  {
+   "question": "વૈશ્વિક લિંગ ગુણોત્તર (Global sex ratio) વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. તે 1000 સ્ત્રીઓએ પુરુષોની સંખ્યા છે.\n2. તે સાંસ્કૃતિક, જૈવિક અને સામાજિક પરિબળોથી પ્રભાવિત છે.\n3. રશિયા અને પૂર્વી યુરોપમાં પુરુષોના પ્રમાણમાં સ્ત્રીઓ વધુ છે.\n4. ભારતમાં વિશ્વમાં સૌથી વધુ લિંગ ગુણોત્તર (Sex ratio) છે.",
+   "optionA": "ફક્ત 2, 3 અને 4",
+   "optionB": "ફક્ત 1, 2 અને 3",
+   "optionC": "ફક્ત 1 અને 4",
+   "optionD": "ફક્ત 1, 3 અને 4",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 41,
+   "subject": "Geography",
+   "microtheme": "વસ્તી અને માનવ ભૂગોળ"
+  },
+  {
+   "question": "ગુજરાત સરકારે અનુસૂચિત જાતિ/અનુસૂચિત જનજાતિ (SC/ST) ઉત્થાન માટે નીચેનામાંથી કયાં પગલાં લીધાં છે?\n\n1. આદિવાસી બાળકો માટે એકલવ્ય નિવાસી શાળાઓ\n2. ઉચ્ચ શિક્ષણ માટે નાણાકીય સહાય\n3. વન અધિકાર માન્યતા\n4. ફક્ત SC માટે શહેરી આવાસ ક્વોટા",
+   "optionA": "ફક્ત 1, 3 અને 4",
+   "optionB": "ફક્ત 2, 3 અને 4",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "ફક્ત 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 41,
+   "subject": "Governance",
+   "microtheme": "નબળા અને વંચિત વર્ગો માટેની યોજનાઓ"
+  },
+  {
+   "question": "નીચેનામાંથી ભારતમાં મુખ્ય વંશીય જૂથો કયાં છે?\n\n1. ઇન્ડો-આર્યન\n2. દ્રવિડિયન\n3. મોંગોલોઇડ્સ\n4. આફ્રો-એશિયાટિક્સ",
+   "optionA": "ફક્ત 1, 2 અને 3",
+   "optionB": "ફક્ત 2, 3 અને 4",
+   "optionC": "ફક્ત 1 અને 4",
+   "optionD": "ફક્ત 1, 2 અને 4",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 41,
+   "subject": "Geography",
+   "microtheme": "વસ્તી અને માનવ ભૂગોળ"
+  },
+  {
+   "question": "ભારતમાં શહેરીકરણ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ભારતની શહેરી વસ્તી 30% થી વધુ છે (2011ની વસ્તી ગણતરી મુજબ).\n2. પૂર્વ ભારતમાં શહેરી વૃદ્ધિ સૌથી ઝડપી છે.\n3. મુંબઈ વસ્તીની દૃષ્ટિએ સૌથી મોટું મહાનગર છે.\n4. ઝૂંપડપટ્ટી વૃદ્ધિ એક મુખ્ય શહેરી સમસ્યા છે.",
+   "optionA": "ફક્ત 1, 3 અને 4",
+   "optionB": "ફક્ત 2, 3 અને 4",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "ફક્ત 1 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 42,
+   "subject": "Geography",
+   "microtheme": "વસ્તી અને માનવ ભૂગોળ"
+  },
+  {
+   "question": "નીચેનામાંથી સેવાક્ષેત્રની લાક્ષણિકતાઓ કઈ છે?\n\n1. ઉચ્ચ કૌશલ્ય આવશ્યકતા\n2. ઉચ્ચ સ્વયંસંચાલન (Automation)\n3. વિકસિત દેશોમાં GDPમાં ઓછું યોગદાન.",
+   "optionA": "ફક્ત 1 અને 3",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 2",
+   "optionD": "1, 2 અને 3",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 42,
+   "subject": "Geography",
+   "microtheme": "આર્થિક ભૂગોળ"
+  },
+  {
+   "question": "ભૂકંપ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ભૂકંપના કેન્દ્રથી સીધા ઉપર પૃથ્વીની સપાટી પરના બિંદુને એપીસેન્ટર કહેવામાં આવે છે.\n2. ભૂકંપ દ્વારા અનુભવાતી ઊર્જાની તીવ્રતા રિચટર સ્કેલ પર માપવામાં આવે છે.\n3. ભૂકંપ સપાટીના તરંગો શરીર તરંગોની તુલનામાં વધુ વિનાશક હોય છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 42,
+   "subject": "Geography",
+   "microtheme": "ભૂ-આકૃતિ વિજ્ઞાન (Geomorphology)"
+  },
+  {
+   "question": "આંદામાન અને નિકોબાર ટાપુઓ એક જળરાશિ દ્વારા અલગ પડે છે, તે કયા નામે ઓળખવામાં આવે છે?",
+   "optionA": "8° ચેનલ",
+   "optionB": "9° ચેનલ",
+   "optionC": "10° ચેનલ",
+   "optionD": "11° ચેનલ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 42,
+   "subject": "Geography",
+   "microtheme": "ભારતીય ભૂગોળ: નકશા આધારિત"
+  },
+  {
+   "question": "નીચે આપેલાં પર્વત/ટેકરી શ્રેણી અને રાજ્યના જોડકાંમાંથી કયું જોડકું સાચું નથી?",
+   "optionA": "બાબા બુદાનની ટેકરી - કર્ણાટક",
+   "optionB": "મિકીર શ્રેણી - અસમ",
+   "optionC": "મૈકલ શ્રેણી - ઝારખંડ",
+   "optionD": "મિશ્મી શ્રેણી - અરુણાચલ પ્રદેશ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 43,
+   "subject": "Geography",
+   "microtheme": "ભારતીય ભૂગોળ: પર્વતો અને ટેકરીઓ"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ચંદ્રવિહીન સ્વચ્છ રાત્રે, ક્ષિતિજથી ક્ષિતિજ સુધી આકાશને પાર કરતી હળવા પ્રકાશની પટ્ટીને આકાશગંગા કહેવામાં આવે છે.\n2. સફેદ વામન એ અત્યંત નાના તારા છે જેની ઘનતા કોઈપણ જાણીતા પાર્થિવ પદાર્થ કરતાં વધારે હોય છે.\n3. લંબગોળ તારાવિશ્વોમાં સપ્રમાણ લંબગોળ અથવા ગોળાકાર આકાર હોય છે અને કોઈ સ્પષ્ટ રચના હોતી નથી.\n4. નોવા એક અત્યંત ઝાંખો તારો છે જે તીવ્ર તેજમાં ફૂટે છે, પછી તેના મૂળ સ્તર પર પાછો ઝાંખો પડી જાય છે.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1",
+   "optionC": "ફક્ત 3 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 43,
+   "subject": "Geography",
+   "microtheme": "બ્રહ્માંડ, સૂર્યમંડળ અને પૃથ્વી"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. જ્યારે પૃથ્વી સૂર્યથી ઓછામાં ઓછા અંતરે હોય છે, ત્યારે આ સ્થિતિને પેરિહેલિયન કહેવામાં આવે છે.\n2. જ્યારે પૃથ્વી સૂર્યથી મહત્તમ અંતરે હોય છે, ત્યારે આ સ્થિતિને એફેલિયન કહેવામાં આવે છે.\n3. વિષુવવૃત્તીય ક્ષેત્રમાં દિવસ અને રાતની લંબાઈ સમાન હોય છે.\n4. જ્યારે પૃથ્વી સૂર્યથી ઓછામાં ઓછા અંતરે હોય છે, ત્યારે આ સ્થિતિને એફેલિયન કહેવામાં આવે છે.",
+   "optionA": "ફક્ત 2 અને 3",
+   "optionB": "ફક્ત 1",
+   "optionC": "ફક્ત 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 43,
+   "subject": "Geography",
+   "microtheme": "વિશ્વ ભૂગોળ: અયનકાળ (Solstice)"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. વાતાવરણનો બીજો મુખ્ય સ્તર ક્ષોભમંડળ (ટ્રોપોસ્ફિયર) છે.\n2. વાતાવરણનો સૌથી નીચો સ્તર સમતાપ આવરણ (સ્ટ્રેટોસ્ફિયર) કહેવાય છે.\n3. સ્ટ્રેટોપોઝની ઉપર મધ્યાવરણ (મેસોસ્ફિયર) છે.\n4. મધ્યાવરણ (મેસોસ્ફિયર)ની ઉપર વાતાવરણનો ઝોન છે જેને આયોનોસ્ફિયર કહેવાય છે.",
+   "optionA": "ફક્ત 3 અને 4",
+   "optionB": "ફક્ત 1",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 44,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર અને વાતાવરણ"
+  },
+  {
+   "question": "દક્ષિણ ગોળાર્ધમાં દક્ષિણપૂર્વીય વ્યાપારી પવનો અને ઉત્તર ગોળાર્ધમાં ઉત્તરપૂર્વીય વ્યાપારી પવનો વિષુવવૃત્ત નજીક એકબીજાને મળે છે. પવનોનું મિલન સ્થળને કયા નામે ઓળખાય છે?",
+   "optionA": "આંતર-ઉષ્ણકટિબંધીય સંગમ ક્ષેત્ર (Inter-Tropical Convergence Zone)",
+   "optionB": "ચોમાસાનો મોરચો (Monsoon Front)",
+   "optionC": "ચોમાસાનો ખાઈ (Monsoon Trough)",
+   "optionD": "કર્કવૃત્તીય (Tropic of Cancer)",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 44,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર: પવનો અને દબાણ પટ્ટાઓ"
+  },
+  {
+   "question": "શંકુદ્રુમ વન પ્રદેશ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. આ પ્રદેશ ટુંડ્ર તરીકે ઓળખાય છે.\n2. આ પ્રદેશ તાઈગા તરીકે ઓળખાય છે.\n3. વૃક્ષોની મુખ્ય પ્રજાતિઓમાં સ્પ્રુસ, પાઈન, લાર્ચ ફિર વગેરેનો સમાવેશ થાય છે.\n4. આ પ્રદેશ ઉત્તર કેનેડામાં 50° ઉત્તર અને 60° ઉત્તર અક્ષાંશ વચ્ચે વિસ્તરેલો છે.",
+   "optionA": "ફક્ત 2, 3 અને 4",
+   "optionB": "1, 2, 3 અને 4",
+   "optionC": "ફક્ત 3 અને 4",
+   "optionD": "ફક્ત 1 અને 2",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 44,
+   "subject": "Geography",
+   "microtheme": "જંગલો અને કુદરતી વનસ્પતિ"
+  },
+  {
+   "question": "નીચેનામાંથી કયું ક્યોટો પ્રોટોકોલ સાથે સંકળાયેલ છે?",
+   "optionA": "વન્યજીવનનું રક્ષણ",
+   "optionB": "ટકાઉ ખેતી",
+   "optionC": "ગ્રીનહાઉસ વાયુઓમાં ઘટાડો",
+   "optionD": "કચરાનું રિસાયક્લિંગ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 45,
+   "subject": "Environment",
+   "microtheme": "રિયો સંમેલન / UNFCCC / IPCC"
+  },
+  {
+   "question": "નીચેનામાંથી કયું રાજ્ય ગ્રીન GDP અપનાવનાર પ્રથમ રાજ્ય બન્યું?",
+   "optionA": "છત્તીસગઢ",
+   "optionB": "સિક્કિમ",
+   "optionC": "ગુજરાત",
+   "optionD": "મેઘાલય",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 45,
+   "subject": "Environment",
+   "microtheme": "ભારતની પર્યાવરણ નીતિ અને સંસ્થાઓ"
+  },
+  {
+   "question": "ભારતમાં નીચેનામાંથી કઈ પ્રજાતિને IUCN ગ્રીન પ્રજાતિના દરજ્જામાં સમાવિષ્ટ કરવામાં આવી છે?",
+   "optionA": "ચિત્તો",
+   "optionB": "સિંહ",
+   "optionC": "ગંગેય ડોલ્ફિન",
+   "optionD": "વાઘ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 45,
+   "subject": "Environment",
+   "microtheme": "પ્રજાતિઓ પરના જોખમો અને સંરક્ષણ પ્રયાસો"
+  },
+  {
+   "question": "નીચે આપેલી સંમેલનો સંબંધિત જોડીઓમાંથી કેટલી જોડીઓ યોગ્ય રીતે જોડાયેલી છે?\nસંમેલન:\na. નગોયા સંમેલન\nb. મિનામાટા સંમેલન\nc. બોન સંમેલન\nd. સ્ટોકહોમ સંમેલન\ne. વિયેના સંમેલન\nસબંધ:\n\n1. જૈવિક વિવિધતા\n2. બુધ\n3. સ્થળાંતર કરતી પ્રજાતિઓ\n4. ઓઝોન\n5. સતત કાર્બનિક પ્રદૂષક - Pops",
+   "optionA": "ફક્ત 2",
+   "optionB": "ફક્ત 3",
+   "optionC": "ફક્ત 1",
+   "optionD": "બધી 5",
+   "answer": "A",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ A છે, પરંતુ સાચો જવાબ D હોવાની શક્યતા છે — નગોયા–જૈવવિવિધતા, મિનામાટા–પારો, બોન–સ્થળાંતરી પ્રજાતિઓ, સ્ટોકહોમ–POPs, વિયેના–ઓઝોન: પાંચેય જોડ સાચી છે.",
+   "needsReview": true,
+   "page": 45,
+   "subject": "Environment",
+   "microtheme": "પર્યાવરણીય આંતરરાષ્ટ્રીય સંગઠનો અને સંધિઓ"
+  },
+  {
+   "question": "ઇકોસિસ્ટમના અસ્તિત્વ અને કાર્ય માટે પ્રજાતિઓ વચ્ચેની જૈવિક ક્રિયા-પ્રતિક્રિયા સંબંધિત વિધાનોમાંથી કયું વિધાન સાચું છે?",
+   "optionA": "વરુ અને રીંછનો સામાન્ય શિકાર તરફનો અભિગમ પરસ્પરવાદ (MUTUALISM)નું ઉદાહરણ છે.",
+   "optionB": "એક મોટા વૃક્ષનો છાંયો નાના છોડના વિકાસને અવરોધે છે તે પરોપજીવિતા (PARASITISM) નું ઉદાહરણ છે.",
+   "optionC": "શાહમૃગ અને ઝીબ્રા વચ્ચેનો સહસંબંધ સહભોજિતા (COMMENSALISM)નું ઉદાહરણ છે.",
+   "optionD": "રણમાં કાકડી અને ટેરેન્ટુલા તટસ્થતા (NEUTRALISM)નું ઉદાહરણ છે.",
+   "answer": "A",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ A છે, પરંતુ સાચો જવાબ D હોવાની શક્યતા છે — સામાન્ય શિકાર માટે વરુ અને રીંછનો સંબંધ સ્પર્ધા છે, પરસ્પરવાદ નથી; કાકડી (cactus) અને ટેરેન્ટુલા તટસ્થતાનું પ્રચલિત ઉદાહરણ છે.",
+   "needsReview": true,
+   "page": 46,
+   "subject": "Environment",
+   "microtheme": "પરિસ્થિતિકી સિદ્ધાંતો"
+  },
+  {
+   "question": "વિસ્તૃત ઉત્પાદક જવાબદારી વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. તે એક નીતિગત અભિગમ છે જે ઉત્પાદકોને ગ્રાહક પછીના તબક્કા સહિત સમગ્ર જીવનચક્ર દરમિયાન તેમના ઉત્પાદનો માટે જવાબદાર બનાવે છે.\n2. તે ગ્રાહકો પાસેથી ભંડોળ ઉત્પન્ન કરે છે, જે કચરાના ઉત્પાદનોના સંગ્રહ, વર્ગીકરણ અને રિસાયક્લિંગ માટે ચૂકવણી કરવામાં મદદ કરે છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 46,
+   "subject": "Environment",
+   "microtheme": "પ્રદૂષણની અસરો અને ઉપાયો"
+  },
+  {
+   "question": "જોખમમાં મુકાયેલી પ્રજાતિઓમાં આંતરરાષ્ટ્રીય વેપાર પરના સંમેલન (CITES) અંગે નીચેનામાંથી કયું/ક્યાં વિધાન/વિધાનો સાચું/સાચાં છે?\n\n1. જંગલી પ્રાણીસૃષ્ટિ અને વનસ્પતિનો CITES એક આંતરરાષ્ટ્રીય કરાર છે જે વન્યજીવનના આંતરરાષ્ટ્રીય વેપારને નિયંત્રિત કરવા માટે રચાયેલ છે જેથી ખાતરી કરી શકાય કે તે પ્રજાતિઓને જોખમમાં ન મૂકે.\n2. તે પરમિટ અને પ્રમાણપત્રો દ્વારા વેપારને નિયંત્રિત કરીને અને પ્રજાતિઓને તેમના જોખમના સ્તર અને તેમના વેપાર પર લાદવામાં આવેલા નિયંત્રણોના આધારે વિવિધ પરિશિષ્ટોમાં સૂચિબદ્ધ કરીને કાર્ય કરે છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 46,
+   "subject": "Environment",
+   "microtheme": "પર્યાવરણીય આંતરરાષ્ટ્રીય સંગઠનો અને સંધિઓ"
+  },
+  {
+   "question": "‘જિયો એન્જિનિયરિંગ’ શબ્દ કોની સાથે સંબંધિત છે?",
+   "optionA": "ભૂસ્તરશાસ્ત્ર",
+   "optionB": "આબોહવાતંત્ર",
+   "optionC": "થર્મલ ઊર્જા",
+   "optionD": "રેતી ખનન",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 47,
+   "subject": "Environment",
+   "microtheme": "જળવાયુ પરિવર્તન"
+  },
+  {
+   "question": "ભારતમાં સૌર ઊર્જા વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ભારતે 100 ગીગાવોટ સ્થાપિત સૌર ઊર્જા ક્ષમતા હાંસલ કરી છે.\n2. પોલિ વિનાઇલ સેલ્સ – PVC નો ઉપયોગ વિવિધ સેમી-કન્ડક્ટર સામગ્રીથી બનેલ સોલર પેનલ્સમાં થાય છે.\n3. સૌર પ્લાન્ટ માટે જમીન સંપાદન એ સૌર ઊર્જાના વિકાસ સામે મોટો પડકાર છે.\nઉપર પૈકી કયું વિધાન સાચું છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "ફક્ત 3",
+   "optionD": "ઉપરોક્તમાંથી એક પણ નહિ",
+   "answer": "",
+   "explanation": "આ પ્રશ્ન સત્તાવાર જવાબવહીમાં રદ (CANCELLED) થયેલ છે. વિધાન 1 અને 3 બંને સાચાં ગણાય અને વિકલ્પોમાં તે જોડ નથી.",
+   "needsReview": true,
+   "page": 47,
+   "subject": "Science & Technology",
+   "microtheme": "પુનઃપ્રાપ્ય ઊર્જા ટેક્નોલોજી"
+  },
+  {
+   "question": "સોઇલ હેલ્થ કાર્ડમાં નીચેનામાંથી કયાં સૂક્ષ્મ પોષક તત્વો સમાવિષ્ટ છે?",
+   "optionA": "ઝીંક, કોપર, સલ્ફર, પોટેશિયમ",
+   "optionB": "આયર્ન, મેંગેનીઝ, પોટેશિયમ, બોરોન",
+   "optionC": "કોપર, ઝીંક, નાઇટ્રોજન, સલ્ફર",
+   "optionD": "મેંગેનીઝ, આયર્ન, બોરોન, ઝીંક",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 47,
+   "subject": "Agriculture",
+   "microtheme": "જમીનના પ્રકારો"
+  },
+  {
+   "question": "પેટ્રોલનું ઓક્ટેન રેટિંગ શું દર્શાવે છે?",
+   "optionA": "પ્રતિ લિટર બળતણમાં ઊર્જાનું પ્રમાણ",
+   "optionB": "અકાળ દહન સામે બળતણનો પ્રતિકાર",
+   "optionC": "પેટ્રોલની શુદ્ધતા",
+   "optionD": "પેટ્રોલની સ્નિગ્ધતા",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 47,
+   "subject": "Science & Technology",
+   "microtheme": "રસાયણશાસ્ત્ર"
+  },
+  {
+   "question": "સ્પર્શ સંવેદનશીલતા અને ચોકસાઈ વધારવા માટે સ્માર્ટફોનમાં મુખ્યત્વે નીચેનામાંથી કઈ ટેકનોલોજીનો ઉપયોગ થાય છે?",
+   "optionA": "પ્રતિકારક સ્પર્શ (Resistive Touch)",
+   "optionB": "કેપેસિટીવ સ્પર્શ (Capacitive Touch)",
+   "optionC": "સપાટી એકોસ્ટિક વેવ સ્પર્શ (Surface Acoustic Wave Touch)",
+   "optionD": "અલ્ટ્રાસોનિક સેન્સર સ્પર્શ (Ultrasonic Sensor Touch)",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 48,
+   "subject": "Science & Technology",
+   "microtheme": "ઉભરતી IT અને ડિજિટલ ટેક્નોલોજી"
+  },
+  {
+   "question": "લાઇટ ઈમિટિંગ ડાયોડ (LEDs) લાઇટિંગ અન્ય લાઇટિંગ પ્રકારો જેમ કે ઇન્કેન્ડેસેન્ટ (Incandescent) અને કોમ્પેક્ટ ફ્લોરોસન્ટ લેમ્પ (CFL) કરતાં ખૂબ જ અલગ છે. નીચેનામાંથી કયો/કયા LED અને અન્ય વચ્ચે નોંધપાત્ર તફાવત/તો છે?\n\n1. LEDs ચોક્કસ દિશામાં પ્રકાશ ઉત્સર્જિત કરે છે, જે પ્રકાશને ફસાવી શકે તેવા રિફ્લેક્ટર અને ડિફ્યુઝર્સની જરૂરિયાત ઘટાડે છે.\n2. LEDs ખૂબ ઓછી ગરમી ઉત્સર્જિત કરે છે. જેની તુલનામાં, ઇન્કેન્ડેસેન્ટ બલ્બ તેની 90% ઊર્જા ગરમી તરીકે મુક્ત કરે છે અને CFL તેની લગભગ 80% ઊર્જા ગરમી તરીકે મુક્ત કરે છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 48,
+   "subject": "Science & Technology",
+   "microtheme": "સામાન્ય ભૌતિકશાસ્ત્ર"
+  },
+  {
+   "question": "જ્યારે બર્નર પોર્ટ આંશિક રીતે બંધ હોય છે ત્યારે ગેસ સ્ટવની જ્યોત વાદળીને બદલે પીળી કેમ થાય છે?\n\n1. પીળો રંગ બર્નરમાં રહેલા સોડિયમ ક્ષારને કારણે હોય છે.\n2. અપૂરતા ઓક્સિજનને કારણે અપૂર્ણ દહન થાય છે, જેનાથી ચમકતા કાર્બન કણો ઉત્પન્ન થાય છે.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 48,
+   "subject": "Science & Technology",
+   "microtheme": "રસાયણશાસ્ત્ર"
+  },
+  {
+   "question": "સાબુના મુક્ત પરપોટા (free soap bubbles) ગોળાકાર કેમ અપનાવે છે?",
+   "optionA": "આંતરિક દબાણને મહત્તમ કરવા અને સ્થિર બનવા માટે",
+   "optionB": "કારણ કે ગુરુત્વાકર્ષણ પદાર્થને ગોળામાં ખેંચે છે",
+   "optionC": "સમાન સપાટી તણાવ હેઠળ આપેલ કદ માટે સપાટીનું ક્ષેત્રફળ ઘટાડવા માટે",
+   "optionD": "હવાના પ્રવાહો હંમેશા પરપોટાની આસપાસ સમદેશિક (Isotropic) હોવાથી",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 49,
+   "subject": "Science & Technology",
+   "microtheme": "સામાન્ય ભૌતિકશાસ્ત્ર"
+  },
+  {
+   "question": "એક સખત પ્લાસ્ટિકની બોટલને પાણીથી સંપૂર્ણપણે ભરીને તેને સીલ કરી અને ફ્રીઝરમાં મુકતા પાણી થીજી ગયા પછી બોટલ ઘણીવાર ફાટી જાય છે અથવા તિરાડ પડે છે. આનું મુખ્ય કારણ શું છે?",
+   "optionA": "થીજી ગયા પછી પાણીની ઘનતા વધે છે, જેના કારણે તે સંકોચાય છે અને બોટલની દીવાલને તોડી નાખે છે.",
+   "optionB": "પાણી અસામાન્ય વિસ્તરણ દર્શાવે છે—જ્યારે તે થીજી જાય છે ત્યારે તેનું કદ લગભગ 9% વધે છે—આંતરિક દબાણ ઉત્પન્ન કરે છે જે કન્ટેનર/બોટલને તોડે છે.",
+   "optionC": "ઓગળેલી હવા દ્રાવણમાંથી બહાર આવે છે અને સીલબંધ બોટલની અંદર ગેસ દબાણ બનાવે છે.",
+   "optionD": "બરફના સ્ફટિકીકરણ દરમિયાન મુક્ત થતી ઉષ્માક્ષેપક (એક્ઝોથર્મિક) ગરમી પ્લાસ્ટિકને નબળી પાડે છે અને બરડ બનાવે છે.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 49,
+   "subject": "Science & Technology",
+   "microtheme": "સામાન્ય ભૌતિકશાસ્ત્ર"
+  },
+  {
+   "question": "રેફ્રિજરેટર કરતાં ઓરડાના તાપમાને કેળા કેમ ઝડપથી કથ્થાઈ/કાળા (Brown) થઈ જાય છે?",
+   "optionA": "રેફ્રિજરેશન હવામાં ભેજ વધારે છે, ઓક્સિડેશન અટકાવે છે",
+   "optionB": "ઠંડીમાં કેળાની છાલના છિદ્રો બંધ થઈ જાય છે",
+   "optionC": "ઠંડી પોલિફેનોલ ઓક્સિડેઝ (polyphenol oxidase)ને કાયમ માટે નિષ્ક્રિય કરે છે",
+   "optionD": "ઊંચા તાપમાને ઉત્સેચક બ્રાઉનિંગ (Enzymatic browning) પ્રતિક્રિયાઓ ઝડપી બને છે",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 49,
+   "subject": "Science & Technology",
+   "microtheme": "રસાયણશાસ્ત્ર"
+  },
+  {
+   "question": "જ્યારે રસોડામાં વઘાર કરવામાં આવે છે, ત્યારે સુગંધ ઝડપથી આખા ઘરમાં ફેલાઈ જાય છે. આ ઘટના શાનું ઉત્તમ ઉદાહરણ છે?",
+   "optionA": "વિક્ષેપ (Dispersion)",
+   "optionB": "ઉત્તેજના (Advection)",
+   "optionC": "પ્રસરણ (Diffusion)",
+   "optionD": "અભિસરણ (Osmosis)",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 49,
+   "subject": "Science & Technology",
+   "microtheme": "સામાન્ય ભૌતિકશાસ્ત્ર"
+  },
+  {
+   "question": "જ્યારે UPI એપનો ઉપયોગ કરીને QR કોડ સ્કેન કરીને સ્થાનિક દુકાન પર ચૂકવણી કરીએ ત્યારે વ્યવહારની સુરક્ષા મુખ્યત્વે શાના પર આધાર રાખે છે?",
+   "optionA": "પબ્લિક કી એસીમેટ્રિક ક્રિપ્ટોગ્રાફી (Public Key Asymmetric Cryptography)",
+   "optionB": "સિમેટ્રિક કી ક્રિપ્ટોગ્રાફી (Symmetric Key Cryptography)",
+   "optionC": "સ્ટેગનોગ્રાફી (Steganography)",
+   "optionD": "બ્લોકચેન ટેકનોલોજી (Blockchain technology)",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 50,
+   "subject": "Science & Technology",
+   "microtheme": "ઉભરતી IT અને ડિજિટલ ટેક્નોલોજી"
+  },
+  {
+   "question": "હાઇ-સ્પીડ ઇન્ટરનેટ સેવાઓ ઓપ્ટિકલ ફાઇબર કેબલનો ઉપયોગ કરે છે. પ્રકાશ સિગ્નલ કેબલના મુખ્ય ભાગમાંથી ઓછામાં ઓછા નુકસાન સાથે પ્રવાસ કરે છે, જે નીચેનામાંથી ક્યાં સિદ્ધાંતને કારણે થાય છે?",
+   "optionA": "વિવર્તન (Diffraction)",
+   "optionB": "કુલ આંતરિક પ્રતિબિંબ (Total Internal Reflection)",
+   "optionC": "પ્રતિબિંબ (Reflection)",
+   "optionD": "વક્રીભવન (Refraction)",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 50,
+   "subject": "Science & Technology",
+   "microtheme": "ભૌતિકશાસ્ત્ર: પ્રકાશ ઊર્જા"
+  },
+  {
+   "question": "તાજેતરના વર્ષોમાં, ISRO એ હાથ ધરેલાં મહત્વપૂર્ણ અવકાશ સંશોધન મિશન વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ચંદ્રયાન-3 ચંદ્રના દક્ષિણ ધ્રુવ પર સફળતાપૂર્વક ઉતરાણ કરનાર પ્રથમ મિશન બન્યું.\n2. આદિત્ય-L1 એ ભારતનું પ્રથમ સમર્પિત સૌર મિશન છે, જેનો હેતુ સૂર્યના કોરોના (corona)નો અભ્યાસ કરવાનો છે.\n3. ગગનયાન મંગળ પર ભારતનું પ્રથમ આંતરગ્રહીય મિશન છે.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 1 અને 2",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 50,
+   "subject": "Science & Technology",
+   "microtheme": "ભારતીય અવકાશ કાર્યક્રમો (ISRO)"
+  },
+  {
+   "question": "ઈસરો (ISRO) દ્વારા વિકસાવવામાં આવેલ ભૂ-અવકાશી ડેટા પ્લેટફોર્મ, VEDASનું પૂરું નામ શું છે?",
+   "optionA": "વિઝ્યુઅલ અર્થ ડેટા એનાલિટિક્સ સિસ્ટમ (Visual Earth Data Analytics System)",
+   "optionB": "વિઝ્યુલાઇઝેશન ઓફ અર્થ ડેટા એન્ડ આર્કાઇવલ સિસ્ટમ (Visualisation of Earth Data and Archival System)",
+   "optionC": "વિઝ્યુલાઇઝેશન ઓફ અર્થ ડેટા એન્ડ એનાલિટિકલ સર્વિસ (Visualisation of Earth Data and Analytical Services)",
+   "optionD": "વર્ચ્યુઅલ એન્વાયર્મેન્ટ ફોર ડેટા એનાલિસીસ સિમ્યુલેશન (Virtual Environment for Data Analysis and Simulation)",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 51,
+   "subject": "Science & Technology",
+   "microtheme": "ભારતીય અવકાશ કાર્યક્રમો (ISRO)"
+  },
+  {
+   "question": "ગેસની ગ્લોબલ વોર્મિંગ સંભવિતતાનો અંદાજ કાઢવા માટે મુખ્યત્વે કયું/કયાં પરિબળ/પરિબળો ધ્યાનમાં લેવામાં આવે છે?\n\n1. કિરણોત્સર્ગી કાર્યક્ષમતા (Radiative efficiency)\n2. વાતાવરણીય જીવનકાળ (Atmospheric Lifetime)",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 51,
+   "subject": "Environment",
+   "microtheme": "જળવાયુ પરિવર્તન"
+  },
+  {
+   "question": "નીચેનામાંથી કયું હાઇડ્રોલોજિકલ ચક્રમાં મહત્વપૂર્ણ ભૂમિકા ભજવે છે?\n\n1. કોરિઓલિસ બળ (Coriolis force)\n2. સૂર્ય",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 51,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર અને વાતાવરણ"
+  },
+  {
+   "question": "લેંગલી (Langley) એ નીચેનામાંથી શું માપવા માટે વપરાતો એકમ છે?",
+   "optionA": "સૌર કિરણોત્સર્ગ",
+   "optionB": "વાતાવરણીય દબાણ",
+   "optionC": "વાદળોની જાડાઈ",
+   "optionD": "ઊર્ધ્વમંડળ (Stratosphere)માં ઓઝોન સાંદ્રતા",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 52,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર: તાપમાન અને ઉષ્મા બજેટ"
+  },
+  {
+   "question": "ઊર્ધ્વમંડળ (Stratosphere)માં ઊંચાઈ સાથે તાપમાન કેમ વધે છે?",
+   "optionA": "ગ્રીનહાઉસ વાયુઓની સાંદ્રતામાં વધારો થવાને કારણે",
+   "optionB": "વધુ ઊંચાઈએ હવાના સંકોચનને કારણે",
+   "optionC": "વાદળો દ્વારા સૂર્યપ્રકાશના પ્રતિબિંબને કારણે",
+   "optionD": "ઓઝોન પરમાણુઓ દ્વારા અલ્ટ્રાવાયોલેટ (UV) કિરણોત્સર્ગના શોષણને કારણે",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 52,
+   "subject": "Geography",
+   "microtheme": "આબોહવાશાસ્ત્ર: તાપમાન અને ઉષ્મા બજેટ"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\nવિધાન A: હાઇડ્રોક્સિલ રેડિકલ (OH-)ને ઘણીવાર “વાતાવરણનો ડિટર્જન્ટ” કહેવામાં આવે છે.\nવિધાન R: હાઇડ્રોક્સિલ રેડિકલ ખૂબ જ પ્રતિક્રિયાશીલ છે અને વાતાવરણમાંથી મિથેન (CH4), કાર્બન મોનોક્સાઇડ (CO), અને અસ્થિર કાર્બનિક સંયોજનો (VOCs) જેવા પ્રદૂષકોને દૂર કરવામાં મુખ્ય ભૂમિકા ભજવે છે.",
+   "optionA": "વિધાન A અને R બંને સાચાં છે અને વિધાન R વિધાન Aનું સાચું કારણ છે.",
+   "optionB": "વિધાન A અને R બંને સાચાં છે પરંતુ વિધાન R વિધાન Aનું સાચું કારણ નથી.",
+   "optionC": "વિધાન A સાચું છે, વિધાન R સાચું નથી.",
+   "optionD": "વિધાન A સાચું નથી, વિધાન R સાચું છે.",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 52,
+   "subject": "Environment",
+   "microtheme": "પ્રદૂષણ અને તેના સ્ત્રોતો"
+  },
+  {
+   "question": "પ્લાસ્ટિક વેસ્ટ મેનેજમેન્ટ (સુધારા) નિયમો, 2021 અનુસાર વર્જિન અથવા રિસાયકલ પ્લાસ્ટિકથી બનેલી કેરી બેગ (કોથળી)ની જાડાઈ ______ માઇક્રોનથી ઓછી ન હોવી જોઈએ.",
+   "optionA": "40 માઇક્રોન",
+   "optionB": "50 માઇક્રોન",
+   "optionC": "75 માઇક્રોન",
+   "optionD": "120 માઇક્રોન",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 52,
+   "subject": "Environment",
+   "microtheme": "ભારતીય પર્યાવરણ કાયદાઓ"
+  },
+  {
+   "question": "એલપીજી (લિક્વિફાઇડ પેટ્રોલિયમ ગેસ)માં કયો પદાર્થ ઉમેરવામાં આવે છે જેથી તેનું ગળતર થાય તો તેની ગંધથી ખબર પડે?",
+   "optionA": "ઇથિલ મર્કેપ્ટન (Ethyl mercaptan)",
+   "optionB": "ડાયમિથાઇલ ડાયસલ્ફાઇડ (Dimethyl disulphide)",
+   "optionC": "મિથાઇલ એમાઇન (Methyl amine)",
+   "optionD": "પાયરીડીન (Pyridine)",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 53,
+   "subject": "Science & Technology",
+   "microtheme": "રસાયણશાસ્ત્ર"
+  },
+  {
+   "question": "યુનાઇટેડ સ્ટેટ્સ ઑફ અમેરિકાના રાષ્ટ્રપતિના કાર્યાલય અને ચૂંટણી વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. દરેક નવા ચૂંટાયેલા રાષ્ટ્રપતિ દર ચાર વર્ષે 20 જાન્યુઆરીએ શપથ લે છે.\n2. 2017ની રાષ્ટ્રપતિની ચૂંટણીમાં હિલેરી ક્લિન્ટન સામે ડોનાલ્ડ ટ્રમ્પનો વિજય થયો હતો.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 53,
+   "subject": "International Relations",
+   "microtheme": "વિદેશોની રાજકીય વ્યવસ્થા"
+  },
+  {
+   "question": "રાષ્ટ્રીય ખાદ્ય સુરક્ષા મિશન હેઠળ ‘મિલેટ મિશન’ મુખ્યત્વે જુવાર, બાજરી અને રાગી જેવા પાકોની ખેતીને નીચેનામાંથી ક્યાં કારણે પ્રોત્સાહન આપે છે?\n\n1. જંતુ પ્રતિકારતા\n2. ઉચ્ચ પોષણ મૂલ્ય/ગ્લુટેન મુક્ત\n3. પાણીની ઓછી જરૂરિયાત\n4. ખોરાક અને ખાદ્ય સુરક્ષા પૂરી પાડવી",
+   "optionA": "ફક્ત 1 અને 3",
+   "optionB": "ફક્ત 1 અને 2",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 53,
+   "subject": "Agriculture",
+   "microtheme": "પાક-વિશિષ્ટ વિગતો"
+  },
+  {
+   "question": "અત્યાર સુધી નીચેના ભૂતપૂર્વ વડા પ્રધાન/રાષ્ટ્રપતિઓમાંથી કોને ભારત રત્ન એવોર્ડ મળ્યો છે?\n\n1. જવાહરલાલ નેહરુ, ઈન્દિરા ગાંધી, ચૌધરી ચરણસિંહ\n2. લાલ બહાદુર શાસ્ત્રી, અટલ બિહારી વાજપેયી\n3. મોરારજી દેસાઈ, રાજેન્દ્ર પ્રસાદ\n4. સર્વપલ્લી રાધાકૃષ્ણન, એ.પી.જે. અબ્દુલ કલામ, પ્રણવ મુખર્જી",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1, 2 અને 4",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 54,
+   "subject": "Off Topics",
+   "microtheme": "રાષ્ટ્રીય અને આંતરરાષ્ટ્રીય પુરસ્કારો (નોબેલ સિવાય)"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ન્યાયાધીશ કે.એસ. પુટ્ટાસ્વામી (નિવૃત્ત) વિરુદ્ધ ભારત સંઘના કેસમાં સુપ્રીમ કોર્ટે પુનરોચ્ચાર કર્યો કે ભારતીય બંધારણના અનુચ્છેદ 21 હેઠળ ગોપનીયતાનો અધિકાર મૂળભૂત અધિકાર છે.\n2. તમિલનાડુ રાજ્ય વિરુદ્ધ તમિલનાડુના રાજ્યપાલના ચુકાદામાં સર્વોચ્ચ અદાલતે જાહેર કર્યું કે રાજ્યપાલ દ્વારા ખરડાઓને મંજૂરી આપવાની અથવા રાષ્ટ્રપતિને મોકલવાની બાબતનો સમાવેશ ન્યાયિક સમીક્ષામાં થાય છે.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 54,
+   "subject": "Polity",
+   "microtheme": "ન્યાયતંત્ર"
+  },
+  {
+   "question": "ભારતના ચૂંટણીપંચ વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. બ્રિટિશ ભારતમાં કોઈ ચૂંટણી વ્યવસ્થાપન સંસ્થા ન હોવાથી, ચૂંટણીપંચની રચના સૌ પ્રથમ વાર બંધારણસભા દ્વારા સૂચવવામાં આવી.\n2. જ્યારે શ્રી ટી.એન. સેશન મુખ્ય ચૂંટણી કમિશનર હતા ત્યારે ભારતીય ચૂંટણીપંચ પહેલી વાર ત્રણ સભ્યોની સંસ્થા બની.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 54,
+   "subject": "Polity",
+   "microtheme": "ચૂંટણી અને સીમાંકન (Delimitation)"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. સ્વીડન નાટોનું છેલ્લું નવું સભ્ય બન્યું છે.\n2. બાંગ્લાદેશ છાત્ર લીગ (League) બાંગ્લાદેશની વચગાળાની સરકારને ટેકો આપવામાં મહત્વપૂર્ણ ભૂમિકા ભજવી રહ્યું છે.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "⚠️ ચકાસણી જરૂરી: ફાઇલમાં આપેલો જવાબ C છે, પરંતુ સાચો જવાબ A હોવાની શક્યતા છે — બાંગ્લાદેશ છાત્ર લીગ પર વચગાળાની સરકારે પ્રતિબંધ મૂક્યો હતો, તેથી વિધાન 2 ખોટું છે.",
+   "needsReview": true,
+   "page": 55,
+   "subject": "Current Affairs",
+   "microtheme": "આંતરરાષ્ટ્રીય ઘટનાઓ"
+  },
+  {
+   "question": "પાકિસ્તાન સામેના ઓપરેશન સિંદૂર દરમિયાન ભારતે નીચેના શસ્ત્રોનો ઉપયોગ કર્યો હતો, એમાંથી કયું શસ્ત્ર સ્વદેશી રીતે બનેલું નથી?",
+   "optionA": "બ્રહ્મોસ મિસાઈલ",
+   "optionB": "આકાશ - ટૂંકી રેન્જની ‘સર્ફેસ ટુ એર મિસાઇલ સિસ્ટમ’",
+   "optionC": "તેજસ - હળવું લડાયક વિમાન",
+   "optionD": "S-400 મિસાઈલ ડિફેન્સ સિસ્ટમ",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 55,
+   "subject": "Science & Technology",
+   "microtheme": "સંરક્ષણ ટેક્નોલોજી"
+  },
+  {
+   "question": "ભારતની વિદેશ નીતિમાં “વ્યૂહાત્મક સ્વાયત્તતા”ની વિભાવના, મુખ્ય શક્તિ જૂથો સાથે જોડાણ કરતી વખતે નીચેનામાંથી કયા ઉદ્દેશ્યને મૂળભૂત રીતે પ્રાપ્ત કરવાનો પ્રયાસ કરે છે?",
+   "optionA": "બધી જોડાણ પ્રણાલીઓથી સંપૂર્ણ અલગતા",
+   "optionB": "રાજકીય પ્રતિબદ્ધતાઓ વિના આર્થિક લાભોનો મહત્તમ ઉપયોગ",
+   "optionC": "મુદ્દા-આધારિત ભાગીદારી દ્વારા રાષ્ટ્રીય હિતોને અનુસરવાની સ્વતંત્રતા",
+   "optionD": "પ્રબળ વૈશ્વિક શક્તિ સાથે આપમેળે જોડાણ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 55,
+   "subject": "International Relations",
+   "microtheme": "દ્વિપક્ષીય સંબંધો"
+  },
+  {
+   "question": "સંયુક્ત રાષ્ટ્ર સુરક્ષા પરિષદ (UNSC) વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. તેના 15 સભ્યો છે, જેમાંથી 10 સભ્યો બે વર્ષની મુદત માટે ચૂંટાય છે.\n2. તમામ પાંચ કાયમી સભ્યો પાસે વીટો પાવર છે.\n3. ભારત ક્યારેય UNSCનું સભ્ય રહ્યું નથી.\nઉપર પૈકી કયાં વિધાનો સાચાં છે?",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "1, 2 અને 3",
+   "optionD": "ફક્ત 1",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 55,
+   "subject": "International Relations",
+   "microtheme": "સંયુક્ત રાષ્ટ્ર (UN), એજન્સીઓ અને સંલગ્ન સંસ્થાઓ"
+  },
+  {
+   "question": "સંયુક્ત રાષ્ટ્ર સુરક્ષા પરિષદના સુધારા અંગે ભારતનું વલણ કઈ જરૂરિયાત પર ભાર મૂકે છે?",
+   "optionA": "કાયમી સભ્યપદ શ્રેણીનું સંપૂર્ણ નાબૂદી",
+   "optionB": "સમકાલીન વૈશ્વિક શક્તિની વાસ્તવિકતાઓને પ્રતિબિંબિત કરતું વિસ્તરણ",
+   "optionC": "તમામ સત્તા સામાન્ય સભાને હસ્તાંતરિત કરવી",
+   "optionD": "માળખાકીય ફેરફારો વિના વીટો પાવરનો અંત",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 56,
+   "subject": "International Relations",
+   "microtheme": "સંયુક્ત રાષ્ટ્ર (UN), એજન્સીઓ અને સંલગ્ન સંસ્થાઓ"
+  },
+  {
+   "question": "કુલભૂષણ જાધવ કેસમાં, જાધવને જાસૂસીના આરોપસર મૃત્યુદંડની સજા ફટકારવામાં આવ્યા બાદ, ભારતે પાકિસ્તાન દ્વારા દૂતવાસી પહોંચ (કોન્સ્યુલર ઍક્સેસ)નો ઇનકાર કરવા સામે આંતરરાષ્ટ્રીય ન્યાયાલય (ICJ) નો સંપર્ક કર્યો. આ વિવાદ કયા આંતરરાષ્ટ્રીય કાનૂની દસ્તાવેજના ઉલ્લંઘનની આસપાસ કેન્દ્રિત હતો?",
+   "optionA": "ભારત અને પાકિસ્તાન વચ્ચે દરિયાઈ સીમા વિવાદો",
+   "optionB": "ICJ અધિકારક્ષેત્ર હેઠળ પરમાણુ પરીક્ષણ વિવાદો",
+   "optionC": "વિયેના કન્વેન્શન હેઠળ કોન્સ્યુલર ઍક્સેસ અધિકારો",
+   "optionD": "WTO ધોરણો હેઠળ વેપાર વિવાદો",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 56,
+   "subject": "International Relations",
+   "microtheme": "પડોશી દેશો સાથે દ્વિપક્ષીય સંબંધો"
+  },
+  {
+   "question": "આયુષ્માન ભારત યોજનાનો ઉદ્દેશ્ય આરોગ્ય વીમો પૂરો પાડવાનો છે. નીચેનામાંથી કયો તેના અમલીકરણમાં મુખ્ય પડકાર છે?",
+   "optionA": "તે બહારના દર્દીઓની સંભાળ કવરેજને બાકાત રાખે છે.",
+   "optionB": "ઓછા વળતર દરને કારણે ખાનગી હોસ્પિટલો ભાગ લેવાનો ઇનકાર કરે છે.",
+   "optionC": "તે સંપૂર્ણપણે રાજ્યો દ્વારા ભંડોળ પૂરું પાડવામાં આવે છે.",
+   "optionD": "લાભાર્થીઓએ પ્રીમિયમના 50% ફાળો આપવો આવશ્યક છે.",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 56,
+   "subject": "Governance",
+   "microtheme": "આરોગ્ય યોજનાઓ"
+  },
+  {
+   "question": "સિક્યોરિટીઝ એન્ડ એક્સચેન્જ બોર્ડ ઓફ ઈન્ડિયા (SEBI) અર્ધ-ન્યાયિક સત્તાઓ સાથે બજાર નિયમનકાર તરીકે કાર્ય કરે છે. નીચેનામાંથી કયું તેના અધિકારક્ષેત્રની બહાર છે?",
+   "optionA": "આંતરિક વેપારના કેસોનો નિર્ણય લેવો",
+   "optionB": "મ્યુચ્યુઅલ ફંડ્સ અને પોર્ટફોલિયો મેનેજર્સનું નિયમન કરવું",
+   "optionC": "જાહેર ક્ષેત્રની બેંકોના મર્જરને મંજૂરી આપવી",
+   "optionD": "કપટપૂર્ણ વેપાર પ્રથાઓ માટે દંડ લાદવો",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 56,
+   "subject": "Governance",
+   "microtheme": "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ"
+  },
+  {
+   "question": "ન્યુક્લિયર સપ્લાયર્સ ગ્રુપ (NSG)માં ભારતનું સભ્યપદ મુખ્યત્વે ક્યા કારણોસર અવરોધિત કરવામાં આવ્યું છે:",
+   "optionA": "વ્યાપક પરીક્ષણ પ્રતિબંધ સંધિ (CTBT) પર હસ્તાક્ષર કરવાનો તેનો ઇનકાર",
+   "optionB": "નોન-NPT દરજ્જાને કારણે ચીનનો વિરોધ",
+   "optionC": "પરમાણુ સપ્લાયર્સ માટે સ્થાનિક જવાબદારી કાયદાઓ પર યુ.એસ.નો વાંધો",
+   "optionD": "NSG પ્રવેશને UNSC સુધારાઓ સાથે જોડવાનો ભારતનો આગ્રહ",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 57,
+   "subject": "International Relations",
+   "microtheme": "પરમાણુ આંતરરાષ્ટ્રીય સંગઠનો અને સંધિઓ"
+  },
+  {
+   "question": "ઈન્સોલ્વન્સી એન્ડ બેન્કરપ્સી બોર્ડ ઓફ ઈન્ડિયા (IBBI)ને ટીકાનો સામનો કરવો પડ્યો છે કારણ કે:",
+   "optionA": "તેના આદેશો વારંવાર ઉચ્ચ અદાલતો દ્વારા સ્ટે આપવામાં આવે છે.",
+   "optionB": "વ્યક્તિગત નાદારીના કેસોમાં તેના અધિકારક્ષેત્રનો અભાવ છે.",
+   "optionC": "સરકાર જાહેર હિતમાં તેના નિર્ણયોને ઓવરરાઇડ કરી શકે છે.",
+   "optionD": "તેની રિઝોલ્યુશન પ્રક્રિયા ઓપરેશનલ લેણદારો કરતાં નાણાકીય લેણદારોની તરફેણ કરે છે.",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 57,
+   "subject": "Governance",
+   "microtheme": "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ"
+  },
+  {
+   "question": "તાજેતરના વર્ષોમાં BRICS સભ્યપદનાં વિસ્તરણને ધ્યાનમાં લેતાં આ બાબત કયાં વ્યાપક ભૌગોલિક-રાજકીય વલણને પ્રતિબિંબિત કરે છે?",
+   "optionA": "NATO ના વિકલ્પરૂપ લશ્કરી ગઠબંધનની રચના",
+   "optionB": "ગ્લોબલ સાઉથના પ્રતિનિધિત્વમાં વધારો કરવા વૈશ્વિક શાસન માળખામાં સુધારો",
+   "optionC": "સંયુક્ત રાષ્ટ્ર પ્રણાલીનું સંપૂર્ણ સ્થાનાંતરણ",
+   "optionD": "વિકાસશીલ રાષ્ટ્રો માટે એક જ ચલણની સ્થાપના",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 57,
+   "subject": "International Relations",
+   "microtheme": "પ્રાદેશિક જૂથો અને સંગઠનો"
+  },
+  {
+   "question": "ભારતની “પડોશી પ્રથમ” નીતિને તેના અમલીકરણમાં સૌથી નોંધપાત્ર પડકારો મુખ્યત્વે શાના કારણે થાય છે?",
+   "optionA": "દક્ષિણ એશિયામાં પ્રાદેશિકેતર શક્તિઓનો સ્પર્ધાત્મક પ્રભાવ",
+   "optionB": "આર્થિક સંબંધો કરતાં સાંસ્કૃતિક કૂટનીતિ પર વધુ પડતો ભાર",
+   "optionC": "પડોશી રાજ્યો સાથે ભૌગોલિક સાતત્યનો અભાવ",
+   "optionD": "ભારતની પ્રાદેશિક સંગઠનોમાં ભાગ લેવાની અનિચ્છા",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 57,
+   "subject": "International Relations",
+   "microtheme": "પડોશી દેશો સાથે દ્વિપક્ષીય સંબંધો"
+  },
+  {
+   "question": "આંતરરાષ્ટ્રીય સંબંધોમાં ડિજિટલ કૂટનીતિના વધતા મહત્વથી પરંપરાગત કૂટનીતિક પ્રથાઓને સૌથી વધુ કઈ નોંધપાત્ર અસર થઈ છે?",
+   "optionA": "ભૌતિક દૂતાવાસોની જરૂરિયાતનો અંત",
+   "optionB": "જાહેર જોડાણ અને સોફ્ટ પાવર પ્રક્ષેપણ માટે નવા માર્ગોનું નિર્માણ",
+   "optionC": "તમામ રાજદ્વારી સંદેશાવ્યવહારને સોશિયલ મીડિયા પ્લેટફોર્મ સુધી સીમિત",
+   "optionD": "કૂટનીતિમાં પરંપરાગત ગોપનીયતાને અશક્ય બનાવવી",
+   "answer": "B",
+   "explanation": "",
+   "needsReview": false,
+   "page": 58,
+   "subject": "International Relations",
+   "microtheme": "દ્વિપક્ષીય સંબંધો"
+  },
+  {
+   "question": "86મા સુધારામાં અનુચ્છેદ 21એ (શિક્ષણનો અધિકાર) અને તેને અનુરૂપ મૂળભૂત ફરજ (અનુચ્છેદ 51એ(કે)) રજૂ કરવામાં આવી. જો કોઈ રાજ્ય અપંગ બાળકો માટે સુલભ શાળાઓ પૂરી પાડવામાં નિષ્ફળ જાય, તો કયો/કયા કાનૂની ઉપાય/ઉપાયો આ જોગવાઈઓના અમલીકરણ સાથે સુસંગત છે?\n\n1. અનુચ્છેદ 32 હેઠળ વિકલાંગ વ્યક્તિઓના અધિકારો અધિનિયમ, 2016 સાથે વાંચવામાં આવતી અનુચ્છેદ 21(અ) ના ઉલ્લંઘન માટે રિટ અરજી.\n2. અનુચ્છેદ 51(એ)(કે) ને લાગુ કરવાની માંગ કરતી પીઆઈએલ, કારણ કે મૂળભૂત ફરજો કાયદેસર રીતે બંધનકર્તા છે.\n3. રાષ્ટ્રીય માનવ અધિકાર આયોગને ફરિયાદ, કારણ કે મૂળભૂત ફરજો ન્યાયપાત્ર નથી.\n4. બંધારણની કલમ 226 હેઠળ વડી અદાલતમાં અરજી.\nનીચેનામાંથી યોગ્ય વિકલ્પ પસંદ કરો.",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 1 અને 4",
+   "optionC": "ફક્ત 1, 3 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 58,
+   "subject": "Polity",
+   "microtheme": "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. કુર્દિશ સમુદાય ઘણા દેશોમાં સ્થાયી છે; જેમ કે તુર્કી, ઈરાન, ઈરાક અને સીરિયા.\n2. ઈરાન અને ઇરાકમાં શિયા મુસ્લિમો બહુમતી ધરાવે છે.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1",
+   "optionB": "ફક્ત 2",
+   "optionC": "1 અને 2 બંને",
+   "optionD": "બંનેમાંથી એક પણ નહિ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 58,
+   "subject": "International Relations",
+   "microtheme": "સંઘર્ષ વિસ્તારો અને વ્યૂહાત્મક પ્રદેશો"
+  },
+  {
+   "question": "નીચેનામાંથી કયા યુરોપિયન દેશો નાટો કે યુરોપિયન યુનિયનના સભ્ય નથી?\n\n1. નોર્વે\n2. સ્વીત્ઝર્લેન્ડ\n3. યુક્રેન\n4. તુર્કી\nનીચેનામાંથી યોગ્ય વિકલ્પ પસંદ કરો.",
+   "optionA": "ફક્ત 1 અને 4",
+   "optionB": "ફક્ત 1 અને 3",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "ફક્ત 2 અને 4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 59,
+   "subject": "International Relations",
+   "microtheme": "પ્રાદેશિક જૂથો અને સંગઠનો"
+  },
+  {
+   "question": "નીચેના બંધારણીય પદાધિકારીઓમાંથી કોને સંસદની બે તૃતીયાંશ બહુમતી દ્વારા તેમના પદ પરથી દૂર કરી શકાય છે, જેમાં હાજર અને મતદાન કરતાં અડધાથી વધુ સભ્યોની બહુમતી હોવી જોઈએ?\n\n1. રાષ્ટ્રપતિ\n2. કોમ્પ્ટ્રોલર અને ઓડિટર જનરલ ઓફ ઇન્ડિયા\n3. સર્વોચ્ચ અદાલત અને વડી અદાલતના ન્યાયમૂર્તિ\n4. ભારતના ચૂંટણી કમિશનર\nનીચેનામાંથી યોગ્ય વિકલ્પ પસંદ કરો.",
+   "optionA": "ફક્ત 2, 3 અને 4",
+   "optionB": "ફક્ત 1, 2 અને 4",
+   "optionC": "ફક્ત 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 59,
+   "subject": "Polity",
+   "microtheme": "બંધારણીય પદાધિકારીઓ"
+  },
+  {
+   "question": "નીચેનામાંથી કોણ એવા વડાપ્રધાન છે જેમણે સૌથી લાંબો સમય અખંડ કાર્યકાળ ભોગવ્યો છે?",
+   "optionA": "નરેન્દ્ર મોદી",
+   "optionB": "ઇન્દિરા ગાંધી",
+   "optionC": "જવાહરલાલ નહેરુ",
+   "optionD": "અટલબિહારી બાજપાઈ",
+   "answer": "C",
+   "explanation": "",
+   "needsReview": false,
+   "page": 59,
+   "subject": "Polity",
+   "microtheme": "સ્વતંત્રતા પછીની રાજકીય ઘટનાઓ"
+  },
+  {
+   "question": "2025માં સીમા વિવાદને કારણે કયા દેશો વચ્ચે સશસ્ત્ર સંઘર્ષ થયો હતો?",
+   "optionA": "થાઈલેન્ડ અને કંબોડિયા",
+   "optionB": "કંપુચિયા અને વિયેતનામ",
+   "optionC": "ઉત્તર કોરિયા અને દક્ષિણ કોરિયા",
+   "optionD": "લાઓસ અને વિયેતનામ",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 59,
+   "subject": "Current Affairs",
+   "microtheme": "આંતરરાષ્ટ્રીય ઘટનાઓ"
+  },
+  {
+   "question": "નીચેનામાંથી કયો દેશ QUAD અને G-7 બંનેનો સભ્ય છે?\n\n1. જર્મની\n2. જાપાન\n3. ફ્રાંસ\n4. યુ.એસ.\nનીચેનામાંથી યોગ્ય વિકલ્પ પસંદ કરો.",
+   "optionA": "ફક્ત 2 અને 4",
+   "optionB": "ફક્ત 1, 2 અને 4",
+   "optionC": "ફક્ત 3 અને 4",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "A",
+   "explanation": "",
+   "needsReview": false,
+   "page": 60,
+   "subject": "International Relations",
+   "microtheme": "પ્રાદેશિક જૂથો અને સંગઠનો"
+  },
+  {
+   "question": "નીચેનાં વિધાનો ધ્યાને લો:\n\n1. અવકાશમાં જનારા પ્રથમ ભારતીય નાગરિક રાકેશ શર્મા હતા.\n2. અવકાશમાં જનારા બીજા ભારતીય નાગરિક શુભાંશુ શુક્લા હતા.\n3. એક કરતાં વધુ વખત અવકાશમાં મુસાફરી કરનાર ભારતીય મૂળના પ્રથમ અમેરિકન કલ્પના ચાવલા હતાં.\n4. સુનિતા વિલિયમ્સ ભારતીય મૂળના અમેરિકન અવકાશયાત્રી છે જેમણે આંતરરાષ્ટ્રીય અવકાશ મથકમાં લાંબા સમય સુધી રોકાણ સહિત અનેક મિશન પર ઉડાન ભરી છે.\nનીચેનામાંથી યોગ્ય વિકલ્પ પસંદ કરો.",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 1, 2 અને 4",
+   "optionC": "ફક્ત 1, 2 અને 3",
+   "optionD": "1, 2, 3 અને 4",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 60,
+   "subject": "Science & Technology",
+   "microtheme": "આંતરરાષ્ટ્રીય અવકાશ કાર્યક્રમો"
+  },
+  {
+   "question": "ધરાલીમાં વાદળ ફાટવાની ઘટના વિશે નીચેનાં વિધાનો ધ્યાને લો:\n\n1. ધરાલી ઉત્તરકાશી જિલ્લામાં આવેલું છે.\n2. તેની નજીકનું તીર્થસ્થળ ગંગોત્રી છે.\n3. તેને કારણે ખીરગંગા નદીમાં પૂર આવ્યું હતું.\nઉપર પૈકી કયું/કયાં વિધાન/વિધાનો સાચું/સાચાં છે?",
+   "optionA": "ફક્ત 1 અને 2",
+   "optionB": "ફક્ત 2 અને 3",
+   "optionC": "ફક્ત 1 અને 3",
+   "optionD": "1, 2 અને 3",
+   "answer": "D",
+   "explanation": "",
+   "needsReview": false,
+   "page": 60,
+   "subject": "Current Affairs",
+   "microtheme": "કુદરતી આપત્તિઓ અને રાષ્ટ્રીય ઘટનાઓ"
+  }
+ ]
+}
