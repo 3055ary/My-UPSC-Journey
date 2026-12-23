@@ -134,6 +134,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SyllabusScreen
+import com.example.ui.screens.SyllabusScopeUi
 import com.example.ui.screens.MindMapScreen
 import com.example.ui.screens.StudyPlanningScreen
 import com.example.ui.screens.SubjectWiseQuizzesScreen
@@ -222,6 +223,15 @@ fun UpscAppShell(app: UpscApplication) {
     )
 
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
+    // Shared exam + year scope for the syllabus card and the screens it opens.
+    val syllabusScopeUi = SyllabusScopeUi(
+        examIds = homeVm.scopeExamIds,
+        years = homeVm.scopeYears,
+        toggleExam = homeVm::toggleScopeExam,
+        toggleYear = homeVm::toggleScopeYear,
+        clearExams = homeVm::clearScopeExams,
+        clearYears = homeVm::clearScopeYears
+    )
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
@@ -710,6 +720,7 @@ private fun UpscNavGraph(
         composable<SyllabusRoute> {
             SyllabusScreen(
                 state = homeState,
+                scope = syllabusScopeUi,
                 onOpenSubject = { subjId -> navController.navigate(SubjectDetailRoute(subjId)) },
                 onOpenAllMicrothemes = { navController.navigate(MicrothemeListRoute(-1L)) },
                 onSaveTopic = homeVm::saveTopic,
@@ -731,6 +742,7 @@ private fun UpscNavGraph(
             SubjectDetailScreen(
                 subjectId = args.subjectId,
                 state = homeState,
+                scope = syllabusScopeUi,
                 onBack = { navController.popBackStack() },
                 onOpenMicrotheme = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onOpenMicrothemesForSubject = { sId -> navController.navigate(MicrothemeListRoute(sId)) },
@@ -771,6 +783,7 @@ private fun UpscNavGraph(
             MicrothemeListScreen(
                 initialSubjectId = args.subjectId,
                 state = homeState,
+                scope = syllabusScopeUi,
                 onBack = { navController.popBackStack() },
                 onOpenMicrotheme = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onPracticeMicrotheme = { mId ->
@@ -789,6 +802,7 @@ private fun UpscNavGraph(
             MicrothemeDetailScreen(
                 microthemeId = args.microthemeId,
                 state = homeState,
+                scope = syllabusScopeUi,
                 onBack = { navController.popBackStack() },
                 onPracticeMicrotheme = { mId ->
                     val sId = homeState.microthemes.find { it.id == mId }?.subjectId ?: -1L
