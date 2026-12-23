@@ -165,10 +165,10 @@ fun PyqMicrothemeAnalysisScreen(
     // Distributions for the extended analysis charts: exam + year + subject scope,
     // so the charts always match the pills currently selected.
     val chartScopeQuestions = remember(
-        state.pyqQuestions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears
+        state.questions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears
     ) {
         PyqAnalysisLogic.scopeQuestions(
-            questions = state.pyqQuestions,
+            questions = state.questions,
             exams = state.exams,
             selectedExamIds = selectedExamIds,
             selectedSubjectIds = selectedSubjectIds,
