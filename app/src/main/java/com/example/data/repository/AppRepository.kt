@@ -42,6 +42,7 @@ import com.example.data.pyqimport.QuestionHashes
 import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.MicrothemeSeedData
+import com.example.data.seed.StiPyqBank
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -258,39 +259,144 @@ class AppRepository(
         }
     }
 
-    private suspend fun insertDysoBank(bank: DysoPyqBank) {
+    private suspend fun insertDysoBank(bank: DysoPyqBank) = insertPyqBank(
+        exam = bank.exam,
+        examYear = bank.examYear,
+        source = bank.source,
+        examColorHex = "#F59E0B",
+        newSubjectPaperTag = "GS-I • Prelims",
+        newSubjectColorHex = "#B45309",
+        subjects = bank.subjects.map { BankSubject(it.englishAlias, it.name) },
+        microthemes = bank.microthemes.map { BankMicrotheme(it.subject, it.name, it.englishAlias) },
+        questions = bank.questions.map {
+            BankQuestion(
+                question = it.question,
+                optionA = it.optionA,
+                optionB = it.optionB,
+                optionC = it.optionC,
+                optionD = it.optionD,
+                answer = it.answer,
+                explanation = it.explanation,
+                needsReview = it.needsReview,
+                page = it.page,
+                subject = it.subject,
+                microtheme = it.microtheme
+            )
+        }
+    )
+
+    /**
+     * Adds the STI (State Tax Inspector, Class-3) 2024 paper, ADV 28/2024-25
+     * ([StiPyqBank]) to the PYQ bank, creating the exam and any subject or microtheme
+     * the catalog does not have yet. Runs once per install, so questions the user
+     * later edits or deletes are not restored. A question the user already imported
+     * from the same text file is re-filed in place instead of being duplicated.
+     */
+    suspend fun ensureStiPyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().stiBankVersion >= StiPyqBank.VERSION) return
+            val bank = StiPyqBank.parse(
+                context.assets.open(StiPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            db.withTransaction { insertStiBank(bank) }
+            preferencesRepository.updateStiBankVersion(StiPyqBank.VERSION)
+        }
+    }
+
+    private suspend fun insertStiBank(bank: StiPyqBank) = insertPyqBank(
+        exam = bank.exam,
+        examYear = bank.examYear,
+        source = bank.source,
+        examColorHex = "#10B981",
+        newSubjectPaperTag = "STI • Prelims",
+        newSubjectColorHex = "#047857",
+        subjects = bank.subjects.map { BankSubject(it.englishAlias, it.name) },
+        microthemes = bank.microthemes.map { BankMicrotheme(it.subject, it.name, it.englishAlias) },
+        questions = bank.questions.map {
+            BankQuestion(
+                question = it.question,
+                optionA = it.optionA,
+                optionB = it.optionB,
+                optionC = it.optionC,
+                optionD = it.optionD,
+                answer = it.answer,
+                explanation = it.explanation,
+                needsReview = it.needsReview,
+                page = it.page,
+                subject = it.subject,
+                microtheme = it.microtheme
+            )
+        }
+    )
+
+    private data class BankSubject(val englishAlias: String, val name: String)
+
+    private data class BankMicrotheme(val subject: String, val name: String, val englishAlias: String)
+
+    private data class BankQuestion(
+        val question: String,
+        val optionA: String,
+        val optionB: String,
+        val optionC: String,
+        val optionD: String,
+        val answer: String,
+        val explanation: String,
+        val needsReview: Boolean,
+        val page: Int,
+        val subject: String,
+        val microtheme: String
+    )
+
+    /**
+     * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024).
+     * Creates the exam if missing, resolves every subject/microtheme by alias or name —
+     * adding the ones the catalog does not have yet — and inserts the questions, linking
+     * each to its microtheme. Questions already present (same text and first two options)
+     * are re-filed in place instead of being duplicated.
+     */
+    private suspend fun insertPyqBank(
+        exam: String,
+        examYear: Int,
+        source: String,
+        examColorHex: String,
+        newSubjectPaperTag: String,
+        newSubjectColorHex: String,
+        subjects: List<BankSubject>,
+        microthemes: List<BankMicrotheme>,
+        questions: List<BankQuestion>
+    ) {
         val exams = syllabusDao.getAllExamsSync()
-        val examId = exams.find { it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true) }?.id
+        val examId = exams.find { it.name.equals(exam, true) || it.shortCode.equals(exam, true) }?.id
             ?: syllabusDao.upsertExam(
-                ExamEntity(name = bank.exam, shortCode = bank.exam, colorHex = "#F59E0B", sortOrder = exams.size + 1)
+                ExamEntity(name = exam, shortCode = exam, colorHex = examColorHex, sortOrder = exams.size + 1)
             )
 
-        val subjects = syllabusDao.getAllSubjectsSync().toMutableList()
-        val subjectIds = bank.subjects.associate { wanted ->
-            val found = subjects.find {
-                it.englishAlias.equals(wanted.englishAlias, true) || it.name == wanted.name
-            }
+        val allSubjects = syllabusDao.getAllSubjectsSync().toMutableList()
+        val subjectIds = subjects.associate { wanted ->
+            val found = allSubjects.find {
+                it.englishAlias.isNotBlank() && it.englishAlias.equals(wanted.englishAlias, true)
+            } ?: allSubjects.find { it.name == wanted.name || it.gujaratiName == wanted.name }
             val subject = found ?: SubjectEntity(
-                id = (subjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(14L) + 1,
+                id = (allSubjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(14L) + 1,
                 name = wanted.name,
                 gujaratiName = wanted.name,
-                paperTag = "GS-I • Prelims",
-                colorHex = "#B45309",
-                sortOrder = (subjects.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+                paperTag = newSubjectPaperTag,
+                colorHex = newSubjectColorHex,
+                sortOrder = (allSubjects.maxOfOrNull { it.sortOrder } ?: 0) + 1,
                 isCustom = true,
                 englishAlias = wanted.englishAlias
             ).also {
                 syllabusDao.upsertSubject(it)
-                subjects.add(it)
+                allSubjects.add(it)
             }
             wanted.englishAlias to subject.id
         }
 
-        val microthemes = syllabusDao.getAllMicrothemesSync().toMutableList()
-        var nextMicrothemeId = (microthemes.maxOfOrNull { it.id } ?: 0L) + 1
-        val microthemeIds = bank.microthemes.associate { wanted ->
+        val allMicrothemes = syllabusDao.getAllMicrothemesSync().toMutableList()
+        var nextMicrothemeId = (allMicrothemes.maxOfOrNull { it.id } ?: 0L) + 1
+        val microthemeIds = microthemes.associate { wanted ->
             val subjectId = subjectIds.getValue(wanted.subject)
-            val siblings = microthemes.filter { it.subjectId == subjectId }
+            val siblings = allMicrothemes.filter { it.subjectId == subjectId }
             val found = siblings.find {
                 it.name == wanted.name || it.englishAlias.equals(wanted.englishAlias, true)
             }
@@ -304,7 +410,7 @@ class AppRepository(
                 englishAlias = wanted.englishAlias
             ).also {
                 syllabusDao.upsertMicrotheme(it)
-                microthemes.add(it)
+                allMicrothemes.add(it)
             }
             (wanted.subject to wanted.name) to microtheme.id
         }
@@ -313,16 +419,16 @@ class AppRepository(
             parts.joinToString("|").filterNot { it.isWhitespace() }.lowercase()
         val existing = getAllQuestionsSync().associateBy { key(it.questionText, it.optionA, it.optionB) }
 
-        bank.questions.forEach { q ->
+        questions.forEach { q ->
             val subjectId = subjectIds.getValue(q.subject)
             val old = existing[key(q.question, q.optionA, q.optionB)]
             val questionId = if (old != null) {
                 pyqDao.updateQuestion(
                     old.copy(
                         examId = examId,
-                        examName = bank.exam,
-                        examCategory = bank.exam,
-                        examYear = if (old.examYear == 0) bank.examYear else old.examYear,
+                        examName = exam,
+                        examCategory = exam,
+                        examYear = if (old.examYear == 0) examYear else old.examYear,
                         subjectId = old.subjectId ?: subjectId,
                         topicName = old.topicName.ifBlank { q.microtheme },
                         correctOption = old.correctOption.ifBlank { q.answer },
@@ -340,18 +446,18 @@ class AppRepository(
                         optionD = q.optionD,
                         correctOption = q.answer,
                         explanation = q.explanation,
-                        examYear = bank.examYear,
+                        examYear = examYear,
                         subjectId = subjectId,
                         topicName = q.microtheme,
-                        sourcePdfName = bank.source,
+                        sourcePdfName = source,
                         sourcePageNumber = q.page,
                         verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
                         needsReview = q.needsReview,
                         contentHash = computeQuestionHash(q.question, q.optionA, q.optionB),
-                        examName = bank.exam,
-                        examCategory = bank.exam,
+                        examName = exam,
+                        examCategory = exam,
                         examId = examId,
-                        paper = "${bank.exam} Prelims",
+                        paper = "$exam Prelims",
                         originalText = q.question,
                         originalLanguage = "GU"
                     )
