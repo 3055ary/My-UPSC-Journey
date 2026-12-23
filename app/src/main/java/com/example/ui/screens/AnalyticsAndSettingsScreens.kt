@@ -713,6 +713,13 @@ fun SettingsScreen(
                             onCheckedChange = { onUpdateDashboardVisibility(state.preferences.showQuoteCard, it, state.preferences.showQuickAccessSection) }
                         )
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("ઝડપી ઍક્સેસ ટાઇલ્સ")
+                        Switch(
+                            checked = state.preferences.showQuickAccessSection,
+                            onCheckedChange = { onUpdateDashboardVisibility(state.preferences.showQuoteCard, state.preferences.showCountdownCard, it) }
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = fatal5Text,

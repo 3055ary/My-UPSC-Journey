@@ -84,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CapsuleEntity
+import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.TargetExamEntity
 import com.example.data.seed.MicrothemeSeedData
@@ -118,6 +119,11 @@ fun HomeDashboardScreen(
     onToggleTask: (StudyTaskEntity) -> Unit,
     onAddQuickTask: (String, String, Int, Int, Long?, Boolean, Boolean) -> Unit,
     onLogStudyTime: (Int, Long?, String) -> Unit,
+    onMoveTile: (DashboardTileConfigEntity, Int) -> Unit,
+    onRenameTile: (DashboardTileConfigEntity, String, String) -> Unit,
+    onDeleteOrHideTile: (DashboardTileConfigEntity) -> Unit,
+    onAddCustomTile: (String, String, String) -> Unit,
+    onRestoreTiles: () -> Unit,
     capsules: List<CapsuleEntity> = emptyList()
 ) {
     val ext = LocalUpscColors.current
@@ -130,6 +136,9 @@ fun HomeDashboardScreen(
     var editingTargetExam by remember { mutableStateOf<TargetExamEntity?>(null) }
     var showQuickTaskDialog by remember { mutableStateOf(false) }
     var showLogTimeDialog by remember { mutableStateOf(false) }
+    var selectedTileForAction by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
+    var showRenameTileDialog by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
+    var showAddTileDialog by remember { mutableStateOf(false) }
     var showUpdateNotificationModal by remember { mutableStateOf(false) }
 
     val todayTasks = state.tasks.filter { it.dateIso == today }
@@ -161,6 +170,7 @@ fun HomeDashboardScreen(
         state.preferences.currentQuoteIndex % MicrothemeSeedData.motivationalQuotes.size
     ) { MicrothemeSeedData.motivationalQuotes.first() }
 
+    val visibleTiles = state.dashboardTiles.filter { it.isVisible }.sortedBy { it.sortOrder }
 
     LazyColumn(
         modifier = Modifier
@@ -254,7 +264,11 @@ fun HomeDashboardScreen(
                 targetMinutes = targetMinutes,
                 onNextQuote = onNextQuote,
                 onLogTime = { showLogTimeDialog = true },
-                onOpenAnalytics = { onNavigateRoute("analytics") }
+                onOpenAnalytics = { onNavigateRoute("analytics") },
+                onOpenCapsules = { onNavigateRoute("capsules") },
+                onOpenPreviousPapers = { onNavigateRoute("previous_papers") },
+                onOpenSubjectQuizzes = { onNavigateRoute("subject_quizzes") },
+                onOpenFocusTimer = { onNavigateRoute("focus_timer") }
             )
         }
 
@@ -577,6 +591,93 @@ fun HomeDashboardScreen(
             }
         }
 
+        // 9. Customizable Quick Access Shortcuts
+        if (state.preferences.showQuickAccessSection) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("કસ્ટમ શોર્ટકટ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                        Text(
+                            text = "ખસેડવા કે દૂર કરવા ટાઇલ પર લાંબો સમય દબાવો",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    Row {
+                        IconButton(onClick = { showAddTileDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = ext.primaryPurple)
+                        }
+                        IconButton(onClick = onRestoreTiles) {
+                            Icon(Icons.Default.Tune, contentDescription = "ટાઇલ્સ રીસેટ કરો", tint = ext.textMuted)
+                        }
+                    }
+                }
+            }
+
+            val rows = visibleTiles.chunked(2)
+            items(rows) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { tile ->
+                        val accent = DateTimeUtils.parseColorHex(tile.accentColorHex, ext.brightViolet)
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .combinedClickable(
+                                    onClick = { onNavigateRoute(tile.routeKey) },
+                                    onLongClick = { selectedTileForAction = tile }
+                                )
+                                .testTag("dashboard_tile_${tile.tileKey}"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = ext.cardSurface,
+                            border = BorderStroke(1.dp, ext.cardBorder)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(accent.copy(alpha = 0.2f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = tileIconForRoute(tile.routeKey),
+                                        contentDescription = tile.title,
+                                        tint = accent
+                                    )
+                                }
+                                Text(
+                                    text = tile.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tile.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
         // 10. Recent Practice & Activity Summary
         if (state.practiceSessions.isNotEmpty()) {
             item {
@@ -721,6 +822,122 @@ fun HomeDashboardScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLogTimeDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    selectedTileForAction?.let { tile ->
+        AlertDialog(
+            onDismissRequest = { selectedTileForAction = null },
+            containerColor = ext.cardElevated,
+            title = { Text(tile.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onMoveTile(tile, -1)
+                            selectedTileForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ઉપર ખસેડો (Move Up)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onMoveTile(tile, 1)
+                            selectedTileForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ArrowDownward, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("નીચે ખસેડો (Move Down)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showRenameTileDialog = tile
+                            selectedTileForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("નામ / વિગત બદલો (Rename / Edit)")
+                    }
+                    Button(
+                        onClick = {
+                            onDeleteOrHideTile(tile)
+                            selectedTileForAction = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.coral),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (tile.isCustom) "કાઢી નાખો (Delete)" else "ડેશબોર્ડથી છુપાવો")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTileForAction = null }) { Text("બંધ કરો") }
+            }
+        )
+    }
+
+    showRenameTileDialog?.let { tile ->
+        var title by remember { mutableStateOf(tile.title) }
+        var sub by remember { mutableStateOf(tile.subtitle) }
+        AlertDialog(
+            onDismissRequest = { showRenameTileDialog = null },
+            containerColor = ext.cardElevated,
+            title = { Text("ટાઇલ સંપાદિત કરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("શીર્ષક") })
+                    OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("પેટા-શીર્ષક") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onRenameTile(tile, title, sub)
+                    showRenameTileDialog = null
+                }) { Text("સાચવો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameTileDialog = null }) { Text("રદ કરો") }
+            }
+        )
+    }
+
+    if (showAddTileDialog) {
+        var title by remember { mutableStateOf("") }
+        var sub by remember { mutableStateOf("") }
+        var route by remember { mutableStateOf("library") }
+        AlertDialog(
+            onDismissRequest = { showAddTileDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("નવો ડેશબોર્ડ શોર્ટકટ / ફોલ્ડર") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("નામ") })
+                    OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("વિગત") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "pyq_import" to "PYQ Import").forEach { (r, label) ->
+                            FilterPill(label, route == r, { route = r })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onAddCustomTile(title, sub, route)
+                    showAddTileDialog = false
+                }) { Text("ઉમેરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddTileDialog = false }) { Text("રદ કરો") }
             }
         )
     }
