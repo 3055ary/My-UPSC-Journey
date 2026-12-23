@@ -223,15 +223,6 @@ fun UpscAppShell(app: UpscApplication) {
     )
 
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
-    // Shared exam + year scope for the syllabus card and the screens it opens.
-    val syllabusScopeUi = SyllabusScopeUi(
-        examIds = homeVm.scopeExamIds,
-        years = homeVm.scopeYears,
-        toggleExam = homeVm::toggleScopeExam,
-        toggleYear = homeVm::toggleScopeYear,
-        clearExams = homeVm::clearScopeExams,
-        clearYears = homeVm::clearScopeYears
-    )
     val flashState by flashVm.uiState.collectAsStateWithLifecycle()
     val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
     val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
@@ -653,6 +644,15 @@ private fun UpscNavGraph(
     onNavigateKey: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    // Shared exam + year scope for the syllabus card and the screens it opens.
+    val syllabusScopeUi = SyllabusScopeUi(
+        examIds = homeVm.scopeExamIds,
+        years = homeVm.scopeYears,
+        toggleExam = homeVm::toggleScopeExam,
+        toggleYear = homeVm::toggleScopeYear,
+        clearExams = homeVm::clearScopeExams,
+        clearYears = homeVm::clearScopeYears
+    )
 
     // ---- Notebook Digitization (Modules 1–5) --------------------------------
     val notebookVm: NotebookViewModel = viewModel(
