@@ -367,13 +367,13 @@ class PyqAnalysisLogicTest {
         // Subject set = owners of scoped microthemes + subjects of scoped questions.
         assertEquals(setOf(10L, 30L), byYear.subjectIds)
 
-        // Exam-only scope keeps just the UPSC row.
+        // Exam-only scope (no year filter) keeps every UPSC row: q1 and q2.
         val byExam = PyqAnalysisLogic.syllabusScope(
             questions, links, themes, exams,
             selectedExamIds = setOf(1L), selectedYears = emptySet()
         )
-        assertEquals(setOf(1L), byExam.questionIds)
-        assertEquals(setOf(1L), byExam.microthemeIds)
+        assertEquals(setOf(1L, 2L), byExam.questionIds)
+        assertEquals(setOf(1L), byExam.microthemeIds) // only q1 has a link
         assertEquals(setOf(10L), byExam.subjectIds)
 
         // A scoped question with no links still keeps its subject visible.
@@ -381,7 +381,7 @@ class PyqAnalysisLogicTest {
             questions, emptyList(), themes, exams,
             selectedExamIds = setOf(1L), selectedYears = emptySet()
         )
-        assertEquals(setOf(1L), noLinks.questionIds)
+        assertEquals(setOf(1L, 2L), noLinks.questionIds)
         assertTrue(noLinks.microthemeIds.isEmpty())
         assertEquals(setOf(10L), noLinks.subjectIds)
     }
