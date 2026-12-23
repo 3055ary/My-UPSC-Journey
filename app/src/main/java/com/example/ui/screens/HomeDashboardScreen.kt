@@ -84,7 +84,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CapsuleEntity
-import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.TargetExamEntity
 import com.example.data.seed.MicrothemeSeedData
@@ -119,11 +118,6 @@ fun HomeDashboardScreen(
     onToggleTask: (StudyTaskEntity) -> Unit,
     onAddQuickTask: (String, String, Int, Int, Long?, Boolean, Boolean) -> Unit,
     onLogStudyTime: (Int, Long?, String) -> Unit,
-    onMoveTile: (DashboardTileConfigEntity, Int) -> Unit,
-    onRenameTile: (DashboardTileConfigEntity, String, String) -> Unit,
-    onDeleteOrHideTile: (DashboardTileConfigEntity) -> Unit,
-    onAddCustomTile: (String, String, String) -> Unit,
-    onRestoreTiles: () -> Unit,
     capsules: List<CapsuleEntity> = emptyList()
 ) {
     val ext = LocalUpscColors.current
@@ -136,9 +130,6 @@ fun HomeDashboardScreen(
     var editingTargetExam by remember { mutableStateOf<TargetExamEntity?>(null) }
     var showQuickTaskDialog by remember { mutableStateOf(false) }
     var showLogTimeDialog by remember { mutableStateOf(false) }
-    var selectedTileForAction by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
-    var showRenameTileDialog by remember { mutableStateOf<DashboardTileConfigEntity?>(null) }
-    var showAddTileDialog by remember { mutableStateOf(false) }
     var showUpdateNotificationModal by remember { mutableStateOf(false) }
 
     val todayTasks = state.tasks.filter { it.dateIso == today }
@@ -170,7 +161,6 @@ fun HomeDashboardScreen(
         state.preferences.currentQuoteIndex % MicrothemeSeedData.motivationalQuotes.size
     ) { MicrothemeSeedData.motivationalQuotes.first() }
 
-    val visibleTiles = state.dashboardTiles.filter { it.isVisible }.sortedBy { it.sortOrder }
 
     LazyColumn(
         modifier = Modifier
@@ -264,178 +254,8 @@ fun HomeDashboardScreen(
                 targetMinutes = targetMinutes,
                 onNextQuote = onNextQuote,
                 onLogTime = { showLogTimeDialog = true },
-                onOpenAnalytics = { onNavigateRoute("analytics") },
-                onOpenCapsules = { onNavigateRoute("capsules") },
-                onOpenPreviousPapers = { onNavigateRoute("previous_papers") },
-                onOpenSubjectQuizzes = { onNavigateRoute("subject_quizzes") },
-                onOpenFocusTimer = { onNavigateRoute("focus_timer") }
+                onOpenAnalytics = { onNavigateRoute("analytics") }
             )
-        }
-
-        // 2.4 Live 3D Mind-Map hub — everything driven from one 3D map
-        item {
-            DarkCard(
-                onClick = { onNavigateRoute("mind_map") },
-                elevated = true,
-                accentBorder = ext.cyan.copy(alpha = 0.55f),
-                modifier = Modifier.testTag("home_mind_map_card")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ext.cyan.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.AccountTree,
-                            contentDescription = null,
-                            tint = ext.cyan,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "3D માઇન્ડ મેપ (Live)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "એક્ઝામ → વિષય → માઇક્રોથીમ → બધા મોડ્યુલ • ડ્રેગ-ઝૂમ-ટેપ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted
-                        )
-                    }
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = ext.cyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        // 2.5 UPSC AI Study Studio — Flagship Tools (Likho Eval, Exact PDF→PYQ, EN→GU/HI Translator)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ext.gold, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "AI અભ્યાસ સ્ટુડિયો (Study Studio)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ext.emerald.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = "UPSC • GPSC",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = ext.emerald
-                        )
-                    }
-                }
-                DarkCard(
-                    onClick = { onNavigateRoute("mains_ai_evaluator") },
-                    elevated = true,
-                    accentBorder = ext.emerald.copy(alpha = 0.55f),
-                    modifier = Modifier.testTag("home_ai_eval_studio_card")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(ext.emerald.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(24.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "AI Answer Evaluation (Likho)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "હસ્તલિખિત ફોટા/PDF • લાલ-પેન માર્જિન એનોટેશન • Model Answer & PDF",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.textMuted
-                            )
-                        }
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.emerald, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DarkCard(
-                        onClick = { onNavigateRoute("pyq_import") },
-                        accentBorder = ext.gold.copy(alpha = 0.5f),
-                        modifier = Modifier.weight(1f).testTag("home_verbatim_pyq_card")
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.gold, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "PDF → Exact PYQ",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "જેવું છે તેવું લખાણ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted,
-                            maxLines = 1
-                        )
-                    }
-                    DarkCard(
-                        onClick = { onNavigateRoute("doc_translator") },
-                        accentBorder = ext.cyan.copy(alpha = 0.5f),
-                        modifier = Modifier.weight(1f).testTag("home_translator_card")
-                    ) {
-                        Icon(Icons.Default.Translate, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "PDF / Photo Translator",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "EN → ગુજરાતી / हिन्दी",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
         }
 
         // 3. Prominent "Update Notification" Action Card
@@ -524,12 +344,6 @@ fun HomeDashboardScreen(
                             )
                         }
                         Row {
-                            TextButton(
-                                onClick = { onNavigateRoute("catalog_manager") },
-                                modifier = Modifier.testTag("home_catalog_manager_btn")
-                            ) {
-                                Text("મેનેજર", color = ext.cyan)
-                            }
                             TextButton(
                                 onClick = { editingTargetExam = null; showAddExamDialog = true },
                                 modifier = Modifier.testTag("add_exam_button")
@@ -721,105 +535,6 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 6. 4 Canonical Pastel Quick Access Tiles (Matches Reference Screenshot)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "લાઇબ્રેરી & અભ્યાસ ફોલ્ડર્સ",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ext.primaryPurple
-                    )
-                    TextButton(onClick = { onNavigateRoute("planner") }) {
-                        Text("બધા ટાસ્ક જુઓ →", color = ext.primaryPurple)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    PastelQuickTile(
-                        title = "My Folders",
-                        subtitle = "${state.subjects.size} વિષય ફોલ્ડર્સ",
-                        icon = Icons.Default.Folder,
-                        backgroundColor = ext.primaryPurple.copy(alpha = 0.11f),
-                        iconTint = ext.primaryPurple,
-                        onClick = { onNavigateRoute("library") },
-                        modifier = Modifier.weight(1f).testTag("pastel_tile_folders")
-                    )
-                    PastelQuickTile(
-                        title = "Study Planner",
-                        subtitle = "& Tasks (${pendingAll.size})",
-                        icon = Icons.Default.CalendarMonth,
-                        backgroundColor = ext.emerald.copy(alpha = 0.12f),
-                        iconTint = ext.emerald,
-                        onClick = { onNavigateRoute("planner") },
-                        modifier = Modifier.weight(1f).testTag("pastel_tile_planner")
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    PastelQuickTile(
-                        title = "Analytics",
-                        subtitle = "${state.practiceSessions.size} ટેસ્ટ રિપોર્ટ",
-                        icon = Icons.Default.Analytics,
-                        backgroundColor = ext.gold.copy(alpha = 0.13f),
-                        iconTint = ext.gold,
-                        onClick = { onNavigateRoute("analytics") },
-                        modifier = Modifier.weight(1f).testTag("pastel_tile_analytics")
-                    )
-                    PastelQuickTile(
-                        title = "Revisions",
-                        subtitle = "${todayRevisions.size} આજે • ${upcomingRevisions.size} આગામી",
-                        icon = Icons.Default.EmojiEvents,
-                        backgroundColor = ext.coral.copy(alpha = 0.12f),
-                        iconTint = ext.coral,
-                        onClick = { onNavigateRoute("revisions") },
-                        modifier = Modifier.weight(1f).testTag("pastel_tile_revisions")
-                    )
-                }
-            }
-        }
-
-        // 7. Full-Width Light Lavender Feature Cards (Matches Reference Screenshot)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LavenderFeatureCard(
-                    title = "દૈનિક રૂટિન & આદતો",
-                    subtitle = "સ્ટ્રીક્સ • અભ્યાસ સમય • આજના રિવિઝન",
-                    icon = Icons.Default.LocalFireDepartment,
-                    onClick = { onNavigateRoute("revisions") },
-                    centeredLayout = true
-                )
-                LavenderFeatureCard(
-                    title = "MCQ SHEET & પ્રેક્ટિસ સેન્ટર",
-                    subtitle = "વિષય સંચાલન • પ્રશ્ન બેંક (${state.pyqQuestions.size}) • લાઇવ ટેસ્ટ • પરિણામ વિશ્લેષણ",
-                    icon = Icons.Default.Quiz,
-                    onClick = { onNavigateRoute("pyq_hub") }
-                )
-                LavenderFeatureCard(
-                    title = "PYQ Import Center (Exact PDF + Offline)",
-                    subtitle = "AI સચોટ PDF/Photo → PYQ • Bulk Text • Structured Import",
-                    icon = Icons.Default.PictureAsPdf,
-                    onClick = { onNavigateRoute("pyq_import") },
-                    modifier = Modifier.testTag("lavender_offline_pyq_import_card")
-                )
-                LavenderFeatureCard(
-                    title = "Smart Flash Cards (${state.flashcards.size})",
-                    subtitle = "$dueFlashcards બાકી • Leitner 5-Box સ્પેસ્ડ રિપીટિશન",
-                    icon = Icons.Default.Style,
-                    onClick = { onNavigateRoute("flashcards") },
-                    modifier = Modifier.testTag("lavender_flashcards_card")
-                )
-            }
-        }
-
         // 8. Subject-wise Progress Snapshot
         item {
             val masteredMicrothemes = state.microthemes.count { it.isMastered }
@@ -858,93 +573,6 @@ fun HomeDashboardScreen(
                             trackColor = ext.cardBorder.copy(alpha = 0.45f)
                         )
                     }
-                }
-            }
-        }
-
-        // 9. Customizable Quick Access Shortcuts
-        if (state.preferences.showQuickAccessSection) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("કસ્ટમ શોર્ટકટ ટાઇલ્સ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                        Text(
-                            text = "ખસેડવા કે દૂર કરવા ટાઇલ પર લાંબો સમય દબાવો",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted
-                        )
-                    }
-                    Row {
-                        IconButton(onClick = { showAddTileDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "કસ્ટમ ટાઇલ ઉમેરો", tint = ext.primaryPurple)
-                        }
-                        IconButton(onClick = onRestoreTiles) {
-                            Icon(Icons.Default.Tune, contentDescription = "ટાઇલ્સ રીસેટ કરો", tint = ext.textMuted)
-                        }
-                    }
-                }
-            }
-
-            val rows = visibleTiles.chunked(2)
-            items(rows) { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { tile ->
-                        val accent = DateTimeUtils.parseColorHex(tile.accentColorHex, ext.brightViolet)
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(18.dp))
-                                .combinedClickable(
-                                    onClick = { onNavigateRoute(tile.routeKey) },
-                                    onLongClick = { selectedTileForAction = tile }
-                                )
-                                .testTag("dashboard_tile_${tile.tileKey}"),
-                            shape = RoundedCornerShape(18.dp),
-                            color = ext.cardSurface,
-                            border = BorderStroke(1.dp, ext.cardBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(accent.copy(alpha = 0.2f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = tileIconForRoute(tile.routeKey),
-                                        contentDescription = tile.title,
-                                        tint = accent
-                                    )
-                                }
-                                Text(
-                                    text = tile.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = tile.subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.textMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -1093,122 +721,6 @@ fun HomeDashboardScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLogTimeDialog = false }) { Text("રદ કરો") }
-            }
-        )
-    }
-
-    selectedTileForAction?.let { tile ->
-        AlertDialog(
-            onDismissRequest = { selectedTileForAction = null },
-            containerColor = ext.cardElevated,
-            title = { Text(tile.title) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            onMoveTile(tile, -1)
-                            selectedTileForAction = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ArrowUpward, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("ઉપર ખસેડો (Move Up)")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onMoveTile(tile, 1)
-                            selectedTileForAction = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ArrowDownward, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("નીચે ખસેડો (Move Down)")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showRenameTileDialog = tile
-                            selectedTileForAction = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("નામ / વિગત બદલો (Rename / Edit)")
-                    }
-                    Button(
-                        onClick = {
-                            onDeleteOrHideTile(tile)
-                            selectedTileForAction = null
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ext.coral),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (tile.isCustom) "કાઢી નાખો (Delete)" else "ડેશબોર્ડથી છુપાવો")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { selectedTileForAction = null }) { Text("બંધ કરો") }
-            }
-        )
-    }
-
-    showRenameTileDialog?.let { tile ->
-        var title by remember { mutableStateOf(tile.title) }
-        var sub by remember { mutableStateOf(tile.subtitle) }
-        AlertDialog(
-            onDismissRequest = { showRenameTileDialog = null },
-            containerColor = ext.cardElevated,
-            title = { Text("ટાઇલ સંપાદિત કરો") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("શીર્ષક") })
-                    OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("પેટા-શીર્ષક") })
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onRenameTile(tile, title, sub)
-                    showRenameTileDialog = null
-                }) { Text("સાચવો") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameTileDialog = null }) { Text("રદ કરો") }
-            }
-        )
-    }
-
-    if (showAddTileDialog) {
-        var title by remember { mutableStateOf("") }
-        var sub by remember { mutableStateOf("") }
-        var route by remember { mutableStateOf("library") }
-        AlertDialog(
-            onDismissRequest = { showAddTileDialog = false },
-            containerColor = ext.cardElevated,
-            title = { Text("નવો ડેશબોર્ડ શોર્ટકટ / ફોલ્ડર") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("નામ") })
-                    OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("વિગત") })
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "pyq_import" to "PYQ Import").forEach { (r, label) ->
-                            FilterPill(label, route == r, { route = r })
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onAddCustomTile(title, sub, route)
-                    showAddTileDialog = false
-                }) { Text("ઉમેરો") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddTileDialog = false }) { Text("રદ કરો") }
             }
         )
     }

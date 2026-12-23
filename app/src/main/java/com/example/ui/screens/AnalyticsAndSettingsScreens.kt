@@ -713,13 +713,6 @@ fun SettingsScreen(
                             onCheckedChange = { onUpdateDashboardVisibility(state.preferences.showQuoteCard, it, state.preferences.showQuickAccessSection) }
                         )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("ઝડપી ઍક્સેસ ટાઇલ્સ")
-                        Switch(
-                            checked = state.preferences.showQuickAccessSection,
-                            onCheckedChange = { onUpdateDashboardVisibility(state.preferences.showQuoteCard, state.preferences.showCountdownCard, it) }
-                        )
-                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = fatal5Text,
@@ -1007,15 +1000,12 @@ fun MoreHubScreen(
                 )
             ),
             HubCategoryGroup(
-                categoryTitle = "2. Prelims, PYQ બેંક & Translator",
+                categoryTitle = "2. Prelims, પેપર & ક્વિઝ",
                 items = listOf(
                     HubModuleItem("AI PDF & ફોટો ટ્રાન્સલેટર", "English → ગુજરાતી / हिन्दी • Bilingual Reader • PDF Export & Glossary", "doc_translator", Icons.Default.Translate),
-                    HubModuleItem("PYQ Import Center (AI Exact + Offline)", "PDF/Photo અક્ષરેઅક્ષર સચોટ PYQ • Bulk Text • Structured Import", "pyq_import", Icons.Default.PictureAsPdf),
                     HubModuleItem("ગત વર્ષના પેપર", "વર્ષ, GS Paper-1 અને CSAT • વાસ્તવિક PYQ ડેટા", "previous_papers", Icons.Default.Book),
                     HubModuleItem("વિષયવાર ક્વિઝ", "વિષય based પ્રેક્ટિસ અને ચોકસાઈ", "subject_quizzes", Icons.Default.Quiz),
                     HubModuleItem("મિસટેક નોટબુક", "ખોટા જવાબોની ફરી પ્રેક્ટિસ", "mistake_notebook", Icons.Default.EditNote),
-                    HubModuleItem("OMR શીટ પ્રેક્ટિસ", "કસ્ટમ MCQ, E વિકલ્પ, ટાઇમર & Key ચેકિંગ", "omr_sheet", Icons.Default.GridView),
-                    HubModuleItem("લિંક્ડ PYQs", "PYQ-to-PYQ સંબંધો અને નોંધ", "linked_pyq", Icons.Default.Link),
                     HubModuleItem("બધી માઇક્રોથીમ્સ", "સંપૂર્ણ માઇક્રોથીમ સૂચિ અને પ્રેક્ટિસ", "microthemes", Icons.Default.School)
                 )
             ),
