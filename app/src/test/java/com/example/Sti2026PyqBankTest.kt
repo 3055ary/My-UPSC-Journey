@@ -54,7 +54,10 @@ class Sti2026PyqBankTest {
         // Q1–Q200 with no gap: the source file carried 189 of them and the user supplied
         // the eleven (Q50–Q60) that the file had pasted from the 2024 paper instead.
         assertEquals(200, bank.questions.size)
-        assertEquals(200, bank.questions.map { it.question }.toSet().size)
+        // Q18 and Q136 genuinely share the generic stem "નીચેનામાંથી કયું વિધાન ખોટું છે?"
+        // and differ only in their options, so uniqueness is judged the way the loader
+        // judges it — on question text together with the first two options.
+        assertEquals(200, bank.questions.map { it.question to it.optionA to it.optionB }.toSet().size)
 
         val known = bank.microthemes.map { it.subject to it.name }.toSet()
         assertTrue(bank.questions.all { (it.subject to it.microtheme) in known })
@@ -80,9 +83,10 @@ class Sti2026PyqBankTest {
         assertEquals(10, bank.questions.count { it.explanation.startsWith("\u2139") })
 
         // Q76 must not be stored as "A, B" — grading is an exact single-letter match.
-        val q76 = bank.questions.first { it.page == 29 }
+        // Four questions sit on page 29 (Q76–Q79), so it is found by its note, not its page.
+        val q76 = bank.questions.first { it.explanation.contains("A, B") }
         assertEquals("A", q76.answer)
-        assertTrue(q76.explanation.contains("A, B"))
+        assertTrue(q76.needsReview)
 
         // Every statement stem was re-flowed into separate paragraphs, and no stem is
         // left with "1. … 2. …" crammed onto one line.
@@ -122,9 +126,13 @@ class Sti2026PyqBankTest {
         val links = repository.questionMicrothemeLinksFlow.first()
         assertEquals(200, links.size)
         val microById = microthemes.associateBy { it.id }
-        val byText = rows.associateBy { it.questionText }
+        // Keyed the way the loader dedupes: Q18 and Q136 share their stem text.
+        fun dedupeKey(question: String, a: String, b: String) =
+            listOf(question, a, b).joinToString("|").filterNot { it.isWhitespace() }.lowercase()
+        val byKey = rows.associateBy { dedupeKey(it.questionText, it.optionA, it.optionB) }
+        assertEquals(200, byKey.size)
         bank.questions.forEach { q ->
-            val row = byText.getValue(q.question)
+            val row = byKey.getValue(dedupeKey(q.question, q.optionA, q.optionB))
             val linked = links.first { it.questionId == row.id }
             assertEquals(q.microtheme, microById.getValue(linked.microthemeId).name)
             assertEquals(q.subject, microById.getValue(linked.microthemeId).subjectId
