@@ -1,7 +1,8 @@
 package com.example
 
+import com.example.data.pyqimport.QuestionHashes
+import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.MicrothemeSeedData
-import com.example.data.seed.PyqSeedLoader
 import com.example.data.seed.PyqSeedRecord
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -12,7 +13,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Acceptance tests for the merged bundled PYQ seed (assets/upsc_pyq_seed.json):
+ * Acceptance tests for the removed bundled PYQ bank (now test-only at
+ * app/src/test/resources/upsc_pyq_seed.json — it no longer ships in the APK):
  *  1. The GPSC "Reasoning" subject (id 13) and the UPSC "Current Affairs" subject
  *     (id 14) exist in the catalog seed.
  *  2. The Reasoning PDF's "❖" section headings exist as Topic entries, and every
@@ -31,8 +33,8 @@ class ReasoningSeedTest {
 
     private fun seedFile(): File {
         val candidates = listOf(
-            File("src/main/assets/upsc_pyq_seed.json"),
-            File("app/src/main/assets/upsc_pyq_seed.json")
+            File("src/test/resources/upsc_pyq_seed.json"),
+            File("app/src/test/resources/upsc_pyq_seed.json")
         )
         return candidates.firstOrNull { it.exists() }
             ?: error("upsc_pyq_seed.json not found; looked in ${candidates.map { it.absolutePath }}")
@@ -161,7 +163,18 @@ class ReasoningSeedTest {
     }
 
     @Test
-    fun seedVersionBumpedForMergedBank() {
-        assertEquals(9, PyqSeedLoader.CURRENT_SEED_VERSION)
+    fun bundledSeedHashRegistryMatchesAssetExactly() {
+        // The APK no longer ships the bank; BundledSeedHashes must still cover every
+        // row so AppRepository.purgeBundledSeedQuestions() removes all of them from
+        // devices that already received it — and nothing else.
+        val recs = records()
+        assertEquals(2091, BundledSeedHashes.ALL.size)
+        for (r in recs) {
+            val hash = QuestionHashes.compute(r.questionText, r.optionA, r.optionB)
+            assertTrue(
+                "registry missing bundled hash $hash for '${r.questionText.take(40)}'",
+                hash in BundledSeedHashes.ALL
+            )
+        }
     }
 }
