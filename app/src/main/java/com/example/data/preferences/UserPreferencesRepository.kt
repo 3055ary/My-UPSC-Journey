@@ -43,6 +43,7 @@ data class UserPreferences(
     val pyqSeedVersion: Int = 0,
     val dysoBankVersion: Int = 0,
     val stiBankVersion: Int = 0,
+    val sti2026BankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val fontScale: Float = 1.0f
 ) {
@@ -95,6 +96,7 @@ class UserPreferencesRepository internal constructor(
         val PYQ_SEED_VERSION = intPreferencesKey("pyq_seed_version")
         val DYSO_BANK_VERSION = intPreferencesKey("dyso_bank_version")
         val STI_BANK_VERSION = intPreferencesKey("sti_bank_version")
+        val STI_2026_BANK_VERSION = intPreferencesKey("sti_2026_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
@@ -124,6 +126,7 @@ class UserPreferencesRepository internal constructor(
             pyqSeedVersion = prefs[Keys.PYQ_SEED_VERSION] ?: 0,
             dysoBankVersion = prefs[Keys.DYSO_BANK_VERSION] ?: 0,
             stiBankVersion = prefs[Keys.STI_BANK_VERSION] ?: 0,
+            sti2026BankVersion = prefs[Keys.STI_2026_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
@@ -212,6 +215,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateStiBankVersion(version: Int) {
         dataStore.edit { it[Keys.STI_BANK_VERSION] = version }
+    }
+
+    suspend fun updateSti2026BankVersion(version: Int) {
+        dataStore.edit { it[Keys.STI_2026_BANK_VERSION] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {

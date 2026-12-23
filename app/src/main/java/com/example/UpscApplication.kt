@@ -104,6 +104,9 @@ class UpscApplication : Application() {
                 runCatching { repository.ensureStiPyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the STI question paper", error)
                 }
+                runCatching { repository.ensureSti2026PyqBank() }.onFailure { error ->
+                    Log.e(TAG, "Unable to add the STI 2026 question paper", error)
+                }
             }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
                 Log.e(TAG, "Unable to roll over missed revisions", error)
