@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
@@ -85,11 +88,22 @@ import com.example.ui.viewmodel.PyqModuleUiState
 import com.example.ui.viewmodel.HomeSyllabusUiState
 import kotlinx.coroutines.delay
 
-/** A real-data mission summary shown above the existing dashboard, not a replacement for it. */
+/**
+ * Merged home hero: the mission summary (stats, readiness ring, response
+ * level, analytics chips) and the quote card (date, mission badge, quote,
+ * Today ring, daily goal) arranged into ONE card-sized block. [quote] is the
+ * showQuoteCard preference: null hides the whole quote half exactly as the
+ * old separate card did, leaving the compact mission card.
+ */
 @Composable
 fun DashboardMissionCard(
     state: HomeSyllabusUiState,
     capsuleCount: Int = 0,
+    quote: Pair<String, String>? = null,
+    dailyProgress: Float = 0f,
+    targetMinutes: Int = 1,
+    onNextQuote: () -> Unit = {},
+    onLogTime: () -> Unit = {},
     onOpenAnalytics: () -> Unit,
     onOpenCapsules: () -> Unit,
     onOpenPreviousPapers: () -> Unit,
@@ -118,37 +132,136 @@ fun DashboardMissionCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("તમારી UPSC તૈયારી", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.height(4.dp))
+                Text(
+                    "તમારી UPSC તૈયારી",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                if (quote != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            DateTimeUtils.gujaratiDateBanner(today),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ext.gold.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = ext.gold,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    "UPSC • GPSC મિશન",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFE599)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "\u201C${quote.first}\u201D",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        quote.second,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.84f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text(
                     "આજે ${todayMinutes} મિનિટ • આ સપ્તાહ ${weeklyMinutes} મિનિટ",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.86f)
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MissionMiniStat("પ્રયાસ", "$attempted", Color.White)
                     MissionMiniStat("ચોકસાઈ", "${accuracy.toInt()}%", Color(0xFFFFE599))
                     MissionMiniStat("કૅપ્સ્યૂલ", "$capsuleCount", Color.White)
                 }
             }
-            CircularProgressRing(
-                progress = readiness,
-                centerLabel = "${(readiness * 100).toInt()}%",
-                subLabel = "સજ્જતા",
-                size = 88.dp,
-                strokeWidth = 8.dp,
-                ringColor = ext.gold,
-                trackColorOverride = Color.White.copy(alpha = 0.22f),
-                centerLabelColor = Color.White,
-                subLabelColor = Color.White.copy(alpha = 0.82f)
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (quote != null) {
+                    CircularProgressRing(
+                        progress = dailyProgress,
+                        centerLabel = "${(dailyProgress * 100).toInt()}%",
+                        subLabel = "Today",
+                        size = 68.dp,
+                        strokeWidth = 7.dp,
+                        ringColor = ext.gold,
+                        trackColorOverride = Color.White.copy(alpha = 0.22f),
+                        centerLabelColor = Color.White,
+                        subLabelColor = Color.White.copy(alpha = 0.80f)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .combinedClickable(onClick = onNextQuote),
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "નવો વિચાર",
+                                tint = Color(0xFFFFE599),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text("નવો વિચાર", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                CircularProgressRing(
+                    progress = readiness,
+                    centerLabel = "${(readiness * 100).toInt()}%",
+                    subLabel = "સજ્જતા",
+                    size = 68.dp,
+                    strokeWidth = 7.dp,
+                    ringColor = ext.gold,
+                    trackColorOverride = Color.White.copy(alpha = 0.22f),
+                    centerLabelColor = Color.White,
+                    subLabelColor = Color.White.copy(alpha = 0.82f)
+                )
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Spacer(Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("પ્રતિસાદ સ્તર: ${if (confidence == 0) "ડેટા આવશ્યક" else "$confidence/3"}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.82f))
             TextButton(onClick = onOpenAnalytics) { Text("વિગતવાર એનાલિટિક્સ", color = Color.White) }
         }
@@ -160,6 +273,25 @@ fun DashboardMissionCard(
             MissionAction("ગત વર્ષના પેપર", onOpenPreviousPapers)
             MissionAction("કૅપ્સ્યૂલ", onOpenCapsules)
             MissionAction("ફોકસ ટાઇમર", onOpenFocusTimer)
+        }
+        if (quote != null) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "દૈનિક લક્ષ્ય: $todayMinutes / $targetMinutes મિનિટ",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.88f)
+                )
+                TextButton(onClick = onLogTime) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                    Spacer(Modifier.width(4.dp))
+                    Text("સમય ઉમેરો", color = Color.White)
+                }
+            }
         }
     }
 }
