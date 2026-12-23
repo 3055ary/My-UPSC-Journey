@@ -36,6 +36,23 @@ data class MicrothemePyqStat(
  */
 object PyqAnalysisLogic {
 
+    /** Display name for a question's exam: linked exam's name, else the row's label. */
+    fun examLabel(question: PyqQuestionEntity, examById: Map<Long, ExamEntity>): String =
+        question.examId?.let { examById[it]?.name }?.takeIf { it.isNotBlank() }
+            ?: question.examName.ifBlank { "UPSC" }
+
+    /**
+     * value -> count for the given questions, sorted by count (desc), ties by
+     * name (asc) — the aggregation behind every analysis distribution card
+     * (exam / subject / question type / source).
+     */
+    fun countsBy(
+        questions: List<PyqQuestionEntity>,
+        key: (PyqQuestionEntity) -> String
+    ): List<Pair<String, Int>> =
+        questions.groupingBy(key).eachCount().toList()
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+
     /**
      * True when [question] belongs to the current multi-exam selection; an empty
      * [selectedExamIds] means "all exams". Rows without an examId fall back to
@@ -102,10 +119,8 @@ object PyqAnalysisLogic {
                     .groupingBy { it.examYear }.eachCount()
                     .toList()
                     .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first }),
-                examCounts = linked.groupingBy { q ->
-                    q.examId?.let { id -> examNameById[id]?.name }?.takeIf { it.isNotBlank() }
-                        ?: q.examName.ifBlank { "UPSC" }
-                }.eachCount().toList().sortedByDescending { it.second },
+                examCounts = linked.groupingBy { examLabel(it, examNameById) }
+                    .eachCount().toList().sortedByDescending { it.second },
                 sourceCounts = linked.groupingBy { it.sourcePdfName.ifBlank { "અન્ય" } }
                     .eachCount().toList().sortedByDescending { it.second },
                 typeCounts = linked.groupingBy { it.questionType.ifBlank { "MCQ" } }

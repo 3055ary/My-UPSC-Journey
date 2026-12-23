@@ -239,3 +239,15 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - **User request (Gujarati, screenshot of the two stacked home cards):** merge "તમારી UPSC તૈયારી" and the date/quote/daily-goal cards into one, sized like a single card, with everything rearranged to fit.
 - **Merged `DashboardMissionCard`** (LearningScreens): one `GradientHeroCard` with a two-column top block — left: title, date + "UPSC • GPSC મિશન" badge, quote (maxLines 3, ellipsis) + one-line motivation, today/week minutes, પ્રયાસ/ચોકસાઈ/કૅપ્સ્યૂલ mini-stats; right: Today ring (68dp) + "નવો વિચાર" pill + readiness "સજ્જતા" ring (68dp). Below: પ્રતિસાદ સ્તર + વિગતવાર એનાલિટિક્સ, the four action chips (horizontal scroll), and the દૈનિક લક્ષ્ય + સમય ઉમેરો row. Rings shrank (88/78 → 68dp) and the quote subtitle is one line so the whole block lands at roughly one card's height.
 - **Preference preserved:** `showQuoteCard = false` passes `quote = null` → the quote half (date/badge/quote/Today ring/નવો વિચાર/goal row) hides exactly like the old separate card, leaving the compact mission card; `HomeDashboardScreen` now renders ONE item instead of two.
+
+## 2026-12-23 — PYQ analysis screen: extended charts (bars, donut, line graph)
+- **User request (Gujarati, analysis screenshot):** at the analysis screen, show every kind of detailed exam analysis — charts, graphs, bars etc. — arranged so it is easy to see and understand; "continue all".
+- **New "વિસ્તૃત વિશ્લેષણ — ચાર્ટ • ગ્રાફ • બાર" section** between the exam/year pills and the Top-N controls, all scoped to the selected exams + years + subjects (`scopeQuestions` with the subject pills too, so charts always match the pills):
+  - **પરીક્ષા પ્રમાણે પ્રશ્નો** — horizontal bars per exam with count + share % (`chart_exam_bars`).
+  - **વર્ષ ટ્રેન્ડ — લાઇન ગ્રાફ** — Canvas polyline with points, value labels and thinned year labels (renders only with ≥2 dated years; `chart_year_trend_line`), next to the existing year bar card.
+  - **વિષય પ્રમાણે પ્રશ્નો** — top-8 subject bars (`chart_subject_bars`).
+  - **પ્રશ્ન પ્રકાર મિશ્રણ** — donut (Canvas arcs, 20dp stroke, center total) + legend with counts and share % (`chart_type_donut`).
+  - **સ્રોત પ્રમાણે પ્રશ્નો** — top-6 source bars (`chart_source_bars`).
+  - **ટોપ 10 માઇક્રો થીમ્સ** — visual ranking bars feeding the list below (`chart_top_themes_bars`).
+- **Logic:** `PyqAnalysisLogic.countsBy(questions, key)` (count desc, name asc ties) and `examLabel(question, examById)` (linked exam name → row label → "UPSC"); `buildStats` now reuses `examLabel` (same behaviour, one code path). Empty selections render an honest "પસંદગીમાં પ્રશ્નો નથી" state.
+- **Tests:** +2 plain-JVM (16 total): `countsBy` ordering/tie-break + blank-type fallback, `examLabel` linked/legacy/unknown-id fallbacks.

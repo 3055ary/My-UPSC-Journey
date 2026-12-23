@@ -57,10 +57,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -157,6 +160,39 @@ fun PyqMicrothemeAnalysisScreen(
     // Top-N box summary: distinct questions inside the shown themes vs the scope.
     val (topQCount, scopeTotal, topCoverPct) = remember(displayList, scopeQuestions) {
         PyqAnalysisLogic.topCovered(displayList, scopeQuestions.size)
+    }
+
+    // Distributions for the extended analysis charts: exam + year + subject scope,
+    // so the charts always match the pills currently selected.
+    val chartScopeQuestions = remember(
+        state.pyqQuestions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears
+    ) {
+        PyqAnalysisLogic.scopeQuestions(
+            questions = state.pyqQuestions,
+            exams = state.exams,
+            selectedExamIds = selectedExamIds,
+            selectedSubjectIds = selectedSubjectIds,
+            selectedYears = selectedYears
+        )
+    }
+    val chartExamById = remember(state.exams) { state.exams.associateBy { it.id } }
+    val chartSubjectById = remember(state.subjects) { state.subjects.associateBy { it.id } }
+    val chartExamCounts = remember(chartScopeQuestions, chartExamById) {
+        PyqAnalysisLogic.countsBy(chartScopeQuestions) { PyqAnalysisLogic.examLabel(it, chartExamById) }
+    }
+    val chartSubjectCounts = remember(chartScopeQuestions, chartSubjectById) {
+        PyqAnalysisLogic.countsBy(chartScopeQuestions) {
+            it.subjectId?.let { id -> chartSubjectById[id]?.name } ?: "અન્ય"
+        }
+    }
+    val chartTypeCounts = remember(chartScopeQuestions) {
+        PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
+    }
+    val chartSourceCounts = remember(chartScopeQuestions) {
+        PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.sourcePdfName.ifBlank { "અન્ય" } }
+    }
+    val chartTopThemeRows = remember(subjectFilteredList) {
+        subjectFilteredList.take(10).map { it.microtheme.name to it.pyqCount }
     }
 
     // Syllabus coverage for the subject-filtered scope: themes that actually have
@@ -316,9 +352,84 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
-            // 1c. Year-wise graph: differences across all years for the selection.
+            // 1c. Extended analysis: charts, graphs and bars for the current selection.
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "વિસ્તૃત વિશ્લેષણ — ચાર્ટ • ગ્રાફ • બાર",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.gold
+                    )
+                    Text(
+                        text = "પસંદ કરેલી પરીક્ષા, વર્ષ અને વિષય મુજબનું સંપૂર્ણ વિશ્લેષણ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted
+                    )
+                }
+            }
+
+            // Year-wise bars: differences across all years for the selection.
             item {
                 YearDistributionCard(yearCounts = yearCounts)
+            }
+
+            // Exam-wise horizontal bars: which exams contribute how many questions.
+            item {
+                AnalysisBarsCard(
+                    title = "પરીક્ષા પ્રમાણે પ્રશ્નો",
+                    subtitle = "દરેક પરીક્ષામાંથી કેટલા પ્રશ્નો (પસંદગી મુજબ)",
+                    rows = chartExamCounts,
+                    total = chartScopeQuestions.size,
+                    testTag = "chart_exam_bars"
+                )
+            }
+
+            // Year trend line graph: the same yearly load as a readable trend.
+            item {
+                YearTrendLineCard(yearCounts = yearCounts)
+            }
+
+            // Subject-wise bars: the heaviest subjects in the selection.
+            item {
+                AnalysisBarsCard(
+                    title = "વિષય પ્રમાણે પ્રશ્નો",
+                    subtitle = "સૌથી વધુ પ્રશ્નવાળા વિષયો (ટોપ 8)",
+                    rows = chartSubjectCounts.take(8),
+                    total = chartScopeQuestions.size,
+                    testTag = "chart_subject_bars"
+                )
+            }
+
+            // Question-type donut: what kind of questions the selection contains.
+            item {
+                AnalysisDonutCard(
+                    title = "પ્રશ્ન પ્રકાર મિશ્રણ",
+                    rows = chartTypeCounts,
+                    testTag = "chart_type_donut"
+                )
+            }
+
+            // Source-wise bars: which PDFs/books the questions come from.
+            item {
+                AnalysisBarsCard(
+                    title = "સ્રોત પ્રમાણે પ્રશ્નો",
+                    subtitle = "કયા PDF/બુકમાંથી આવ્યા (ટોપ 6)",
+                    rows = chartSourceCounts.take(6),
+                    total = chartScopeQuestions.size,
+                    testTag = "chart_source_bars"
+                )
+            }
+
+            // Top microtheme bars: visual ranking next to the list below.
+            item {
+                AnalysisBarsCard(
+                    title = "ટોપ 10 માઇક્રો થીમ્સ",
+                    subtitle = "સૌથી વધુ પ્રશ્નવાળી થીમ્સ — બાર લાંબાઈ = પ્રશ્નો",
+                    rows = chartTopThemeRows,
+                    total = chartScopeQuestions.size,
+                    testTag = "chart_top_themes_bars"
+                )
             }
 
             // 2. Top Important Filter Chips (All, Top 10, Top 20, Top 30, Top 80)
@@ -980,5 +1091,365 @@ private fun BreakdownLine(label: String, value: String, suffix: String) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Extended analysis charts: horizontal bars, donut and year trend line.
+// All data arrives pre-aggregated from PyqAnalysisLogic (pure, unit-tested).
+// ---------------------------------------------------------------------------
+
+private val analysisChartPalette = listOf(
+    Color(0xFFD4A017), // gold
+    Color(0xFF22B8CF), // cyan
+    Color(0xFF10B981), // emerald
+    Color(0xFF8B5CF6), // purple
+    Color(0xFFF97316), // orange
+    Color(0xFFEC4899), // pink
+    Color(0xFF3B82F6), // blue
+    Color(0xFF84CC16)  // lime
+)
+
+/** One horizontal bar row: label • track+fill (scaled to the biggest row) • count with share %. */
+@Composable
+private fun AnalysisBarRow(label: String, value: Int, maxValue: Int, total: Int, color: Color) {
+    val ext = LocalUpscColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(100.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(ext.cardBorder.copy(alpha = 0.55f))
+        ) {
+            val fraction = if (maxValue <= 0 || value <= 0) {
+                0f
+            } else {
+                (value.toFloat() / maxValue).coerceIn(0.03f, 1f)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(color)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        val share = if (total > 0) (value * 100 + total / 2) / total else 0
+        Text(
+            text = if (total > 0) "$value ($share%)" else "$value",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(74.dp)
+        )
+    }
+}
+
+/** DarkCard wrapper around a distribution of horizontal bars (exam / subject / source / themes). */
+@Composable
+private fun AnalysisBarsCard(
+    title: String,
+    subtitle: String,
+    rows: List<Pair<String, Int>>,
+    total: Int,
+    testTag: String
+) {
+    val ext = LocalUpscColors.current
+    DarkCard(modifier = Modifier.testTag(testTag)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "${rows.sumOf { it.second }} પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
+            }
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+            if (rows.isEmpty()) {
+                Text(
+                    text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            }
+            rows.forEachIndexed { index, (label, value) ->
+                AnalysisBarRow(
+                    label = label,
+                    value = value,
+                    maxValue = rows.first().second,
+                    total = total,
+                    color = analysisChartPalette[index % analysisChartPalette.size]
+                )
+            }
+        }
+    }
+}
+
+/** Donut chart + legend: share of each value inside the current scope. */
+@Composable
+private fun AnalysisDonutCard(title: String, rows: List<Pair<String, Int>>, testTag: String) {
+    val ext = LocalUpscColors.current
+    val total = rows.sumOf { it.second }
+    DarkCard(modifier = Modifier.testTag(testTag)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "$total પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
+            }
+            if (rows.isEmpty()) {
+                Text(
+                    text = "પસંદગીમાં પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.size(124.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(124.dp)) {
+                            val strokeW = 20.dp.toPx()
+                            val arcSize = Size(size.minDimension - strokeW, size.minDimension - strokeW)
+                            val arcTopLeft = Offset(strokeW / 2f, strokeW / 2f)
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.16f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = arcTopLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeW)
+                            )
+                            var startAngle = -90f
+                            rows.forEachIndexed { index, (_, count) ->
+                                val sweep = (count * 360f) / total
+                                drawArc(
+                                    color = analysisChartPalette[index % analysisChartPalette.size],
+                                    startAngle = startAngle,
+                                    sweepAngle = (sweep - 2f).coerceAtLeast(1f),
+                                    useCenter = false,
+                                    topLeft = arcTopLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW)
+                                )
+                                startAngle += sweep
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "$total",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "પ્રશ્નો",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        rows.forEachIndexed { index, (label, value) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(analysisChartPalette[index % analysisChartPalette.size])
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val share = (value * 100 + total / 2) / total
+                                Text(
+                                    text = "$value • $share%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = analysisChartPalette[index % analysisChartPalette.size]
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Line graph of the yearly load: polyline + points + value/year labels, so the
+ * direction of the trend (up/down across years) reads at a glance next to the
+ * bars. Rendered only when there are at least two dated years to connect.
+ */
+@Composable
+private fun YearTrendLineCard(yearCounts: List<Pair<Int, Int>>) {
+    if (yearCounts.size < 2) return
+    val ext = LocalUpscColors.current
+    val textMeasurer = rememberTextMeasurer()
+    DarkCard(modifier = Modifier.testTag("chart_year_trend_line")) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "વર્ષ ટ્રેન્ડ — લાઇન ગ્રાફ",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "${yearCounts.sumOf { it.second }} પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
+            }
+            Text(
+                text = "વર્ષોની સરખામણીમાં પ્રશ્નોનો ઘટાડો કે વધારો લાઇન પરથી તરત દેખાય.",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(150.dp)
+            ) {
+                val maxCount = yearCounts.maxOf { it.second }.coerceAtLeast(1)
+                val padStart = 36.dp.toPx()
+                val padEnd = 12.dp.toPx()
+                val padTop = 18.dp.toPx()
+                val padBottom = 24.dp.toPx()
+                val chartW = size.width - padStart - padEnd
+                val chartH = size.height - padTop - padBottom
+                val axisColor = Color.White.copy(alpha = 0.35f)
+                val lineColor = ext.gold
+                val labelStyle = TextStyle(fontSize = 10.sp, color = Color.White.copy(alpha = 0.75f))
+                val valueStyle = TextStyle(fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+
+                // Axes.
+                drawLine(
+                    color = axisColor,
+                    start = Offset(padStart, padTop),
+                    end = Offset(padStart, padTop + chartH),
+                    strokeWidth = 1.5.dp.toPx()
+                )
+                drawLine(
+                    color = axisColor,
+                    start = Offset(padStart, padTop + chartH),
+                    end = Offset(padStart + chartW, padTop + chartH),
+                    strokeWidth = 1.5.dp.toPx()
+                )
+
+                val stepX = chartW / (yearCounts.size - 1)
+                val points = yearCounts.mapIndexed { index, (_, count) ->
+                    Offset(
+                        x = padStart + index * stepX,
+                        y = padTop + chartH - (count.toFloat() / maxCount) * chartH
+                    )
+                }
+
+                // Polyline.
+                for (i in 0 until points.size - 1) {
+                    drawLine(
+                        color = lineColor,
+                        start = points[i],
+                        end = points[i + 1],
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Points, value labels and thinned year labels.
+                val labelStep = ((yearCounts.size - 1) / 7 + 1).coerceAtLeast(1)
+                yearCounts.forEachIndexed { index, (year, count) ->
+                    val p = points[index]
+                    drawCircle(color = lineColor, radius = 5.dp.toPx(), center = p)
+                    drawCircle(color = Color.White, radius = 2.dp.toPx(), center = p)
+
+                    val valueText = textMeasurer.measure(AnnotatedString(count.toString()), style = valueStyle)
+                    drawText(
+                        valueText,
+                        topLeft = Offset(p.x - valueText.size.width / 2f, p.y - valueText.size.height - 6.dp.toPx())
+                    )
+                    if (index % labelStep == 0) {
+                        val yearText = textMeasurer.measure(AnnotatedString(year.toString()), style = labelStyle)
+                        drawText(
+                            yearText,
+                            topLeft = Offset(p.x - yearText.size.width / 2f, padTop + chartH + 6.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
     }
 }

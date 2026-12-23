@@ -385,4 +385,35 @@ class PyqAnalysisLogicTest {
         assertTrue(noLinks.microthemeIds.isEmpty())
         assertEquals(setOf(10L), noLinks.subjectIds)
     }
+
+    @Test
+    fun countsBySortsByCountDescThenNameAsc() {
+        val questions = listOf(
+            q(1, year = 2020, source = "B.pdf"),
+            q(2, year = 2020, source = "A.pdf"),
+            q(3, year = 2020, source = "B.pdf"),
+            q(4, year = 2020, source = "A.pdf"),
+            q(5, year = 2020, source = "C.pdf")
+        )
+        val rows = PyqAnalysisLogic.countsBy(questions) { it.sourcePdfName }
+        assertEquals(listOf("A.pdf" to 2, "B.pdf" to 2, "C.pdf" to 1), rows) // tie -> name asc
+
+        val types = PyqAnalysisLogic.countsBy(questions) { it.questionType.ifBlank { "MCQ" } }
+        assertEquals(listOf("MCQ" to 5), types) // helper defaults every row to MCQ
+    }
+
+    @Test
+    fun examLabelPrefersLinkedExamNameWithFallbacks() {
+        val byId = mapOf(1L to upsc)
+        assertEquals("UPSC CSE", PyqAnalysisLogic.examLabel(q(1, year = 2020), byId))
+        assertEquals(
+            "Legacy Board",
+            PyqAnalysisLogic.examLabel(q(2, year = 2020, examId = null, examName = "Legacy Board"), byId)
+        )
+        // Unknown examId + blank name -> generic UPSC label, never a crash.
+        assertEquals(
+            "UPSC",
+            PyqAnalysisLogic.examLabel(q(3, year = 2020, examId = 99L, examName = ""), byId)
+        )
+    }
 }
