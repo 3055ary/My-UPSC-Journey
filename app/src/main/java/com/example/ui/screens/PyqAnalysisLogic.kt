@@ -218,6 +218,14 @@ object PyqAnalysisLogic {
         microthemes.forEach { m -> if (m.id in mIds) sIds.add(m.subjectId) }
         questions.forEach { q -> if (q.id in qIds) q.subjectId?.let { sIds.add(it) } }
     
+    return SyllabusScope(
+            active = true,
+            questionIds = qIds,
+            microthemeIds = mIds,
+            subjectIds = sIds
+        )
+    }
+
     /**
      * Coaching-style auto insights (Gujarati) for the analysis screen — every
      * line carries the figures it is based on (weightage, trends, coverage,
@@ -290,13 +298,6 @@ object PyqAnalysisLogic {
         }
 
         return out
-    }
-    return SyllabusScope(
-            active = true,
-            questionIds = qIds,
-            microthemeIds = mIds,
-            subjectIds = sIds
-        )
     }
 
     /**

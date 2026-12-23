@@ -1547,7 +1547,7 @@ private fun AnalysisStatGrid(
     fun pctOf(n: Int): Int = (n * 100 + totalQuestions / 2) / totalQuestions
     val boxes = buildList {
         add(AnalysisStatBox("$totalQuestions", "કુલપ્રશ્નો", "પસંદગી મુજબ", ext.cyan))
-        add(AnalysisStatBox("$coveredThemes", "થીમ્સ કવર", "$totalMicrothemesમાંથી", ext.emerald))
+        add(AnalysisStatBox("$coveredThemes", "થીમ્સ કવર", "${totalMicrothemes}માંથી", ext.emerald))
         if (topSubject != null)
             add(AnalysisStatBox("${pctOf(topSubject.second)}%", "ટોપ વિષય", "${topSubject.first} • ${topSubject.second} પ્રશ્નો", ext.gold))
         else
