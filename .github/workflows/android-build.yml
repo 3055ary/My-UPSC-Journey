@@ -96,18 +96,48 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      # Robolectric fetches android-all jars from Maven Central into ~/.m2 at
+      # test runtime; cache them so later runs skip the network entirely.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-m2-${{ runner.os }}-
+
       - name: Grant execute permission
         run: chmod +x gradlew
 
       - name: Run unit and Robolectric tests
         run: |
           set +e
-          ./gradlew testDebugUnitTest --no-daemon --stacktrace > test-output.log 2>&1
-          TEST_STATUS=$?
-          if [ "$TEST_STATUS" -ne 0 ]; then
-            grep -E '(^e: |error:|FAILED|FAILURE|Exception|Error|failed|Could not|Compilation|Assertion|expected|but was|at com.example|AppStartup)' test-output.log | head -n 100 | sed 's/^/::error::/'
-          fi
-          exit "$TEST_STATUS"
+          # Retry only Robolectric dependency-fetch flakes (MavenArtifactFetcher
+          # downloads android-all from Maven Central at test runtime); real test
+          # failures fail fast with ::error:: annotations.
+          for attempt in 1 2 3; do
+            echo "::group::Test attempt ${attempt}"
+            ./gradlew testDebugUnitTest --no-daemon --stacktrace > test-output.log 2>&1
+            TEST_STATUS=$?
+            if [ "$TEST_STATUS" -eq 0 ]; then
+              tail -n 20 test-output.log
+              echo "::endgroup::"
+              echo "Tests passed on attempt ${attempt}."
+              exit 0
+            fi
+            if grep -qE "MavenArtifactFetcher|UnknownHostException|SocketTimeoutException|Connection reset|Connection refused|repo1\.maven\.org" test-output.log; then
+              echo "::endgroup::"
+              echo "::warning::Robolectric dependency-fetch flake (attempt ${attempt}) — retrying in 15s"
+              sleep 15
+              continue
+            fi
+            grep -E '(^e: |error:|FAILED|FAILURE|Exception|Error|failed|Could not|Compilation|Assertion|expected|but was|at com.example|AppStartup|MavenArtifactFetcher)' test-output.log | head -n 100 | sed 's/^/::error::/'
+            echo "::endgroup::"
+            exit "$TEST_STATUS"
+          done
+          echo "::error::Unit tests failed after 3 attempts (Robolectric dependency-fetch flake)."
+          grep -E 'MavenArtifactFetcher|UnknownHostException|SocketTimeoutException|IOException' test-output.log | head -n 30 | sed 's/^/::error::/'
+          exit 1
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
