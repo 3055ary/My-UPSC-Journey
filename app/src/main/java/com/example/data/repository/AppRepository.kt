@@ -50,9 +50,38 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
+
+private const val CLONE_SNAPSHOT_ENTRY = "snapshot.json"
+private const val CLONE_README_ENTRY = "README.txt"
+private const val CLONE_FILES_PREFIX = "files/"
+/** Any device-rooted app-private files dir, up to and including `/files/`. */
+private val CLONE_FOREIGN_FILES_ROOT = Regex("""/data/(?:data|user/\d+)/[^"\\]*?/files/""")
+
+private val CLONE_README = """
+My UPSC Journey — પૂર્ણ Clone Pack
+====================================
+આ ફાઇલમાં તમારા મિત્રની એપ બનાવવા જેવો આખો ડેટા છે.
+
+સ્થાપના (બે પગલાં):
+1. APK install કરો — Settings & Data Backup > "APK ડાઉનલોડ", અથવા
+   https://github.com/3055ary/My-UPSC-Journey/releases/latest
+2. એપ ખોલો → Settings & Data Backup → "Clone ZIP રિસ્ટોર કરો" → આ ફાઇલ પસંદ કરો.
+
+શું restore થાય: બધા PYQ + PDF/ફાઇલો + નોટબુક + annotations + ફ્લેશકાર્ડ્સ +
+પ્લાનર + મેઇન્સ જવાબો + ડેશબોર્ડ + લાઇબ્રેરી — એટલે કે આખી એપનો clone.
+નોંધ: UI સેટિંગ્સ (થીમ/ફોન્ટ/ટાર્ગેટ/રિમાઇન્ડર) ફરી સેટ કરવાના રહેશે.
+""".trimIndent()
 
 // Keep each Room result cursor small. PYQ rows contain complete Gujarati text, options and
 // explanations, so an unbounded SELECT * can exceed Android's CursorWindow budget.
@@ -73,6 +102,8 @@ class AppRepository(
     private val pyqDao = db.pyqDao()
     private val flashcardDao = db.flashcardDao()
     private val questionAnnotationDao = db.questionAnnotationDao()
+    private val notebookDao = db.notebookDao()
+    private val notebookPageDao = db.notebookPageDao()
     private val plannerDao = db.plannerDao()
     private val practiceDao = db.practiceSessionDao()
     private val mainsAndCaDao = db.mainsAndCurrentAffairsDao()
@@ -1901,7 +1932,10 @@ class AppRepository(
             pyqImportReports = pyqDao.getAllImportReportsSync(),
             dashboardTiles = analyticsDao.getAllDashboardTilesSync(),
             omrSheets = omrDao.getAllOmrSheetsSync(),
-            importJobs = importJobDao.getAllJobsSync()
+            importJobs = importJobDao.getAllJobsSync(),
+            questionAnnotations = questionAnnotationDao.getAllSync(),
+            notebooks = notebookDao.getAllSync(),
+            notebookPages = notebookPageDao.getAllSync()
         )
         return BackupJsonCodec.encode(backup)
     }
@@ -1935,12 +1969,86 @@ class AppRepository(
             backup.pyqImportReports.forEach { pyqDao.insertImportReport(it) }
             backup.omrSheets.forEach { omrDao.upsertOmrSheet(it); restoredRecords++ }
             backup.importJobs.forEach { importJobDao.upsertJob(it) }
+            backup.notebooks.forEach { notebookDao.insertNotebook(it) }
+            backup.notebookPages.forEach { notebookPageDao.insertPage(it) }
+            questionAnnotationDao.upsertAll(backup.questionAnnotations)
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
         }
         preferencesRepository.updateInitialCatalogSeeded(true)
         restoredRecords
     }
+
+    /**
+     * Writes a complete clone pack: `snapshot.json` (every backed-up table),
+     * `README.txt` (Gujarati setup steps) and every file under filesDir
+     * (library PDFs, images, thumbnails, notebook page photos). Combined with
+     * the GitHub APK this is everything a fresh install needs to become an
+     * exact copy of this device's app.
+     */
+    suspend fun exportCloneZip(out: OutputStream) {
+        val snapshot = exportBackupJson()
+        val readme = CLONE_README
+        val base = context.filesDir
+        ZipOutputStream(BufferedOutputStream(out)).use { zip ->
+            zip.putNextEntry(ZipEntry(CLONE_SNAPSHOT_ENTRY))
+            zip.write(snapshot.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(CLONE_README_ENTRY))
+            zip.write(readme.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            base.walkTopDown().filter { it.isFile }.forEach { file ->
+                val rel = file.relativeTo(base).path
+                if (rel.isBlank()) return@forEach
+                zip.putNextEntry(ZipEntry("$CLONE_FILES_PREFIX$rel"))
+                file.inputStream().use { input -> input.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+    }
+
+    /**
+     * Restores a clone pack: extracts every entry under the files/ prefix into filesDir,
+     * rewrites foreign device paths inside snapshot.json to this device's
+     * filesDir, then runs the full DB restore. Returns restored record count.
+     */
+    suspend fun restoreCloneZip(input: InputStream): Result<Int> = runCatching {
+        val base = context.filesDir
+        var snapshot: String? = null
+        ZipInputStream(BufferedInputStream(input)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                when {
+                    !entry.isDirectory && name == CLONE_SNAPSHOT_ENTRY ->
+                        snapshot = zip.readBytes().toString(Charsets.UTF_8)
+                    !entry.isDirectory && name.startsWith(CLONE_FILES_PREFIX) -> {
+                        val rel = name.removePrefix(CLONE_FILES_PREFIX)
+                        if (rel.isNotBlank() && !rel.contains("..")) {
+                            val dest = File(base, rel)
+                            dest.parentFile?.mkdirs()
+                            dest.outputStream().use { out -> zip.copyTo(out) }
+                        }
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        val raw = snapshot ?: error("Clone ZIPમાં snapshot.json મળ્યું નહીં")
+        val remapped = remapCloneSnapshotPaths(raw, base)
+        restoreFromBackupJson(remapped).getOrThrow()
+    }
+
+    /**
+     * Rewrites any app-private absolute path (`/data/data/.../files/...` or
+     * `/data/user/<id>/.../files/...`) from the exporting device to this
+     * device's filesDir. Covers paths embedded anywhere in the snapshot —
+     * library rows, notebook page images, question image/rich-media JSON.
+     * Idempotent on the same device (old root == new root).
+     */
+    internal fun remapCloneSnapshotPaths(raw: String, filesDir: File): String =
+        raw.replace(CLONE_FOREIGN_FILES_ROOT) { filesDir.absolutePath + "/" }
 
     suspend fun resetDailyProgressOnly() {
         val today = DateTimeUtils.todayIso()

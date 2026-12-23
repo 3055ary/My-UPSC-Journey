@@ -5,12 +5,14 @@ import androidx.room.ForeignKey
 import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Notebook Digitization (મારી ચોપડી) entities.
  * Added at database version 11 with a non-destructive migration; existing
  * PYQ / study tables and their data are untouched.
  */
+@Serializable
 @Entity(
     tableName = "notebooks",
     indices = [Index("updatedAt")]
@@ -26,6 +28,7 @@ data class NotebookEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Serializable
 @Entity(
     tableName = "notebook_pages",
     foreignKeys = [
