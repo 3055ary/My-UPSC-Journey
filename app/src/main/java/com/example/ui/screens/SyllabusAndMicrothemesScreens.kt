@@ -470,7 +470,7 @@ fun SyllabusScreen(
                 ) {
                     Text("${subjectMicros.size} Microthemes", style = MaterialTheme.typography.labelMedium, color = accent)
                     if (!scopeActive) {
-                        Text("PDF પ્રશ્નો: $historicalTotal", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                        Text("ઈતિહાસિક: $historicalTotal", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                     }
                     Text("લિંક્ડ PYQs: $actualLinkedPyqs", style = MaterialTheme.typography.labelMedium, color = ext.emerald)
                 }
@@ -822,7 +822,7 @@ fun SubjectDetailScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${micro.srNo}. ${micro.name}", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "PDF પ્રશ્નો: ${micro.historicalQuestionCount} • લિંક્ડ PYQs: ${stats?.linkedCount ?: 0}",
+                                text = "PDF પ્રશ્નો: ${stats?.pdfLinkedCount ?: 0} • લિંક્ડ PYQs: ${stats?.linkedCount ?: 0} • ઈતિહાસિક: ${micro.historicalQuestionCount}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
                             )
@@ -1271,7 +1271,7 @@ fun MicrothemeListScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("PDF પ્રશ્નો: ${micro.historicalQuestionCount}", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                            Text("PDF પ્રશ્નો: ${stats?.pdfLinkedCount ?: 0}", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                             Text(
                                 "લિંક્ડ PYQs: ${if (linkedCount > 0) "$linkedCount" else "$subjCount (વિષય)"}",
                                 style = MaterialTheme.typography.labelMedium,

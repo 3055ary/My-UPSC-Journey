@@ -47,6 +47,7 @@ data class UserPreferences(
     val gpsc2026BankVersion: Int = 0,
     val gpsc2025BankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
+    val microthemeLinkRebuildDone: Boolean = false,
     val fontScale: Float = 1.0f
 ) {
     fun parsedRevisionIntervals(): List<Int> {
@@ -102,6 +103,7 @@ class UserPreferencesRepository internal constructor(
         val GPSC_2026_BANK_VERSION = intPreferencesKey("gpsc_2026_bank_version")
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
+        val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
@@ -134,6 +136,7 @@ class UserPreferencesRepository internal constructor(
             gpsc2026BankVersion = prefs[Keys.GPSC_2026_BANK_VERSION] ?: 0,
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
+            microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
     }
@@ -237,6 +240,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
         dataStore.edit { it[Keys.INITIAL_CATALOG_SEEDED] = seeded }
+    }
+
+    suspend fun updateMicrothemeLinkRebuildDone(done: Boolean) {
+        dataStore.edit { it[Keys.MICROTHEME_LINK_REBUILD_DONE] = done }
     }
 
     suspend fun resetSettingsOnly() {

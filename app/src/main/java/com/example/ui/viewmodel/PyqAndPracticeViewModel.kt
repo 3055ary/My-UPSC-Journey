@@ -1232,6 +1232,7 @@ class PyqAndPracticeViewModel(
             importer.extractFromPdfUri(
                 uri = uri,
                 subjects = uiState.value.subjects,
+                microthemes = uiState.value.microthemes,
                 startPage = startPage,
                 maxPages = maxPages,
                 onProgress = { cur, tot ->
@@ -1279,9 +1280,10 @@ class PyqAndPracticeViewModel(
                 sourcePageNumber = c.sourcePageNumber,
                 verificationStatus = "NOT_VERIFIED",
                 needsReview = true,
+                topicName = c.topicName,
                 contentHash = repository.computeQuestionHash(c.questionText, c.optionA, c.optionB)
             )
-            entity to emptyList<Long>()
+            entity to c.suggestedMicrothemeIds
         }
 
         val report = repository.importValidatedPyqs(
