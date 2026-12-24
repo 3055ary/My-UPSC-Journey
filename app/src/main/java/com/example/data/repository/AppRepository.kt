@@ -819,20 +819,78 @@ class AppRepository(
         }
     }
 
-    suspend fun moveSubjectOrder(subject: SubjectEntity, delta: Int) {
-        val list = syllabusDao.getAllSubjectsSync().sortedWith(compareBy({ it.sortOrder }, { it.id })).toMutableList()
-        val idx = list.indexOfFirst { it.id == subject.id }
-        val target = idx + delta
-        if (idx in list.indices && target in list.indices) {
-            val tmp = list[target]
-            list[target] = list[idx]
-            list[idx] = tmp
-            db.withTransaction {
-                list.forEachIndexed { order, item ->
-                    syllabusDao.upsertSubject(item.copy(sortOrder = order + 1))
-                }
+    suspend fun moveSubjectOrder(subject: SubjectEntity, delta: Int) =
+        reorderSubject(subject.id, delta = delta, visibleIds = emptyList())
+
+    /**
+     * Moves a subject one step up (delta = -1) or down (delta = +1) within the list the
+     * user is actually looking at. [visibleIds] is the current, already-ordered on-screen
+     * list; when an exam/year filter hides some subjects, the moved subject swaps with its
+     * visible neighbour rather than with whatever happens to sit next to it globally — so
+     * the button always does what the user can see. Subjects hidden by the filter keep
+     * their own relative positions untouched. An empty [visibleIds] means "everything".
+     */
+    suspend fun reorderSubject(subjectId: Long, delta: Int, visibleIds: Collection<Long> = emptyList()) =
+        reorderSubject(subjectId, delta = delta, absolutePosition = null, visibleIds = visibleIds)
+
+    /** Drops a subject at 1-based [position] within the visible list (the "#N → jump" control). */
+    suspend fun setSubjectPosition(subjectId: Long, position: Int, visibleIds: Collection<Long> = emptyList()) =
+        reorderSubject(subjectId, delta = 0, absolutePosition = position, visibleIds = visibleIds)
+
+    private suspend fun reorderSubject(
+        subjectId: Long,
+        delta: Int,
+        absolutePosition: Int?,
+        visibleIds: Collection<Long>
+    ) {
+        val all = syllabusDao.getAllSubjectsSync().sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        if (all.none { it.id == subjectId }) return
+        val newOrder = reorderedIds(all.map { it.id }, subjectId, delta, absolutePosition, visibleIds) ?: return
+        val byId = all.associateBy { it.id }
+        db.withTransaction {
+            newOrder.forEachIndexed { index, id ->
+                val subject = byId.getValue(id)
+                if (subject.sortOrder != index + 1) syllabusDao.upsertSubject(subject.copy(sortOrder = index + 1))
             }
         }
+    }
+
+    /**
+     * The one reordering rule shared by subjects and microthemes.
+     *
+     * [fullIds] is every row in stored order and [visibleIds] the subset the user can see
+     * right now, in the order they see it. The move is applied to the visible sequence, and
+     * the result is dropped back into the slots the visible rows already occupied — so rows
+     * the current filter hides stay exactly where they were relative to each other. Returns
+     * the new full order, or null when the move is impossible (unknown row, or a step off
+     * either end of the list).
+     */
+    private fun reorderedIds(
+        fullIds: List<Long>,
+        movingId: Long,
+        delta: Int,
+        absolutePosition: Int?,
+        visibleIds: Collection<Long>
+    ): List<Long>? {
+        if (movingId !in fullIds) return null
+        val fullSet = fullIds.toSet()
+        // Keep the caller's on-screen order; an empty list means "everything is visible".
+        val visible = if (visibleIds.isEmpty()) fullIds else visibleIds.filter { it in fullSet }.distinct()
+        val from = visible.indexOf(movingId)
+        if (from < 0) return null
+        val to = absolutePosition?.minus(1) ?: (from + delta)
+        if (to !in visible.indices || to == from) return null
+        val moved = visible.toMutableList().apply { add(to, removeAt(from)) }
+        val visibleNow = visible.toSet()
+        val newOrder = fullIds.toMutableList()
+        var next = 0
+        for (slot in newOrder.indices) {
+            if (newOrder[slot] in visibleNow) {
+                newOrder[slot] = moved[next]
+                next++
+            }
+        }
+        return newOrder
     }
 
     suspend fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) {
@@ -914,6 +972,38 @@ class AppRepository(
 
     suspend fun updateMicrotheme(microtheme: MicrothemeEntity) =
         syllabusDao.upsertMicrotheme(microtheme.copy(isCustom = true))
+
+    /**
+     * Moves a microtheme one step up (delta = -1) or down (delta = +1). Microthemes are
+     * numbered per subject, so the move always stays inside the microtheme's own subject
+     * and only that subject's [MicrothemeEntity.srNo] values are renumbered 1..N.
+     * [visibleIds] behaves exactly as in [reorderSubject].
+     */
+    suspend fun reorderMicrotheme(microthemeId: Long, delta: Int, visibleIds: Collection<Long> = emptyList()) =
+        reorderMicrotheme(microthemeId, delta = delta, absolutePosition = null, visibleIds = visibleIds)
+
+    /** Drops a microtheme at 1-based [position] within its own subject's list. */
+    suspend fun setMicrothemePosition(microthemeId: Long, position: Int, visibleIds: Collection<Long> = emptyList()) =
+        reorderMicrotheme(microthemeId, delta = 0, absolutePosition = position, visibleIds = visibleIds)
+
+    private suspend fun reorderMicrotheme(
+        microthemeId: Long,
+        delta: Int,
+        absolutePosition: Int?,
+        visibleIds: Collection<Long>
+    ) {
+        val all = syllabusDao.getAllMicrothemesSync()
+        val subjectId = all.firstOrNull { it.id == microthemeId }?.subjectId ?: return
+        val siblings = all.filter { it.subjectId == subjectId }.sortedWith(compareBy({ it.srNo }, { it.id }))
+        val newOrder = reorderedIds(siblings.map { it.id }, microthemeId, delta, absolutePosition, visibleIds) ?: return
+        val byId = siblings.associateBy { it.id }
+        db.withTransaction {
+            newOrder.forEachIndexed { index, id ->
+                val microtheme = byId.getValue(id)
+                if (microtheme.srNo != index + 1) syllabusDao.upsertMicrotheme(microtheme.copy(srNo = index + 1))
+            }
+        }
+    }
 
     suspend fun addCustomMicrotheme(
         subjectId: Long,
