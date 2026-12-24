@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
 /**
@@ -25,6 +26,7 @@ import java.io.File
  * from a ticked/highlighted option sheet.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class PdfAnswerMarksTest {
 
     private val context get() = ApplicationProvider.getApplicationContext<android.app.Application>()
