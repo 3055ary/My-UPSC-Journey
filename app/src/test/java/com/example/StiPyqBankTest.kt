@@ -163,7 +163,7 @@ class StiPyqBankTest {
         assertTrue(rows.all { it.examName == "STI" && it.examYear == 2024 })
         assertTrue(rows.all { it.subjectId != null && it.examId != null })
         assertTrue(rows.all { it.topicName.isNotBlank() })
-        assertTrue(rows.all { it.sourcePdfName == "STI ADV 28/2024-25" && it.originalLanguage == "GU" })
+        assertTrue(rows.all { it.sourcePdfName.isBlank() && it.paper == "STI Prelims • STI ADV 28/2024-25" && it.originalLanguage == "GU" })
         assertEquals(6, rows.count { it.correctOption.isBlank() && it.needsReview })
 
         // Subjects and microthemes resolve against the existing catalog instead of

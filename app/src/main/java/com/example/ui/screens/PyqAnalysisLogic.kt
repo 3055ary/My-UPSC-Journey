@@ -121,7 +121,9 @@ object PyqAnalysisLogic {
                     .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first }),
                 examCounts = linked.groupingBy { examLabel(it, examNameById) }
                     .eachCount().toList().sortedByDescending { it.second },
-                sourceCounts = linked.groupingBy { it.sourcePdfName.ifBlank { "અન્ય" } }
+                sourceCounts = linked.groupingBy {
+                    it.sourcePdfName.ifBlank { it.paper.substringAfter(" • ", "").trim().ifBlank { "અન્ય" } }
+                }
                     .eachCount().toList().sortedByDescending { it.second },
                 typeCounts = linked.groupingBy { it.questionType.ifBlank { "MCQ" } }
                     .eachCount().toList().sortedByDescending { it.second },

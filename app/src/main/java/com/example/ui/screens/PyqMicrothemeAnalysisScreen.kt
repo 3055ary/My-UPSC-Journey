@@ -189,7 +189,9 @@ fun PyqMicrothemeAnalysisScreen(
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
     }
     val chartSourceCounts = remember(chartScopeQuestions) {
-        PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.sourcePdfName.ifBlank { "અન્ય" } }
+        PyqAnalysisLogic.countsBy(chartScopeQuestions) {
+            it.sourcePdfName.ifBlank { it.paper.substringAfter(" • ", "").trim().ifBlank { "અન્ય" } }
+        }
     }
     val chartTopThemeRows = remember(subjectFilteredList) {
         subjectFilteredList.take(10).map { it.microtheme.name to it.pyqCount }

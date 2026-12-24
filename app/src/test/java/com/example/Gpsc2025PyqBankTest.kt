@@ -114,7 +114,7 @@ class Gpsc2025PyqBankTest {
         assertTrue(rows.all { it.examName == "GPSC" && it.examYear == 2025 })
         assertTrue(rows.all { it.subjectId != null && it.examId != null })
         assertTrue(rows.all { it.topicName.isNotBlank() })
-        assertTrue(rows.all { it.sourcePdfName == "GPSC 240/2024-25" && it.originalLanguage == "GU" })
+        assertTrue(rows.all { it.sourcePdfName.isBlank() && it.paper == "GPSC Prelims • GPSC 240/2024-25" && it.originalLanguage == "GU" })
         assertEquals(21, rows.count { it.needsReview && it.verificationStatus == "NEEDS_REVIEW" })
         assertEquals(17, rows.count { it.correctOption.isEmpty() })
 
@@ -166,26 +166,26 @@ class Gpsc2025PyqBankTest {
         val rows = repository.getAllPyqQuestionsSync()
         assertEquals(1000, rows.size)
 
-        val gpsc2025 = rows.filter { it.sourcePdfName == "GPSC 240/2024-25" }
+        val gpsc2025 = rows.filter { it.paper == "GPSC Prelims • GPSC 240/2024-25" }
         assertEquals(200, gpsc2025.size)
         assertTrue(gpsc2025.all { it.examName == "GPSC" && it.examYear == 2025 })
 
         // THE point of this test: the two GPSC years share the one "GPSC" exam row — the
         // app keys an exam by name, exactly as STI 2024 and STI 2026 share theirs — but
         // they never bleed into each other. Exactly 200 questions each, each with its own
-        // examYear and its own source name, never one pool of 400.
+        // examYear and its own paper name, never one pool of 400.
         val gpsc = rows.filter { it.examName == "GPSC" }
         assertEquals(400, gpsc.size)
         val y2025 = gpsc.filter { it.examYear == 2025 }
         val y2026 = gpsc.filter { it.examYear == 2026 }
         assertEquals(200, y2025.size)
         assertEquals(200, y2026.size)
-        assertTrue(y2025.all { it.sourcePdfName == "GPSC 240/2024-25" })
-        assertTrue(y2026.all { it.sourcePdfName == "GPSC 05-2026" })
+        assertTrue(y2025.all { it.paper == "GPSC Prelims • GPSC 240/2024-25" && it.sourcePdfName.isBlank() })
+        assertTrue(y2026.all { it.paper == "GPSC Prelims • GPSC 05-2026" && it.sourcePdfName.isBlank() })
         assertTrue(gpsc.none { it.examYear != 2025 && it.examYear != 2026 })
         assertEquals(1, gpsc.map { it.examId }.toSet().size)
         assertEquals(2, gpsc.map { it.examYear }.toSet().size)
-        assertEquals(2, gpsc.map { it.sourcePdfName }.toSet().size)
+        assertEquals(2, gpsc.map { it.paper }.toSet().size)
 
         // No question of either GPSC year shares a dedupe key with the other year,
         // nor with STI or DY.SO.
@@ -198,8 +198,8 @@ class Gpsc2025PyqBankTest {
         assertEquals(600, rest.size)
         val kRest = rest.map { dedupeKey(it.questionText, it.optionA, it.optionB) }.toSet()
         assertTrue(k2025.intersect(kRest).isEmpty())
-        assertTrue(y2025.none { it.sourcePdfName == "GPSC 05-2026" })
-        assertTrue(rest.none { it.sourcePdfName.startsWith("GPSC") })
+        assertTrue(y2025.none { it.paper.contains("GPSC 05-2026") })
+        assertTrue(rest.none { it.paper.contains("GPSC 05-2026") || it.paper.contains("GPSC 240/2024-25") })
 
         // The catalog is shared, never duplicated.
         val subjects = repository.subjectsFlow.first()

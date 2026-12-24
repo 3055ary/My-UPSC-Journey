@@ -717,7 +717,7 @@ fun PreviousPapersScreen(
             } else {
                 items(groups, key = { it.key }) { group ->
                     val review = group.questions.count { it.verificationStatus != "VERIFIED" }
-                    val withSource = group.questions.count { it.sourcePdfName.isNotBlank() }
+                    val withSource = group.questions.count { it.sourcePdfName.isNotBlank() || it.paper.contains(" • ") }
                     DarkCard(elevated = true, modifier = Modifier.testTag("paper_group_${group.key}")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -761,7 +761,7 @@ fun PreviousPapersScreen(
                                         Text(question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                         com.example.ui.components.VerificationBadge(question.verificationStatus)
                                     }
-                                    Text("${question.sourcePdfName.ifBlank { "સ્રોત નોંધેલ નથી" }} • પૃષ્ઠ ${question.sourcePageNumber}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                    Text("${question.sourcePdfName.ifBlank { question.paper.ifBlank { "સ્રોત નોંધેલ નથી" } }} • પૃષ્ઠ ${question.sourcePageNumber}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                                 }
                             }
                         }
@@ -1158,7 +1158,7 @@ fun MistakeNotebookScreen(
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             com.example.ui.components.VerificationBadge(question.verificationStatus)
-                            Text("${question.examName} • ${question.examYear} • ${question.sourcePdfName.ifBlank { "સ્રોત નોંધેલ નથી" }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, modifier = Modifier.weight(1f))
+                            Text("${question.examName} • ${question.examYear} • ${question.sourcePdfName.ifBlank { question.paper.ifBlank { "સ્રોત નોંધેલ નથી" } }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, modifier = Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(

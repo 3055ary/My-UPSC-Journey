@@ -101,7 +101,7 @@ class Gpsc2026PyqBankTest {
         assertTrue(rows.all { it.examName == "GPSC" && it.examYear == 2026 })
         assertTrue(rows.all { it.subjectId != null && it.examId != null })
         assertTrue(rows.all { it.topicName.isNotBlank() })
-        assertTrue(rows.all { it.sourcePdfName == "GPSC 05-2026" && it.originalLanguage == "GU" })
+        assertTrue(rows.all { it.sourcePdfName.isBlank() && it.paper == "GPSC Prelims • GPSC 05-2026" && it.originalLanguage == "GU" })
         assertEquals(1, rows.count { it.needsReview && it.verificationStatus == "NEEDS_REVIEW" })
 
         // Subjects and microthemes resolve against the existing catalog instead of
@@ -153,19 +153,19 @@ class Gpsc2026PyqBankTest {
         val rows = repository.getAllPyqQuestionsSync()
         assertEquals(800, rows.size)
 
-        // Every paper keeps its own source name and its own year, and the GPSC rows are
+        // Every paper keeps its own paper name (with its label) and its own year, and the GPSC rows are
         // exactly the 200 of this paper — nothing of another year leaked into them.
         val gpsc = rows.filter { it.examName == "GPSC" }
         assertEquals(200, gpsc.size)
-        assertTrue(gpsc.all { it.examYear == 2026 && it.sourcePdfName == "GPSC 05-2026" })
+        assertTrue(gpsc.all { it.examYear == 2026 && it.paper == "GPSC Prelims • GPSC 05-2026" && it.sourcePdfName.isBlank() })
         assertEquals(1, gpsc.map { it.examId }.toSet().size)
 
         val sti = rows.filter { it.examName == "STI" }
         assertEquals(400, sti.size)
-        assertTrue(sti.none { it.sourcePdfName == "GPSC 05-2026" })
+        assertTrue(sti.none { it.paper.contains("GPSC 05-2026") })
         val dyso = rows.filter { it.examName == "DY.SO." }
         assertEquals(200, dyso.size)
-        assertTrue(dyso.none { it.sourcePdfName == "GPSC 05-2026" })
+        assertTrue(dyso.none { it.paper.contains("GPSC 05-2026") })
 
         // No question text of this paper is filed under another exam or another year.
         val gpscTexts = gpsc.map { dedupeKey(it.questionText, it.optionA, it.optionB) }.toSet()
