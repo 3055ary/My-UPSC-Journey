@@ -842,7 +842,7 @@ class AppRepository(
                 sortOrder = nextOrder,
                 isCustom = true
             )
-            syllabusDao.upsertSubject(finalSubject)
+            upsertSubjectRow(finalSubject)
             resolvedId
         }
     }
@@ -878,7 +878,7 @@ class AppRepository(
         db.withTransaction {
             newOrder.forEachIndexed { index, id ->
                 val subject = byId.getValue(id)
-                if (subject.sortOrder != index + 1) syllabusDao.upsertSubject(subject.copy(sortOrder = index + 1))
+                if (subject.sortOrder != index + 1) upsertSubjectRow(subject.copy(sortOrder = index + 1))
             }
         }
     }
@@ -923,7 +923,7 @@ class AppRepository(
 
     suspend fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) {
         db.withTransaction {
-            syllabusDao.upsertSubject(subject.copy(examId = targetExamId))
+            upsertSubjectRow(subject.copy(examId = targetExamId))
             if (alsoMovePyqs && targetExamId != null) {
                 val targetExam = syllabusDao.getExamById(targetExamId)
                 if (targetExam != null) {
@@ -973,7 +973,7 @@ class AppRepository(
 
     suspend fun addOrUpdateTopic(topic: TopicEntity, scheduleRevisions: Boolean = true): Long {
         val isNew = topic.id == 0L
-        val id = syllabusDao.upsertTopic(topic)
+        val id = upsertTopicRow(topic)
         if (isNew && scheduleRevisions) {
             scheduleAutomaticRevisions(
                 titlePrefix = topic.name,
@@ -988,7 +988,7 @@ class AppRepository(
 
     suspend fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) {
         if (topic.subjectId != targetSubjectId) {
-            syllabusDao.upsertTopic(topic.copy(subjectId = targetSubjectId))
+            upsertTopicRow(topic.copy(subjectId = targetSubjectId))
         }
     }
 
@@ -998,8 +998,46 @@ class AppRepository(
 
     suspend fun deleteSubtopic(subtopic: SubtopicEntity) = syllabusDao.deleteSubtopic(subtopic)
 
-    suspend fun updateMicrotheme(microtheme: MicrothemeEntity) =
-        syllabusDao.upsertMicrotheme(microtheme.copy(isCustom = true))
+    /**
+     * Edits must UPDATE the row in place — never INSERT..REPLACE: Room's REPLACE
+     * deletes the old row first and the ON DELETE CASCADE on
+     * question_microtheme_links silently wiped every linked question (the
+     * "rename a microtheme and its questions disappear" bug). A subject change
+     * made in the edit dialog also carries the linked content along, so the
+     * questions' own info follows the microtheme across the whole app.
+     */
+    suspend fun updateMicrotheme(microtheme: MicrothemeEntity) {
+        db.withTransaction {
+            val existing = syllabusDao.getMicrothemeById(microtheme.id)
+            upsertMicrothemeRow(microtheme.copy(isCustom = true))
+            if (existing != null && existing.subjectId != microtheme.subjectId) {
+                reassignLinkedContentToSubject(microtheme.id, microtheme.subjectId)
+            }
+        }
+    }
+
+    /** Keeps every subject+microtheme-keyed row in step with the microtheme's subject. */
+    private suspend fun reassignLinkedContentToSubject(microthemeId: Long, subjectId: Long) {
+        pyqDao.reassignSubjectForMicrothemeQuestions(microthemeId, subjectId)
+        pyqDao.reassignSubjectForDecksOfMicrotheme(microthemeId, subjectId)
+        pyqDao.reassignSubjectForCardsOfMicrotheme(microthemeId, subjectId)
+        pyqDao.reassignSubjectForTasksOfMicrotheme(microthemeId, subjectId)
+        pyqDao.reassignSubjectForCurrentAffairsOfMicrotheme(microthemeId, subjectId)
+        pyqDao.reassignSubjectForLibraryFilesOfMicrotheme(microthemeId, subjectId)
+        pyqDao.reassignSubjectForPracticeSessionsOfMicrotheme(microthemeId, subjectId)
+    }
+
+    // Safe edit-path upserts: UPDATE first, INSERT only when the row is new —
+    // REPLACE on an existing row would cascade its children away (see
+    // SyllabusDao.updateSubject / updateMicrotheme).
+    private suspend fun upsertSubjectRow(subject: SubjectEntity): Long =
+        if (syllabusDao.updateSubject(subject) > 0) subject.id else syllabusDao.upsertSubject(subject)
+
+    private suspend fun upsertTopicRow(topic: TopicEntity): Long =
+        if (syllabusDao.updateTopic(topic) > 0) topic.id else syllabusDao.upsertTopic(topic)
+
+    private suspend fun upsertMicrothemeRow(microtheme: MicrothemeEntity): Long =
+        if (syllabusDao.updateMicrotheme(microtheme) > 0) microtheme.id else syllabusDao.upsertMicrotheme(microtheme)
 
     /**
      * Moves a microtheme one step up (delta = -1) or down (delta = +1). Microthemes are
@@ -1028,7 +1066,7 @@ class AppRepository(
         db.withTransaction {
             newOrder.forEachIndexed { index, id ->
                 val microtheme = byId.getValue(id)
-                if (microtheme.srNo != index + 1) syllabusDao.upsertMicrotheme(microtheme.copy(srNo = index + 1))
+                if (microtheme.srNo != index + 1) upsertMicrothemeRow(microtheme.copy(srNo = index + 1))
             }
         }
     }
@@ -1066,9 +1104,9 @@ class AppRepository(
             val targetSr = (syllabusDao.getAllMicrothemesSync()
                 .filter { it.subjectId == targetSubjectId }
                 .maxOfOrNull { it.srNo } ?: 0) + 1
-            syllabusDao.upsertMicrotheme(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr))
+            upsertMicrothemeRow(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr))
             if (alsoMoveLinkedPyqs) {
-                pyqDao.reassignSubjectForMicrothemeQuestions(microtheme.id, targetSubjectId)
+                reassignLinkedContentToSubject(microtheme.id, targetSubjectId)
             }
         }
     }

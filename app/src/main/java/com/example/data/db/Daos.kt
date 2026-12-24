@@ -61,6 +61,16 @@ interface SyllabusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSubject(subject: SubjectEntity): Long
 
+    /**
+     * UPDATE-by-PK edit path. Never use [upsertSubject] to EDIT an existing row:
+     * INSERT..REPLACE deletes the old row first, which fires the subjects' children
+     * ON DELETE CASCADE (topics + microthemes, and through them every
+     * question_microtheme_links row) — the "edit a subject and its questions vanish" bug.
+     * Returns the number of rows updated (0 = row does not exist yet).
+     */
+    @Update
+    suspend fun updateSubject(subject: SubjectEntity): Int
+
     @Delete
     suspend fun deleteSubject(subject: SubjectEntity)
 
@@ -75,6 +85,10 @@ interface SyllabusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTopic(topic: TopicEntity): Long
+
+    /** Safe UPDATE-by-PK edit path (see [updateSubject] — REPLACE would cascade subtopics away). */
+    @Update
+    suspend fun updateTopic(topic: TopicEntity): Int
 
     @Delete
     suspend fun deleteTopic(topic: TopicEntity)
@@ -108,6 +122,16 @@ interface SyllabusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMicrotheme(microtheme: MicrothemeEntity): Long
+
+    /**
+     * Safe UPDATE-by-PK edit path. Editing a microtheme through INSERT..REPLACE
+     * deletes the old row and its ON DELETE CASCADE children — every row of
+     * question_microtheme_links — which is exactly why renaming/moving a
+     * microtheme used to make its questions disappear. Returns rows updated
+     * (0 = not inserted yet).
+     */
+    @Update
+    suspend fun updateMicrotheme(microtheme: MicrothemeEntity): Int
 
     @Query("SELECT * FROM microthemes WHERE id = :id LIMIT 1")
     suspend fun getMicrothemeById(id: Long): MicrothemeEntity?
@@ -283,6 +307,27 @@ interface PyqDao {
 
     @Query("UPDATE practice_sessions SET microthemeFilterId = :toMicroId WHERE microthemeFilterId = :fromMicroId")
     suspend fun reassignPracticeSessionsMicrotheme(fromMicroId: Long, toMicroId: Long?)
+
+    // Subject-follow family: when a microtheme is moved to another subject (edit dialog
+    // or move dialog), everything keyed by BOTH subjectId and microthemeId must follow,
+    // or the content disappears from the new subject's filtered screens.
+    @Query("UPDATE flashcard_decks SET subjectId = :toSubjectId WHERE microthemeId = :microthemeId")
+    suspend fun reassignSubjectForDecksOfMicrotheme(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE flashcards SET subjectId = :toSubjectId WHERE microthemeId = :microthemeId")
+    suspend fun reassignSubjectForCardsOfMicrotheme(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE study_tasks SET subjectId = :toSubjectId WHERE microthemeId = :microthemeId")
+    suspend fun reassignSubjectForTasksOfMicrotheme(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE current_affairs SET subjectId = :toSubjectId WHERE microthemeId = :microthemeId")
+    suspend fun reassignSubjectForCurrentAffairsOfMicrotheme(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE library_files SET subjectId = :toSubjectId WHERE microthemeId = :microthemeId")
+    suspend fun reassignSubjectForLibraryFilesOfMicrotheme(microthemeId: Long, toSubjectId: Long)
+
+    @Query("UPDATE practice_sessions SET subjectFilterId = :toSubjectId WHERE microthemeFilterId = :microthemeId")
+    suspend fun reassignSubjectForPracticeSessionsOfMicrotheme(microthemeId: Long, toSubjectId: Long)
 
     @Query("SELECT * FROM question_microtheme_links")
     fun observeAllQuestionMicrothemeLinks(): Flow<List<QuestionMicrothemeCrossRef>>
