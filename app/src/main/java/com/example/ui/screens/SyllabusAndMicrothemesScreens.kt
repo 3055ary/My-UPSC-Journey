@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1368,6 +1369,7 @@ fun MicrothemeDetailScreen(
     onOpenPyqDetail: (Long) -> Unit,
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit,
     onLinkPyq: (Long, Long) -> Unit,
+    onLinkPyqs: (List<Long>, Long) -> Unit = { _, _ -> },
     onUnlinkPyq: (Long, Long) -> Unit,
     onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
@@ -1689,37 +1691,111 @@ fun MicrothemeDetailScreen(
     }
 
     if (showLinkPicker) {
-        val unlinked = state.pyqQuestions.filter { it.id !in linkedQuestionIds }
+        // Multi-select restore: tick any number of questions (or "બધા") and link them in
+        // one transaction — the fast path for re-linking a microtheme whose links were
+        // wiped by the old REPLACE-on-edit bug.
+        var sameSubjectOnly by remember { mutableStateOf(true) }
+        var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+        val unlinkedAll = remember(state.pyqQuestions, linkedQuestionIds) {
+            state.pyqQuestions.filter { it.id !in linkedQuestionIds }
+        }
+        val unlinked = remember(unlinkedAll, sameSubjectOnly, micro) {
+            if (sameSubjectOnly) unlinkedAll.filter { it.subjectId == micro?.subjectId } else unlinkedAll
+        }
         AlertDialog(
             onDismissRequest = { showLinkPicker = false },
             containerColor = ext.cardElevated,
             title = { Text("PYQ જોડો") },
             text = {
-                LazyColumn(modifier = Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(unlinked, key = { it.id }) { q ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = ext.cardSurface,
-                            border = BorderStroke(1.dp, ext.cardBorder),
-                            onClick = {
-                                onLinkPyq(q.id, microthemeId)
-                                showLinkPicker = false
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterPill(
+                            "આ વિષયના (${unlinkedAll.count { it.subjectId == micro?.subjectId }})",
+                            sameSubjectOnly,
+                            {
+                                sameSubjectOnly = true
+                                selectedIds = emptySet()
                             }
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("${q.examName.ifBlank { q.examCategory }} ${q.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.gold, modifier = Modifier.weight(1f))
-                                    com.example.ui.components.VerificationBadge(q.verificationStatus)
+                        )
+                        FilterPill(
+                            "બધા (${unlinkedAll.size})",
+                            !sameSubjectOnly,
+                            {
+                                sameSubjectOnly = false
+                                selectedIds = emptySet()
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedIds = if (selectedIds.containsAll(unlinked.map { it.id })) {
+                                    emptySet()
+                                } else {
+                                    unlinked.map { it.id }.toSet()
                                 }
-                                Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = unlinked.isNotEmpty() && selectedIds.containsAll(unlinked.map { it.id }),
+                            onCheckedChange = { checked ->
+                                selectedIds = if (checked) unlinked.map { it.id }.toSet() else emptySet()
+                            }
+                        )
+                        Text(
+                            "બધા પસંદ કરો (${selectedIds.size}/${unlinked.size})",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LazyColumn(modifier = Modifier.height(280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(unlinked, key = { it.id }) { q ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = ext.cardSurface,
+                                border = BorderStroke(1.dp, if (q.id in selectedIds) ext.primaryPurple else ext.cardBorder),
+                                onClick = {
+                                    selectedIds = if (q.id in selectedIds) selectedIds - q.id else selectedIds + q.id
+                                }
+                            ) {
+                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = q.id in selectedIds,
+                                        onCheckedChange = { checked ->
+                                            selectedIds = if (checked) selectedIds + q.id else selectedIds - q.id
+                                        }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("${q.examName.ifBlank { q.examCategory }} ${q.examYear}", style = MaterialTheme.typography.labelSmall, color = ext.gold, modifier = Modifier.weight(1f))
+                                            com.example.ui.components.VerificationBadge(q.verificationStatus)
+                                        }
+                                        Text(q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLinkPicker = false }) { Text("બંધ કરો") }
+                Row {
+                    TextButton(onClick = { showLinkPicker = false }) { Text("બંધ કરો") }
+                    Button(
+                        enabled = selectedIds.isNotEmpty(),
+                        onClick = {
+                            onLinkPyqs(selectedIds.toList(), microthemeId)
+                            showLinkPicker = false
+                        }
+                    ) { Text("જોડો (${selectedIds.size})") }
+                }
             }
         )
     }

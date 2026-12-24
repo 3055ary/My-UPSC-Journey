@@ -17,6 +17,12 @@ data class MicrothemeStatsRow(
     val pdfLinkedCount: Int = 0
 )
 
+/** Recovery hint: a question that a practice session had scoped to a microtheme. */
+data class PracticeMicrothemeHint(
+    val questionId: Long,
+    val microthemeId: Long
+)
+
 data class SubjectProgressRow(
     val subjectId: Long,
     val totalTopics: Int,
@@ -390,6 +396,21 @@ interface PyqDao {
         """
     )
     fun observeMicrothemeStats(): Flow<List<MicrothemeStatsRow>>
+
+    /**
+     * Questions a practice session was run inside a specific microtheme for — a durable
+     * trace of the question↔microtheme pairing used to restore links wiped by the old
+     * REPLACE-on-edit bug (links themselves are gone, but the session scope survives).
+     */
+    @Query(
+        """
+        SELECT DISTINCT r.questionId AS questionId, s.microthemeFilterId AS microthemeId
+        FROM user_question_responses r
+        INNER JOIN practice_sessions s ON s.id = r.sessionId
+        WHERE s.microthemeFilterId IS NOT NULL
+        """
+    )
+    suspend fun getPracticeMicrothemeHints(): List<PracticeMicrothemeHint>
 
     @Query(
         """

@@ -1076,9 +1076,11 @@ class PyqAndPracticeViewModel(
                 verificationStatus = verification,
                 needsReview = verification != "VERIFIED",
                 contentHash = OfflineSubjectMapper.computeNormalizedHash(d.questionText, d.optionA, d.optionB),
+                topicName = OfflineSubjectMapper.resolveImportTopicName(
+                    d.topicName, d.suggestedMicrothemeIds, uiState.value.microthemes
+                ),
                 examName = d.examName.ifBlank { d.examCategory },
                 paper = d.paper,
-                topicName = d.topicName.trim(),
                 questionType = d.questionType,
                 originalLanguage = d.detectedLanguage,
                 originalText = d.questionText.trim(),
@@ -1280,7 +1282,9 @@ class PyqAndPracticeViewModel(
                 sourcePageNumber = c.sourcePageNumber,
                 verificationStatus = "NOT_VERIFIED",
                 needsReview = true,
-                topicName = c.topicName,
+                topicName = OfflineSubjectMapper.resolveImportTopicName(
+                    c.topicName, c.suggestedMicrothemeIds, uiState.value.microthemes
+                ),
                 contentHash = repository.computeQuestionHash(c.questionText, c.optionA, c.optionB)
             )
             entity to c.suggestedMicrothemeIds

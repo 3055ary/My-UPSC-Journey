@@ -333,6 +333,10 @@ class HomeAndSyllabusViewModel(
         repository.linkQuestionToMicrotheme(questionId, microthemeId)
     }
 
+    fun linkPyqsToMicrotheme(questionIds: List<Long>, microthemeId: Long) = viewModelScope.launch {
+        repository.linkQuestionsToMicrotheme(questionIds, microthemeId)
+    }
+
     fun unlinkPyqFromMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
         repository.unlinkQuestionFromMicrotheme(questionId, microthemeId)
     }
