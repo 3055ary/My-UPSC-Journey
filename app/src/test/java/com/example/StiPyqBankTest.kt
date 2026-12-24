@@ -51,8 +51,10 @@ class StiPyqBankTest {
         assertEquals("STI", bank.exam)
         assertEquals(2024, bank.examYear)
         assertEquals("STI ADV 28/2024-25", bank.source)
-        // The supplied file carries Q1–Q200 except 127–129, which the source omits.
-        assertEquals(197, bank.questions.size)
+        // The supplied text file carried Q1–Q200 except 127–129, which the source omitted.
+        // Those three were recovered from the user's photo of the printed page, so the
+        // paper is now complete: 200 questions, numbered 1–200 with no gap.
+        assertEquals(200, bank.questions.size)
 
         val known = bank.microthemes.map { it.subject to it.name }.toSet()
         assertTrue(bank.questions.all { (it.subject to it.microtheme) in known })
@@ -64,7 +66,7 @@ class StiPyqBankTest {
         assertEquals(6, bank.questions.count { it.answer.isEmpty() })
         assertTrue(bank.questions.filter { it.answer.isEmpty() }.all { it.needsReview })
         assertTrue(bank.questions.all { it.answer in setOf("A", "B", "C", "D", "") })
-        assertEquals(16, bank.questions.count { it.needsReview })
+        assertEquals(18, bank.questions.count { it.needsReview })
 
         // 26 answers were corrected to the final key. Each one says so in its
         // explanation, and names the answer the supplied file had.
@@ -91,6 +93,46 @@ class StiPyqBankTest {
         assertTrue(q135.needsReview)
         assertTrue(q135.explanation.contains("A અને B બંને"))
 
+        // Q127, Q128 and Q129 were missing from the supplied text file and were recovered
+        // from a photo of the printed page. Their answers are the official key's: 127 is C,
+        // 128 is B, and 129 is keyed "A&B", which this app stores as A with a note saying
+        // B is accepted too — the same handling as Q135 above.
+        val q127 = byText.getValue("માજુલી ટાપુ વિશે શું સાચું છે?")
+        assertEquals("C", q127.answer)
+        assertEquals("તે આસામમાં આવેલું છે અને વિશ્વનો સૌથી મોટો નથી ટાપુ છે.", q127.optionC)
+        assertEquals("Geography", q127.subject)
+        val q128 = byText.getValue(
+            "ગુજરાતમાં ISRO, PRL, ATIRA અને IIM-A ની સ્થાપના કરવામાં મહત્વની ભૂમિકા કોણે ભજવી હતી?"
+        )
+        assertEquals("B", q128.answer)
+        assertEquals("વિક્રમ સારાભાઈ", q128.optionB)
+        // The photo's left edge clipped the stem's opening word, so the question is kept
+        // flagged for review rather than completed with a guess.
+        assertTrue(q128.needsReview)
+        assertTrue(q128.explanation.contains("ફોટોમાં"))
+        assertEquals("સરદાર પટેલ", q128.optionC)
+        assertEquals("જીવરાજ મહેતા, ગુજરાતના પ્રથમ મુખ્યમંત્રી", q128.optionD)
+        val q129 = byText.getValue("‘સ્મૃતિવન’ વિશે શું સાચું છે?")
+        assertEquals("A", q129.answer)
+        assertTrue(q129.needsReview)
+        assertTrue(q129.explanation.contains("A અને B બંને"))
+        assertTrue(q129.explanation.contains("A&B"))
+        assertEquals("Current Affairs", q129.subject)
+        // The three recovered questions sit exactly where the paper prints them: after
+        // Q126 and immediately before Q130.
+        val order = bank.questions.map { it.question }
+        assertEquals(
+            listOf(
+                "માજુલી ટાપુ વિશે શું સાચું છે?",
+                "ગુજરાતમાં ISRO, PRL, ATIRA અને IIM-A ની સ્થાપના કરવામાં મહત્વની ભૂમિકા કોણે ભજવી હતી?",
+                "‘સ્મૃતિવન’ વિશે શું સાચું છે?",
+                "ગુજરાતમાં ધાર્મિક પરંપરા મુજબ સ્ત્રીની પ્રથમ ગર્ભાવસ્થા પછી કયા દેવી/દેવતાનું આશ્રાન કરવામાં આવે છે?"
+            ),
+            order.subList(126, 130)
+        )
+        // All three are printed on the same page of the source PDF as Q130 and Q131.
+        assertEquals(listOf(29, 29, 29, 29), bank.questions.subList(126, 130).map { it.page })
+
         // Every bundled-statement stem was split into separate paragraphs: no question
         // still carries "1. … 2. …" crammed into a single line.
         val withStatements = bank.questions.filter { it.question.contains("\n") }
@@ -100,7 +142,7 @@ class StiPyqBankTest {
         assertTrue(bank.questions.none { jammed.containsMatchIn(it.question) })
 
         val hashes = bank.questions.map { repository.computeQuestionHash(it.question, it.optionA, it.optionB) }
-        assertEquals(197, hashes.toSet().size)
+        assertEquals(200, hashes.toSet().size)
         assertTrue(hashes.none { it in BundledSeedHashes.ALL })
     }
 
@@ -110,7 +152,7 @@ class StiPyqBankTest {
         repository.ensureStiPyqBank()
 
         val rows = repository.getAllPyqQuestionsSync()
-        assertEquals(197, rows.size)
+        assertEquals(200, rows.size)
         assertTrue(rows.all { it.examName == "STI" && it.examYear == 2024 })
         assertTrue(rows.all { it.subjectId != null && it.examId != null })
         assertTrue(rows.all { it.topicName.isNotBlank() })
@@ -128,7 +170,7 @@ class StiPyqBankTest {
         // Every question is linked to exactly its microtheme.
         val bank = bank()
         val links = repository.questionMicrothemeLinksFlow.first()
-        assertEquals(197, links.size)
+        assertEquals(200, links.size)
         val microById = microthemes.associateBy { it.id }
         val byText = rows.associateBy { it.questionText }
         bank.questions.forEach { q ->
@@ -145,7 +187,7 @@ class StiPyqBankTest {
         repository.ensureInitialSeedData()
         repository.ensureStiPyqBank()
         repository.ensureStiPyqBank()
-        assertEquals(197, repository.getAllPyqQuestionsSync().size)
+        assertEquals(200, repository.getAllPyqQuestionsSync().size)
 
         repository.deleteAllPyqs()
         repository.ensureStiPyqBank()
@@ -170,6 +212,6 @@ class StiPyqBankTest {
             microthemes.size,
             microthemes.map { it.subjectId to it.name }.toSet().size
         )
-        assertEquals(397, repository.getAllPyqQuestionsSync().size)
+        assertEquals(400, repository.getAllPyqQuestionsSync().size)
     }
 }
