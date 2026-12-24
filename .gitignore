@@ -22,3 +22,6 @@ keystore-output/
 KEYSTORE_BASE64.txt
 .android-preview/
 *-debug.log
+
+# scratch: GPSC 2025 build inputs (not part of the app)
+.gpsc2025-work/
