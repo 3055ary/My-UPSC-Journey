@@ -459,7 +459,6 @@ class PyqAnalysisLogicTest {
         assertTrue(lines[5].contains("50%"))
         assertTrue(lines[6].contains("90%"))
     }
-}
 
 
     @Test
