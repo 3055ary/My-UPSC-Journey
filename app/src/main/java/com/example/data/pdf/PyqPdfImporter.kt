@@ -3,8 +3,10 @@ package com.example.data.pdf
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.pyqimport.OfflineSubjectMapper
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
@@ -25,7 +27,10 @@ data class ExtractedPyqCandidate(
     val sourcePdfName: String,
     val sourcePageNumber: Int,
     val verificationStatus: String, // VERIFIED, NEEDS_REVIEW, UNVERIFIED
-    val selected: Boolean = true
+    val selected: Boolean = true,
+    /** Microtheme matched from the question body (scoped to the suggested subject). */
+    val topicName: String = "",
+    val suggestedMicrothemeIds: List<Long> = emptyList()
 )
 
 data class PdfExtractionPreviewResult(
@@ -77,6 +82,7 @@ class PyqPdfImporter(private val context: Context) {
     suspend fun extractFromPdfUri(
         uri: Uri,
         subjects: List<SubjectEntity>,
+        microthemes: List<MicrothemeEntity> = emptyList(),
         startPage: Int = 1,
         maxPages: Int = 25,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
@@ -131,7 +137,8 @@ class PyqPdfImporter(private val context: Context) {
                     pageNumber = pageNum,
                     sourcePdfName = fileName,
                     defaultYear = currentYear,
-                    subjects = subjects
+                    subjects = subjects,
+                    microthemes = microthemes
                 )
                 if (parsedOnPage.isEmpty() && pageText.contains(Regex("\\([a-dA-D]\\)"))) {
                     failedPages.add(pageNum)
@@ -186,7 +193,8 @@ class PyqPdfImporter(private val context: Context) {
         pageNumber: Int,
         sourcePdfName: String,
         defaultYear: Int,
-        subjects: List<SubjectEntity>
+        subjects: List<SubjectEntity>,
+        microthemes: List<MicrothemeEntity> = emptyList()
     ): List<ExtractedPyqCandidate> {
         val cleaned = pageText.replace("\r", "")
         // Split on numbered question headers like "1.  " or "12. " when followed by text and options
@@ -226,6 +234,18 @@ class PyqPdfImporter(private val context: Context) {
             // VERIFIED action may change status later.
             val status = "NOT_VERIFIED"
 
+            // This legacy extractor already guesses the subject from keywords, so the
+            // microtheme suggestion uses the same body-match level (scoped to that subject).
+            val subjectId = guessSubjectId(stem, subjects)
+            val (topicName, microIds) = OfflineSubjectMapper.suggestTopicAndMicrothemes(
+                explicitTopic = "",
+                questionText = stem,
+                explanation = explanation,
+                subjectId = subjectId,
+                microthemes = microthemes,
+                autoSuggestFromBody = true
+            )
+
             results.add(
                 ExtractedPyqCandidate(
                     tempId = "${pageNumber}_$i",
@@ -237,10 +257,12 @@ class PyqPdfImporter(private val context: Context) {
                     correctOption = correctOpt,
                     explanation = explanation,
                     examYear = defaultYear,
-                    suggestedSubjectId = guessSubjectId(stem, subjects),
+                    suggestedSubjectId = subjectId,
                     sourcePdfName = sourcePdfName,
                     sourcePageNumber = pageNumber,
-                    verificationStatus = status
+                    verificationStatus = status,
+                    topicName = topicName,
+                    suggestedMicrothemeIds = microIds
                 )
             )
         }

@@ -12,7 +12,9 @@ data class MicrothemeStatsRow(
     val microthemeId: Long,
     val linkedCount: Int,
     val attemptedCount: Int,
-    val correctCount: Int
+    val correctCount: Int,
+    /** Linked questions that came from a PDF import (sourcePdfName set) — the real "PDF પ્રશ્નો". */
+    val pdfLinkedCount: Int = 0
 )
 
 data class SubjectProgressRow(
@@ -378,10 +380,12 @@ interface PyqDao {
         """
         SELECT qml.microthemeId AS microthemeId,
                COUNT(DISTINCT qml.questionId) AS linkedCount,
+               COUNT(DISTINCT CASE WHEN q.sourcePdfName IS NOT NULL AND q.sourcePdfName != '' THEN qml.questionId END) AS pdfLinkedCount,
                COUNT(DISTINCT CASE WHEN r.selectedOption != '' THEN r.questionId END) AS attemptedCount,
                COUNT(DISTINCT CASE WHEN r.isCorrect = 1 THEN r.questionId END) AS correctCount
         FROM question_microtheme_links qml
         LEFT JOIN user_question_responses r ON r.questionId = qml.questionId
+        LEFT JOIN pyq_questions q ON q.id = qml.questionId
         GROUP BY qml.microthemeId
         """
     )

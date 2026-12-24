@@ -1798,6 +1798,54 @@ class AppRepository(
         pyqDao.deleteQuestionMicrothemeLink(questionId, microthemeId)
     }
 
+    /**
+     * One-time recovery for microtheme links destroyed by the pre-v1.0.145 edit/reorder bug
+     * (REPLACE deleted the parent row first and CASCADE wiped question_microtheme_links).
+     * Imports already store the matched microtheme name in question.topicName (bank imports,
+     * verbatim/structured imports), so re-matching topicName against the microtheme's
+     * name/alias restores the wiped links. Gated by a preferences flag so it runs once per
+     * device; the link insert IGNOREs existing pairs, so it is idempotent either way.
+     * Returns the number of links (re)created.
+     */
+    suspend fun rebuildMicrothemeLinksFromTopicNames(): Int {
+        if (preferencesRepository.preferencesFlow.first().microthemeLinkRebuildDone) return 0
+        var created = 0
+        db.withTransaction {
+            val questions = getAllQuestionsSync().filter { it.topicName.isNotBlank() }
+            val microthemes = syllabusDao.getAllMicrothemesSync()
+            val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
+                .map { it.questionId to it.microthemeId }.toMutableSet()
+            for (q in questions) {
+                val cleanTopic = q.topicName.replace("\"", "").trim()
+                if (cleanTopic.isEmpty()) continue
+                // Same-subject matches only for questions that carry a subject (the import
+                // dialog scopes microtheme chips to the chosen subject); subject-less
+                // questions may match any microtheme because their import never scoped them.
+                val candidates = if (q.subjectId != null) {
+                    microthemes.filter { it.subjectId == q.subjectId }
+                } else {
+                    microthemes
+                }
+                candidates
+                    .filter { m ->
+                        m.name.replace("\"", "").trim().equals(cleanTopic, ignoreCase = true) ||
+                            m.englishAlias.split(",")
+                                .map { it.trim() }
+                                .any { it.equals(cleanTopic, ignoreCase = true) }
+                    }
+                    .forEach { m ->
+                        val key = q.id to m.id
+                        if (key in existingLinks) return@forEach
+                        pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(q.id, m.id))
+                        existingLinks.add(key)
+                        created++
+                    }
+            }
+        }
+        preferencesRepository.updateMicrothemeLinkRebuildDone(true)
+        return created
+    }
+
     suspend fun createPyqLink(
         sourceQuestionId: Long,
         targetQuestionId: Long,

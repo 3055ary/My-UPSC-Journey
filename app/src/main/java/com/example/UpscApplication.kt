@@ -166,6 +166,13 @@ class UpscApplication : Application() {
                 }
                 publish(5, "રિવિઝન નોંધ + APK સફાઈ…")
             }
+            // One-time recovery of microtheme links wiped by the pre-v1.0.145 REPLACE bug.
+            runCatching {
+                val rebuilt = repository.rebuildMicrothemeLinksFromTopicNames()
+                if (rebuilt > 0) Log.i(TAG, "Rebuilt $rebuilt microtheme link(s) from topicName")
+            }.onFailure { error ->
+                Log.e(TAG, "Microtheme link rebuild failed: ${error.message}", error)
+            }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
                 Log.e(TAG, "Unable to roll over missed revisions", error)
             }
