@@ -241,8 +241,12 @@ fun PyqMicrothemeAnalysisScreen(
     }
     // Per-microtheme question counts for the current selection (exams + years
     // + subjects), most asked first — the exact figures behind the charts.
-    val tableThemeRows = remember(chartScopeQuestions, themeNameById) {
-        PyqAnalysisLogic.countsBy(chartScopeQuestions) { themeNameById[it.microthemeId] ?: "—" }
+    val tableThemeRows = remember(chartScopeQuestions, themeNameById, state.questionMicrothemeLinks) {
+        PyqAnalysisLogic.themeCounts(
+            scopedQuestionIds = chartScopeQuestions.mapTo(mutableSetOf()) { it.id },
+            links = state.questionMicrothemeLinks.map { it.questionId to it.microthemeId },
+            themeNameById = themeNameById
+        )
     }
 
     val maxPyqs = allStatsList.firstOrNull()?.pyqCount?.coerceAtLeast(1) ?: 1

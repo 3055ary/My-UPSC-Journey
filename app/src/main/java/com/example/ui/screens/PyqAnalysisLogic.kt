@@ -227,6 +227,28 @@ object PyqAnalysisLogic {
     }
 
     /**
+     * Questions per microtheme for the scoped question ids, using
+     * (questionId, microthemeId) link pairs; unknown themes are skipped and
+     * the result is sorted by count descending (name ascending on ties) —
+     * the exact "most → least" order of the analysis table.
+     */
+    fun themeCounts(
+        scopedQuestionIds: Set<Long>,
+        links: List<Pair<Long, Long>>,
+        themeNameById: Map<Long, String>
+    ): List<Pair<String, Int>> {
+        val counts = mutableMapOf<String, Int>()
+        for ((questionId, themeId) in links) {
+            if (questionId !in scopedQuestionIds) continue
+            val name = themeNameById[themeId] ?: continue
+            counts[name] = (counts[name] ?: 0) + 1
+        }
+        return counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key to it.value }
+    }
+
+    /**
      * Coaching-style auto insights (Gujarati) for the analysis screen — every
      * line carries the figures it is based on (weightage, trends, coverage,
      * accuracy), so the reader sees the complete topper/coaching summary;
