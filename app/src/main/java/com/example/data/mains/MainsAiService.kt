@@ -100,6 +100,21 @@ class MainsAiService(
         )
     )
 
+    private val aspectPointSchema = Schema.obj(
+        properties = mapOf(
+            "kind" to Schema.enumeration(listOf("CORRECT", "IMPROVE", "MISSING", "FACT_CHECK")),
+            "text" to Schema.string("Pinpointed point in target language: CORRECT = exactly what the student got right in this part; IMPROVE/MISSING = directive carrying the EXACT fact, number, name or mechanism to add (never vague advice); FACT_CHECK = the wrong fact written and its correction")
+        )
+    )
+
+    private val aspectReviewSchema = Schema.obj(
+        properties = mapOf(
+            "aspect" to Schema.string("Short heading of this part of the student's answer exactly as they organized it (e.g. Introduction, Map/Diagram, body subheading, Conclusion)"),
+            "verdict" to Schema.enumeration(listOf("GOOD", "PARTIAL", "MISSING")),
+            "points" to Schema.array(aspectPointSchema, "2 to 4 pinpointed points for this aspect")
+        )
+    )
+
     private val breakdown4PartSchema = Schema.obj(
         properties = mapOf(
             "introScore" to Schema.double("Introduction & Context score (0.25 increments)"),
@@ -176,6 +191,7 @@ class MainsAiService(
             "body" to sectionFeedbackSchema,
             "conclusion" to sectionFeedbackSchema,
             "annotations" to Schema.array(annotationSchema, "3 to 6 inline annotations with verbatim quotes"),
+            "aspectReviews" to Schema.array(aspectReviewSchema, "Mentor-style part-wise review: 3 to 6 aspects mirroring exactly how the student organized the answer, each with pinpointed correct / improve / missing points carrying exact facts"),
             "analysisSummary" to analysisSummarySchema,
             "strengths" to Schema.array(Schema.string(), "Key strengths"),
             "gaps" to Schema.array(Schema.string(), "Critical content/structural gaps"),
@@ -211,6 +227,7 @@ class MainsAiService(
             "body" to sectionFeedbackSchema,
             "conclusion" to sectionFeedbackSchema,
             "pageAnnotations" to Schema.array(pageAnnotationSchema, "2 to 5 concise red-pen margin annotations per page belonging to this answer"),
+            "aspectReviews" to Schema.array(aspectReviewSchema, "Mentor-style part-wise review: 3 to 6 aspects mirroring exactly how the student organized the answer, each with pinpointed correct / improve / missing points carrying exact facts"),
             "analysisSummary" to analysisSummarySchema,
             "strengths" to Schema.array(Schema.string(), "Key strengths"),
             "gaps" to Schema.array(Schema.string(), "Key weaknesses / gaps"),
@@ -294,6 +311,13 @@ class MainsAiService(
         5. Every item in `keywordsUsed` MUST be genuinely present in the student answer.
         6. Flag dubious statistics, misquoted Articles, or wrong dates inside `doubtfulClaims`.
         7. Use quarter-mark precision (0.25 steps) in breakdown4Part summing realistically to the strict topper-calibrated marks.
+        8. MENTOR-STYLE ASPECT REVIEW (`aspectReviews`) — evaluate like a coaching teacher marking a copy with a red pen:
+           a. Split the student's answer into ITS OWN parts exactly as the student organized them (e.g. Introduction, Map/Diagram, each subheaded body section, Conclusion) — 3 to 6 aspects.
+           b. Each aspect: short `aspect` heading (that part's name), `verdict` (GOOD = fully covered, PARTIAL = partially, MISSING = absent), and 2 to 4 `points`.
+           c. `CORRECT` points acknowledge precisely WHAT the student got right in that part — name the fact they used, do not write generic praise.
+           d. `IMPROVE` / `MISSING` points MUST be directives carrying the EXACT fact, number, name, altitude or mechanism to add or fix (e.g. "define Shola forests precisely as montane wet temperate forests above 1500 metres", "add the frost-pocket effect and strong ridge winds that restrict trees to sheltered depressions", "mark Nilgiris and Anamalai Hills on the map with a proper north arrow"). NEVER vague advice like "add more content" or "improve the map".
+           e. `FACT_CHECK` points state the specific wrong fact the student wrote and its correction.
+           f. Write every `aspect`, `verdict` and `point.text` in the requested target language.
     """.trimIndent()
 
     private val evalSystemInstruction: Content by lazy {
@@ -316,6 +340,13 @@ class MainsAiService(
            - structureMax = 15% of maxMarks
            - conclusionMax = 10% of maxMarks
         7. Write ALL feedback, margin comments, directive audit, beforeAfterUpgrades, diagramSuggestion, modelAnswer, and summaryVerdict strictly in the requested target language!
+        8. MENTOR-STYLE ASPECT REVIEW (`aspectReviews`) — evaluate like a coaching teacher marking a copy with a red pen:
+           a. Split each answer into ITS OWN parts exactly as the student organized them (e.g. Introduction, Map/Diagram, each subheaded body section, Conclusion) — 3 to 6 aspects per question.
+           b. Each aspect: short `aspect` heading (that part's name), `verdict` (GOOD = fully covered, PARTIAL = partially, MISSING = absent), and 2 to 4 `points`.
+           c. `CORRECT` points acknowledge precisely WHAT the student got right in that part — name the fact they used, never generic praise.
+           d. `IMPROVE` / `MISSING` points MUST be directives carrying the EXACT fact, number, name, altitude or mechanism to add or fix (e.g. "define Shola forests precisely as montane wet temperate forests above 1500 metres", "add the frost-pocket effect and strong ridge winds", "mark Nilgiris and Anamalai Hills with a proper north arrow"). NEVER vague advice like "add more content".
+           e. `FACT_CHECK` points state the specific wrong fact the student wrote and its correction.
+           f. Write every `aspect`, `verdict` and `point.text` in the requested target language.
     """.trimIndent()
 
     private val visionEvalSystemInstruction: Content by lazy {
@@ -634,13 +665,14 @@ class MainsAiService(
 
             LANGUAGE INSTRUCTION:
             The Question and Answer may be in different languages. Evaluate accurately regardless of question language.
-            Write ALL feedback, red-pen pageAnnotations (`label` and `comment`), analysisSummary highlights/suggestions/finalVerdict, strengths, gaps, topImprovements, and summaryVerdict in ${langOpt.englishName} (${langOpt.nativeLabel}).
+            Write ALL feedback, red-pen pageAnnotations (`label` and `comment`), analysisSummary highlights/suggestions/finalVerdict, strengths, gaps, topImprovements, aspectReviews (aspect heading, verdict, pinpointed points), and summaryVerdict in ${langOpt.englishName} (${langOpt.nativeLabel}).
 
             Rubric for each question (total maxScore = 100):
             $rubricSpecText
 
             Important:
             - For `pageAnnotations`, place annotations on the exact `pageNumber` (1 to ${pages.size}) where each point occurs. Alternate LEFT and RIGHT margins neatly.
+            - Populate `aspectReviews` for EVERY question: split the answer into its own parts exactly as the student wrote them (3 to 6 aspects: Introduction, Map/Diagram, subheaded sections, Conclusion) and give 2 to 4 pinpointed points each — CORRECT = what they got right by name; IMPROVE/MISSING = directive with the EXACT fact/number/name to add (frost pockets, 1500 m definition, Nilgiris & Anamalai + north arrow style — never vague advice); FACT_CHECK = wrong fact + correction (system rule 8).
             - In `breakdown4Part`, use strict UPSC topper-calibrated quarter-mark increments (0.25 steps): Intro 10%, Body 65%, Structure 15%, Conclusion 10%.
             - Complete ALL topper-benchmark fields inside `analysisSummary`: `directiveWord`, `directiveCompliance` (FULL/PARTIAL/MISSED), `directiveFeedback`, `topperScoreLow`, `topperScoreHigh`, `topperGapNote`, `beforeAfterUpgrades` (2–4 Weak → Topper Upgrade lines), `diagramSuggestion`, `recommendedTimeMinutes`.
             - ${if (config.scope == EvaluationScope.FULL_PAPER) "Leave `modelAnswer` empty for FULL_PAPER mode (the app generates each model answer separately so JSON never truncates)." else "MANDATORY: Populate `modelAnswer` with a complete, exam-ready UPSC Topper-Grade Model Answer strictly in ${langOpt.englishName} (${langOpt.nativeLabel}) following Micro-Intro → Subheaded Multi-dimensional Body (with bold keywords, Articles/Committees/SC Judgments/Data, and at least ONE clearly labeled diagram/flowchart inside a fenced ```text block, with a clear title) → Balanced Way Forward & Conclusion, within ±10% of the word limit."}
@@ -656,8 +688,8 @@ class MainsAiService(
         }
 
         val directJsonHint = """
-            Return a strict JSON object: {"questions":[{questionNumber,detectedQuestion,detectedMaxMarks,detectedWordLimit,detectedWordCount,extractedAnswerText,isOffTopicOrBlank,breakdown4Part:{introScore,introMax,bodyScore,bodyMax,structureScore,structureMax,conclusionScore,conclusionMax},rubric:[{criterion,maxScore,score,reason}],demandAnswered:[],demandMissed:[],intro:{score,maxScore,reviewedText,feedback,suggestedRewrite},body:{score,maxScore,reviewedText,feedback,suggestedRewrite},conclusion:{score,maxScore,reviewedText,feedback,suggestedRewrite},pageAnnotations:[{pageNumber,side,yStartPct,yEndPct,type,label,comment}],analysisSummary:{strengthsHighlights:[],weaknessesHighlights:[],valueAdditions:[],wordLimitStatus,presentationRating,relevanceRating,hasIntroduction,hasSubheadings,hasDataOrArticles,hasExamplesOrDiagrams,hasConclusion,suggestions:[],finalVerdict,directiveWord,directiveCompliance,directiveFeedback,topperScoreLow,topperScoreHigh,topperGapNote,beforeAfterUpgrades:[],diagramSuggestion,recommendedTimeMinutes},strengths:[],gaps:[],topImprovements:[],doubtfulClaims:[],structureScore,structureFeedback,contentScore,contentFeedback,keywordsScore,keywordsFeedback,keywordsUsed:[],keywordsMissing:[],modelAnswer,summaryVerdict}]}.
-            Enums: side=LEFT|RIGHT, type=STRENGTH|WEAKNESS|IMPROVE|FACT_CHECK, wordLimitStatus=EXCEEDED|OPTIMAL|UNDER, directiveCompliance=FULL|PARTIAL|MISSED.
+            Return a strict JSON object: {"questions":[{questionNumber,detectedQuestion,detectedMaxMarks,detectedWordLimit,detectedWordCount,extractedAnswerText,isOffTopicOrBlank,breakdown4Part:{introScore,introMax,bodyScore,bodyMax,structureScore,structureMax,conclusionScore,conclusionMax},rubric:[{criterion,maxScore,score,reason}],demandAnswered:[],demandMissed:[],intro:{score,maxScore,reviewedText,feedback,suggestedRewrite},body:{score,maxScore,reviewedText,feedback,suggestedRewrite},conclusion:{score,maxScore,reviewedText,feedback,suggestedRewrite},pageAnnotations:[{pageNumber,side,yStartPct,yEndPct,type,label,comment}],analysisSummary:{strengthsHighlights:[],weaknessesHighlights:[],valueAdditions:[],wordLimitStatus,presentationRating,relevanceRating,hasIntroduction,hasSubheadings,hasDataOrArticles,hasExamplesOrDiagrams,hasConclusion,suggestions:[],finalVerdict,directiveWord,directiveCompliance,directiveFeedback,topperScoreLow,topperScoreHigh,topperGapNote,beforeAfterUpgrades:[],diagramSuggestion,recommendedTimeMinutes},strengths:[],gaps:[],topImprovements:[],aspectReviews:[{aspect,verdict,points:[{kind,text}]}],doubtfulClaims:[],structureScore,structureFeedback,contentScore,contentFeedback,keywordsScore,keywordsFeedback,keywordsUsed:[],keywordsMissing:[],modelAnswer,summaryVerdict}]}.
+            Enums: side=LEFT|RIGHT, type=STRENGTH|WEAKNESS|IMPROVE|FACT_CHECK, kind=CORRECT|IMPROVE|MISSING|FACT_CHECK, verdict=GOOD|PARTIAL|MISSING, wordLimitStatus=EXCEEDED|OPTIMAL|UNDER, directiveCompliance=FULL|PARTIAL|MISSED.
         """.trimIndent()
 
         var lastError: Throwable? = null
@@ -879,7 +911,7 @@ class MainsAiService(
             Paper: ${paperType.code}
             Max Marks: $maxMarks
             Word Limit: $wordLimit words (student wrote ~${MainsScoringMath.countWords(cleanedAnswer)} words)
-            Required Feedback & Model Answer Language: ${languageOption.englishName} (${languageOption.nativeLabel}). Write ALL feedback, strengths, gaps, improvements, analysisSummary, suggested rewrites, and modelAnswer in ${languageOption.englishName}.
+            Required Feedback & Model Answer Language: ${languageOption.englishName} (${languageOption.nativeLabel}). Write ALL feedback, strengths, gaps, improvements, analysisSummary, aspectReviews, suggested rewrites, and modelAnswer in ${languageOption.englishName}.
             $learnedSection
             $langPaperSection
 
@@ -892,6 +924,7 @@ class MainsAiService(
             1. Structure (0-100)
             2. Content (0-100)
             3. Keywords (0-100) with `keywordsUsed` vs `keywordsMissing`.
+            Also populate `aspectReviews`: split the answer into its own parts exactly as the student organized them (3 to 6 aspects — Introduction, Map/Diagram, each subheaded body section, Conclusion). For each aspect give the short `aspect` heading, `verdict` (GOOD|PARTIAL|MISSING), and 2 to 4 `points` of {kind,text}: CORRECT points name precisely what the student got right; IMPROVE/MISSING points are directives carrying the EXACT fact, number, name or mechanism to add (never vague advice like "add more content"); FACT_CHECK points correct a specific wrong fact. Write them in ${languageOption.englishName}.
             MANDATORY: Populate `modelAnswer` with a complete, exam-ready UPSC Topper-Grade Model Answer strictly in ${languageOption.englishName} (${languageOption.nativeLabel}) within ±10% of $wordLimit words (Micro-Intro → Subheaded Multi-dimensional Body with bold keywords + Articles/Committees/SC cases/Data + at least ONE clearly labeled diagram/flowchart inside a fenced ```text block with a title → Balanced Way Forward & Conclusion).
 
             Question:
@@ -904,8 +937,8 @@ class MainsAiService(
         """.trimIndent()
         val userPrompt = content { text(userPromptText) }
         val directEvalJsonHint = """
-            Return a strict JSON object with keys: isOffTopicOrBlank, breakdown4Part:{introScore,introMax,bodyScore,bodyMax,structureScore,structureMax,conclusionScore,conclusionMax}, rubric:[{criterion,maxScore,score,reason}], demandAnswered:[], demandMissed:[], intro:{score,maxScore,reviewedText,feedback,suggestedRewrite}, body:{score,maxScore,reviewedText,feedback,suggestedRewrite}, conclusion:{score,maxScore,reviewedText,feedback,suggestedRewrite}, annotations:[{quote,type,comment}], analysisSummary:{strengthsHighlights:[],weaknessesHighlights:[],valueAdditions:[],wordLimitStatus,presentationRating,relevanceRating,hasIntroduction,hasSubheadings,hasDataOrArticles,hasExamplesOrDiagrams,hasConclusion,suggestions:[],finalVerdict,directiveWord,directiveCompliance,directiveFeedback,topperScoreLow,topperScoreHigh,topperGapNote,beforeAfterUpgrades:[],diagramSuggestion,recommendedTimeMinutes}, strengths:[], gaps:[], topImprovements:[], doubtfulClaims:[], structureScore, structureFeedback, contentScore, contentFeedback, keywordsScore, keywordsFeedback, keywordsUsed:[], keywordsMissing:[], modelAnswer, summaryVerdict.
-            Enums: type=STRENGTH|WEAKNESS|IMPROVE|FACT_CHECK, wordLimitStatus=EXCEEDED|OPTIMAL|UNDER, directiveCompliance=FULL|PARTIAL|MISSED.
+            Return a strict JSON object with keys: isOffTopicOrBlank, breakdown4Part:{introScore,introMax,bodyScore,bodyMax,structureScore,structureMax,conclusionScore,conclusionMax}, rubric:[{criterion,maxScore,score,reason}], demandAnswered:[], demandMissed:[], intro:{score,maxScore,reviewedText,feedback,suggestedRewrite}, body:{score,maxScore,reviewedText,feedback,suggestedRewrite}, conclusion:{score,maxScore,reviewedText,feedback,suggestedRewrite}, annotations:[{quote,type,comment}], analysisSummary:{strengthsHighlights:[],weaknessesHighlights:[],valueAdditions:[],wordLimitStatus,presentationRating,relevanceRating,hasIntroduction,hasSubheadings,hasDataOrArticles,hasExamplesOrDiagrams,hasConclusion,suggestions:[],finalVerdict,directiveWord,directiveCompliance,directiveFeedback,topperScoreLow,topperScoreHigh,topperGapNote,beforeAfterUpgrades:[],diagramSuggestion,recommendedTimeMinutes}, strengths:[], gaps:[], topImprovements:[], aspectReviews:[{aspect,verdict,points:[{kind,text}]}], doubtfulClaims:[], structureScore, structureFeedback, contentScore, contentFeedback, keywordsScore, keywordsFeedback, keywordsUsed:[], keywordsMissing:[], modelAnswer, summaryVerdict.
+            Enums: type=STRENGTH|WEAKNESS|IMPROVE|FACT_CHECK, kind=CORRECT|IMPROVE|MISSING|FACT_CHECK, verdict=GOOD|PARTIAL|MISSING, wordLimitStatus=EXCEEDED|OPTIMAL|UNDER, directiveCompliance=FULL|PARTIAL|MISSED.
         """.trimIndent()
 
         var lastError: Throwable? = null

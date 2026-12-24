@@ -118,6 +118,7 @@ import com.example.data.mains.EvaluationSetupConfig
 import com.example.data.mains.MainsAnnotatedSheetRenderer
 import com.example.data.mains.MainsEvaluationRecord
 import com.example.data.mains.AnswerAnalysisSummary
+import com.example.data.mains.AspectReview
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
@@ -1574,6 +1575,9 @@ fun EvaluationReportView(
     val pageAnnotations = remember(record.pageAnnotationsJson) {
         MainsScoringMath.decodePageAnnotations(record.pageAnnotationsJson)
     }
+    val aspectReviews = remember(record.id, record.aspectReviewsJson) {
+        MainsScoringMath.decodeAspectReviews(record.aspectReviewsJson)
+    }
 
     // Render red-pen annotated page bitmaps off the main thread
     val annotatedPageBitmaps by produceState<List<Bitmap>>(
@@ -1793,6 +1797,11 @@ fun EvaluationReportView(
             record = record,
             analysis = topperAnalysis
         )
+
+        // 3C. Mentor-style part-wise review (✓/✗ pinpointed points like a teacher's red-pen copy)
+        if (aspectReviews.isNotEmpty()) {
+            AspectReviewReportCard(aspectReviews = aspectReviews)
+        }
 
         // 4. "PDF of Evaluated Copy" Button Card
         Surface(
@@ -2458,6 +2467,119 @@ fun FullScreenZoomableImageDialog(
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AspectReviewReportCard(aspectReviews: List<AspectReview>) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("aspect_review_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = LikhoPalette.CardWhite,
+        border = BorderStroke(1.2.dp, LikhoPalette.GoldBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "ભાગ-વાઇઝ મૂલ્યાંકન (Part-wise Mentor Review)",
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = LikhoPalette.DeepTeal
+                    )
+                    Text(
+                        "✓ શું સાચું છે • ✗ શું ઉમેરવું / સુધારવું — ચોક્કસ તથ્ય સાથે",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LikhoPalette.Muted
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = LikhoPalette.PaperBg,
+                    border = BorderStroke(1.dp, LikhoPalette.CardBorder)
+                ) {
+                    Text(
+                        "${aspectReviews.size} ભાગ",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = LikhoPalette.ScoreBrown,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            aspectReviews.forEachIndexed { idx, ar ->
+                if (idx > 0) HorizontalDivider(color = LikhoPalette.Divider)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            ar.aspect,
+                            fontFamily = fontFamilyForScript(ar.aspect),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = LikhoPalette.Ink,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val (verdictLabel, verdictFg, verdictBg) = when (ar.verdict) {
+                            "GOOD" -> Triple("સારું ✓", LikhoPalette.GreenText, LikhoPalette.GreenBg)
+                            "MISSING" -> Triple("ખૂટે ✗", Color(0xFF9F1239), Color(0xFFFFF1F2))
+                            else -> Triple("અધૂરું", LikhoPalette.AmberText, LikhoPalette.AmberBg)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = verdictBg,
+                            border = BorderStroke(1.dp, verdictFg.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                verdictLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = verdictFg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    ar.points.forEach { p ->
+                        val (symbol, pointColor) = when (p.kind) {
+                            "CORRECT" -> "✓" to LikhoPalette.GreenText
+                            "FACT_CHECK" -> "⚑" to LikhoPalette.AmberText
+                            else -> "✗" to Color(0xFFB91C1C)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                symbol,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = pointColor
+                            )
+                            Text(
+                                p.text,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamilyForScript(p.text)),
+                                color = LikhoPalette.Ink,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
         }
