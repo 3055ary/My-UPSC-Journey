@@ -559,4 +559,161 @@ class MainsScoringAndValidationTest {
             )
         }
     }
+    @Test
+    fun parseAndValidateEvaluationJsonParsesMentorStyleAspectReviews() {
+        val sampleAnswer = "Shola forests are unique montane forests of the Western Ghats forming a biodiversity hotspot with tropical evergreen and deciduous vegetation."
+        val json = """
+            {
+              "isOffTopicOrBlank": false,
+              "rubric": [
+                {"criterion": "Demand of the Question", "maxScore": 25, "score": 18, "reason": "Direct"},
+                {"criterion": "Content Accuracy & Depth", "maxScore": 30, "score": 20, "reason": "Partial depth"},
+                {"criterion": "Structure & Coherence", "maxScore": 15, "score": 11, "reason": "Clear"},
+                {"criterion": "Examples, Data & Constitutional/Committee Citations", "maxScore": 15, "score": 10, "reason": "Map used"},
+                {"criterion": "Presentation & Clarity", "maxScore": 10, "score": 7, "reason": "Neat"},
+                {"criterion": "Word Limit Adherence", "maxScore": 5, "score": 4, "reason": "Within"}
+              ],
+              "aspectReviews": [
+                {
+                  "aspect": "Introduction",
+                  "verdict": "GOOD",
+                  "points": [
+                    {"kind": "CORRECT", "text": "પશ્ચિમ ઘાટને સાચી રીતે ઓળખ્યું"},
+                    {"kind": "IMPROVE", "text": "Sholasને 1500 મીટરથી ઉપરના montane wet temperate forest તરીકે ચોક્કસ વ્યાખ્યા આપો"}
+                  ]
+                },
+                {
+                  "aspect": "Map of Western Ghats",
+                  "verdict": "PARTIAL",
+                  "points": [
+                    {"kind": "CORRECT", "text": "નકશા પર પ્રદેશ સારી રીતે દર્શાવ્યો"},
+                    {"kind": "IMPROVE", "text": "Nilgiris અને Anamalai Hills ઉમેરો અને proper north arrow દોરો"}
+                  ]
+                },
+                {
+                  "aspect": "Geographical conditions",
+                  "verdict": "PARTIAL",
+                  "points": [
+                    {"kind": "IMPROVE", "text": "frost-pocket effect અને strong ridge winds સમજાવો"},
+                    {"kind": "MISSING", "text": "1500 મીટરથી ઉપરની ઊંચાઈનો ઉલ્લેખ ઉમેરો"}
+                  ]
+                }
+              ],
+              "strengths": ["નકશો દર્શાવ્યો"],
+              "gaps": ["frost pockets ખૂટે"],
+              "topImprovements": ["ઉંચાઈ ઉમેરો"],
+              "doubtfulClaims": [],
+              "modelAnswer": "",
+              "summaryVerdict": "મધ્યમ પ્રયાસ"
+            }
+        """.trimIndent()
+
+        val result = MainsScoringMath.parseAndValidateEvaluationJson(
+            rawJson = json,
+            answerText = sampleAnswer,
+            paperType = MainsPaperType.GS1,
+            questionText = "પશ્ચિમ ઘાટમાં શોળા વનોના વિકાસ માટેની ભૌગોલિક પરિસ્થિતિઓ ચર્ચો.",
+            maxMarks = 15.0,
+            expectedLang = AnswerLanguage.GU,
+            modelUsed = "gemini-4-hydrogen",
+            promptTokens = 120,
+            outputTokens = 260
+        ).getOrThrow()
+
+        assertEquals(3, result.aspectReviews.size)
+        assertEquals("Introduction", result.aspectReviews[0].aspect)
+        assertEquals("GOOD", result.aspectReviews[0].verdict)
+        assertEquals(2, result.aspectReviews[0].points.size)
+        assertEquals("CORRECT", result.aspectReviews[0].points[0].kind)
+        assertEquals("IMPROVE", result.aspectReviews[0].points[1].kind)
+        assertEquals("Map of Western Ghats", result.aspectReviews[1].aspect)
+        assertEquals("PARTIAL", result.aspectReviews[1].verdict)
+        assertEquals("Geographical conditions", result.aspectReviews[2].aspect)
+        assertEquals("MISSING", result.aspectReviews[2].points[1].kind)
+
+        val record = MainsScoringMath.resultToRecord(
+            evalId = "eval_aspect",
+            userId = "",
+            paperType = MainsPaperType.GS1,
+            questionText = "પશ્ચિમ ઘાટમાં શોળા વનોના વિકાસ માટેની ભૌગોલિક પરિસ્થિતિઓ ચર્ચો.",
+            topicTag = "Geography",
+            maxMarks = 15.0,
+            wordLimit = 250,
+            answerText = sampleAnswer,
+            inputMode = "TYPED",
+            ocrConfidenceNote = "",
+            parentEvalId = "",
+            pyqId = "",
+            result = result
+        )
+        val decoded = MainsScoringMath.decodeAspectReviews(record.aspectReviewsJson)
+        assertEquals(3, decoded.size)
+        assertEquals("Introduction", decoded[0].aspect)
+        assertEquals(2, decoded[0].points.size)
+        assertEquals("frost-pocket effect અને strong ridge winds સમજાવો", decoded[2].points[0].text)
+
+        // Legacy AI responses without aspectReviews must keep working (empty, no crash).
+        val legacy = MainsScoringMath.parseAndValidateEvaluationJson(
+            rawJson = """{"isOffTopicOrBlank":false,"rubric":[],"strengths":[],"gaps":[],"topImprovements":[],"summaryVerdict":"ok"}""",
+            answerText = sampleAnswer,
+            paperType = MainsPaperType.GS1,
+            questionText = "Q",
+            maxMarks = 15.0,
+            expectedLang = AnswerLanguage.GU,
+            modelUsed = "gemini-4-hydrogen",
+            promptTokens = 1,
+            outputTokens = 1
+        ).getOrThrow()
+        assertTrue(legacy.aspectReviews.isEmpty())
+    }
+
+    @Test
+    fun parseVisionEvaluationJsonCapturesAspectReviewsPerQuestion() {
+        val config = com.example.data.mains.EvaluationSetupConfig(
+            examType = com.example.data.mains.EvaluationExamType.UPSC,
+            paperCategory = com.example.data.mains.PaperCategory.GS,
+            paperType = MainsPaperType.GS1,
+            scope = com.example.data.mains.EvaluationScope.SINGLE,
+            languageCode = "GU"
+        )
+        val raw = """
+            {
+              "questions": [
+                {
+                  "questionNumber": 1,
+                  "detectedQuestion": "શોળા વનો અંગે ચર્ચો.",
+                  "extractedAnswerText": "પશ્ચિમ ઘાટમાં આવેલા શોળા વનો જૈવ વિવિધતાના કેન્દ્ર છે.",
+                  "detectedWordCount": 210,
+                  "isOffTopicOrBlank": false,
+                  "rubric": [],
+                  "aspectReviews": [
+                    {"aspect": "Introduction", "verdict": "GOOD", "points": [{"kind": "CORRECT", "text": "પશ્ચિમ ઘાટ ઓળખ્યું"}]},
+                    {"aspect": "Geographical conditions", "verdict": "PARTIAL", "points": [{"kind": "IMPROVE", "text": "frost pockets ઉમેરો"}]}
+                  ],
+                  "summaryVerdict": "સારો પ્રયાસ"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = MainsScoringMath.parseVisionEvaluationJson(
+            rawJson = raw,
+            config = config,
+            totalPages = 1,
+            questionOverride = "",
+            maxMarksOverride = null,
+            wordLimitOverride = null,
+            modelUsed = "gemini-4-hydrogen",
+            promptTokens = 100,
+            outputTokens = 200
+        ).getOrThrow()
+        assertEquals(1, parsed.size)
+        val aspects = parsed.first().aspectReviews
+        assertEquals(2, aspects.size)
+        assertEquals("Introduction", aspects[0].aspect)
+        assertEquals("GOOD", aspects[0].verdict)
+        assertEquals("Geographical conditions", aspects[1].aspect)
+        assertEquals("frost pockets ઉમેરો", aspects[1].points[0].text)
+    }
+
 }

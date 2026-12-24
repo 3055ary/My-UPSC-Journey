@@ -7,7 +7,7 @@ import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import kotlinx.serialization.Serializable
 
-const val MAINS_EVAL_PROMPT_VERSION = "v3.1-topper-copy-study-2026"
+const val MAINS_EVAL_PROMPT_VERSION = "v3.2-aspect-review-2026"
 const val UNLIMITED_AI_EVALUATIONS = true
 const val DEFAULT_DAILY_AI_LIMIT = 30
 const val ADMIN_PRIMARY_EMAIL = "vairuajaykumar@gmail.com"
@@ -196,6 +196,31 @@ data class InlineAnnotation(
     val comment: String
 )
 
+/**
+ * One pinpointed point inside a mentor-style aspect review:
+ * kind=CORRECT (what the student got right), IMPROVE / MISSING (a directive
+ * carrying the EXACT fact, number or name to add), FACT_CHECK (wrong fact →
+ * correct fact). [text] is written in the answer's target language.
+ */
+@Serializable
+data class AspectReviewPoint(
+    val kind: String = "IMPROVE", // CORRECT, IMPROVE, MISSING, FACT_CHECK
+    val text: String = ""
+)
+
+/**
+ * Mentor-style, part-wise evaluation of one part of the student's answer
+ * exactly as the student organized it (Introduction, Map/Diagram, each
+ * subheaded body section, Conclusion, ...) — mirrors a coaching teacher's
+ * red-pen review with ✓/✗ points and precise factual directives.
+ */
+@Serializable
+data class AspectReview(
+    val aspect: String = "",
+    val verdict: String = "PARTIAL", // GOOD, PARTIAL, MISSING
+    val points: List<AspectReviewPoint> = emptyList()
+)
+
 @Serializable
 data class ScoreBreakdown4Part(
     val introScore: Double = 0.0,
@@ -270,6 +295,7 @@ data class MainsEvaluationResult(
     val conclusion: SectionFeedback = SectionFeedback(maxScore = 15),
     val annotations: List<InlineAnnotation> = emptyList(),
     val pageAnnotations: List<PageAnnotation> = emptyList(),
+    val aspectReviews: List<AspectReview> = emptyList(),
     val analysisSummary: AnswerAnalysisSummary? = null,
     val strengths: List<String> = emptyList(),
     val gaps: List<String> = emptyList(),
@@ -337,6 +363,7 @@ data class MainsEvaluationRecord(
     val conclusionJson: String = "{}",
     val annotationsJson: String = "[]",
     val pageAnnotationsJson: String = "[]",
+    val aspectReviewsJson: String = "[]",
     val analysisJson: String = "{}",
     val strengths: List<String> = emptyList(),
     val gaps: List<String> = emptyList(),

@@ -450,6 +450,41 @@ object MainsScoringMath {
             .filter { it.isNotBlank() }
     }
 
+    private val ASPECT_VERDICTS = setOf("GOOD", "PARTIAL", "MISSING")
+    private val ASPECT_POINT_KINDS = setOf("CORRECT", "IMPROVE", "MISSING", "FACT_CHECK")
+
+    /**
+     * Parses the mentor-style part-wise review (`aspectReviews`) — each aspect
+     * mirrors one part of the student's answer with pinpointed ✓/✗ points.
+     * Tolerant of missing/blank entries so older AI responses keep working.
+     */
+    fun parseAspectReviews(arr: JSONArray?): List<AspectReview> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<AspectReview>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val aspect = o.optString("aspect").trim()
+            if (aspect.isBlank()) continue
+            val verdictRaw = o.optString("verdict", "PARTIAL").trim().uppercase()
+            val verdict = verdictRaw.takeIf { it in ASPECT_VERDICTS } ?: "PARTIAL"
+            val ptsArr = o.optJSONArray("points")
+            val points = buildList {
+                if (ptsArr != null) {
+                    for (j in 0 until ptsArr.length()) {
+                        val p = ptsArr.optJSONObject(j) ?: continue
+                        val kindRaw = p.optString("kind", "IMPROVE").trim().uppercase()
+                        val kind = kindRaw.takeIf { it in ASPECT_POINT_KINDS } ?: "IMPROVE"
+                        val text = p.optString("text").trim()
+                        if (text.isNotBlank()) add(AspectReviewPoint(kind = kind, text = text))
+                    }
+                }
+            }
+            if (points.isEmpty()) continue
+            out.add(AspectReview(aspect = aspect, verdict = verdict, points = points))
+        }
+        return out
+    }
+
     fun parseAndValidateEvaluationJson(
         rawJson: String,
         answerText: String,
@@ -569,6 +604,7 @@ object MainsScoringMath {
             conclusion = conclSec,
             annotations = verifiedAnnotations,
             analysisSummary = analysis,
+            aspectReviews = parseAspectReviews(obj.optJSONArray("aspectReviews")),
             strengths = strengths,
             gaps = gaps,
             topImprovements = topImprovements,
@@ -742,6 +778,7 @@ object MainsScoringMath {
                         conclusion = conclSec,
                         annotations = verifiedInline,
                         pageAnnotations = pageAnnotations,
+                        aspectReviews = parseAspectReviews(qObj.optJSONArray("aspectReviews")),
                         analysisSummary = analysis,
                         strengths = strengths,
                         gaps = gaps,
@@ -852,6 +889,7 @@ object MainsScoringMath {
             conclusionJson = encodeSection(result.conclusion),
             annotationsJson = encodeAnnotations(result.annotations),
             pageAnnotationsJson = encodePageAnnotations(result.pageAnnotations),
+            aspectReviewsJson = encodeAspectReviews(result.aspectReviews),
             analysisJson = encodeAnalysisSummary(analysis),
             strengths = result.strengths,
             gaps = result.gaps,
@@ -900,6 +938,10 @@ object MainsScoringMath {
     fun encodePageAnnotations(items: List<PageAnnotation>): String = json.encodeToString(items)
     fun decodePageAnnotations(raw: String): List<PageAnnotation> =
         runCatching { json.decodeFromString<List<PageAnnotation>>(raw) }.getOrDefault(emptyList())
+
+    fun encodeAspectReviews(items: List<AspectReview>): String = json.encodeToString(items)
+    fun decodeAspectReviews(raw: String): List<AspectReview> =
+        runCatching { json.decodeFromString<List<AspectReview>>(raw) }.getOrDefault(emptyList())
 
     fun encodeAnalysisSummary(summary: AnswerAnalysisSummary): String = json.encodeToString(summary)
     fun decodeAnalysisSummary(raw: String, fallback: AnswerAnalysisSummary): AnswerAnalysisSummary =
