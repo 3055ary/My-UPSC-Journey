@@ -40,7 +40,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.tts.GlobalTtsManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -218,9 +217,11 @@ fun AnnotatableText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip
 ) {
-    val sentences = remember(text) { GlobalTtsManager.sentencesOf(text) }
-    val ranges = remember(sentences) { sentenceRanges(sentences) }
-    val plain = remember(sentences) { sentences.joinToString(" ") }
+    // Rendered layout keeps the stored line structure — statements and the
+    // ask-line stay on their own lines instead of one flattened paragraph.
+    val layout = remember(text) { layoutSentences(text) }
+    val ranges = layout.ranges
+    val plain = layout.display
     val annotated = remember(plain, highlights, block, ranges) {
         buildAnnotatedString {
             append(plain)

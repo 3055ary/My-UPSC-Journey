@@ -251,23 +251,34 @@ fun TtsReadableText(
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current
 ) {
-    val sentences = remember(text) { GlobalTtsManager.sentencesOf(text) }
+    // Layout keeps the stored line structure (statements / ask-line on their
+    // own lines) instead of flattening every sentence into one paragraph.
+    val layout = remember(text) { layoutSentences(text) }
+    val sentences = layout.sentences
     val sessionKey by tts.sessionKey.collectAsState()
     val currentIndex by tts.currentSentenceIndex.collectAsState()
     val active = sessionKey == contentKey
     val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
 
-    val annotated = remember(sentences, active, currentIndex, highlightColor) {
+    val annotated = remember(layout, active, currentIndex, highlightColor) {
         buildAnnotatedString {
-            sentences.forEachIndexed { index, sentence ->
+            var cursor = 0
+            layout.ranges.forEachIndexed { index, range ->
+                if (range.first > cursor) {
+                    append(layout.display.substring(cursor, range.first))
+                }
                 val start = length
+                val segment = layout.display.substring(range)
                 if (active && index == currentIndex) {
-                    withStyle(SpanStyle(background = highlightColor)) { append(sentence) }
+                    withStyle(SpanStyle(background = highlightColor)) { append(segment) }
                 } else {
-                    append(sentence)
+                    append(segment)
                 }
                 addStringAnnotation("sentence", index.toString(), start, length)
-                append(" ")
+                cursor = range.last + 1
+            }
+            if (cursor < layout.display.length) {
+                append(layout.display.substring(cursor))
             }
         }
     }
@@ -291,7 +302,9 @@ fun TtsReadableText(
                     ?: return@detectTapGestures
                 val index = hit.item.toIntOrNull() ?: return@detectTapGestures
                 requestNotif()
-                tts.readFrom(contentKey, text, index)
+                // Play the rendered layout so playback's sentence split matches
+                // the on-screen sentence indices exactly.
+                tts.readFrom(contentKey, layout.display, index)
             }
         }
     )
