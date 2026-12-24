@@ -149,9 +149,9 @@ class Gpsc2026PyqBankTest {
         repository.ensureSti2026PyqBank()
         repository.ensureGpsc2026PyqBank()
 
-        // 200 (DY.SO. 2025) + 197 (STI 2024) + 200 (STI 2026) + 200 (GPSC 2026)
+        // 200 (DY.SO. 2025) + 200 (STI 2024) + 200 (STI 2026) + 200 (GPSC 2026)
         val rows = repository.getAllPyqQuestionsSync()
-        assertEquals(797, rows.size)
+        assertEquals(800, rows.size)
 
         // Every paper keeps its own source name and its own year, and the GPSC rows are
         // exactly the 200 of this paper — nothing of another year leaked into them.

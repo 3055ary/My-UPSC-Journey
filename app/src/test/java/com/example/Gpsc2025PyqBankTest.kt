@@ -162,9 +162,9 @@ class Gpsc2025PyqBankTest {
         repository.ensureGpsc2026PyqBank()
         repository.ensureGpsc2025PyqBank()
 
-        // 200 (DY.SO. 2025) + 197 (STI 2024) + 200 (STI 2026) + 200 (GPSC 2026) + 200 (GPSC 2025)
+        // 200 (DY.SO. 2025) + 200 (STI 2024) + 200 (STI 2026) + 200 (GPSC 2026) + 200 (GPSC 2025)
         val rows = repository.getAllPyqQuestionsSync()
-        assertEquals(997, rows.size)
+        assertEquals(1000, rows.size)
 
         val gpsc2025 = rows.filter { it.sourcePdfName == "GPSC 240/2024-25" }
         assertEquals(200, gpsc2025.size)

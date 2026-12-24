@@ -43,7 +43,15 @@ data class StiPyqBank(
 
     companion object {
         const val ASSET_PATH = "pyq/sti_2024_adv28.json"
-        const val VERSION = 1
+
+        /**
+         * v2: Q127, Q128 and Q129 were missing from the supplied text file and have been
+         * added from the user's photo of the printed paper, so the paper is now complete
+         * at 200 questions. The bump makes existing installs re-run the bank insert;
+         * questions already present are re-filed in place by content hash, so only the
+         * three new ones are added and the user's own edits survive.
+         */
+        const val VERSION = 2
 
         fun parse(json: String): StiPyqBank = Json.decodeFromString(serializer(), json)
     }
