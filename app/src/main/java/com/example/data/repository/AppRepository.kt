@@ -41,6 +41,7 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.pyqimport.QuestionHashes
 import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.DysoPyqBank
+import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
@@ -373,8 +374,50 @@ class AppRepository(
         }
     )
 
-    private data class BankSubject(val englishAlias: String, val name: String)
+    /**
+     * Adds the GPSC 2026 paper ([Gpsc2026PyqBank]) to the PYQ bank. Runs once per install,
+     * so questions the user later edits or deletes are not restored. The 2025 GPSC paper is
+     * a separate bank: both share the "GPSC" exam row but stay apart through examYear and
+     * their own source name, so the two years are never mixed up.
+     */
+    suspend fun ensureGpsc2026PyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().gpsc2026BankVersion >= Gpsc2026PyqBank.VERSION) return
+            val bank = Gpsc2026PyqBank.parse(
+                context.assets.open(Gpsc2026PyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            db.withTransaction { insertGpsc2026Bank(bank) }
+            preferencesRepository.updateGpsc2026BankVersion(Gpsc2026PyqBank.VERSION)
+        }
+    }
 
+    private suspend fun insertGpsc2026Bank(bank: Gpsc2026PyqBank) = insertPyqBank(
+        exam = bank.exam,
+        examYear = bank.examYear,
+        source = bank.source,
+        examColorHex = "#F59E0B",
+        newSubjectPaperTag = "GPSC \u2022 Prelims",
+        newSubjectColorHex = "#B45309",
+        subjects = bank.subjects.map { BankSubject(it.englishAlias, it.name) },
+        microthemes = bank.microthemes.map { BankMicrotheme(it.subject, it.name, it.englishAlias) },
+        questions = bank.questions.map {
+            BankQuestion(
+                question = it.question,
+                optionA = it.optionA,
+                optionB = it.optionB,
+                optionC = it.optionC,
+                optionD = it.optionD,
+                answer = it.answer,
+                explanation = it.explanation,
+                needsReview = it.needsReview,
+                page = it.page,
+                subject = it.subject,
+                microtheme = it.microtheme
+            )
+        }
+    )
+
+    private data class BankSubject(val englishAlias: String, val name: String)
     private data class BankMicrotheme(val subject: String, val name: String, val englishAlias: String)
 
     private data class BankQuestion(
@@ -392,7 +435,7 @@ class AppRepository(
     )
 
     /**
-     * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024, STI 2026).
+     * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024, STI 2026, GPSC 2026).
      * Creates the exam if missing, resolves every subject/microtheme by alias or name —
      * adding the ones the catalog does not have yet — and inserts the questions, linking
      * each to its microtheme. Questions already present (same text and first two options)

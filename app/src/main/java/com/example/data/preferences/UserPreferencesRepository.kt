@@ -44,6 +44,7 @@ data class UserPreferences(
     val dysoBankVersion: Int = 0,
     val stiBankVersion: Int = 0,
     val sti2026BankVersion: Int = 0,
+    val gpsc2026BankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val fontScale: Float = 1.0f
 ) {
@@ -97,6 +98,7 @@ class UserPreferencesRepository internal constructor(
         val DYSO_BANK_VERSION = intPreferencesKey("dyso_bank_version")
         val STI_BANK_VERSION = intPreferencesKey("sti_bank_version")
         val STI_2026_BANK_VERSION = intPreferencesKey("sti_2026_bank_version")
+        val GPSC_2026_BANK_VERSION = intPreferencesKey("gpsc_2026_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
@@ -127,6 +129,7 @@ class UserPreferencesRepository internal constructor(
             dysoBankVersion = prefs[Keys.DYSO_BANK_VERSION] ?: 0,
             stiBankVersion = prefs[Keys.STI_BANK_VERSION] ?: 0,
             sti2026BankVersion = prefs[Keys.STI_2026_BANK_VERSION] ?: 0,
+            gpsc2026BankVersion = prefs[Keys.GPSC_2026_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
@@ -219,6 +222,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateSti2026BankVersion(version: Int) {
         dataStore.edit { it[Keys.STI_2026_BANK_VERSION] = version }
+    }
+
+    suspend fun updateGpsc2026BankVersion(version: Int) {
+        dataStore.edit { it[Keys.GPSC_2026_BANK_VERSION] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
