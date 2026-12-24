@@ -50,8 +50,12 @@ data class StiPyqBank(
          * at 200 questions. The bump makes existing installs re-run the bank insert;
          * questions already present are re-filed in place by content hash, so only the
          * three new ones are added and the user's own edits survive.
+         *
+         * v3: Q129's option (A) was mis-transcribed as "વિયાવાકી જંગલ"; the printed page
+         * reads "મિયાવાકી જંગલ". The bump re-runs the bank so that AppRepository can
+         * repair the stored row in place — see repairSti2024Q129Misprint().
          */
-        const val VERSION = 2
+        const val VERSION = 3
 
         fun parse(json: String): StiPyqBank = Json.decodeFromString(serializer(), json)
     }

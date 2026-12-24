@@ -118,6 +118,13 @@ class StiPyqBankTest {
         assertTrue(q129.explanation.contains("A અને B બંને"))
         assertTrue(q129.explanation.contains("A&B"))
         assertEquals("Current Affairs", q129.subject)
+        // The printed page reads "મિયાવાકી જંગલ" (Smritivan in Bhuj holds the world's largest
+        // Miyawaki forest), so that is what option A says — the earlier "વિયાવાકી" was a
+        // mis-transcription from the photo and must not come back.
+        assertEquals("તે વિશ્વ સૌથી મોટી મિયાવાકી જંગલ ધરાવે છે.", q129.optionA)
+        assertTrue(bank.questions.none { q ->
+            listOf(q.question, q.optionA, q.optionB, q.optionC, q.optionD).any { it.contains("વિયાવાકી") }
+        })
         // The three recovered questions sit exactly where the paper prints them: after
         // Q126 and immediately before Q130.
         val order = bank.questions.map { it.question }
@@ -192,6 +199,45 @@ class StiPyqBankTest {
         repository.deleteAllPyqs()
         repository.ensureStiPyqBank()
         assertEquals(0, repository.getAllPyqQuestionsSync().size)
+    }
+
+    @Test
+    fun repairsTheQ129MisprintInPlaceInsteadOfDuplicatingTheQuestion() = runBlocking {
+        repository.ensureInitialSeedData()
+        repository.ensureStiPyqBank()
+        assertEquals(200, repository.getAllPyqQuestionsSync().size)
+
+        // Put the device back in the state v1.0.140 left it in: Q129 stored with the
+        // mis-transcribed option (A), and the bank version behind the current one.
+        val stem = "‘સ્મૃતિવન’ વિશે શું સાચું છે?"
+        val misprint = "તે વિશ્વ સૌથી મોટી વિયાવાકી જંગલ ધરાવે છે."
+        val printed = "તે વિશ્વ સૌથી મોટી મિયાવાકી જંગલ ધરાવે છે."
+        val stored = repository.getAllPyqQuestionsSync().first { it.questionText == stem }
+        db.pyqDao().updateQuestion(stored.copy(optionA = misprint, contentHash = "stale-hash"))
+        assertEquals(misprint, repository.getAllPyqQuestionsSync().first { it.questionText == stem }.optionA)
+        repository.preferencesRepository.updateStiBankVersion(2)
+
+        repository.ensureStiPyqBank()
+
+        // Corrected, still exactly one row for that question, and the paper still 200.
+        val rows = repository.getAllPyqQuestionsSync()
+        assertEquals(200, rows.size)
+        assertEquals(1, rows.count { it.questionText == stem })
+        val repaired = rows.first { it.questionText == stem }
+        assertEquals(printed, repaired.optionA)
+        assertEquals("A", repaired.correctOption)
+        assertTrue(repaired.needsReview)
+        // The content hash follows the corrected text, so dedupe and the bundled-seed
+        // purge both keep working on this row.
+        assertEquals(
+            repository.computeQuestionHash(stem, printed, repaired.optionB),
+            repaired.contentHash
+        )
+        assertEquals(200, rows.map { it.contentHash }.toSet().size)
+
+        // Running it again changes nothing.
+        repository.ensureStiPyqBank()
+        assertEquals(200, repository.getAllPyqQuestionsSync().size)
     }
 
     @Test
