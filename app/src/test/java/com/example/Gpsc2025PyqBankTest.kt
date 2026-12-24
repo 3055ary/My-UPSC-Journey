@@ -195,7 +195,7 @@ class Gpsc2025PyqBankTest {
         assertEquals(200, k2026.size)
         assertTrue("2025 and 2026 must not share a single question", k2025.intersect(k2026).isEmpty())
         val rest = rows.filter { it.examName != "GPSC" }
-        assertEquals(597, rest.size)
+        assertEquals(600, rest.size)
         val kRest = rest.map { dedupeKey(it.questionText, it.optionA, it.optionB) }.toSet()
         assertTrue(k2025.intersect(kRest).isEmpty())
         assertTrue(y2025.none { it.sourcePdfName == "GPSC 05-2026" })

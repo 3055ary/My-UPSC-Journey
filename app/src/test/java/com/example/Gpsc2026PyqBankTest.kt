@@ -161,7 +161,7 @@ class Gpsc2026PyqBankTest {
         assertEquals(1, gpsc.map { it.examId }.toSet().size)
 
         val sti = rows.filter { it.examName == "STI" }
-        assertEquals(397, sti.size)
+        assertEquals(400, sti.size)
         assertTrue(sti.none { it.sourcePdfName == "GPSC 05-2026" })
         val dyso = rows.filter { it.examName == "DY.SO." }
         assertEquals(200, dyso.size)
