@@ -726,6 +726,8 @@ private fun UpscNavGraph(
                 onSaveTopic = homeVm::saveTopic,
                 onSaveSubject = homeVm::saveSubject,
                 onDeleteSubject = homeVm::deleteSubject,
+                onReorderSubject = homeVm::reorderSubject,
+                onSetSubjectPosition = homeVm::setSubjectPosition,
                 onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) }
             )
         }
@@ -758,6 +760,8 @@ private fun UpscNavGraph(
                 onUpdateMicrotheme = homeVm::updateMicrotheme,
                 onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
                 onDeleteMicrotheme = homeVm::deleteMicrotheme,
+                onReorderMicrotheme = homeVm::reorderMicrotheme,
+                onSetMicrothemePosition = homeVm::setMicrothemePosition,
                 subjectFiles = subjectFiles,
                 allLibraryFolders = modulesState.libraryFolders,
                 pendingDuplicatePdf = modulesState.pendingDuplicatePdf,
@@ -793,7 +797,9 @@ private fun UpscNavGraph(
                 onToggleBookmark = homeVm::updateMicrotheme,
                 onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
                 onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
-                onDeleteMicrotheme = homeVm::deleteMicrotheme
+                onDeleteMicrotheme = homeVm::deleteMicrotheme,
+                onReorderMicrotheme = homeVm::reorderMicrotheme,
+                onSetMicrothemePosition = homeVm::setMicrothemePosition
             )
         }
 

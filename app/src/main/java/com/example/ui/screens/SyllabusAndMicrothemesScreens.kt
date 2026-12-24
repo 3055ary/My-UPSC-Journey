@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
@@ -65,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.LibraryFileEntity
@@ -118,6 +123,116 @@ data class SyllabusScopeUi(
     val active: Boolean get() = examIds.isNotEmpty() || years.isNotEmpty()
 }
 
+/**
+ * Compact ↑ / ↓ / "#N" controls shown on subject and microtheme cards. Every tap is
+ * written straight to the database (subjects.sortOrder / microthemes.srNo), so the
+ * order the user arranges here is the order the app keeps — across restarts and
+ * backups. Positions are counted within the list currently on screen.
+ */
+@Composable
+private fun OrderMoveButtons(
+    itemName: String,
+    currentPosition: Int,
+    total: Int,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onSetPosition: (Int) -> Unit,
+    testTagPrefix: String
+) {
+    val ext = LocalUpscColors.current
+    var showPositionDialog by remember(testTagPrefix) { mutableStateOf(false) }
+    var positionText by remember(testTagPrefix, currentPosition, total) {
+        mutableStateOf(currentPosition.toString())
+    }
+    val parsedPosition = positionText.toIntOrNull()
+    val positionValid = parsedPosition != null && parsedPosition in 1..total
+    if (total <= 1) return
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = onMoveUp,
+            enabled = currentPosition > 1,
+            modifier = Modifier.size(32.dp).testTag("${testTagPrefix}_move_up")
+        ) {
+            Icon(
+                Icons.Default.ArrowUpward,
+                contentDescription = "ઉપર ખસેડો: $itemName",
+                tint = if (currentPosition > 1) ext.cyan else ext.textMuted.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = currentPosition < total,
+            modifier = Modifier.size(32.dp).testTag("${testTagPrefix}_move_down")
+        ) {
+            Icon(
+                Icons.Default.ArrowDownward,
+                contentDescription = "નીચે ખસેડો: $itemName",
+                tint = if (currentPosition < total) ext.cyan else ext.textMuted.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        TextButton(
+            onClick = {
+                positionText = currentPosition.toString()
+                showPositionDialog = true
+            },
+            modifier = Modifier.testTag("${testTagPrefix}_set_position"),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+        ) {
+            Text("#$currentPosition", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+        }
+    }
+
+    if (showPositionDialog) {
+        AlertDialog(
+            onDismissRequest = { showPositionDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("ક્રમ નક્કી કરો") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "$itemName\nહાલ આ યાદીમાં #$currentPosition / $total સ્થાને છે. 1 થી $total વચ્ચેનો ક્રમ નાખો.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                    OutlinedTextField(
+                        value = positionText,
+                        onValueChange = { positionText = it.filter { ch -> ch.isDigit() }.take(5) },
+                        label = { Text("નવો ક્રમ") },
+                        singleLine = true,
+                        isError = positionText.isNotBlank() && !positionValid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.testTag("${testTagPrefix}_position_input")
+                    )
+                    if (positionText.isNotBlank() && !positionValid) {
+                        Text(
+                            "ક્રમ 1 થી $total વચ્ચે હોવો જોઈએ.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.coral
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (parsedPosition != null && positionValid && parsedPosition != currentPosition) {
+                            onSetPosition(parsedPosition)
+                        }
+                        showPositionDialog = false
+                    },
+                    enabled = positionValid
+                ) { Text("ગોઠવો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPositionDialog = false }) { Text("રદ કરો") }
+            }
+        )
+    }
+}
+
 @Composable
 fun SyllabusScreen(
     state: HomeSyllabusUiState,
@@ -127,6 +242,8 @@ fun SyllabusScreen(
     onSaveTopic: (TopicEntity, Boolean) -> Unit,
     onSaveSubject: (SubjectEntity) -> Unit = {},
     onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
+    onReorderSubject: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
+    onSetSubjectPosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     onOpenCatalogManager: (Int) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
@@ -173,6 +290,10 @@ fun SyllabusScreen(
     val scopeYearsAvailable = remember(state.pyqQuestions) {
         state.pyqQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
     }
+    val visibleSubjectsList = remember(state.subjects, scopeData, scopeActive) {
+        if (scopeActive) state.subjects.filter { it.id in scopeData.subjectIds } else state.subjects
+    }
+    val visibleSubjectIds = remember(visibleSubjectsList) { visibleSubjectsList.map { it.id } }
 
     LazyColumn(
         modifier = Modifier
@@ -280,10 +401,10 @@ fun SyllabusScreen(
             }
         }
 
-        items(
-            if (scopeActive) state.subjects.filter { it.id in scopeData.subjectIds } else state.subjects,
-            key = { it.id }
-        ) { subject ->
+        itemsIndexed(
+            visibleSubjectsList,
+            key = { _, subject -> subject.id }
+        ) { subjectIndex, subject ->
             val subjectMicrosAll = microthemesBySubject[subject.id].orEmpty()
             val subjectMicros = if (scopeActive) {
                 subjectMicrosAll.filter { it.id in scopeData.microthemeIds }
@@ -353,7 +474,24 @@ fun SyllabusScreen(
                     }
                     Text("લિંક્ડ PYQs: $actualLinkedPyqs", style = MaterialTheme.typography.labelMedium, color = ext.emerald)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ક્રમ બદલો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                    OrderMoveButtons(
+                        itemName = subject.gujaratiName.ifBlank { subject.name },
+                        currentPosition = subjectIndex + 1,
+                        total = visibleSubjectsList.size,
+                        onMoveUp = { onReorderSubject(subject.id, -1, visibleSubjectIds) },
+                        onMoveDown = { onReorderSubject(subject.id, 1, visibleSubjectIds) },
+                        onSetPosition = { position -> onSetSubjectPosition(subject.id, position, visibleSubjectIds) },
+                        testTagPrefix = "subject_order_${subject.id}"
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
@@ -442,6 +580,8 @@ fun SubjectDetailScreen(
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
     onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
+    onReorderMicrotheme: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
+    onSetMicrothemePosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     subjectFiles: List<LibraryFileEntity> = emptyList(),
     allLibraryFolders: List<LibraryFolderEntity> = emptyList(),
     pendingDuplicatePdf: PendingDuplicatePdf? = null,
@@ -477,6 +617,7 @@ fun SubjectDetailScreen(
         state.microthemes.filter { it.subjectId == subjectId }
             .let { if (scopeActive) it.filter { m -> m.id in scopeData.microthemeIds } else it }
     }
+    val visibleMicrothemeIds = remember(microthemes) { microthemes.map { it.id } }
     val linkedPyqs = remember(state.pyqQuestions, subjectId, scopeData) {
         state.pyqQuestions.filter { it.subjectId == subjectId }
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
@@ -670,7 +811,7 @@ fun SubjectDetailScreen(
                 }
             }
 
-            items(microthemes, key = { it.id }) { micro ->
+            itemsIndexed(microthemes, key = { _, micro -> micro.id }) { microIndex, micro ->
                 val stats = state.microthemeStats[micro.id]
                 DarkCard(onClick = { onOpenMicrotheme(micro.id) }) {
                     Row(
@@ -695,6 +836,23 @@ fun SubjectDetailScreen(
                         IconButton(onClick = { deletingMicro = micro }, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
                         }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ક્રમ બદલો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        OrderMoveButtons(
+                            itemName = micro.name,
+                            currentPosition = microIndex + 1,
+                            total = microthemes.size,
+                            onMoveUp = { onReorderMicrotheme(micro.id, -1, visibleMicrothemeIds) },
+                            onMoveDown = { onReorderMicrotheme(micro.id, 1, visibleMicrothemeIds) },
+                            onSetPosition = { position -> onSetMicrothemePosition(micro.id, position, visibleMicrothemeIds) },
+                            testTagPrefix = "microtheme_order_${micro.id}"
+                        )
                     }
                 }
             }
@@ -939,7 +1097,9 @@ fun MicrothemeListScreen(
     onToggleBookmark: (MicrothemeEntity) -> Unit,
     onAddCustomMicrotheme: (Long, String, Int, String) -> Unit,
     onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
-    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> }
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
+    onReorderMicrotheme: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
+    onSetMicrothemePosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     var selectedSubjectId by remember(initialSubjectId) { mutableStateOf(initialSubjectId) }
@@ -984,6 +1144,10 @@ fun MicrothemeListScreen(
             matchSubject && matchQuery && matchExtra
         }
     }
+    val visibleFilteredMicrothemeIds = remember(filtered) { filtered.map { it.id } }
+    // Reordering is per subject, so the controls appear once one subject is selected:
+    // in the "all subjects" view a card's neighbours belong to different subjects.
+    val canReorderMicrothemes = selectedSubjectId != -1L
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -1037,12 +1201,20 @@ fun MicrothemeListScreen(
                 FilterPill("લિંક્ડ PYQs", onlyLinkedOrBookmarked == "HAS_PYQ", { onlyLinkedOrBookmarked = "HAS_PYQ" })
             }
 
+            if (!canReorderMicrothemes) {
+                Text(
+                    "માઇક્રોથીમોનો ક્રમ બદલવા ઉપરથી વિષય પસંદ કરો.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filtered, key = { it.id }) { micro ->
+                itemsIndexed(filtered, key = { _, micro -> micro.id }) { microIndex, micro ->
                     val subj = subjectMap[micro.subjectId]
                     val stats = state.microthemeStats[micro.id]
                     val linkedCount = stats?.linkedCount ?: 0
@@ -1106,6 +1278,25 @@ fun MicrothemeListScreen(
                                 color = ext.emerald
                             )
                             Text("ચોકસાઈ: $accuracy%", style = MaterialTheme.typography.labelMedium, color = ext.cyan)
+                        }
+                        if (canReorderMicrothemes) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("ક્રમ બદલો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                OrderMoveButtons(
+                                    itemName = micro.name,
+                                    currentPosition = microIndex + 1,
+                                    total = filtered.size,
+                                    onMoveUp = { onReorderMicrotheme(micro.id, -1, visibleFilteredMicrothemeIds) },
+                                    onMoveDown = { onReorderMicrotheme(micro.id, 1, visibleFilteredMicrothemeIds) },
+                                    onSetPosition = { position -> onSetMicrothemePosition(micro.id, position, visibleFilteredMicrothemeIds) },
+                                    testTagPrefix = "microtheme_list_order_${micro.id}"
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

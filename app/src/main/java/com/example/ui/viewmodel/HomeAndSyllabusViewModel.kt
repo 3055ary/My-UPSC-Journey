@@ -252,6 +252,24 @@ class HomeAndSyllabusViewModel(
         repository.moveSubjectOrder(subject, delta)
     }
 
+    // Syllabus / microtheme ordering. [visibleIds] is the on-screen list in its current
+    // order, so ↑/↓ always move a row past the neighbour the user can actually see.
+    fun reorderSubject(subjectId: Long, delta: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+        repository.reorderSubject(subjectId, delta, visibleIds)
+    }
+
+    fun setSubjectPosition(subjectId: Long, position: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+        repository.setSubjectPosition(subjectId, position, visibleIds)
+    }
+
+    fun reorderMicrotheme(microthemeId: Long, delta: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+        repository.reorderMicrotheme(microthemeId, delta, visibleIds)
+    }
+
+    fun setMicrothemePosition(microthemeId: Long, position: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+        repository.setMicrothemePosition(microthemeId, position, visibleIds)
+    }
+
     fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = viewModelScope.launch {
         repository.moveSubjectToExam(subject, targetExamId, alsoMovePyqs)
     }
