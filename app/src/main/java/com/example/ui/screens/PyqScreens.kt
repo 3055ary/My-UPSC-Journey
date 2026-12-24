@@ -765,7 +765,7 @@ fun PyqBankScreen(
                             Text(
                                 text = buildString {
                                     if (metaExtras.isNotBlank()) append("$metaExtras • ")
-                                    append(q.sourcePdfName.take(24))
+                                    append(q.sourcePdfName.ifBlank { q.paper.substringAfter(" • ", q.paper) }.take(24))
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
@@ -894,7 +894,7 @@ fun PyqBankScreen(
                             Text(
                                 text = buildString {
                                     if (metaExtras.isNotBlank()) append("$metaExtras • ")
-                                    append(q.sourcePdfName.take(24))
+                                    append(q.sourcePdfName.ifBlank { q.paper.substringAfter(" • ", q.paper) }.take(24))
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
@@ -1198,8 +1198,11 @@ fun PyqDetailScreen(
         ) {
             item {
                 DarkCard(elevated = true) {
+                    val sourceLabel = question.sourcePdfName.ifBlank {
+                        question.paper.substringAfter(" • ", question.paper).trim()
+                    }.ifBlank { "નોંધેલ નથી" }
                     Text(
-                        "સ્રોત: ${question.sourcePdfName} (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.examCategory} • ${question.originalLanguage}",
+                        "સ્રોત: $sourceLabel (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.examCategory} • ${question.originalLanguage}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.cyan
                     )

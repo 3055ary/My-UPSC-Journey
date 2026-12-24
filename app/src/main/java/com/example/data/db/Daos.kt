@@ -170,6 +170,27 @@ interface PyqDao {
     @Update
     suspend fun updateQuestion(question: PyqQuestionEntity)
 
+    /**
+     * Moves one bundled paper's label (e.g. "STI ADV 28/2024-25") out of sourcePdfName
+     * and into the paper name ("STI Prelims" -> "STI Prelims • STI ADV 28/2024-25"),
+     * clearing the source column. Rows whose paper already carries the label are left
+     * untouched, so running this on every startup is a no-op after the first pass and
+     * can never duplicate the label.
+     */
+    @Query(
+        """
+        UPDATE pyq_questions
+        SET paper = CASE
+                WHEN paper IS NULL OR paper = '' THEN :source
+                WHEN paper LIKE '%' || :source || '%' THEN paper
+                ELSE paper || ' • ' || :source
+            END,
+            sourcePdfName = ''
+        WHERE sourcePdfName = :source
+        """
+    )
+    suspend fun moveSourceLabelToPaper(source: String)
+
     @Delete
     suspend fun deleteQuestion(question: PyqQuestionEntity)
 

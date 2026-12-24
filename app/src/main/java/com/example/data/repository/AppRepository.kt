@@ -160,6 +160,24 @@ class AppRepository(
 
     private val seedMutex = Mutex()
 
+    /**
+     * The advertisement/source labels stamped on the five bundled papers. They used to be
+     * stored in sourcePdfName (the editor's "સોર્સ / PDF" box); they belong in the paper
+     * name instead — "STI Prelims • STI ADV 28/2024-25" — leaving the source box for the
+     * user's own import file names. See [moveBundledSourceLabelsToPaper].
+     */
+    private val bundledSourceLabels = listOf(
+        "GPSC 05-2026",
+        "GPSC 240/2024-25",
+        "STI ADV 28/2024-25",
+        "STI ADV 27/2025-26",
+        "DY.SO. ADV-08"
+    )
+
+    private suspend fun moveBundledSourceLabelsToPaper() {
+        bundledSourceLabels.forEach { pyqDao.moveSourceLabelToPaper(it) }
+    }
+
     suspend fun ensureInitialSeedData() {
         seedMutex.withLock {
             val prefs = preferencesRepository.preferencesFlow.first()
@@ -225,6 +243,11 @@ class AppRepository(
                 purgeBundledSeedQuestions()
                 preferencesRepository.updatePyqSeedVersion(BundledSeedHashes.PURGE_VERSION)
             }
+            // Bundled papers carried their label in sourcePdfName; it belongs in the paper
+            // name now ("STI Prelims • STI ADV 28/2024-25"). Idempotent and cheap: after
+            // the first pass no row matches, so later startups change nothing — and
+            // installs that already took the banks get fixed without any bank re-run.
+            db.withTransaction { moveBundledSourceLabelsToPaper() }
         }
     }
 
@@ -515,7 +538,9 @@ class AppRepository(
      * Creates the exam if missing, resolves every subject/microtheme by alias or name —
      * adding the ones the catalog does not have yet — and inserts the questions, linking
      * each to its microtheme. Questions already present (same text and first two options)
-     * are re-filed in place instead of being duplicated.
+     * are re-filed in place instead of being duplicated. The paper's source label is part
+     * of the paper name ("STI Prelims • STI ADV 28/2024-25"); bundled rows keep
+     * sourcePdfName empty.
      */
     private suspend fun insertPyqBank(
         exam: String,
@@ -528,6 +553,9 @@ class AppRepository(
         microthemes: List<BankMicrotheme>,
         questions: List<BankQuestion>
     ) {
+        // Rows stored by older builds carry this paper's label in sourcePdfName; move it
+        // into paper first, so the re-file pass below sees (and keeps) the current shape.
+        if (source.isNotBlank()) pyqDao.moveSourceLabelToPaper(source)
         val exams = syllabusDao.getAllExamsSync()
         val examId = exams.find { it.name.equals(exam, true) || it.shortCode.equals(exam, true) }?.id
             ?: syllabusDao.upsertExam(
@@ -612,7 +640,7 @@ class AppRepository(
                         examYear = examYear,
                         subjectId = subjectId,
                         topicName = q.microtheme,
-                        sourcePdfName = source,
+                        sourcePdfName = "",
                         sourcePageNumber = q.page,
                         verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
                         needsReview = q.needsReview,
@@ -620,7 +648,7 @@ class AppRepository(
                         examName = exam,
                         examCategory = exam,
                         examId = examId,
-                        paper = "$exam Prelims",
+                        paper = if (source.isBlank()) "$exam Prelims" else "$exam Prelims • $source",
                         originalText = q.question,
                         originalLanguage = "GU"
                     )
