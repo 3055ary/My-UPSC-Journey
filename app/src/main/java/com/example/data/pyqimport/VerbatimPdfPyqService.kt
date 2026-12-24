@@ -122,7 +122,7 @@ class VerbatimPdfPyqService(
         1. COPY EVERY QUESTION, STATEMENT, MATCH PAIR, OPTION, TABLE ROW, NUMBER, DATE, PUNCTUATION, AND SYMBOL **EXACTLY CHARACTER-FOR-CHARACTER** as printed in the source.
         2. NEVER paraphrase, rewrite, simplify, summarize, fix grammar, modernize spelling, or translate ANY word! Keep English in English, Gujarati in Gujarati, Hindi in Hindi, bilingual text verbatim as shown.
         3. Put numbered statements ("1. ...", "2. ...", "I. ...", "II. ...") in the `statements` array verbatim, and keep the lead-in & closing prompt in `questionText`.
-        4. Put ONLY an explicitly printed answer key letter in `correctOption`. If no answer is printed on the provided page/text, leave `correctOption` EMPTY (""). NEVER guess or solve the question!
+        4. Put an answer key letter in `correctOption` ONLY when the source actually shows it: (a) a letter explicitly printed as the answer, or (b) an ANSWER MARK listed in the input — a highlight, hand-drawn tick, or circle over/next to an option IS the marked correct answer for that question, so set `correctOption` to that option's letter. If neither a printed key nor a mark exists for the question, leave `correctOption` EMPTY (""). NEVER guess or solve the question!
         5. Keep watermark text, coaching/channel/publisher names (e.g. "Study IAS with...", "Knowledge India Publication..."), page numbers (e.g. "61)"), page headers/footers, telegram links, and ads strictly OUT of `questionText`, `statements`, `optionA..E`, and `explanation`.
         6. ALWAYS split side-by-side 2-column options like "(A) X   (b) Y" and "(C) Z   (d) W" (even with mixed uppercase/lowercase) into SEPARATE `optionA`, `optionB`, `optionC`, `optionD` fields — NEVER combine two options into one field!
         7. If a page contains descriptive Mains questions (no A/B/C/D options), mark `questionFormat` as "MAINS" and capture `maxMarks`/`wordLimit` if visible.
@@ -217,8 +217,12 @@ class VerbatimPdfPyqService(
                                         if (fatalAppCheck.get() != null) return@withPermit null
                                         val doneNow = completedCounter.incrementAndGet()
                                         onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — સચોટ ટેક્સ્ટ વિશ્લેષણ...")
+                                        // Answer marks (highlight / ink tick annotations) are invisible to
+                                        // PDFTextStripper — append them as a structured block so a marked
+                                        // option becomes correctOption instead of staying empty.
+                                        val marksBlock = PdfAnswerMarks.formatForPrompt(pdDoc, pageNum)
                                         val aiJson = callGeminiForVerbatimText(
-                                            pageText = rawDigitalText,
+                                            pageText = rawDigitalText + marksBlock,
                                             pageNum = pageNum,
                                             defaultExam = examCategory,
                                             defaultYear = 0
@@ -268,6 +272,10 @@ class VerbatimPdfPyqService(
                             warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
                             continue
                         }
+                        // PdfRenderer never draws annotations — paint the sheet's own answer
+                        // marks (highlight rects / ink ticks) onto the bitmap first so the
+                        // vision path can read them too.
+                        PdfAnswerMarks.overlayOnBitmap(pdDoc, pageNum, pageBitmap)
                         val aiJson = try {
                             callGeminiForVerbatimImage(
                                 bitmap = pageBitmap,
@@ -474,6 +482,7 @@ class VerbatimPdfPyqService(
         val prompt = """
             Read this scanned exam paper image (Page $pageNum) and extract EVERY question STRICTLY VERBATIM (character-for-character, exact script — English, Gujarati, Hindi, or bilingual).
             Do NOT paraphrase, do NOT translate, do NOT invent missing options or answers.
+            ANSWER MARKS: if an option carries a translucent yellow highlight or a red hand-drawn tick/circle painted on the image, that mark IS the answer key — set that question's correctOption to the marked option's letter. Only marks count; never solve or guess.
             STRICT NO-AUTO-TOPIC RULE: Leave `subjectHint` and `topicName` as EMPTY STRING ("") unless explicitly printed as a subject/topic label or heading on the page. NEVER guess or classify topics from question content.
             Context defaults (only if not printed on page): Exam=$defaultExam, Year=${if (defaultYear > 0) defaultYear else "unknown"}.
         """.trimIndent()

@@ -20,10 +20,28 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+
+/**
+ * First-launch initialization progress. The app gate shows this until all
+ * seed/bank work finishes, so the user SEES why the first open after install
+ * takes time instead of staring at a slow load with zero feedback.
+ */
+data class StartupStatus(
+    val ready: Boolean,
+    val step: Int,
+    val total: Int,
+    val label: String
+) {
+    companion object {
+        /** initial catalog + 5 paper banks = 6 phases (ready = step 6). */
+        const val TOTAL_STEPS = 6
+    }
+}
 
 class UpscApplication : Application() {
     /**
@@ -42,6 +60,26 @@ class UpscApplication : Application() {
     }
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + backgroundErrorHandler)
+
+    /** First-launch readiness + phase progress, collected by the app gate (AppStartupScreen). */
+    val startupStatus = MutableStateFlow(
+        StartupStatus(
+            ready = false,
+            step = 0,
+            total = StartupStatus.TOTAL_STEPS,
+            label = "શરૂઆતની તૈયારીચાલુ છે…"
+        )
+    )
+
+    /** Flips the gate open (idempotent; also used by the gate's safety timeout). */
+    fun markStartupReady() {
+        startupStatus.value = StartupStatus(
+            ready = true,
+            step = StartupStatus.TOTAL_STEPS,
+            total = StartupStatus.TOTAL_STEPS,
+            label = "તૈયાર"
+        )
+    }
 
     val database: UpscDatabase by lazy { UpscDatabase.getInstance(this) }
     val preferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepository(this) }
@@ -89,36 +127,52 @@ class UpscApplication : Application() {
         // Install Firebase App Check once before any Firebase service (Auth, Firestore, AI) is accessed.
         runCatching { com.example.data.firebase.configureAppCheck(this, null) }
             .onFailure { error -> Log.e(TAG, "Unable to configure Firebase App Check", error) }
+        // Robolectric tests must reach the shell immediately (and never seed the
+        // 5 banks) — same guard the bank block below already uses.
+        val gateSkipped = android.os.Build.FINGERPRINT == "robolectric"
+        if (gateSkipped) markStartupReady()
         applicationScope.launch {
+            fun publish(step: Int, label: String) {
+                if (!gateSkipped) startupStatus.value = StartupStatus(false, step, StartupStatus.TOTAL_STEPS, label)
+            }
             // A seed/migration problem must not terminate the process through an uncaught
             // coroutine exception. Each task is independent so one failure cannot block others.
-            runCatching { repository.ensureInitialSeedData() }.onFailure { error ->
+            runCatching {
+                publish(1, "પ્રારંભિક ડેટા તૈયાર થઈરહ્યો છે…")
+                repository.ensureInitialSeedData()
+            }.onFailure { error ->
                 Log.e(TAG, "Unable to initialize local catalog", error)
             }
             // Skipped under Robolectric: unit tests expect an empty PYQ bank and call
             // ensureDysoPyqBank() themselves when they need it.
-            if (android.os.Build.FINGERPRINT != "robolectric") {
+            if (!gateSkipped) {
+                publish(2, "DY.SO. 2025 પેપર-બેન્ક…")
                 runCatching { repository.ensureDysoPyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the DY.SO. question paper", error)
                 }
+                publish(3, "STI + STI 2026 પેપર-બેન્ક…")
                 runCatching { repository.ensureStiPyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the STI question paper", error)
                 }
                 runCatching { repository.ensureSti2026PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the STI 2026 question paper", error)
                 }
+                publish(4, "GPSC 2026 + GPSC 2025 પેપર-બેન્ક…")
                 runCatching { repository.ensureGpsc2026PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the GPSC 2026 question paper", error)
                 }
                 runCatching { repository.ensureGpsc2025PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the GPSC 2025 question paper", error)
                 }
+                publish(5, "રિવિઝન નોંધ + APK સફાઈ…")
             }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
                 Log.e(TAG, "Unable to roll over missed revisions", error)
             }
             runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
                 .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }
+            // Always open the gate, even after a swallowed failure above.
+            markStartupReady()
         }
         runCatching {
             backgroundTaskManager.ensureNotificationChannel()

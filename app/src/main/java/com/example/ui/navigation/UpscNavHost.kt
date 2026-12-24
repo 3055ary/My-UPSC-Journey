@@ -96,6 +96,7 @@ import com.example.data.firebase.signOutUser
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.MainsPyqSeedBank
+import com.example.ui.components.AppStartupScreen
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CatalogManagerScreen
@@ -179,6 +180,20 @@ private val topLevelTabs = listOf(
 
 @Composable
 fun UpscAppShell(app: UpscApplication) {
+    // First-launch gate: while the catalog + paper banks are still seeding,
+    // show visible progress instead of a slow, silent load (skips all VM
+    // construction until ready; AppStartupScreen flips itself open via
+    // onTimeout if anything hangs).
+    val startupStatus by app.startupStatus.collectAsStateWithLifecycle()
+    if (!startupStatus.ready) {
+        AppStartupScreen(
+            status = startupStatus,
+            onTimeout = { app.markStartupReady() },
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+
     val factory = remember(app) { UpscViewModelFactory(app) }
     val homeVm: HomeAndSyllabusViewModel = viewModel(factory = factory)
     val flashVm: FlashcardViewModel = viewModel(factory = factory)
