@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
@@ -72,7 +71,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CapsuleEntity
-import com.example.data.db.MicrothemeStatsRow
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.ui.components.CircularProgressRing
@@ -331,71 +329,6 @@ private fun MissionAction(label: String, onClick: () -> Unit) {
     ) {
         TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
             Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-/** Reference-style microtheme overview; all values come from the existing syllabus/PYQ state. */
-@Composable
-fun MicrothemeReferenceHeader(
-    microthemeName: String,
-    subjectName: String?,
-    historicalQuestionCount: Int,
-    notes: String,
-    stats: MicrothemeStatsRow?,
-    linkedCount: Int,
-    onPractice: () -> Unit,
-    onOpenRelatedPyq: (() -> Unit)?
-) {
-    val ext = LocalUpscColors.current
-    val attempted = stats?.attemptedCount ?: 0
-    val correct = stats?.correctCount ?: 0
-    val accuracy = if (attempted > 0) (correct * 100) / attempted else 0
-    DarkCard(elevated = true, accentBorder = ext.primaryPurple.copy(alpha = 0.45f), modifier = Modifier.testTag("microtheme_reference_header")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).backgroundSafe(ext.primaryPurple.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.MenuBook, contentDescription = null, tint = ext.primaryPurple)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("માઇક્રોથીમ ઝાંખી", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(subjectName ?: "વિષય વિના", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(microthemeName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("PDF મેટાડેટા: $historicalQuestionCount", style = MaterialTheme.typography.labelMedium, color = ext.gold)
-            Text("લિંક્ડ PYQ: $linkedCount", style = MaterialTheme.typography.labelMedium, color = ext.emerald)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text("પ્રયાસ $attempted • સાચા $correct • ચોકસાઈ $accuracy%", style = MaterialTheme.typography.bodySmall, color = ext.cyan)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (notes.isBlank()) "હજુ નોંધ ઉમેરાઈ નથી. નીચેની નોંધ ખોલીને મુખ્ય મુદ્દા લખો." else "અભ્યાસ નોંધ ઉપલબ્ધ છે • નીચે સાચવી શકાય છે",
-            style = MaterialTheme.typography.labelSmall,
-            color = ext.textMuted
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onPractice, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("પ્રેક્ટિસ")
-            }
-            OutlinedButton(
-                onClick = { onOpenRelatedPyq?.invoke() },
-                enabled = onOpenRelatedPyq != null,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("સંબંધિત PYQ")
-            }
         }
     }
 }
