@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -888,13 +889,32 @@ class VerbatimPdfPyqService(
             existingQuestions: List<PyqQuestionEntity> = emptyList(),
             earlierDrafts: List<OfflinePyqDraft> = emptyList()
         ): ParsedPageBatch {
-            val root = JSONObject(rawJson)
-            val headerYear = root.optInt("detectedYearHeader", 0).takeIf { it in 1990..2030 } ?: 0
-            val headerExam = root.optString("detectedExamHeader").trim()
+            // Gemini (especially the schema-less fallback model) sometimes returns a bare
+            // top-level JSON array `[{...}]` instead of the schema'd object
+            // `{"questions":[...]}`. JSONObject(rawJson) throws
+            // "Value [...] of type JSONArray cannot be converted to JSONObject" on that
+            // shape and the exception aborted the ENTIRE file import (nothing reached
+            // Preview & Save). Accept: (a) bare array, (b) object with questions array,
+            // (c) object with a single questions object, (d) a single question object.
+            val trimmedRaw = rawJson.trim()
+            val headerRoot: JSONObject?
+            val qArr: JSONArray?
+            if (trimmedRaw.startsWith("[")) {
+                headerRoot = null
+                qArr = JSONArray(trimmedRaw)
+            } else {
+                val root = JSONObject(trimmedRaw)
+                headerRoot = root
+                qArr = root.optJSONArray("questions")
+                    ?: root.optJSONObject("questions")?.let { JSONArray().put(it) }
+                    ?: if (root.has("questionText")) JSONArray().put(root) else null
+            }
+            val headerYear = headerRoot?.optInt("detectedYearHeader", 0)?.takeIf { it in 1990..2030 } ?: 0
+            val headerExam = headerRoot?.optString("detectedExamHeader")?.trim().orEmpty()
             val resolvedDefaultYear = if (headerYear > 0) headerYear else yearFallback
             val resolvedDefaultExam = headerExam.ifBlank { examFallback }
 
-            val qArr = root.optJSONArray("questions") ?: return ParsedPageBatch(resolvedDefaultYear, resolvedDefaultExam, emptyList(), emptyList())
+            if (qArr == null) return ParsedPageBatch(resolvedDefaultYear, resolvedDefaultExam, emptyList(), emptyList())
 
             val mcqs = mutableListOf<OfflinePyqDraft>()
             val mains = mutableListOf<VerbatimMainsQuestionDraft>()

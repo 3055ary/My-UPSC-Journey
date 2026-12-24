@@ -890,4 +890,112 @@ class VerbatimPdfAndTranslatorTest {
             )
         )
     }
+    @Test
+    fun parseVerbatimQuestionsJsonAcceptsBareTopLevelArrayFromFallbackModel() {
+        // Real question from the attached 40-page answer-key PDF (Q4, Gujarati,
+        // six statements, numeric options, no printed answer key on that page).
+        // The fallback Gemini model returned responses as a bare JSON array like
+        // this one, which used to throw
+        // "Value [...] of type JSONArray cannot be converted to JSONObject"
+        // and abort the whole file import before Preview & Save.
+        val json = """
+            [
+              {
+                "questionNumber": "4",
+                "questionText": "નીચે આપેલા P, Q, R, S, T, U માંથી કેટલી બધી સંખ્યા સરખી છે? (Q1–4 માટે)",
+                "statements": ["P = 25", "Q = 40", "R = 7 × P", "S = (U ÷ T) + (R – Q)", "T = 16", "U = 55"],
+                "optionA": "7",
+                "optionB": "14",
+                "optionC": "0",
+                "optionD": "42",
+                "optionE": "",
+                "correctOption": "",
+                "explanation": "",
+                "examName": "",
+                "examYear": 0,
+                "paper": "",
+                "subjectHint": "",
+                "topicName": "",
+                "questionFormat": "MCQ",
+                "language": "GU"
+              }
+            ]
+        """.trimIndent()
+
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = json,
+            sourceName = "ICT_Officer_BVB_Answer_Key.pdf",
+            pageNumber = 4,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 2026,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+
+        assertEquals(1, batch.mcqDrafts.size)
+        // Bare array carries no header fields → year/exam fall back to defaults.
+        assertEquals(2026, batch.detectedYear)
+        assertEquals(OfflineExamCategory.UPSC.code, batch.detectedExam)
+
+        val mcq = batch.mcqDrafts.first()
+        assertEquals("4", mcq.questionNumber)
+        assertEquals("નીચે આપેલા P, Q, R, S, T, U માંથી કેટલી બધી સંખ્યા સરખી છે? (Q1–4 માટે)", mcq.questionText)
+        assertEquals(6, mcq.statements.size)
+        assertEquals("7", mcq.optionA)
+        assertEquals("14", mcq.optionB)
+        assertEquals("0", mcq.optionC)
+        assertEquals("42", mcq.optionD)
+        assertTrue(mcq.correctOption.isBlank())
+        assertEquals(OfflineQuestionType.STATEMENT_BASED.code, mcq.questionType)
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonAcceptsSingleQuestionObjectAndEmptyArray() {
+        val single = """{"questionNumber":"1","questionText":"Which one of the following is the largest","optionA":"A option","optionB":"B option","optionC":"C option","optionD":"D option","questionFormat":"MCQ","language":"EN"}"""
+        val singleBatch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = single,
+            sourceName = "one.pdf",
+            pageNumber = 1,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 2025,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+        assertEquals(1, singleBatch.mcqDrafts.size)
+        assertEquals("1", singleBatch.mcqDrafts.first().questionNumber)
+
+        // A bare empty array (instructions-only pages from the fallback model)
+        // must parse to an empty batch instead of throwing.
+        val emptyBatch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = "[]",
+            sourceName = "instructions.pdf",
+            pageNumber = 1,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 2025,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+        assertTrue(emptyBatch.mcqDrafts.isEmpty())
+        assertTrue(emptyBatch.mainsDrafts.isEmpty())
+
+        // questions given as a single object instead of an array.
+        val wrapped = """{"questions":{"questionNumber":"9","questionText":"Match the following pair","statements":["I. First item","II. Second item"],"optionA":"a","optionB":"b","optionC":"c","optionD":"d","questionFormat":"MCQ","language":"EN"}}"""
+        val wrappedBatch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = wrapped,
+            sourceName = "wrapped.pdf",
+            pageNumber = 2,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 2025,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+        assertEquals(1, wrappedBatch.mcqDrafts.size)
+        assertEquals("9", wrappedBatch.mcqDrafts.first().questionNumber)
+        assertEquals(2, wrappedBatch.mcqDrafts.first().statements.size)
+    }
+
 }
