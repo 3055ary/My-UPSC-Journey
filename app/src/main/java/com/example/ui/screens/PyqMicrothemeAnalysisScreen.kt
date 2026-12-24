@@ -65,7 +65,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -234,6 +233,19 @@ fun PyqMicrothemeAnalysisScreen(
             coveredThemes = chartScopedThemeIds.size,
             attempted = attemptAccuracy.first,
             correct = attemptAccuracy.second
+        )
+    }
+
+    val themeNameById = remember(state.microthemes) {
+        state.microthemes.associate { it.id to it.name }
+    }
+    // Per-microtheme question counts for the current selection (exams + years
+    // + subjects), most asked first — the exact figures behind the charts.
+    val tableThemeRows = remember(chartScopeQuestions, themeNameById, state.questionMicrothemeLinks) {
+        PyqAnalysisLogic.themeCounts(
+            scopedQuestionIds = chartScopeQuestions.mapTo(mutableSetOf()) { it.id },
+            links = state.questionMicrothemeLinks.map { it.questionId to it.microthemeId },
+            themeNameById = themeNameById
         )
     }
 
@@ -477,6 +489,10 @@ fun PyqMicrothemeAnalysisScreen(
             }
 
             item {
+                AnalysisThemeTable(rows = tableThemeRows)
+            }
+
+            item {
                 CoachingInsightsCard(lines = insightLines)
             }
 
@@ -619,8 +635,6 @@ fun PyqMicrothemeAnalysisScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
@@ -966,8 +980,6 @@ fun PyqMicrothemeAnalysisScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.width(132.dp).height(30.dp)
                             )
                             rows.forEach { (_, format) ->
@@ -975,8 +987,6 @@ fun PyqMicrothemeAnalysisScreen(
                                     text = format(stat),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.width(132.dp).padding(vertical = 6.dp)
                                 )
                             }
@@ -1033,8 +1043,6 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                         text = "વર્ષ મુજબ પ્રશ્નો — તફાવતો",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         color = ext.gold
                     )
                 }
@@ -1143,8 +1151,6 @@ private fun BreakdownLine(label: String, value: String, suffix: String) {
             text = value + suffix,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
     }
@@ -1178,8 +1184,6 @@ private fun AnalysisBarRow(label: String, value: Int, maxValue: Int, total: Int,
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(100.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -1242,8 +1246,6 @@ private fun AnalysisBarsCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -1294,8 +1296,6 @@ private fun AnalysisDonutCard(title: String, rows: List<Pair<String, Int>>, test
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -1383,8 +1383,6 @@ private fun AnalysisDonutCard(title: String, rows: List<Pair<String, Int>>, test
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 val share = (value * 100 + total / 2) / total
@@ -1428,8 +1426,6 @@ private fun YearTrendLineCard(yearCounts: List<Pair<Int, Int>>) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -1598,23 +1594,17 @@ private fun AnalysisStatGrid(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = box.color,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = box.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = box.sub,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1677,6 +1667,138 @@ private fun CoachingInsightsCard(lines: List<String>) {
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Per-microtheme question table for the current selection — every distinct
+ * microtheme asked under the selected exams/years/subjects with its exact
+ * count, ordered most → least; names wrap fully (no truncation).
+ */
+@Composable
+private fun AnalysisThemeTable(rows: List<Pair<String, Int>>) {
+    val ext = LocalUpscColors.current
+    DarkCard(
+        elevated = true,
+        accentBorder = ext.cyan.copy(alpha = 0.40f),
+        modifier = Modifier.testTag("analysis_theme_table")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.TrendingUp,
+                        contentDescription = null,
+                        tint = ext.cyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "માઇક્રો થીમવાર પ્રશ્નો — કોષ્ટક",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.cyan
+                    )
+                }
+                Text(
+                    text = "${rows.size} થીમ્સ",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.textMuted
+                )
+            }
+            Text(
+                text = "પસંદગી મુજબ (પરીક્ષા • વર્ષ • વિષય) — સૌથી વધુથી ઓછા પ્રશ્નો",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            if (rows.isEmpty()) {
+                Text(
+                    text = "પસંદગીમાં પૂછાયેલા પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.textMuted
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "#",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.textMuted,
+                        modifier = Modifier.width(28.dp)
+                    )
+                    Text(
+                        text = "માઇક્રો થીમ",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.textMuted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "પ્રશ્નો",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.textMuted,
+                        modifier = Modifier.width(52.dp),
+                        textAlign = TextAlign.End
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(ext.cardBorder.copy(alpha = 0.6f))
+                )
+                rows.forEachIndexed { index, (name, count) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.textMuted,
+                            modifier = Modifier.width(28.dp)
+                        )
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            text = "$count",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ext.cyan,
+                            modifier = Modifier.width(52.dp),
+                            textAlign = TextAlign.End
+                        )
+                    }
+                    if (index != rows.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(ext.cardBorder.copy(alpha = 0.35f))
+                        )
+                    }
                 }
             }
         }

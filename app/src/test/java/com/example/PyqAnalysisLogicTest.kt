@@ -459,4 +459,26 @@ class PyqAnalysisLogicTest {
         assertTrue(lines[5].contains("50%"))
         assertTrue(lines[6].contains("90%"))
     }
+
+
+    @Test
+    fun themeCountsScopedAndSortedMostToLeast() {
+        val links = listOf(
+            1L to 10L, 2L to 10L, 3L to 10L, // theme B: 3 (in scope)
+            4L to 20L, 5L to 20L,             // theme A: 2 (in scope)
+            6L to 30L                         // theme C: out of scope
+        )
+        val names = mapOf(10L to "B થીમ", 20L to "A થીમ", 30L to "C થીમ")
+        val rows = PyqAnalysisLogic.themeCounts(setOf(1L, 2L, 3L, 4L, 5L), links, names)
+        assertEquals(listOf("B થીમ" to 3, "A થીમ" to 2), rows)
+    }
+
+    @Test
+    fun themeCountsTieByNameAndSkipsUnknownThemes() {
+        val links = listOf(1L to 7L, 2L to 8L, 3L to 99L)
+        val names = mapOf(7L to "M થીમ", 8L to "K થીમ") // 99 unknown -> skipped
+        val rows = PyqAnalysisLogic.themeCounts(setOf(1L, 2L, 3L), links, names)
+        assertEquals(listOf("K થીમ" to 1, "M થીમ" to 1), rows) // tie -> name asc
+        assertTrue(PyqAnalysisLogic.themeCounts(emptySet(), emptyList(), emptyMap()).isEmpty())
+    }
 }
