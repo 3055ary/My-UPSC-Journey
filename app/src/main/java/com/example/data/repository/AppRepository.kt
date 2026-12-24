@@ -301,9 +301,40 @@ class AppRepository(
             val bank = StiPyqBank.parse(
                 context.assets.open(StiPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
             )
-            db.withTransaction { insertStiBank(bank) }
+            db.withTransaction {
+                repairSti2024Q129Misprint()
+                insertStiBank(bank)
+            }
             preferencesRepository.updateStiBankVersion(StiPyqBank.VERSION)
         }
+    }
+
+    /**
+     * Corrects a misprint that shipped in v1.0.140: Q129's option (A) was transcribed from
+     * the printed page as "વિયાવાકી જંગલ", but the page actually reads "મિયાવાકી જંગલ".
+     * (Smritivan in Bhuj really does hold the world's largest Miyawaki forest, which is
+     * exactly why the official key accepts both A and B for this question.)
+     *
+     * A question's identity here is derived from its text together with options A and B, so
+     * correcting option A changes that identity: the ordinary bank insert would no longer
+     * recognise the stored row and would add a second copy instead of fixing it. This
+     * repairs the stored row in place first, recomputing its content hash, and leaves every
+     * other field — including anything the user has edited — untouched.
+     */
+    private suspend fun repairSti2024Q129Misprint() {
+        val stem = "‘સ્મૃતિવન’ વિશે શું સાચું છે?"
+        val misprint = "તે વિશ્વ સૌથી મોટી વિયાવાકી જંગલ ધરાવે છે."
+        val printed = "તે વિશ્વ સૌથી મોટી મિયાવાકી જંગલ ધરાવે છે."
+        getAllQuestionsSync()
+            .filter { it.questionText == stem && it.optionA == misprint }
+            .forEach { stored ->
+                pyqDao.updateQuestion(
+                    stored.copy(
+                        optionA = printed,
+                        contentHash = computeQuestionHash(stored.questionText, printed, stored.optionB)
+                    )
+                )
+            }
     }
 
     private suspend fun insertStiBank(bank: StiPyqBank) = insertPyqBank(
