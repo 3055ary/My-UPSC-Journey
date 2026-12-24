@@ -162,9 +162,9 @@ class Gpsc2025PyqBankTest {
         repository.ensureGpsc2026PyqBank()
         repository.ensureGpsc2025PyqBank()
 
-        // 200 (DY.SO. 2025) + 197 (STI 2024) + 200 (STI 2026) + 200 (GPSC 2026) + 200 (GPSC 2025)
+        // 200 (DY.SO. 2025) + 200 (STI 2024) + 200 (STI 2026) + 200 (GPSC 2026) + 200 (GPSC 2025)
         val rows = repository.getAllPyqQuestionsSync()
-        assertEquals(997, rows.size)
+        assertEquals(1000, rows.size)
 
         val gpsc2025 = rows.filter { it.sourcePdfName == "GPSC 240/2024-25" }
         assertEquals(200, gpsc2025.size)
@@ -195,7 +195,7 @@ class Gpsc2025PyqBankTest {
         assertEquals(200, k2026.size)
         assertTrue("2025 and 2026 must not share a single question", k2025.intersect(k2026).isEmpty())
         val rest = rows.filter { it.examName != "GPSC" }
-        assertEquals(597, rest.size)
+        assertEquals(600, rest.size)
         val kRest = rest.map { dedupeKey(it.questionText, it.optionA, it.optionB) }.toSet()
         assertTrue(k2025.intersect(kRest).isEmpty())
         assertTrue(y2025.none { it.sourcePdfName == "GPSC 05-2026" })

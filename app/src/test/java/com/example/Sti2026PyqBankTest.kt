@@ -171,11 +171,11 @@ class Sti2026PyqBankTest {
             microthemes.size,
             microthemes.map { it.subjectId to it.name }.toSet().size
         )
-        // 200 (DY.SO. 2025) + 197 (STI 2024) + 200 (STI 2026)
-        assertEquals(597, repository.getAllPyqQuestionsSync().size)
+        // 200 (DY.SO. 2025) + 200 (STI 2024) + 200 (STI 2026)
+        assertEquals(600, repository.getAllPyqQuestionsSync().size)
         // Both STI papers hang off the SAME exam row rather than creating a second one.
         val stiRows = repository.getAllPyqQuestionsSync().filter { it.examName == "STI" }
-        assertEquals(397, stiRows.size)
+        assertEquals(400, stiRows.size)
         assertEquals(1, stiRows.map { it.examId }.toSet().size)
     }
 }
