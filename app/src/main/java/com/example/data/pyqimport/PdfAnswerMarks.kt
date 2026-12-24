@@ -187,10 +187,7 @@ object PdfAnswerMarks {
                         cx >= left && cx <= right && g.y >= top && g.y <= bottom
                     }
                     if (covered.isNotEmpty()) {
-                        val lineText = covered
-                            .sortedWith(compareBy({ it.y }, { it.x }))
-                            .joinToString("") { it.text }
-                            .trim()
+                        val lineText = joinGlyphs(covered)
                         if (lineText.isNotEmpty()) marks += AnswerMark("HIGHLIGHT", lineText.take(240))
                     }
                 }
@@ -217,7 +214,25 @@ object PdfAnswerMarks {
             // Vertical distance first (the tick sits ON the line's row), x as tiebreak.
             abs(lineY - cy) * 10f + abs(lineCenterX - cx) * 0.01f
         } ?: return null
-        return lines.getValue(bestKey).sortedBy { it.x }.joinToString("") { it.text }.trim()
+        return joinGlyphs(lines.getValue(bestKey))
+    }
+
+    /**
+     * Rebuilds a line from glyphs. `PDFTextStripper` emits each word as its own
+     * `writeString(word, positions)` call and writes the inter-word space via
+     * `writeWordSeparator()` — never through our override — so spaces must be
+     * reinserted from the x-gaps between consecutive glyphs.
+     */
+    private fun joinGlyphs(glyphs: List<Glyph>): String {
+        val sorted = glyphs.sortedWith(compareBy({ it.y }, { it.x }))
+        val out = StringBuilder()
+        var prev: Glyph? = null
+        for (g in sorted) {
+            if (prev != null && g.x - prev.endX > 1.5f) out.append(' ')
+            out.append(g.text)
+            prev = g
+        }
+        return out.toString().trim()
     }
 
     private fun readGeometries(document: PDDocument, pageNumber: Int): List<Geom> {
