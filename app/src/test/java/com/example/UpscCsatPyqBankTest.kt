@@ -5,13 +5,16 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.ExamEntity
 import com.example.data.db.MediaSlot
+import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.SubjectEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isCsatSourceLabel
 import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.isDualAnswerKey
+import com.example.data.db.mergeSourceLabelIntoPaper
 import com.example.data.db.resolvePyqImageModel
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository

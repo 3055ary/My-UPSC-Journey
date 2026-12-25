@@ -159,6 +159,10 @@ class BundledSourceToPaperTest {
 
         repository.ensureInitialSeedData()
 
+        val allAfter = repository.getAllPyqQuestionsSync()
+        assertEquals(874, allAfter.size)
+        assertTrue(allAfter.all { it.paper.startsWith("Prelims CSAT • UPSC CSAT ") })
+        assertTrue(allAfter.all { it.sourcePdfName.isBlank() && it.sourceBook.isBlank() })
         val after = db.pyqDao().getQuestionById(target.id)!!
         assertEquals("Prelims CSAT • $legacyLabel", after.paper)
         assertEquals("", after.sourcePdfName)
