@@ -661,13 +661,27 @@ class AppRepository(
                 val seedIdByNameLower = MicrothemeSeedData.csatMicrothemes.associate {
                     it.name.trim().lowercase() to it.id
                 }
+                // Bank refs carry the bare Gujarati name (no "(English)" suffix), so index the
+                // parenthetical-stripped base names of both DB rows and seed entries as well.
+                fun bareCsatName(name: String): String =
+                    name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+                val byBaseNameLower = mutableMapOf<String, Long>()
+                csatMicrothemes.forEach { m ->
+                    val base = bareCsatName(m.name)
+                    if (base.isNotBlank()) byBaseNameLower.putIfAbsent(base, m.id)
+                }
+                val seedIdByBaseNameLower = MicrothemeSeedData.csatMicrothemes.associate {
+                    bareCsatName(it.name) to it.id
+                }
 
                 fun resolveCsatMicrothemeId(ref: UpscCsatPyqBank.MicrothemeRef): Long? {
                     val n = ref.name.trim().lowercase()
                     val a = ref.englishAlias.trim().lowercase()
                     return byNameLower[n]?.id
+                        ?: byBaseNameLower[n]
                         ?: (if (a.isNotBlank()) byAliasLower[a] else null)
                         ?: seedIdByNameLower[n]?.takeIf { sid -> csatMicrothemes.any { it.id == sid } }
+                        ?: seedIdByBaseNameLower[n]?.takeIf { sid -> csatMicrothemes.any { it.id == sid } }
                 }
 
                 val hashes = bank.questions.map { computeQuestionHash(it.questionText, it.optionA, it.optionB) }
@@ -1137,21 +1151,41 @@ class AppRepository(
             var nextSrNo = (existingInCsat.maxOfOrNull { it.srNo } ?: 0) + 1
             val toInsert = mutableListOf<MicrothemeEntity>()
 
+            // CSAT display names carry their English title in a trailing parenthesis
+            // ("ટકાવારી (Percentage)"). Match on the bare Gujarati base name too so rows
+            // seeded by catalog v1 (pure Gujarati names) are recognized instead of being
+            // duplicated; an untouched built-in row still carrying its old pure-Gujarati
+            // name is renamed in place (same id, links/progress kept), while user-edited
+            // or custom rows are never overwritten.
+            fun bareCsatName(name: String): String =
+                name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+
             MicrothemeSeedData.csatMicrothemes.forEach { seed ->
                 val seedNameNorm = seed.name.trim().lowercase()
+                val seedBaseNorm = bareCsatName(seed.name)
                 val seedAliases = seed.englishAlias.split(",")
                     .map { it.trim().lowercase() }
                     .filter { it.isNotBlank() }
-                val alreadyPresent = existingInCsat.any { existing ->
+                val matched = existingInCsat.firstOrNull { existing ->
                     val exName = existing.name.trim().lowercase()
                     val exAliases = existing.englishAlias.split(",")
                         .map { it.trim().lowercase() }
                         .filter { it.isNotBlank() }
                     exName == seedNameNorm ||
+                        bareCsatName(existing.name) == seedBaseNorm ||
                         (seedNameNorm in exAliases) ||
                         (exName.isNotBlank() && exName in seedAliases)
                 }
-                if (!alreadyPresent) {
+                if (matched != null) {
+                    if (!matched.isCustom &&
+                        matched.name.trim().lowercase() == seedBaseNorm &&
+                        matched.name != seed.name
+                    ) {
+                        syllabusDao.updateMicrotheme(
+                            matched.copy(name = seed.name, englishAlias = seed.englishAlias)
+                        )
+                    }
+                } else {
                     val desiredId = if (seed.id !in usedMicrothemeIds) {
                         seed.id
                     } else {
@@ -1238,11 +1272,15 @@ class AppRepository(
         if (csatMicrothemes.isEmpty()) return ReasoningToCsatMoveReport()
 
         val csatMicroIdsSet = csatMicrothemes.mapTo(hashSetOf()) { it.id }
+        // The classifier vocabulary is the bare Gujarati names; seed display names append
+        // the English title in parentheses, so key these maps by the bare base name.
+        fun bareCsatCanonicalName(name: String): String =
+            name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
         val seedIdToCanonical = MicrothemeSeedData.csatMicrothemes.associate {
-            it.id to it.name.trim().lowercase()
+            it.id to bareCsatCanonicalName(it.name)
         }
         val seedAliasesByCanonical = MicrothemeSeedData.csatMicrothemes.associate { seed ->
-            seed.name.trim().lowercase() to seed.englishAlias.split(",")
+            bareCsatCanonicalName(seed.name) to seed.englishAlias.split(",")
                 .map { it.trim().lowercase() }
                 .filter { it.isNotBlank() }
         }

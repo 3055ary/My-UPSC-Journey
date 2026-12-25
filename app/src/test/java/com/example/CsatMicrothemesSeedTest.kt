@@ -38,58 +38,58 @@ class CsatMicrothemesSeedTest {
     private lateinit var testPrefsFile: File
 
     private val expected52CsatNames = listOf(
-        "સંખ્યા પ્રણાલી",
-        "ઉંમર સંબંધિત",
-        "લઘુત્તમ અને મહાનતમ ગુણાંક",
-        "ટકાવારી",
-        "સરેરાશ",
-        "નફો અને નુકસાન",
-        "સમય અને કાર્ય",
-        "પાઇપ અને ટાંકી",
-        "ગુણોત્તર અને પ્રમાણ",
-        "મિશ્રણ સંબંધિત",
-        "સમય અને અંતર",
-        "ટ્રેન સંબંધિત",
-        "હોડી અને પ્રવાહ",
-        "રેસ",
-        "સાદું વ્યાજ",
-        "ચક્રવૃદ્ધિ વ્યાજ",
-        "ક્રમચયો અને સંયોજનો",
-        "સંભાવના",
-        "વિસ્તાર",
-        "વોલ્યુમ",
-        "ડેટા અર્થઘટન",
-        "ડેટા પર્યાપ્તતા",
-        "ગદ્યાંશ",
-        "કેલેન્ડર",
-        "જુઓ",
-        "દિશા પરીક્ષણ",
-        "કોડિંગ-ડીકોડિંગ",
-        "શ્રેણી",
-        "કોયડો",
-        "મીટીંગની વ્યવસ્થા",
-        "આલ્ફાબેટ ટેસ્ટ",
-        "સામ્યતા",
-        "વર્ગીકરણ",
-        "લોહીના સંબંધો",
-        "ક્રમ અને ક્રમાંકન",
-        "અંકગણિત તર્ક",
-        "ગુમ થયેલ શબ્દ",
-        "શબ્દોની ગોઠવણી",
-        "સરળીકરણ",
-        "શબ્દ રચના કસોટી",
-        "ડાઇસ",
-        "ઘન અને ઘનાકાર",
-        "લોજિકલ વેન ડાયાગ્રામ",
-        "આકારોની ગણતરી",
-        "ડાયાગ્રામ શ્રેણી",
-        "અરીસો અને પાણીનું પ્રતિબિંબ",
-        "કાગળ કાપવા અને ફોલ્ડ કરવા",
-        "(વાજબી) સિલોજીઝમ",
-        "વિધાન અને નિષ્કર્ષ",
-        "વિધાન અને તર્ક",
-        "વિધાન અને ધારણા",
-        "નિવેદનો અને ક્રિયાઓ"
+        "સંખ્યા પ્રણાલી (Number System)",
+        "ઉંમર સંબંધિત (Age Related)",
+        "લઘુત્તમ અને મહાનતમ ગુણાંક (Least and Greatest Coefficients)",
+        "ટકાવારી (Percentage)",
+        "સરેરાશ (Average)",
+        "નફો અને નુકસાન (Profit and Loss)",
+        "સમય અને કાર્ય (Time and Work)",
+        "પાઇપ અને ટાંકી (Pipe and Tank)",
+        "ગુણોત્તર અને પ્રમાણ (Ratio and Proportion)",
+        "મિશ્રણ સંબંધિત (Related to Mixing)",
+        "સમય અને અંતર (Time and Distance)",
+        "ટ્રેન સંબંધિત (Train Related)",
+        "હોડી અને પ્રવાહ (Boat and Stream)",
+        "રેસ (Race)",
+        "સાદું વ્યાજ (Simple Interest)",
+        "ચક્રવૃદ્ધિ વ્યાજ (Compound Interest)",
+        "ક્રમચયો અને સંયોજનો (Permutation and Combination)",
+        "સંભાવના (Probability)",
+        "વિસ્તાર (Area)",
+        "વોલ્યુમ (Volume)",
+        "ડેટા અર્થઘટન (Data Interpretation)",
+        "ડેટા પર્યાપ્તતા (Data Sufficiency)",
+        "ગદ્યાંશ (Reading Comprehension)",
+        "કેલેન્ડર (Calendar)",
+        "જુઓ (Watch)",
+        "દિશા પરીક્ષણ (Direction Test)",
+        "કોડિંગ-ડીકોડિંગ (Coding-Decoding)",
+        "શ્રેણી (Series)",
+        "કોયડો (Puzzle)",
+        "મીટીંગની વ્યવસ્થા (Seating Arrangement)",
+        "આલ્ફાબેટ ટેસ્ટ (Alphabet Test)",
+        "સામ્યતા (Analogy)",
+        "વર્ગીકરણ (Classification)",
+        "લોહીના સંબંધો (Blood Relation)",
+        "ક્રમ અને ક્રમાંકન (Sequence and Ranking)",
+        "અંકગણિત તર્ક (Arithmetical Logic)",
+        "ગુમ થયેલ શબ્દ (Missing Word)",
+        "શબ્દોની ગોઠવણી (Arrangement of Words)",
+        "સરળીકરણ (Simplification)",
+        "શબ્દ રચના કસોટી (Word Formation Test)",
+        "ડાઇસ (Dice)",
+        "ઘન અને ઘનાકાર (Cubes and Cuboids)",
+        "લોજિકલ વેન ડાયાગ્રામ (Logical Venn Diagram)",
+        "આકારોની ગણતરી (Counting Shapes)",
+        "ડાયાગ્રામ શ્રેણી (Diagram Series)",
+        "અરીસો અને પાણીનું પ્રતિબિંબ (Mirror and Water Reflection)",
+        "કાગળ કાપવા અને ફોલ્ડ કરવા (Cutting and Folding Paper)",
+        "(વાજબી) સિલોજીઝમ (Justified Syllogism)",
+        "વિધાન અને નિષ્કર્ષ (Statement and Conclusion)",
+        "વિધાન અને તર્ક (Statement and Argument)",
+        "વિધાન અને ધારણા (Statement and Assumption)",
+        "નિવેદનો અને ક્રિયાઓ (Statements and Actions)"
     )
 
     @Before
@@ -265,7 +265,7 @@ class CsatMicrothemesSeedTest {
         assertEquals(52, csatMicros.size)
         assertEquals(1, csatMicros.count { it.name == "ટકાવારી" })
         assertEquals(1, csatMicros.count { it.name == "Average" })
-        assertTrue(csatMicros.any { it.name == "નિવેદનો અને ક્રિયાઓ" })
+        assertTrue(csatMicros.any { it.name == "નિવેદનો અને ક્રિયાઓ (Statements and Actions)" })
         // Reasoning subject (13L) keeps its own microtheme untouched
         assertTrue(repository.microthemesFlow.first().any { it.subjectId == 13L && it.id == 2003L })
     }
@@ -361,6 +361,61 @@ class CsatMicrothemesSeedTest {
         assertTrue(repository.restoreFromBackupJson(postCsatBackupJson).isSuccess)
         repository.ensureInitialSeedData()
         assertEquals(50, repository.microthemesFlow.first().count { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID })
+    }
+
+    @Test
+    fun version1PureGujaratiCsatNamesRenamedInPlaceWithoutDuplicationOnUpgrade() = runBlocking {
+        // Simulate a catalog-v1 install: legacy subjects plus the CSAT subject whose 52
+        // microthemes still carry their old pure-Gujarati names.
+        simulatePreCsatInstall()
+        val bareSuffix = Regex("\\s*\\([^()]*\\)$")
+        val v1Micros = MicrothemeSeedData.csatMicrothemes.map { seed ->
+            seed.copy(name = seed.name.replace(bareSuffix, "").trim())
+        }
+        db.syllabusDao().insertSubjectsIgnore(
+            listOf(MicrothemeSeedData.subjects.first { it.id == MicrothemeSeedData.CSAT_SUBJECT_ID })
+        )
+        db.syllabusDao().insertMicrothemesIgnore(v1Micros)
+        prefsRepository.updateCsatCatalogVersion(1)
+
+        // A PYQ linked to ટકાવારી (1504) must stay linked after the in-place rename.
+        val pyqId = db.pyqDao().insertQuestionIgnore(
+            PyqQuestionEntity(
+                examYear = 2024,
+                subjectId = MicrothemeSeedData.CSAT_SUBJECT_ID,
+                questionText = "CSAT rename upgrade PYQ",
+                optionA = "A",
+                optionB = "B",
+                optionC = "C",
+                optionD = "D",
+                correctOption = "A",
+                contentHash = repository.computeQuestionHash("CSAT rename upgrade PYQ", "A", "B")
+            )
+        )
+        db.pyqDao().insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(pyqId, 1504L))
+        // A user-renamed built-in keeps its edited name (no overwrite, no duplicate insert).
+        repository.updateMicrotheme(
+            db.syllabusDao().getMicrothemeById(1501L)!!.copy(name = "સંખ્યા પ્રણાલી (મારું નામ)")
+        )
+
+        repository.ensureInitialSeedData()
+
+        val csatMicros = repository.microthemesFlow.first()
+            .filter { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID }
+            .sortedBy { it.srNo }
+        assertEquals(52, csatMicros.size)
+        assertEquals(52, csatMicros.map { it.id }.distinct().size)
+        assertEquals(expected52CsatNames.drop(1), csatMicros.drop(1).map { it.name })
+        assertEquals("સંખ્યા પ્રણાલી (મારું નામ)", csatMicros.first { it.id == 1501L }.name)
+        assertEquals("ટકાવારી (Percentage)", csatMicros.first { it.id == 1504L }.name)
+        assertTrue(
+            db.pyqDao().getAllQuestionMicrothemeLinksSync()
+                .any { it.questionId == pyqId && it.microthemeId == 1504L }
+        )
+        assertEquals(
+            MicrothemeSeedData.CSAT_CATALOG_VERSION,
+            prefsRepository.preferencesFlow.first().csatCatalogVersion
+        )
     }
 
     @Test

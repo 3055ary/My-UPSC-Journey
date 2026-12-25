@@ -146,8 +146,11 @@ class UpscCsatPyqBankTest {
         assertTrue("Expected visual CSAT questions (198 visual Qs with 249 bundled PNGs)", visualQs >= 190)
         assertEquals(8, diagramOptionQs)
 
-        // Every question maps to valid CSAT microtheme names from MicrothemeSeedData.
-        val validCsatNames = MicrothemeSeedData.csatMicrothemes.map { it.name }.toSet()
+        // Every question maps to a valid CSAT microtheme. Bank topic strings carry the bare
+        // Gujarati name; seed display names append the English title in parentheses.
+        val bareSuffix = Regex("\\s*\\([^()]*\\)$")
+        val validCsatNames = MicrothemeSeedData.csatMicrothemes
+            .map { it.name.replace(bareSuffix, "").trim() }.toSet()
         bank.questions.forEach { q ->
             assertTrue("Invalid topic ${q.topicName}", q.topicName in validCsatNames)
             assertTrue(q.microthemes.isNotEmpty())

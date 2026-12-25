@@ -87,14 +87,14 @@ class ReasoningToCsatClassifierTest {
 
     @Test
     fun csatMicrothemeNameSetMatchesSeedDataExactly() {
-        val seedNames = MicrothemeSeedData.csatMicrothemes.map { it.name }.toSet()
+        val seedNames = MicrothemeSeedData.csatMicrothemes.map { it.name.replace(Regex("\\s*\\([^()]*\\)$"), "").trim() }.toSet()
         assertEquals(52, seedNames.size)
         assertEquals(seedNames, ReasoningToCsatClassifier.CSAT_MICROTHEME_NAMES)
     }
 
     @Test
     fun all142BundledReasoningQuestionsClassifyIntoValidCsatMicrothemes() {
-        val validNames = MicrothemeSeedData.csatMicrothemes.map { it.name }.toSet()
+        val validNames = MicrothemeSeedData.csatMicrothemes.map { it.name.replace(Regex("\\s*\\([^()]*\\)$"), "").trim() }.toSet()
         val reasoningQs = loadAllBundledReasoningQuestions()
         assertEquals("Expected all 142 bundled reasoning questions across 5 papers", 142, reasoningQs.size)
 
@@ -123,7 +123,7 @@ class ReasoningToCsatClassifierTest {
 
     @Test
     fun all1085BakulPatelReasoningQuestionsClassifyIntoValidCsatMicrothemes() {
-        val validNames = MicrothemeSeedData.csatMicrothemes.map { it.name }.toSet()
+        val validNames = MicrothemeSeedData.csatMicrothemes.map { it.name.replace(Regex("\\s*\\([^()]*\\)$"), "").trim() }.toSet()
         val records: List<PyqSeedRecord> = json.decodeFromString(testSeedFile().readText())
         val reasoningRecords = records.filter { it.subjectId == MicrothemeSeedData.REASONING_SUBJECT_ID }
         assertEquals(1085, reasoningRecords.size)
