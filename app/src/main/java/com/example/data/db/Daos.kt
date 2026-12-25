@@ -28,6 +28,11 @@ data class LatestQuestionAttemptRow(
     val isCorrect: Boolean
 )
 
+data class QuestionIdHashRow(
+    val id: Long,
+    val contentHash: String
+)
+
 @Dao
 interface SyllabusDao {
     @Query("SELECT * FROM exams ORDER BY sortOrder ASC, id ASC")
@@ -187,6 +192,9 @@ interface PyqDao {
     @Query("SELECT contentHash FROM pyq_questions")
     suspend fun getAllContentHashes(): List<String>
 
+    @Query("SELECT id, contentHash FROM pyq_questions WHERE contentHash IN (:hashes)")
+    suspend fun getQuestionIdsByContentHashes(hashes: List<String>): List<QuestionIdHashRow>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionIgnore(question: PyqQuestionEntity): Long
 
@@ -342,6 +350,9 @@ interface PyqDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionMicrothemeLink(link: QuestionMicrothemeCrossRef)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertQuestionMicrothemeLinks(links: List<QuestionMicrothemeCrossRef>)
 
     @Query("DELETE FROM question_microtheme_links WHERE questionId = :questionId AND microthemeId = :microthemeId")
     suspend fun deleteQuestionMicrothemeLink(questionId: Long, microthemeId: Long)

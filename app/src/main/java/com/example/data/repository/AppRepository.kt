@@ -46,6 +46,7 @@ import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
+import com.example.data.seed.UpscCsatPyqBank
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -181,6 +182,7 @@ class AppRepository(
     suspend fun ensureInitialSeedData() {
         seedMutex.withLock {
             val prefs = preferencesRepository.preferencesFlow.first()
+            var seededFreshFullCatalog = false
             if (!prefs.initialCatalogSeeded) {
                 db.withTransaction {
                     val alreadyHasCatalog = syllabusDao.getAllSubjectsSync().isNotEmpty() ||
@@ -197,32 +199,42 @@ class AppRepository(
                         if (analyticsDao.getDashboardTileCount() == 0) {
                             analyticsDao.insertDashboardTilesIgnore(MicrothemeSeedData.defaultDashboardTiles)
                         }
+                        seededFreshFullCatalog = true
                     }
                 }
                 preferencesRepository.updateInitialCatalogSeeded(true)
+                if (seededFreshFullCatalog) {
+                    preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
+                }
             }
             // Correct the old, inaccurate prelims bank claim without overwriting a user's
             // custom tile title, visibility, order, or other built-in customizations.
             db.withTransaction {
-                val legacyPyqTile = analyticsDao.getAllDashboardTilesSync().firstOrNull {
+                val allTiles = analyticsDao.getAllDashboardTilesSync()
+                val legacyPyqTile = allTiles.firstOrNull {
                     it.tileKey == "pyq_bank" && !it.isCustom &&
                         it.subtitle == "2013–24 પ્રશ્નો • PDF ઇમ્પોર્ટ"
                 }
                 if (legacyPyqTile != null) {
-                    val currentSubtitle = MicrothemeSeedData.defaultDashboardTiles
-                        .first { it.tileKey == "pyq_bank" }.subtitle
-                    analyticsDao.upsertDashboardTile(legacyPyqTile.copy(subtitle = currentSubtitle))
+                    val defaultPyqTile = MicrothemeSeedData.defaultDashboardTiles
+                        .first { it.tileKey == "pyq_bank" }
+                    analyticsDao.upsertDashboardTile(
+                        legacyPyqTile.copy(title = defaultPyqTile.title, subtitle = defaultPyqTile.subtitle)
+                    )
                 }
-                // Same one-time correction for the microthemes tile, whose bundled claim
-                // changed from 12 to 14 subjects with the Reasoning + Current Affairs sets.
-                val legacyMicroTile = analyticsDao.getAllDashboardTilesSync().firstOrNull {
+                // Upgrade untouched built-in microthemes tile across catalog growth
+                // (12 -> 14 -> 15 subjects including CSAT), never overwriting user edits.
+                val legacyMicroTile = allTiles.firstOrNull {
                     it.tileKey == "microthemes" && !it.isCustom &&
-                        it.subtitle == "12 વિષયો • 2008–26"
+                        (it.subtitle == "12 વિષયો • 2008–26" ||
+                            (it.subtitle == "14 વિષયો • 2008–26" && it.title == "માઇક્રોથીમ્સ (225)"))
                 }
                 if (legacyMicroTile != null) {
-                    val currentSubtitle = MicrothemeSeedData.defaultDashboardTiles
-                        .first { it.tileKey == "microthemes" }.subtitle
-                    analyticsDao.upsertDashboardTile(legacyMicroTile.copy(subtitle = currentSubtitle))
+                    val defaultMicroTile = MicrothemeSeedData.defaultDashboardTiles
+                        .first { it.tileKey == "microthemes" }
+                    analyticsDao.upsertDashboardTile(
+                        legacyMicroTile.copy(title = defaultMicroTile.title, subtitle = defaultMicroTile.subtitle)
+                    )
                 }
             }
             val hasUnlocalizedLegacyRows = syllabusDao.getAllSubjectsSync().any { !it.isCustom && it.englishAlias.isBlank() } ||
@@ -230,11 +242,19 @@ class AppRepository(
             if (hasUnlocalizedLegacyRows) {
                 syncBuiltInGujaratiLabels()
             }
-            // Idempotent backfill: place the bundled subjects (incl. NEW Reasoning id 13 and
+            // Idempotent backfill: place the bundled core subjects (incl. Reasoning id 13 and
             // Current Affairs id 14) on installs seeded before they existed, re-homing a
             // bundled entry when its seed id is already taken by a different subject.
             val subjectPlacement = ensureBundledSubjects()
-            seedReasoningTopicsIfMissing(subjectPlacement[13L] ?: 13L)
+            val reasoningSubjectId = subjectPlacement[MicrothemeSeedData.REASONING_SUBJECT_ID]
+                ?: MicrothemeSeedData.REASONING_SUBJECT_ID
+            seedReasoningTopicsIfMissing(reasoningSubjectId)
+            // One-time idempotent backfill for CSAT (Paper-II) subject + its 52 built-in
+            // Gujarati microthemes. Reuses any existing CSAT subject (including a custom one),
+            // never overwrites user data, and respects later edits/deletions.
+            if (!seededFreshFullCatalog) {
+                ensureCsatCatalogIfNeeded()
+            }
             // The bundled PYQ bank (upsc_pyq_seed.json) was removed from the APK: never
             // seed it again, and purge any bundled rows this device already received —
             // exactly once. User imports and manual adds carry other hashes (or a
@@ -490,6 +510,184 @@ class AppRepository(
         }
     }
 
+    /**
+     * Imports all 874 verbatim Hindi UPSC Prelims CSAT (2014–2024) solved questions
+     * ([UpscCsatPyqBank]) under the active CSAT subject (`15L` or any user-re-homed CSAT
+     * subject) and links them to the 52 CSAT microthemes (`1501..1552`) by Gujarati name or
+     * English alias. Runs once per install/version so user edits, bookmarks, verification
+     * states, or deletions are never overwritten or resurrected.
+     */
+    suspend fun ensureUpscCsatPyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().upscCsatBankVersion >= UpscCsatPyqBank.VERSION) return
+            val csatSubjectId = ensureCsatCatalogIfNeeded()
+            val bank = UpscCsatPyqBank.parse(
+                context.assets.open(UpscCsatPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            if (bank.questions.isEmpty()) {
+                preferencesRepository.updateUpscCsatBankVersion(UpscCsatPyqBank.VERSION)
+                return
+            }
+            db.withTransaction {
+                val exams = syllabusDao.getAllExamsSync()
+                val upscExamId = exams.find {
+                    it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true)
+                }?.id ?: syllabusDao.upsertExam(
+                    ExamEntity(
+                        name = bank.exam.ifBlank { "UPSC" },
+                        shortCode = bank.exam.ifBlank { "UPSC" },
+                        colorHex = "#0EA5E9",
+                        sortOrder = exams.size + 1,
+                        isSystemDefault = true
+                    )
+                )
+
+                val allSubjects = syllabusDao.getAllSubjectsSync()
+                val csatSubject = allSubjects.find { it.id == csatSubjectId }
+                    ?: allSubjects.find { isCsatSubject(it) }
+                val resolvedCsatSubjectId = csatSubject?.id ?: csatSubjectId
+
+                val csatMicrothemes = syllabusDao.getAllMicrothemesSync()
+                    .filter { it.subjectId == resolvedCsatSubjectId }
+                val byNameLower = csatMicrothemes.associateBy { it.name.trim().lowercase() }
+                val byAliasLower = mutableMapOf<String, Long>()
+                csatMicrothemes.forEach { m ->
+                    m.englishAlias.split(",").forEach { al ->
+                        val k = al.trim().lowercase()
+                        if (k.isNotBlank()) byAliasLower.putIfAbsent(k, m.id)
+                    }
+                }
+                val seedIdByNameLower = MicrothemeSeedData.csatMicrothemes.associate {
+                    it.name.trim().lowercase() to it.id
+                }
+
+                fun resolveCsatMicrothemeId(ref: UpscCsatPyqBank.MicrothemeRef): Long? {
+                    val n = ref.name.trim().lowercase()
+                    val a = ref.englishAlias.trim().lowercase()
+                    return byNameLower[n]?.id
+                        ?: (if (a.isNotBlank()) byAliasLower[a] else null)
+                        ?: seedIdByNameLower[n]?.takeIf { sid -> csatMicrothemes.any { it.id == sid } }
+                }
+
+                val hashes = bank.questions.map { computeQuestionHash(it.questionText, it.optionA, it.optionB) }
+                val existingIdsByHash = HashMap<String, Long>()
+                hashes.distinct().chunked(100).forEach { chunk ->
+                    pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
+                        existingIdsByHash[row.contentHash] = row.id
+                    }
+                }
+
+                val baseTimestamp = System.currentTimeMillis()
+                val entitiesToInsert = ArrayList<PyqQuestionEntity>(bank.questions.size)
+                val entityMeta = ArrayList<Pair<UpscCsatPyqBank.Question, String>>(bank.questions.size)
+
+                bank.questions.forEachIndexed { idx, q ->
+                    val hash = hashes[idx]
+                    if (hash in existingIdsByHash) return@forEachIndexed
+                    val resolvedPaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
+                    val resolvedSource = q.sourcePdfName
+                    val resolvedBook = q.sourceBook.ifBlank { resolvedSource }
+                    val hasVisuals = q.richMediaJson.isNotBlank() && q.richMediaJson != "{}"
+                    entitiesToInsert.add(
+                        PyqQuestionEntity(
+                            questionText = q.questionText,
+                            optionA = q.optionA,
+                            optionB = q.optionB,
+                            optionC = q.optionC,
+                            optionD = q.optionD,
+                            correctOption = q.correctOption,
+                            explanation = q.explanation,
+                            examYear = q.year,
+                            subjectId = resolvedCsatSubjectId,
+                            topicId = null,
+                            sourcePdfName = resolvedSource,
+                            sourcePageNumber = q.page,
+                            verificationStatus = q.verificationStatus.ifBlank { "NOT_VERIFIED" },
+                            isBookmarked = false,
+                            needsReview = q.needsReview,
+                            personalNotes = "",
+                            contentHash = hash,
+                            createdAt = baseTimestamp + idx,
+                            examName = bank.exam.ifBlank { "UPSC" },
+                            paper = resolvedPaper,
+                            topicName = q.topicName,
+                            questionType = if (hasVisuals) "DIAGRAM_BASED" else "MCQ",
+                            originalLanguage = q.originalLanguage.ifBlank { "HI" },
+                            originalText = q.questionText,
+                            sourceBook = resolvedBook,
+                            examCategory = bank.exam.ifBlank { "UPSC" },
+                            imagePathsJson = "[]",
+                            richMediaJson = q.richMediaJson.ifBlank { "{}" },
+                            examId = upscExamId
+                        )
+                    )
+                    entityMeta.add(q to hash)
+                }
+
+                val linksToInsert = ArrayList<QuestionMicrothemeCrossRef>(bank.questions.size * 2)
+                val linkSeen = HashSet<Pair<Long, Long>>()
+                val newlyInsertedIds = HashSet<Long>(entitiesToInsert.size)
+
+                if (entitiesToInsert.isNotEmpty()) {
+                    entitiesToInsert.indices.chunked(100).forEach { indices ->
+                        val batchEntities = indices.map { entitiesToInsert[it] }
+                        val insertedIds = pyqDao.insertQuestionsIgnore(batchEntities)
+                        indices.forEachIndexed { pos, origIdx ->
+                            val insertedId = insertedIds[pos]
+                            val (q, hash) = entityMeta[origIdx]
+                            val qId = if (insertedId > 0L) {
+                                existingIdsByHash[hash] = insertedId
+                                newlyInsertedIds.add(insertedId)
+                                insertedId
+                            } else {
+                                existingIdsByHash[hash]
+                            } ?: return@forEachIndexed
+                            val refs = if (q.microthemes.isNotEmpty()) {
+                                q.microthemes
+                            } else {
+                                listOf(UpscCsatPyqBank.MicrothemeRef(q.topicName))
+                            }
+                            refs.forEach { ref ->
+                                val mId = resolveCsatMicrothemeId(ref) ?: return@forEach
+                                if (linkSeen.add(qId to mId)) {
+                                    linksToInsert.add(QuestionMicrothemeCrossRef(questionId = qId, microthemeId = mId))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Also attach any missing microtheme links for pre-existing rows (non-destructive)
+                if (existingIdsByHash.isNotEmpty() && existingIdsByHash.size > newlyInsertedIds.size) {
+                    val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
+                        .map { it.questionId to it.microthemeId }
+                    existingLinks.forEach { linkSeen.add(it) }
+                    bank.questions.forEachIndexed { idx, q ->
+                        val hash = hashes[idx]
+                        val qId = existingIdsByHash[hash] ?: return@forEachIndexed
+                        if (qId in newlyInsertedIds) return@forEachIndexed
+                        val refs = if (q.microthemes.isNotEmpty()) {
+                            q.microthemes
+                        } else {
+                            listOf(UpscCsatPyqBank.MicrothemeRef(q.topicName))
+                        }
+                        refs.forEach { ref ->
+                            val mId = resolveCsatMicrothemeId(ref) ?: return@forEach
+                            if (linkSeen.add(qId to mId)) {
+                                linksToInsert.add(QuestionMicrothemeCrossRef(questionId = qId, microthemeId = mId))
+                            }
+                        }
+                    }
+                }
+
+                linksToInsert.chunked(200).forEach { chunk ->
+                    pyqDao.insertQuestionMicrothemeLinks(chunk)
+                }
+            }
+            preferencesRepository.updateUpscCsatBankVersion(UpscCsatPyqBank.VERSION)
+        }
+    }
+
     private suspend fun insertGpsc2025Bank(bank: Gpsc2025PyqBank) = insertPyqBank(
         exam = bank.exam,
         examYear = bank.examYear,
@@ -568,7 +766,7 @@ class AppRepository(
                 it.englishAlias.isNotBlank() && it.englishAlias.equals(wanted.englishAlias, true)
             } ?: allSubjects.find { it.name == wanted.name || it.gujaratiName == wanted.name }
             val subject = found ?: SubjectEntity(
-                id = (allSubjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(14L) + 1,
+                id = (allSubjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(MicrothemeSeedData.CSAT_SUBJECT_ID) + 1,
                 name = wanted.name,
                 gujaratiName = wanted.name,
                 paperTag = newSubjectPaperTag,
@@ -669,7 +867,9 @@ class AppRepository(
      * is re-homed to a free id instead of silently filing seed questions under the wrong row.
      */
     private suspend fun ensureBundledSubjects(): Map<Long, Long> {
-        val seeds = MicrothemeSeedData.subjects
+        // CSAT (id 15) is managed by ensureCsatCatalogIfNeeded() so it can reuse a user-created
+        // custom CSAT subject without creating duplicates and respect subsequent deletions.
+        val seeds = MicrothemeSeedData.subjects.filter { it.id != MicrothemeSeedData.CSAT_SUBJECT_ID }
         val existing = syllabusDao.getAllSubjectsSync()
         fun sameEntry(a: SubjectEntity, b: SubjectEntity): Boolean =
             (a.englishAlias.isNotBlank() && a.englishAlias.equals(b.englishAlias, true)) ||
@@ -712,6 +912,140 @@ class AppRepository(
         }
         if (inserts.isNotEmpty()) syllabusDao.insertSubjectsIgnore(inserts)
         return actual
+    }
+
+    internal fun isCsatSubject(subject: SubjectEntity): Boolean {
+        val candidates = buildList {
+            add(subject.name)
+            add(subject.gujaratiName)
+            subject.englishAlias.split(",").forEach { add(it) }
+        }
+        return candidates.any { raw ->
+            val norm = raw.trim().lowercase()
+            norm == "csat" ||
+                norm == "સીસેટ" ||
+                norm == "સિસેટ" ||
+                norm == "upsc csat" ||
+                norm == "upsc csat paper-ii" ||
+                norm == "upsc csat paper ii" ||
+                norm == "csat paper-ii" ||
+                norm == "csat paper ii" ||
+                norm == "csat (paper-ii)" ||
+                norm == "csat paper-2" ||
+                norm == "csat paper 2" ||
+                norm == "civil services aptitude test"
+        }
+    }
+
+    /**
+     * One-time, non-destructive backfill for the CSAT subject and its 52 built-in Gujarati
+     * microthemes. Safe for existing installs:
+     * - Reuses an existing CSAT subject (built-in or user-created custom) without duplicating it
+     *   or overwriting its user-customized fields.
+     * - Allocates a free subject/microtheme ID if seed IDs 15 or 1501..1552 are already occupied
+     *   by unrelated custom rows.
+     * - Inserts only missing CSAT microthemes (matched within CSAT by Gujarati name or English
+     *   alias) so user-added microthemes and other subjects are never disturbed.
+     * - Gated by [MicrothemeSeedData.CSAT_CATALOG_VERSION] so subsequent edits, reorders, moves,
+     *   or deletions made by the user are never undone on later startups.
+     */
+    internal suspend fun ensureCsatCatalogIfNeeded(): Long {
+        val currentVersion = preferencesRepository.preferencesFlow.first().csatCatalogVersion
+        if (currentVersion >= MicrothemeSeedData.CSAT_CATALOG_VERSION) {
+            val subjects = syllabusDao.getAllSubjectsSync()
+            val existingCsat = subjects.firstOrNull {
+                it.id == MicrothemeSeedData.CSAT_SUBJECT_ID && !it.isCustom && isCsatSubject(it)
+            } ?: subjects.firstOrNull { isCsatSubject(it) }
+            return existingCsat?.id ?: MicrothemeSeedData.CSAT_SUBJECT_ID
+        }
+
+        val csatSubjectId = db.withTransaction {
+            val existingSubjects = syllabusDao.getAllSubjectsSync()
+            val existingMicrothemes = syllabusDao.getAllMicrothemesSync()
+            val csatSeedSubject = MicrothemeSeedData.subjects.first { it.id == MicrothemeSeedData.CSAT_SUBJECT_ID }
+
+            val existingCsatSubject = existingSubjects.firstOrNull {
+                it.id == MicrothemeSeedData.CSAT_SUBJECT_ID && !it.isCustom && isCsatSubject(it)
+            } ?: existingSubjects
+                .filter { isCsatSubject(it) }
+                .sortedWith(compareBy<SubjectEntity>({ if (it.isCustom) 1 else 0 }, { it.sortOrder }, { it.id }))
+                .firstOrNull()
+
+            val targetSubjectId = if (existingCsatSubject != null) {
+                if (!existingCsatSubject.isCustom && existingCsatSubject.englishAlias.isBlank()) {
+                    upsertSubjectRow(existingCsatSubject.copy(englishAlias = csatSeedSubject.englishAlias))
+                }
+                existingCsatSubject.id
+            } else {
+                val nextFreeSubjectId = if (existingSubjects.none { it.id == MicrothemeSeedData.CSAT_SUBJECT_ID }) {
+                    MicrothemeSeedData.CSAT_SUBJECT_ID
+                } else {
+                    var candidate = maxOf(
+                        existingSubjects.maxOfOrNull { it.id } ?: 0L,
+                        MicrothemeSeedData.CSAT_SUBJECT_ID
+                    ) + 1L
+                    while (existingSubjects.any { it.id == candidate }) candidate++
+                    candidate
+                }
+                val nextSortOrder = if (existingSubjects.isEmpty()) {
+                    csatSeedSubject.sortOrder
+                } else {
+                    (existingSubjects.maxOfOrNull { it.sortOrder } ?: 0) + 1
+                }
+                val newSubject = csatSeedSubject.copy(
+                    id = nextFreeSubjectId,
+                    sortOrder = nextSortOrder
+                )
+                syllabusDao.insertSubjectsIgnore(listOf(newSubject))
+                newSubject.id
+            }
+
+            val existingInCsat = existingMicrothemes.filter { it.subjectId == targetSubjectId }
+            val usedMicrothemeIds = existingMicrothemes.map { it.id }.toMutableSet()
+            var nextFallbackMicrothemeId = maxOf(existingMicrothemes.maxOfOrNull { it.id } ?: 0L, 2000L) + 1L
+            var nextSrNo = (existingInCsat.maxOfOrNull { it.srNo } ?: 0) + 1
+            val toInsert = mutableListOf<MicrothemeEntity>()
+
+            MicrothemeSeedData.csatMicrothemes.forEach { seed ->
+                val seedNameNorm = seed.name.trim().lowercase()
+                val seedAliases = seed.englishAlias.split(",")
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotBlank() }
+                val alreadyPresent = existingInCsat.any { existing ->
+                    val exName = existing.name.trim().lowercase()
+                    val exAliases = existing.englishAlias.split(",")
+                        .map { it.trim().lowercase() }
+                        .filter { it.isNotBlank() }
+                    exName == seedNameNorm ||
+                        (seedNameNorm in exAliases) ||
+                        (exName.isNotBlank() && exName in seedAliases)
+                }
+                if (!alreadyPresent) {
+                    val desiredId = if (seed.id !in usedMicrothemeIds) {
+                        seed.id
+                    } else {
+                        while (nextFallbackMicrothemeId in usedMicrothemeIds) nextFallbackMicrothemeId++
+                        nextFallbackMicrothemeId++
+                    }
+                    usedMicrothemeIds.add(desiredId)
+                    toInsert.add(
+                        seed.copy(
+                            id = desiredId,
+                            subjectId = targetSubjectId,
+                            srNo = nextSrNo,
+                            isCustom = false
+                        )
+                    )
+                    nextSrNo++
+                }
+            }
+            if (toInsert.isNotEmpty()) {
+                syllabusDao.insertMicrothemesIgnore(toInsert)
+            }
+            targetSubjectId
+        }
+        preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
+        return csatSubjectId
     }
 
     private suspend fun seedReasoningTopicsIfMissing(reasoningSubjectId: Long) {
@@ -2448,7 +2782,14 @@ class AppRepository(
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
         }
+        val restoredHasCsat = syllabusDao.getAllSubjectsSync().any { isCsatSubject(it) }
+        val csatVersionAfterRestore = if (backup.subjects.isEmpty() || restoredHasCsat) {
+            MicrothemeSeedData.CSAT_CATALOG_VERSION
+        } else {
+            0
+        }
         preferencesRepository.updateInitialCatalogSeeded(true)
+        preferencesRepository.updateCsatCatalogVersion(csatVersionAfterRestore)
         restoredRecords
     }
 
@@ -2541,5 +2882,6 @@ class AppRepository(
         }
         preferencesRepository.resetSettingsOnly()
         ensureInitialSeedData()
+        ensureUpscCsatPyqBank()
     }
 }

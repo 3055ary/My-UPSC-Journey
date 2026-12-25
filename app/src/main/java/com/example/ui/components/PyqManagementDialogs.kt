@@ -48,6 +48,8 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.SubjectEntity
+import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDualAnswerKey
 import com.example.ui.theme.LocalUpscColors
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -318,10 +320,17 @@ fun PyqEditorDialog(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (isDualAnswerKey(correctOption)) {
+                                FilterPill(
+                                    label = "બહુવિકલ્પ ($correctOption)",
+                                    selected = true,
+                                    onClick = { /* preserve dual answer unless user taps a single option */ }
+                                )
+                            }
                             listOf("A", "B", "C", "D", "E", "").forEach { opt ->
                                 FilterPill(
                                     label = opt.ifBlank { "ખાલી" },
-                                    selected = correctOption.equals(opt, true),
+                                    selected = if (opt.isBlank()) correctOption.isBlank() else isCorrectPyqOption(correctOption, opt),
                                     onClick = { correctOption = opt }
                                 )
                             }

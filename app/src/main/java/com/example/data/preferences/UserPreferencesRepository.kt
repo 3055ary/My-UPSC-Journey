@@ -46,8 +46,10 @@ data class UserPreferences(
     val sti2026BankVersion: Int = 0,
     val gpsc2026BankVersion: Int = 0,
     val gpsc2025BankVersion: Int = 0,
+    val upscCsatBankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val microthemeLinkRebuildDone: Boolean = false,
+    val csatCatalogVersion: Int = 0,
     val fontScale: Float = 1.0f
 ) {
     fun parsedRevisionIntervals(): List<Int> {
@@ -102,8 +104,10 @@ class UserPreferencesRepository internal constructor(
         val STI_2026_BANK_VERSION = intPreferencesKey("sti_2026_bank_version")
         val GPSC_2026_BANK_VERSION = intPreferencesKey("gpsc_2026_bank_version")
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
+        val UPSC_CSAT_BANK_VERSION = intPreferencesKey("upsc_csat_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
+        val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
@@ -135,8 +139,10 @@ class UserPreferencesRepository internal constructor(
             sti2026BankVersion = prefs[Keys.STI_2026_BANK_VERSION] ?: 0,
             gpsc2026BankVersion = prefs[Keys.GPSC_2026_BANK_VERSION] ?: 0,
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
+            upscCsatBankVersion = prefs[Keys.UPSC_CSAT_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
+            csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
     }
@@ -238,12 +244,20 @@ class UserPreferencesRepository internal constructor(
         dataStore.edit { it[Keys.GPSC_2025_BANK_VERSION] = version }
     }
 
+    suspend fun updateUpscCsatBankVersion(version: Int) {
+        dataStore.edit { it[Keys.UPSC_CSAT_BANK_VERSION] = version }
+    }
+
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
         dataStore.edit { it[Keys.INITIAL_CATALOG_SEEDED] = seeded }
     }
 
     suspend fun updateMicrothemeLinkRebuildDone(done: Boolean) {
         dataStore.edit { it[Keys.MICROTHEME_LINK_REBUILD_DONE] = done }
+    }
+
+    suspend fun updateCsatCatalogVersion(version: Int) {
+        dataStore.edit { it[Keys.CSAT_CATALOG_VERSION] = version }
     }
 
     suspend fun resetSettingsOnly() {

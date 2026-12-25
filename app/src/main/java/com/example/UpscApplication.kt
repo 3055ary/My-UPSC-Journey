@@ -38,8 +38,8 @@ data class StartupStatus(
     val label: String
 ) {
     companion object {
-        /** initial catalog + 5 paper banks = 6 phases (ready = step 6). */
-        const val TOTAL_STEPS = 6
+        /** initial catalog + 5 paper banks + UPSC CSAT 2014–2024 bank = 7 phases (ready = step 7). */
+        const val TOTAL_STEPS = 7
     }
 }
 
@@ -164,7 +164,11 @@ class UpscApplication : Application() {
                 runCatching { repository.ensureGpsc2025PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the GPSC 2025 question paper", error)
                 }
-                publish(5, "રિવિઝન નોંધ + APK સફાઈ…")
+                publish(5, "UPSC CSAT (2014–2024) 874 પ્રશ્ન-બેન્ક…")
+                runCatching { repository.ensureUpscCsatPyqBank() }.onFailure { error ->
+                    Log.e(TAG, "Unable to add the UPSC CSAT (2014-2024) question bank", error)
+                }
+                publish(6, "રિવિઝન નોંધ + APK સફાઈ…")
             }
             // One-time recovery of microtheme links wiped by the pre-v1.0.145 REPLACE bug.
             runCatching {
