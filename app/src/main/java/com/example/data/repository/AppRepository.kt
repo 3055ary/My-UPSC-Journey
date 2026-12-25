@@ -41,6 +41,7 @@ import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.pyqimport.QuestionHashes
+import com.example.data.pyqimport.QuestionTypeBackfill
 import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.DysoPyqBank
@@ -278,6 +279,30 @@ class AppRepository(
             }
         }
         return moved
+    }
+
+    /**
+     * Gives every stored PYQ that still has no question type (blank or the legacy "MCQ"
+     * default) the type its text reads as: statement, match, passage, code, assertion-reason…
+     * Rows that already carry a type are never touched. Runs once per
+     * [QuestionTypeBackfill.VERSION]; a later bump re-runs it. Returns the rows changed.
+     */
+    suspend fun backfillQuestionTypesIfNeeded(): Int {
+        if (preferencesRepository.preferencesFlow.first().questionTypeBackfillVersion >= QuestionTypeBackfill.VERSION) {
+            return 0
+        }
+        var changed = 0
+        db.withTransaction {
+            pyqDao.getAllQuestionsSync().forEach { q ->
+                val code = QuestionTypeBackfill.inferCode(
+                    q.questionType, q.questionText, q.optionA, q.optionB, q.optionC, q.optionD
+                ) ?: return@forEach
+                pyqDao.updateQuestion(q.copy(questionType = code))
+                changed++
+            }
+        }
+        preferencesRepository.updateQuestionTypeBackfillVersion(QuestionTypeBackfill.VERSION)
+        return changed
     }
 
     suspend fun ensureInitialSeedData() {

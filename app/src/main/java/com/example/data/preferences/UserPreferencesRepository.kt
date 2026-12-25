@@ -60,6 +60,7 @@ data class UserPreferences(
     val csatCatalogVersion: Int = 0,
     val reasoningToCsatMoveVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
+    val questionTypeBackfillVersion: Int = 0,
     /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
     val pyqAutoRepairVersion: Int = 0,
     val fontScale: Float = 1.0f,
@@ -135,6 +136,7 @@ class UserPreferencesRepository internal constructor(
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
         val REASONING_TO_CSAT_MOVE_VERSION = intPreferencesKey("reasoning_to_csat_move_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
+        val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
         val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val SURVIVAL_BACKUP_FINGERPRINT = stringPreferencesKey("survival_backup_fingerprint")
@@ -193,6 +195,7 @@ class UserPreferencesRepository internal constructor(
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
             reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
+            questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
             pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
             survivalBackupFingerprint = prefs[Keys.SURVIVAL_BACKUP_FINGERPRINT] ?: "",
@@ -316,6 +319,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateGpsc2025BankVersion(version: Int) {
         prefsEdit { it[Keys.GPSC_2025_BANK_VERSION] = version }
+    }
+
+    suspend fun updateQuestionTypeBackfillVersion(version: Int) {
+        prefsEdit { it[Keys.QUESTION_TYPE_BACKFILL_VERSION] = version }
     }
 
     suspend fun updateUpscCsatBankVersion(version: Int) {
