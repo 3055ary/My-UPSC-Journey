@@ -10,10 +10,12 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -82,11 +84,15 @@ class FlashcardViewModel(
             lastUndoCardSnapshot = meta.third,
             statusMessage = meta.fourth
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = FlashcardsUiState()
-    )
+    }
+        // The whole database snapshot (questions, links, sessions) is mapped here; keep it
+        // off the main thread so the first frame is not blocked by tens of thousands of rows.
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = FlashcardsUiState()
+        )
 
     fun clearStatus() { statusMsgFlow.value = null }
 

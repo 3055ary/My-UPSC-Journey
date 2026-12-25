@@ -492,6 +492,9 @@ abstract class UpscDatabase : RoomDatabase() {
                     "my_upsc_journey.db"
                 )
                     .addMigrations(*DatabaseMigrations.ALL)
+                    // WAL keeps reads (the whole UI is Room-Flow driven) responsive while the
+                    // startup seed / background import writes are still in flight.
+                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { INSTANCE = it }
             }
