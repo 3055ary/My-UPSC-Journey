@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -146,7 +147,7 @@ fun DiagnosticsSectionCard() {
             }
             TextButton(
                 onClick = {
-                    scope.launch {
+                    scope.launchSafe {
                         withContext(Dispatchers.IO) { CrashLogStore.clear(context) }
                         entries = emptyList()
                         backgroundError = null

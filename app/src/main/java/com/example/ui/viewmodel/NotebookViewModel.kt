@@ -118,7 +118,7 @@ class NotebookViewModel(
     // --------------------------------------------------------------- notebook
 
     fun createNotebook(title: String, subject: String, topic: String, language: String) {
-        viewModelScope.launch {
+        launchSafe {
             runCatching {
                 val id = repository.createNotebook(title, subject, topic, language)
                 openNotebook(id)
@@ -131,7 +131,7 @@ class NotebookViewModel(
         val language = _uiState.value.notebooks
             .firstOrNull { it.notebook.id == id }?.notebook?.language
             ?: OcrLanguages.GUJ
-        viewModelScope.launch {
+        launchSafe {
             runCatching {
                 repository.updateNotebookMeta(id, title, subject, topic, language)
             }
@@ -141,7 +141,7 @@ class NotebookViewModel(
     }
 
     fun deleteNotebook(id: Long) {
-        viewModelScope.launch {
+        launchSafe {
             runCatching { repository.deleteNotebook(id) }
                 .onSuccess { toast("ચોપડી દૂર કરી ✓ (તમારી તમામ ફાઇલો પણ)") }
                 .onFailure { toast("દૂર કરી શકાઈ નહીં") }
@@ -156,7 +156,7 @@ class NotebookViewModel(
 
     private fun importUris(notebookId: Long, uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
+        launchSafe {
             _uiState.update { it.copy(busy = true) }
             val count = runCatching { repository.importImageUris(notebookId, uris) }
                 .getOrDefault(0)
@@ -169,7 +169,7 @@ class NotebookViewModel(
     }
 
     fun importPdf(notebookId: Long, uri: Uri, pageCount: Int) {
-        viewModelScope.launch {
+        launchSafe {
             _uiState.update { it.copy(busy = true) }
             val count = runCatching { repository.importPdf(notebookId, uri, pageCount) }
                 .getOrDefault(0)
@@ -184,7 +184,7 @@ class NotebookViewModel(
     // ------------------------------------------------------------------ pages
 
     fun rotatePage(page: NotebookPageEntity) {
-        viewModelScope.launch {
+        launchSafe {
             val path = runCatching { repository.rotatePage(page) }.getOrNull()
             if (path != null) toast("પૃષ્ઠ ${page.pageNumber} ફર્યું ✓")
             else toast("ફેરવી શકાઈ નહીં")
@@ -192,7 +192,7 @@ class NotebookViewModel(
     }
 
     fun deletePage(page: NotebookPageEntity) {
-        viewModelScope.launch {
+        launchSafe {
             runCatching { repository.deletePage(page) }
                 .onSuccess { toast("પૃષ્ઠ દૂર કર્યું ✓") }
                 .onFailure { toast("દૂર કરી શકાઈ નહીં") }
@@ -208,13 +208,13 @@ class NotebookViewModel(
             val moved = it.removeAt(index)
             it.add(target, moved)
         }
-        viewModelScope.launch {
+        launchSafe {
             runCatching { repository.reorderPages(page.notebookId, reordered) }
         }
     }
 
     fun cropPage(page: NotebookPageEntity, left: Float, top: Float, right: Float, bottom: Float) {
-        viewModelScope.launch {
+        launchSafe {
             val path = runCatching {
                 repository.cropPage(page, left, top, right, bottom)
             }.getOrNull()
@@ -274,7 +274,7 @@ class NotebookViewModel(
         val current = currentTextOf(pageId)
         if (current == text) return
         pushUndo(pageId, current)
-        viewModelScope.launch { runCatching { repository.saveCorrection(pageId, text) } }
+        launchSafe { runCatching { repository.saveCorrection(pageId, text) } }
     }
 
     fun undoEdit(pageId: Long): String? {
@@ -283,7 +283,7 @@ class NotebookViewModel(
         val previous = undo.removeLast()
         currentTextOf(pageId)?.let { redoStacks.getOrPut(pageId) { ArrayDeque() }.addLast(it) }
         pagesCache[pageId] = previous
-        viewModelScope.launch { runCatching { repository.saveCorrection(pageId, previous) } }
+        launchSafe { runCatching { repository.saveCorrection(pageId, previous) } }
         return previous
     }
 
@@ -293,7 +293,7 @@ class NotebookViewModel(
         val next = redo.removeLast()
         currentTextOf(pageId)?.let { undoStacks.getOrPut(pageId) { ArrayDeque() }.addLast(it) }
         pagesCache[pageId] = next
-        viewModelScope.launch { runCatching { repository.saveCorrection(pageId, next) } }
+        launchSafe { runCatching { repository.saveCorrection(pageId, next) } }
         return next
     }
 
@@ -302,7 +302,7 @@ class NotebookViewModel(
 
     fun resetPage(pageId: Long, currentText: String) {
         pushUndo(pageId, currentText)
-        viewModelScope.launch {
+        launchSafe {
             runCatching { repository.resetToOriginal(pageId) }
                 .onSuccess { toast("મૂળ OCR પર પાછું ✓") }
                 .onFailure { toast("રીસેટ કરી શકાઈ નહીં") }
@@ -363,11 +363,11 @@ class NotebookViewModel(
         kind: String,
         writer: (com.example.data.db.NotebookEntity, List<NotebookPageEntity>) -> File
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        launchSafe(Dispatchers.IO) {
             val notebook = _uiState.value.notebooks.firstOrNull { it.notebook.id == notebookId }?.notebook
             if (notebook == null) {
                 toast("ચોપડી મળી નહીં")
-                return@launch
+                return@launchSafe
             }
             val pages = repository.getPagesForExport(notebookId)
             runCatching { writer(notebook, pages) }
@@ -402,7 +402,7 @@ class NotebookViewModel(
             _uiState.update { it.copy(searchResults = emptyList()) }
             return
         }
-        searchJob = viewModelScope.launch {
+        searchJob = launchSafe {
             delay(250)
             val results = runCatching { repository.search(query) }.getOrDefault(emptyList())
             _uiState.update { it.copy(searchResults = results) }
@@ -419,10 +419,10 @@ class NotebookViewModel(
     /** Collects a flow for the lifetime of this ViewModel. */
     private fun <T> kotlinx.coroutines.flow.Flow<T>.viewModelCollect(
         collector: suspend (T) -> Unit
-    ): Job = viewModelScope.launch { collect { collector(it) } }
+    ): Job = launchSafe { collect { collector(it) } }
 
     private fun toast(message: String) {
-        viewModelScope.launch { _events.emit(NotebookEvent.Toast(message)) }
+        launchSafe { _events.emit(NotebookEvent.Toast(message)) }
     }
 
     private companion object {

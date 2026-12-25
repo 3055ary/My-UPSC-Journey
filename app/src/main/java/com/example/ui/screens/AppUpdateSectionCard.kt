@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import android.Manifest
 import android.app.Activity
 import android.os.Build
@@ -141,7 +142,7 @@ fun AppUpdateSectionCard(
         installPercent = 0
         installStageLabel = "APK ફાઇલ ચકાસાઈ રહી છે…"
         val attempt = ++installAttempt
-        scope.launch {
+        scope.launchSafe {
             // Fast path: stream directly into PackageInstaller.Session with real byte progress,
             // then show Android's confirmation dialog from THIS Activity (never from the receiver).
             val outcome = ApkInstallCoordinator.stageAndCommit(
@@ -156,7 +157,7 @@ fun AppUpdateSectionCard(
                     }
                 }
             )
-            if (attempt != installAttempt) return@launch
+            if (attempt != installAttempt) return@launchSafe
             when (outcome) {
                 is ApkInstallOutcome.ConfirmationRequired -> {
                     installStageLabel = "Android ઇન્સ્ટોલર ખૂલી રહ્યું છે… તેમાં 'Install' પર પુષ્ટિ કરો."
@@ -261,7 +262,7 @@ fun AppUpdateSectionCard(
         if (isChecking || isDownloading) return
         isChecking = true
         errorMessage = null
-        scope.launch {
+        scope.launchSafe {
             val res = GitHubUpdateChecker.checkOfficialRelease(context)
             val cached = if (res is ReleaseCheckResult.UpdateAvailable) {
                 withContext(Dispatchers.IO) {
@@ -432,7 +433,7 @@ fun AppUpdateSectionCard(
                         localIsDownloading = true
                         localDownloadProgress = 0
                         errorMessage = null
-                        scope.launch {
+                        scope.launchSafe {
                             val verifiedRes = withContext(Dispatchers.IO) {
                                 val cached = GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, avail.latestVersionCode)
                                 if (cached != null) return@withContext Result.success(cached)

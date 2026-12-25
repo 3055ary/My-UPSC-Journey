@@ -45,7 +45,7 @@ class StudyPlanViewModel(
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        launchSafe {
             val boxes = store.load()
             val subjects = repository.subjectsFlow.first()
             _state.update {
@@ -212,7 +212,7 @@ class StudyPlanViewModel(
     }
 
     private fun mutate(status: String?, transform: (List<StudyPlanBox>) -> List<StudyPlanBox>): Unit {
-        viewModelScope.launch {
+        launchSafe {
             val next = store.replaceAll(transform)
             _state.update { it.copy(boxes = next, statusMessage = status ?: it.statusMessage) }
         }

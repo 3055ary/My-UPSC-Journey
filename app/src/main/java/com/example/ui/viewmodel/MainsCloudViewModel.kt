@@ -178,7 +178,7 @@ class MainsCloudViewModel(
     )
 
     init {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.ensureUserProfile()
             _isAdmin.value = firestoreRepo.checkAdminRole(currentUserId)
             val locals = MainsLocalEvaluationStore.loadAll(app)
@@ -194,7 +194,7 @@ class MainsCloudViewModel(
     // --- OCR Pages & Vision Extraction ---
     fun addOcrImageUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
+        launchSafe {
             val res = MainsVisionOcrService.loadBitmapsFromImageUris(app, uris)
             res.onSuccess { loaded ->
                 val merged = (_ocrPages.value + loaded.bitmaps).take(10)
@@ -209,7 +209,7 @@ class MainsCloudViewModel(
     }
 
     fun addOcrPdfUri(uri: Uri) {
-        viewModelScope.launch {
+        launchSafe {
             val res = MainsVisionOcrService.renderBitmapsFromPdfUri(app, uri)
             res.onSuccess { loaded ->
                 val merged = (_ocrPages.value + loaded.bitmaps).take(10)
@@ -329,7 +329,7 @@ class MainsCloudViewModel(
             _busyFlags.value = _busyFlags.value.copy(errorMessage = "કૃપા કરીને પ્રશ્ન દાખલ કરો.")
             return
         }
-        viewModelScope.launch {
+        launchSafe {
             val evalId = UUID.randomUUID().toString()
             val detectedLang = languageOverride ?: MainsScoringMath.detectAnswerLanguage(answerText)
             val initialRecord = MainsEvaluationRecord(
@@ -366,7 +366,7 @@ class MainsCloudViewModel(
     }
 
     fun retryEvaluation(evalId: String) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.updateEvaluationStatus(currentUserId, evalId, EvaluationWorkStatus.QUEUED, "")
             MainsEvaluationWorker.enqueue(app, currentUserId, evalId)
             _busyFlags.value = _busyFlags.value.copy(statusMessage = "મૂલ્યાંકન ફરીથી કતારમાં મૂકાયું.")
@@ -374,7 +374,7 @@ class MainsCloudViewModel(
     }
 
     fun deleteEvaluation(evalId: String) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.deleteMainsEvaluation(evalId)
                 .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "મૂલ્યાંકન ડિલીટ થયું.") }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
@@ -518,7 +518,7 @@ class MainsCloudViewModel(
     }
 
     fun saveAdminMainsPyq(pyq: MainsPyqRecord) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.saveAdminMainsPyq(pyq)
                 .onSuccess {
                     val message = when {
@@ -533,7 +533,7 @@ class MainsCloudViewModel(
     }
 
     fun seedCuratedPyqsToCloud() {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.seedCuratedPyqsAsAdmin()
                 .onSuccess { count ->
                     _busyFlags.value = _busyFlags.value.copy(statusMessage = "$count ક્યુરેટેડ Mains પ્રશ્નો અપલોડ થયા • સ્રોત ચકાસણી બાકી")
@@ -543,7 +543,7 @@ class MainsCloudViewModel(
     }
 
     fun deleteAdminMainsPyq(pyqId: String) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.deleteAdminMainsPyq(pyqId)
                 .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "PYQ ડિલીટ થયો.") }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
@@ -563,7 +563,7 @@ class MainsCloudViewModel(
             _busyFlags.value = _busyFlags.value.copy(errorMessage = "મોક ટેસ્ટ માટે ઓછામાં ઓછો ૧ પ્રશ્ન પસંદ કરો.")
             return
         }
-        viewModelScope.launch {
+        launchSafe {
             val session = MainsMockSessionRecord(
                 id = UUID.randomUUID().toString(),
                 userId = currentUserId,
@@ -590,7 +590,7 @@ class MainsCloudViewModel(
         answersMap: Map<String, String>,
         remainingSeconds: Int
     ) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.saveMockSession(
                 session.copy(
                     answersJson = MainsScoringMath.json.encodeToString(answersMap),
@@ -605,7 +605,7 @@ class MainsCloudViewModel(
         answersMap: Map<String, String>,
         languageOverride: AnswerLanguage? = null
     ) {
-        viewModelScope.launch {
+        launchSafe {
             val questions = runCatching {
                 MainsScoringMath.json.decodeFromString<List<MainsMockQuestionItem>>(session.questionsJson)
             }.getOrDefault(emptyList())
@@ -654,7 +654,7 @@ class MainsCloudViewModel(
     }
 
     fun deleteMockSession(mockId: String) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.deleteMockSession(mockId)
                 .onSuccess { _busyFlags.value = _busyFlags.value.copy(statusMessage = "મોક ટેસ્ટ ડિલીટ થયો.") }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
@@ -776,7 +776,7 @@ class MainsCloudViewModel(
 
     // --- Privacy: Delete All Cloud AI Data ---
     fun deleteAllCloudAiData(onDone: () -> Unit = {}) {
-        viewModelScope.launch {
+        launchSafe {
             firestoreRepo.deleteAllUserCloudData()
                 .onSuccess { count ->
                     _busyFlags.value = _busyFlags.value.copy(statusMessage = "ક્લાઉડમાંથી $count રેકોર્ડ્સ કાયમી ડિલીટ થયા.")

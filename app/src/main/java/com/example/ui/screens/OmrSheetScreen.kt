@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -718,7 +719,7 @@ fun OmrSheetScreen(
                                 chunks.forEachIndexed { idx, chunk ->
                                     val label = "${chunk.first()}-${chunk.last()}"
                                     FilterPill(label, false, {
-                                        scope.launch { fillingListState.animateScrollToItem(idx * 25) }
+                                        scope.launchSafe { fillingListState.animateScrollToItem(idx * 25) }
                                     })
                                 }
                             }

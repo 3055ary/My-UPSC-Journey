@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -173,7 +174,7 @@ fun UpdateNotificationModal(
         installPercent = 0
         installLabel = "APK ફાઇલ ચકાસાઈ રહી છે…"
         errorMessage = null
-        scope.launch {
+        scope.launchSafe {
             val outcome = ApkInstallCoordinator.stageAndCommit(
                 context = context,
                 apkFile = apkFile,
@@ -187,7 +188,7 @@ fun UpdateNotificationModal(
                     }
                 }
             )
-            if (attempt != installAttempt) return@launch
+            if (attempt != installAttempt) return@launchSafe
 
             when (outcome) {
                 is ApkInstallOutcome.ConfirmationRequired -> {
@@ -220,14 +221,14 @@ fun UpdateNotificationModal(
                             errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: " +
                                 "${fallback.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
                             phase = UpdateModalPhase.CHECK_FAILED
-                            return@launch
+                            return@launchSafe
                         }
                     }
                     phase = UpdateModalPhase.INSTALLING
                     installStage = ApkInstallStage.INSTALLING
                     installLabel = "Android ઇન્સ્ટોલરમાં ઇન્સ્ટોલ થઈ રહ્યું છે… (Installing…)"
                     val finalOutcome = resultDeferred.await()
-                    if (attempt != installAttempt) return@launch
+                    if (attempt != installAttempt) return@launchSafe
                     when (finalOutcome) {
                         ApkInstallOutcome.Installed -> {
                             installStage = ApkInstallStage.DONE
@@ -274,7 +275,7 @@ fun UpdateNotificationModal(
                     needsInstallPermission = !ApkInstallerUtils.canRequestPackageInstalls(context)
                     if (needsInstallPermission) {
                         phase = UpdateModalPhase.READY_TO_INSTALL
-                        return@launch
+                        return@launchSafe
                     }
                     installLabel = "ઝડપી ઇન્સ્ટોલર ઉપલબ્ધ નથી — Android સ્ટાન્ડર્ડ ઇન્સ્ટોલર ખૂલી રહ્યું છે…"
                     val fallback = runCatching {
@@ -302,15 +303,15 @@ fun UpdateNotificationModal(
                         while (waitedSeconds < 90) {
                             delay(1_000)
                             waitedSeconds++
-                            if (attempt != installAttempt) return@launch
+                            if (attempt != installAttempt) return@launchSafe
                             val code = ApkInstallerUtils.getCurrentVersionCode(context)
                             if (avail != null && code >= avail.latestVersionCode) {
                                 installed = true
                                 break
                             }
-                            if (phase == UpdateModalPhase.INSTALLATION_CANCELLED) return@launch
+                            if (phase == UpdateModalPhase.INSTALLATION_CANCELLED) return@launchSafe
                         }
-                        if (attempt != installAttempt) return@launch
+                        if (attempt != installAttempt) return@launchSafe
                         if (installed) {
                             installStage = ApkInstallStage.DONE
                             installPercent = 100
@@ -396,7 +397,7 @@ fun UpdateNotificationModal(
         downloadedApkFile = null
         verifiedApkPath = null
         needsInstallPermission = false
-        scope.launch {
+        scope.launchSafe {
             val res = GitHubUpdateChecker.checkOfficialRelease(context)
             val cachedApk = if (res is ReleaseCheckResult.UpdateAvailable) {
                 withContext(Dispatchers.IO) {
@@ -438,7 +439,7 @@ fun UpdateNotificationModal(
             return
         }
 
-        scope.launch {
+        scope.launchSafe {
             val outcome = withContext(Dispatchers.IO) {
                 val cached = GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, avail.latestVersionCode)
                 if (cached != null) {

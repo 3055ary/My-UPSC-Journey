@@ -27,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -159,9 +160,30 @@ class UpscApplication : Application() {
         val gateSkipped = android.os.Build.FINGERPRINT == "robolectric"
         if (gateSkipped) markStartupReady()
         applicationScope.launch {
+            // Once the gate is open it must never be closed again by a later phase
+            // update (that used to leave the user staring at the splash again).
+            var gateOpen = gateSkipped
             fun publish(step: Int, label: String) {
-                if (!gateSkipped) startupStatus.value = StartupStatus(false, step, StartupStatus.TOTAL_STEPS, label)
+                if (gateOpen) return
+                startupStatus.value = StartupStatus(false, step, StartupStatus.TOTAL_STEPS, label)
             }
+            fun openGate() {
+                gateOpen = true
+                markStartupReady()
+            }
+
+            // FAST PATH — a returning user is already seeded. Open the shell on the first
+            // frame and let the (idempotent) seed/bank verification run in the background,
+            // instead of holding the splash screen until every bank check has finished.
+            // A fresh install keeps the gate closed, so nothing renders against an empty
+            // catalog.
+            if (!gateSkipped) {
+                val alreadySeeded = runCatching {
+                    preferencesRepository.preferencesFlow.first().initialCatalogSeeded
+                }.getOrDefault(false)
+                if (alreadySeeded) openGate()
+            }
+
             // A seed/migration problem must not terminate the process through an uncaught
             // coroutine exception. Each task is independent so one failure cannot block others.
             publish(1, "પ્રારંભિક ડેટા તૈયાર થઈ રહ્યો છે…")
@@ -199,9 +221,9 @@ class UpscApplication : Application() {
                     }
                 }
             }
-            // ---- Gate opens HERE: the app is usable from this point on. ----
+            // ---- Gate opens HERE (no-op when the fast path already opened it). ----
             publish(3, "એપ તૈયાર છે…")
-            markStartupReady()
+            openGate()
 
             // Everything below is idempotent housekeeping. It used to run BEFORE the gate
             // opened, so every single launch waited for full-table scans before the first
@@ -254,12 +276,18 @@ class UpscApplication : Application() {
             backgroundTaskManager.ensureNotificationChannel()
             RevisionNotificationScheduler.createNotificationChannel(this)
         }.onFailure { error -> Log.e(TAG, "Unable to create notification channel", error) }
-        runCatching {
-            RevisionNotificationScheduler.scheduleDailyCheck(this)
-        }.onFailure { error -> Log.e(TAG, "Unable to schedule revision reminders", error) }
-        runCatching {
-            AppUpdateWorker.schedule(this)
-        }.onFailure { error -> Log.e(TAG, "Unable to schedule update checks", error) }
+        // WorkManager initialises its own database on first use; doing that on the main
+        // thread during onCreate adds tens to hundreds of milliseconds to every cold start.
+        // Scheduling is not time-critical, so it happens on the application scope instead —
+        // the first frame no longer waits for it.
+        applicationScope.launch {
+            runCatching {
+                RevisionNotificationScheduler.scheduleDailyCheck(this@UpscApplication)
+            }.onFailure { error -> Log.e(TAG, "Unable to schedule revision reminders", error) }
+            runCatching {
+                AppUpdateWorker.schedule(this@UpscApplication)
+            }.onFailure { error -> Log.e(TAG, "Unable to schedule update checks", error) }
+        }
     }
 
     /**

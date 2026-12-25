@@ -56,6 +56,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -161,7 +162,15 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Stagger used to subscribe the non-visible UI states after the first frame is up. */
+private const val WARM_UP_STAGE_1_DELAY_MS = 350L
+private const val WARM_UP_STAGE_2_DELAY_MS = 500L
+private const val WARM_UP_STAGE_3_DELAY_MS = 600L
 
 private data class BottomTabItem(
     val label: String,
@@ -237,19 +246,65 @@ fun UpscAppShell(app: UpscApplication) {
         }
     )
 
+    // --- Cold-start sequencing -------------------------------------------------
+    // Each of these states combines ~10 full-table Room flows (the question bank alone
+    // is up to a few thousand rows *per* collector). Subscribing all of them in the same
+    // frame as the first paint is what made the app look like it was still loading after
+    // launch, and it produced a jank spike right when the user first touched the screen.
+    // Only the start destination's state is subscribed immediately; the others join in a
+    // short stagger so the home screen paints first and the rest is warm by the time the
+    // user navigates. Raising a stage never unsubscribes anything (WhileSubscribed keeps
+    // the states warm afterwards).
+    var warmUpStage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        delay(WARM_UP_STAGE_1_DELAY_MS)
+        warmUpStage = 1
+        delay(WARM_UP_STAGE_2_DELAY_MS)
+        warmUpStage = 2
+        delay(WARM_UP_STAGE_3_DELAY_MS)
+        warmUpStage = 3
+    }
+
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
-    val flashState by flashVm.uiState.collectAsStateWithLifecycle()
-    val pyqState by pyqVm.uiState.collectAsStateWithLifecycle()
-    val modulesState by modulesVm.uiState.collectAsStateWithLifecycle()
-    val translatorState by translatorVm.uiState.collectAsStateWithLifecycle()
-    val evalState by evalVm.uiState.collectAsStateWithLifecycle()
-    val studyPlanState by studyPlanVm.state.collectAsStateWithLifecycle()
+    val flashState by if (warmUpStage >= 1) {
+        flashVm.uiState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.FlashcardsUiState()) }
+    }
+    val pyqState by if (warmUpStage >= 2) {
+        pyqVm.uiState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.PyqModuleUiState()) }
+    }
+    val modulesState by if (warmUpStage >= 3) {
+        modulesVm.uiState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.ModulesUiState()) }
+    }
+    val translatorState by if (warmUpStage >= 2) {
+        translatorVm.uiState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.DocumentTranslatorUiState()) }
+    }
+    val evalState by if (warmUpStage >= 2) {
+        evalVm.uiState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.MainsEvaluatorUiState()) }
+    }
+    val studyPlanState by if (warmUpStage >= 2) {
+        studyPlanVm.state.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.StudyPlanUiState()) }
+    }
     val activeBackgroundTasks by app.backgroundTaskManager.activeTasks.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { createCredentialManagerOrNull(context) }
+    // Creating the Credential Manager client binds Play services; doing that inside
+    // composition stalls the very first frame on some devices. It is created once, off the
+    // main thread, and the auto-sign-in runs as soon as it exists.
+    var credentialManager by remember { mutableStateOf<androidx.credentials.CredentialManager?>(null) }
     var currentUser by remember {
         mutableStateOf<FirebaseUser?>(currentFirebaseUserOrNull())
     }
@@ -288,8 +343,10 @@ fun UpscAppShell(app: UpscApplication) {
         }
     }
 
-    LaunchedEffect(credentialManager) {
-        val manager = credentialManager ?: return@LaunchedEffect
+    LaunchedEffect(Unit) {
+        val manager = withContext(Dispatchers.IO) { createCredentialManagerOrNull(context) }
+            ?: return@LaunchedEffect
+        credentialManager = manager
         attemptAutoSignIn(
             context = context,
             credentialManager = manager,

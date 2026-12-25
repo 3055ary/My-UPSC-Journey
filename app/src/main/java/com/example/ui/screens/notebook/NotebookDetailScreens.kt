@@ -1,5 +1,6 @@
 package com.example.ui.screens.notebook
 
+import com.example.ui.launchSafe
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
@@ -128,7 +129,7 @@ fun NotebookDetailScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
+            scope.launchSafe {
                 val count = MediaStorageAndBitmapUtils.getPdfPageCount(context, uri)
                 if (count > 0) vm.importPdf(notebookId, uri, count)
             }
