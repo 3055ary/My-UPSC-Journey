@@ -217,6 +217,26 @@ object OfflineSubjectMapper {
         return resolvedTopic to matchedIds
     }
 
+    /**
+     * topicName shown on and stored with an imported question: the explicit printed topic
+     * when there is one, otherwise — when the import assigned EXACTLY ONE microtheme —
+     * that microtheme's name, so the pairing survives as a durable `topicName` trace for
+     * link recovery. Multiple assignments stay blank (the link rows are the source of
+     * truth for those); never overwrites an explicit topic.
+     */
+    fun resolveImportTopicName(
+        explicitTopic: String,
+        microthemeIds: List<Long>,
+        microthemes: List<MicrothemeEntity>
+    ): String {
+        val explicit = explicitTopic.trim()
+        if (explicit.isNotBlank()) return explicit
+        if (microthemeIds.size != 1) return ""
+        return microthemes.find { it.id == microthemeIds.first() }
+            ?.name?.replace("\"", "")?.trim()
+            ?: ""
+    }
+
     fun computeNormalizedHash(questionText: String, optionA: String, optionB: String): String {
         val norm = normalizeForCompare("$questionText|$optionA|$optionB")
         val digest = MessageDigest.getInstance("SHA-256").digest(norm.toByteArray())

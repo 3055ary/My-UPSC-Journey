@@ -177,6 +177,13 @@ class UpscApplication : Application() {
             }.onFailure { error ->
                 Log.e(TAG, "Microtheme link rebuild failed: ${error.message}", error)
             }
+            // Second pass: restore links from practice-session microtheme scope + heal subjects.
+            runCatching {
+                val restored = repository.recoverLinksFromPracticeSessions()
+                if (restored > 0) Log.i(TAG, "Restored $restored microtheme link(s) from practice sessions")
+            }.onFailure { error ->
+                Log.e(TAG, "Practice-session link recovery failed: ${error.message}", error)
+            }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
                 Log.e(TAG, "Unable to roll over missed revisions", error)
             }

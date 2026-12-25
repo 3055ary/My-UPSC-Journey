@@ -2178,6 +2178,101 @@ class AppRepository(
         return created
     }
 
+    /**
+     * Second one-time recovery pass: practice sessions remember the microtheme they were
+     * run inside (`practice_sessions.microthemeFilterId`), so every question answered in
+     * such a session has a durable pairing even when its link row was wiped by the old
+     * REPLACE-on-edit bug. Restores those links, then heals the v1.0.145 invariant for the
+     * restored microthemes (each linked question carries that microtheme's subject —
+     * pre-fix moves left questions under the old subject, invisible on subject screens)
+     * and gives any subject-less linked question its microtheme's subject.
+     * Returns the number of links (re)created.
+     */
+    suspend fun recoverLinksFromPracticeSessions(): Int {
+        if (preferencesRepository.preferencesFlow.first().practiceLinkRecoveryDone) return 0
+        var created = 0
+        db.withTransaction {
+            val questions = getAllQuestionsSync().associateBy { it.id }.toMutableMap()
+            val microthemes = syllabusDao.getAllMicrothemesSync().associateBy { it.id }
+            val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
+                .map { it.questionId to it.microthemeId }.toMutableSet()
+            val touchedMicros = mutableSetOf<Long>()
+            for (hint in pyqDao.getPracticeMicrothemeHints()) {
+                if (hint.questionId !in questions || hint.microthemeId !in microthemes) continue
+                val key = hint.questionId to hint.microthemeId
+                if (key in existingLinks) continue
+                pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(hint.questionId, hint.microthemeId))
+                existingLinks.add(key)
+                touchedMicros.add(hint.microthemeId)
+                created++
+            }
+            // Global topicName fallback for questions pass 1 scoped away: a microtheme
+            // moved to another subject after its links were wiped no longer matches the
+            // question's own subject, so pass 1 (same-subject only) missed the pair.
+            // Exact name/alias equality is the import's own assignment (chips are
+            // microtheme names), and only questions with NO link at all are touched —
+            // a question the user already re-linked keeps their newer choice.
+            val linkedQuestionIds = existingLinks.mapTo(mutableSetOf()) { it.first }
+            for (q in questions.values) {
+                if (q.id in linkedQuestionIds) continue
+                val cleanTopic = q.topicName.replace("\"", "").trim()
+                if (cleanTopic.isEmpty()) continue
+                microthemes.values
+                    .filter { m ->
+                        (q.id to m.id) !in existingLinks && (
+                            m.name.replace("\"", "").trim().equals(cleanTopic, ignoreCase = true) ||
+                                m.englishAlias.split(",")
+                                    .map { it.trim() }
+                                    .any { it.equals(cleanTopic, ignoreCase = true) }
+                            )
+                    }
+                    .take(1) // one topicName = one assignment, even if two subjects share the name
+                    .forEach { m ->
+                        pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(q.id, m.id))
+                        existingLinks.add(q.id to m.id)
+                        linkedQuestionIds.add(q.id)
+                        touchedMicros.add(m.id)
+                        created++
+                    }
+            }
+            for (mId in touchedMicros) {
+                pyqDao.reassignSubjectForMicrothemeQuestions(mId, microthemes.getValue(mId).subjectId)
+            }
+            // Subject-less linked questions (global topicName matches from pass 1, or a
+            // pre-fix import) are invisible on every subject-scoped screen — give them
+            // their microtheme's subject.
+            for ((questionId, microthemeId) in existingLinks) {
+                val q = questions[questionId] ?: continue
+                if (q.subjectId != null) continue
+                val m = microthemes[microthemeId] ?: continue
+                val healed = q.copy(subjectId = m.subjectId)
+                pyqDao.updateQuestion(healed)
+                questions[questionId] = healed
+            }
+        }
+        preferencesRepository.updatePracticeLinkRecoveryDone(true)
+        return created
+    }
+
+    /**
+     * Bulk link for the microtheme detail's multi-select picker: one transaction,
+     * existing pairs skipped, returns how many links were actually created.
+     */
+    suspend fun linkQuestionsToMicrotheme(questionIds: Collection<Long>, microthemeId: Long): Int {
+        var created = 0
+        db.withTransaction {
+            val existing = pyqDao.getLinksForMicrothemeSync(microthemeId)
+                .map { it.questionId }.toHashSet()
+            questionIds.distinct().forEach { questionId ->
+                if (questionId in existing) return@forEach
+                pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, microthemeId))
+                existing.add(questionId)
+                created++
+            }
+        }
+        return created
+    }
+
     suspend fun createPyqLink(
         sourceQuestionId: Long,
         targetQuestionId: Long,
