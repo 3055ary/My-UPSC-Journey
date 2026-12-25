@@ -14,6 +14,7 @@ import com.example.data.db.LatestQuestionAttemptRow
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PracticeSessionEntity
+import com.example.data.db.PyqDuplicateOverride
 import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
@@ -1422,6 +1423,26 @@ class PyqAndPracticeViewModel(
 
     fun updateQuestion(question: PyqQuestionEntity) = launchSafe {
         repository.updateQuestionPreservingHistory(question)
+    }
+
+    /** Manual "🔁 ફક્ત ડુપ્લિકેટ" override for one question. */
+    fun setPyqDuplicateOverride(question: PyqQuestionEntity, override: Int) = launchSafe {
+        repository.setPyqDuplicateOverride(question.id, override)
+        statusMsg.value = when (override) {
+            PyqDuplicateOverride.FORCE_IN -> "🔁 ડુપ્લિકેટમાં નાખ્યો — ફક્ત ડુપ્લિકેટ વ્યૂમાં બતાવાશે."
+            PyqDuplicateOverride.FORCE_OUT -> "✓ ડુપ્લિકેટ યાદીમાંથી કાઢ્યો."
+            else -> "↺ ડુપ્લિકેટ ઓટોમેટિક સેટ થયું."
+        }
+    }
+
+    /** Same override for a whole selection (bulk bar). */
+    fun setPyqDuplicateOverrideForIds(ids: List<Long>, override: Int) = launchSafe {
+        repository.setPyqDuplicateOverrideForIds(ids, override)
+        statusMsg.value = when (override) {
+            PyqDuplicateOverride.FORCE_IN -> "🔁 ${ids.size} પ્રશ્નો ડુપ્લિકેટમાં નાખ્યા."
+            PyqDuplicateOverride.FORCE_OUT -> "✓ ${ids.size} પ્રશ્નો ડુપ્લિકેટમાંથી કાઢ્યા."
+            else -> "↺ ${ids.size} પ્રશ્નો ડુપ્લિકેટ ઓટોમેટિક સેટ થયા."
+        }
     }
 
     fun saveFullPyqAndMicrothemes(question: PyqQuestionEntity, selectedMicrothemeIds: List<Long>) = launchSafe {

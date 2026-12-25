@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,9 +41,12 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.GppMaybe
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.db.PyqDuplicateOverride
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.pyqimport.QuestionSourceExtractor
@@ -106,17 +111,44 @@ internal fun pyqDuplicateKey(questionText: String): String =
         .replace(Regex("\\s+"), " ")
 
 /**
- * Ids of PYQ questions that are duplicates of each other — the same normalized
- * text appearing in a cluster of two or more. Blank texts are ignored.
+ * Ids of PYQ questions that are duplicates of each other — the same normalized text
+ * appearing in a cluster of two or more (blank texts ignored), plus any question the
+ * user forced in with [PyqDuplicateOverride.FORCE_IN]. Questions forced out with
+ * [PyqDuplicateOverride.FORCE_OUT] are dropped before clustering, so removing one copy
+ * re-clusters what remains instead of leaving a one-member "duplicate" behind.
  */
 internal fun pyqDuplicateIds(questions: List<PyqQuestionEntity>): Set<Long> {
+    val forcedOut = questions
+        .filter { it.duplicateOverride == PyqDuplicateOverride.FORCE_OUT }
+        .map { it.id }
+        .toSet()
     val byKey = questions
+        .filter { it.duplicateOverride != PyqDuplicateOverride.FORCE_OUT }
         .mapNotNull { q ->
             val key = pyqDuplicateKey(q.questionText)
             if (key.isBlank()) null else key to q.id
         }
         .groupBy({ it.first }, { it.second })
-    return byKey.filterValues { it.size > 1 }.values.flatten().toSet()
+    val auto = byKey.filterValues { it.size > 1 }.values.flatten().toSet()
+    val forcedIn = questions
+        .filter { it.duplicateOverride == PyqDuplicateOverride.FORCE_IN }
+        .map { it.id }
+        .toSet()
+    return (auto + forcedIn) - forcedOut
+}
+
+/**
+ * One-line badge describing a question's duplicate state for the bank card — null when
+ * the question is neither an automatic duplicate nor manually overridden.
+ */
+internal fun pyqDuplicateBadge(question: PyqQuestionEntity, duplicateIds: Set<Long>): String? = when {
+    question.duplicateOverride == PyqDuplicateOverride.FORCE_IN ->
+        "🔁 ડુપ્લિકેટમાં નાખેલ — ફક્ત ડુપ્લિકેટ વ્યૂમાં બતાવાય છે"
+    question.duplicateOverride == PyqDuplicateOverride.FORCE_OUT ->
+        "✓ ડુપ્લિકેટ યાદીમાંથી કાઢેલ"
+    question.id in duplicateIds ->
+        "🔁 ડુપ્લિકેટ (બે કોપી)"
+    else -> null
 }
 
 /**
@@ -411,7 +443,9 @@ fun PyqBankScreen(
     onDeletePyq: (PyqQuestionEntity) -> Unit = {},
     onDeleteAllPyqs: () -> Unit = {},
     onDeletePyqsByIds: (List<Long>) -> Unit = {},
-    onRepairPyqs: (List<String>) -> Unit = {}
+    onRepairPyqs: (List<String>) -> Unit = {},
+    onSetDuplicateOverride: (PyqQuestionEntity, Int) -> Unit = { _, _ -> },
+    onSetDuplicateOverrideForIds: (List<Long>, Int) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
@@ -548,7 +582,8 @@ fun PyqBankScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             state.statusMessage?.takeIf {
-                it.contains("રિપેર") || it.contains("4-ઓપ્શન") || it.contains("વોટરમાર્ક")
+                it.contains("રિપેર") || it.contains("4-ઓપ્શન") || it.contains("વોટરમાર્ક") ||
+                    it.contains("ડુપ્લિકેટ")
             }?.let { msg ->
                 DarkCard(accentBorder = ext.emerald) {
                     Text(msg, style = MaterialTheme.typography.bodySmall, color = ext.emerald)
@@ -652,7 +687,10 @@ fun PyqBankScreen(
                     onBookmark = {
                         val targets = state.questions.filter { it.id in selectedIds && !it.isBookmarked }
                         targets.forEach { q -> onToggleBookmark(q.copy(isBookmarked = true)) }
-                    }
+                    },
+                    onDuplicateIn = { onSetDuplicateOverrideForIds(selectedIds.toList(), PyqDuplicateOverride.FORCE_IN) },
+                    onDuplicateOut = { onSetDuplicateOverrideForIds(selectedIds.toList(), PyqDuplicateOverride.FORCE_OUT) },
+                    showDuplicateActions = true
                 )
             }
 
@@ -687,24 +725,6 @@ fun PyqBankScreen(
                     contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (showDupSection) {
-                        item(key = "pyq_dup_section_header") {
-                            DarkCard(accentBorder = ext.pink) {
-                                Text(
-                                    "🔁 ફક્ત ડુપ્લિકેટ પ્રશ્નો (${duplicateIds.size}) — બીજા પ્રશ્નો છુપાવેલા",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ext.pink
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "આ ફિલ્ટરમાં ફક્ત ડુપ્લિકેટ (બે કોપી) પ્રશ્નો જ બતાવ્યા છે. બીજી કોપી દૂર કરવા સિલેક્ટ મોડમાંથી પસંદ કરી ડિલીટ કરો.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.textMuted
-                                )
-                            }
-                        }
-                    }
                     items(filtered, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
                         val attempt = state.latestAttemptMap[q.id]
@@ -716,6 +736,8 @@ fun PyqBankScreen(
                         val topicLabel = q.topicName.takeIf { it.isNotBlank() }
                         val metaExtras = listOfNotNull(topicLabel, linkedMicroNames.takeIf { it.isNotBlank() })
                             .joinToString(" • ")
+                        var showOptionsMenu by remember { mutableStateOf(false) }
+                        val duplicateBadge = pyqDuplicateBadge(q, duplicateIds)
                         DarkCard(
                             onClick = {
                                 if (selectionMode) {
@@ -787,6 +809,61 @@ fun PyqBankScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
+                                        // Per-question options: select it, and put it into / out of
+                                        // the "🔁 ફક્ત ડુપ્લિકેટ" set.
+                                        Box {
+                                            IconButton(
+                                                onClick = { showOptionsMenu = true },
+                                                modifier = Modifier.size(24.dp).testTag("pyq_options_${q.id}")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.MoreVert,
+                                                    contentDescription = "વધુ વિકલ્પો",
+                                                    tint = ext.textMuted,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            DropdownMenu(
+                                                expanded = showOptionsMenu,
+                                                onDismissRequest = { showOptionsMenu = false }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text("✓ સિલેક્ટ") },
+                                                    onClick = {
+                                                        showOptionsMenu = false
+                                                        if (!selectionMode) selectionMode = true
+                                                        selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                                    }
+                                                )
+                                                if (q.duplicateOverride != PyqDuplicateOverride.FORCE_IN) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("🔁 ડુપ્લિકેટમાં નાખો") },
+                                                        onClick = {
+                                                            showOptionsMenu = false
+                                                            onSetDuplicateOverride(q, PyqDuplicateOverride.FORCE_IN)
+                                                        }
+                                                    )
+                                                }
+                                                if (q.duplicateOverride != PyqDuplicateOverride.FORCE_OUT) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("✓ ડુપ્લિકેટમાંથી કાઢો") },
+                                                        onClick = {
+                                                            showOptionsMenu = false
+                                                            onSetDuplicateOverride(q, PyqDuplicateOverride.FORCE_OUT)
+                                                        }
+                                                    )
+                                                }
+                                                if (q.duplicateOverride != PyqDuplicateOverride.AUTO) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("↺ યથાવત (ઓટોમેટિક)") },
+                                                        onClick = {
+                                                            showOptionsMenu = false
+                                                            onSetDuplicateOverride(q, PyqDuplicateOverride.AUTO)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -798,12 +875,12 @@ fun PyqBankScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             com.example.ui.components.VerificationBadge(q.verificationStatus)
-                            if (showDupSection) {
+                            if (duplicateBadge != null) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી પણ આ યાદીમાં છે",
+                                    duplicateBadge,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ext.pink
+                                    color = if (q.duplicateOverride == PyqDuplicateOverride.FORCE_OUT) ext.emerald else ext.pink
                                 )
                             }
                             Spacer(Modifier.height(4.dp))

@@ -2676,6 +2676,22 @@ class AppRepository(
     }
 
     /**
+     * Manual duplicate-view override for one question (0 auto / 1 forced in / 2 forced out).
+     * A plain flag flip, so it goes through [PyqDao.updateQuestion] rather than the
+     * edit-history-preserving path used for content edits.
+     */
+    suspend fun setPyqDuplicateOverride(questionId: Long, override: Int) {
+        val existing = pyqDao.getQuestionById(questionId) ?: return
+        if (existing.duplicateOverride == override) return
+        pyqDao.updateQuestion(existing.copy(duplicateOverride = override))
+    }
+
+    /** Same override applied to every id that still exists. */
+    suspend fun setPyqDuplicateOverrideForIds(ids: List<Long>, override: Int) {
+        ids.distinct().forEach { setPyqDuplicateOverride(it, override) }
+    }
+
+    /**
      * Scans all stored PYQ questions and safely repairs:
      * 1. Merged side-by-side 2-option rows like "(A) X (b) Y" / "(C) Z (d) W" into 4 options (A/B/C/D)
      * 2. Coaching/publication watermarks, URLs/telegram promos, bare trailing page numbers (e.g. "61)")
