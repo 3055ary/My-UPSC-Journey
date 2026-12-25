@@ -9,7 +9,9 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.hasQuestionMediaOrText
 import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.DuplicateResolution
+import com.example.data.pyqimport.ImportFieldDefaults
 import com.example.data.pyqimport.OfflineBulkTextCleaner
+import com.example.data.pyqimport.OfflinePyqDraft
 import com.example.data.pyqimport.OfflinePdfTextExtractor
 import com.example.data.pyqimport.OfflineQuestionType
 import com.example.data.pyqimport.OfflinePyqParsers
@@ -401,5 +403,51 @@ class OfflinePyqImportCenterTest {
         val cleared = decoded.withOptionSlot("A", MediaSlot())
         assertFalse(cleared.optionSlot("A").hasImage)
         assertEquals("{}", PyqRichMediaCodec.encode(PyqRichMediaConfig()))
+    }
+
+    @Test
+    fun importFieldDefaultsApplyOnlyNonBlankFields() {
+        val draft = OfflinePyqDraft(
+            tempId = "t1",
+            questionText = "Q?",
+            examYear = 2019,
+            paper = "Extracted Paper",
+            subjectId = 7L,
+            sourceLabel = "Scan.pdf",
+            questionType = "MCQ",
+            suggestedMicrothemeIds = listOf(11L)
+        )
+
+        // Nothing filled in -> the extracted draft must come back byte-identical.
+        assertEquals(draft, ImportFieldDefaults().applyTo(draft))
+
+        // Filled fields win over the extraction; blank (default) fields never
+        // overwrite what the extractor produced.
+        val defs = ImportFieldDefaults(
+            year = 2024,
+            source = "My Source",
+            solutionMethod = "તર્ક દ્વારા",
+            microthemeIds = listOf(22L, 11L)
+        )
+        val applied = defs.applyTo(draft)
+        assertEquals(2024, applied.examYear)
+        assertEquals("Extracted Paper", applied.paper) // blank default -> kept
+        assertEquals(7L, applied.subjectId) // null default -> kept
+        assertEquals("My Source", applied.sourceLabel)
+        assertEquals("MCQ", applied.questionType) // blank default -> kept
+        assertEquals("તર્ક દ્વારા", applied.solutionMethod)
+        // Extraction's microtheme + default merged without duplicates.
+        assertEquals(listOf(11L, 22L), applied.suggestedMicrothemeIds)
+
+        // A subject default overrides the suggestion only when actually set.
+        assertEquals(3L, ImportFieldDefaults(subjectId = 3L).applyTo(draft).subjectId)
+
+        // Batch helper is a plain map and short-circuits on all-blank input.
+        val batch = listOf(draft, draft.copy(tempId = "t2"))
+        assertEquals(batch, ImportFieldDefaults().applyToAll(batch))
+        assertEquals(
+            listOf("My Source", "My Source"),
+            defs.applyToAll(batch).map { it.sourceLabel }
+        )
     }
 }
