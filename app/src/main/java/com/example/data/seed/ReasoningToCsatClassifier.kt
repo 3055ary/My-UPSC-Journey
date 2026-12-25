@@ -49,7 +49,7 @@ object ReasoningToCsatClassifier {
         "ડેટા પર્યાપ્તતા",
         "ગદ્યાંશ",
         "કેલેન્ડર",
-        "જુઓ",
+        "ઘડિયાળ",
         "દિશા પરીક્ષણ",
         "કોડિંગ-ડીકોડિંગ",
         "શ્રેણી",
@@ -350,7 +350,7 @@ object ReasoningToCsatClassifier {
                 Regex("કોષ્ટકમાં.*\\?\\s*ચિહ્ન")
             )) && !containsAny(qo, listOf("ક્ષેત્રફળ", "પરિમિતિ", "લંબચોરસની લંબાઈ"))
         ) {
-            return CsatMicrothemeMatch("જુઓ", reason = "visual pattern table ?")
+            return CsatMicrothemeMatch("ઘડિયાળ", reason = "visual pattern table ?")
         }
 
         if (matchesAny(qo, listOf(
@@ -740,12 +740,12 @@ object ReasoningToCsatClassifier {
             return CsatMicrothemeMatch("આલ્ફાબેટ ટેસ્ટ", reason = "alphabet test")
         }
 
-        // 3.17 Look / Observation
+        // 3.17 Watch (look/observation figure stems)
         if (matchesAny(qo, listOf(
                 Regex("^જુઓ(?:\\s|:|-|$)|નીચેની\\s*આકૃતિમાં.*\\?|પેટર્ન.*પૂર્ણ|લુક\\s*અને\\s*જુઓ|नीचे\\s*दी\\s*गई\\s*आकृति.*प्रश्न\\s*चिह्न")
             )) && !containsAny(qo, listOf("ક્ષેત્રફળ", "પરિમિતિ", "ત્રિકોણ બની શકે", "લંબચોરસની લંબાઈ"))
         ) {
-            return CsatMicrothemeMatch("જુઓ", reason = "look / observation")
+            return CsatMicrothemeMatch("ઘડિયાળ", reason = "look / observation")
         }
 
         // 3.18 Number & Letter Series

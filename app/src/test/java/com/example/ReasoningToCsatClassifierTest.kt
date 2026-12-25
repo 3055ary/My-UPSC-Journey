@@ -180,12 +180,12 @@ class ReasoningToCsatClassifierTest {
         assertEquals("case 4 gpsc26_8 got=$gpsc26_8", "ડેટા અર્થઘટન", gpsc26_8?.primaryName)
         assertTrue("case 4 secondary got=$gpsc26_8", gpsc26_8!!.secondaryNames.contains("ટકાવારી"))
 
-        // 5) DY.SO #5: Visual pattern table with ? -> જુઓ
+        // 5) DY.SO #5: Visual pattern table with ? -> ઘડિયાળ
         val dyso5 = ReasoningToCsatClassifier.classify(
             questionText = "નીચેના કોષ્ટકમાં પ્રશ્નાર્થ (?) ની જગ્યા પર શું આવશે?",
             topicName = "માહિતી વિશ્લેષણ"
         )
-        assertEquals("case 5 dyso5 got=$dyso5", "જુઓ", dyso5?.primaryName)
+        assertEquals("case 5 dyso5 got=$dyso5", "ઘડિયાળ", dyso5?.primaryName)
 
         // 6) Data sufficiency must NEVER falsely fire on "અપૂરતી" (insufficient)
         val ds = ReasoningToCsatClassifier.classify(

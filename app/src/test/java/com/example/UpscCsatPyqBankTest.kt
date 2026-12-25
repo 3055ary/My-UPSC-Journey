@@ -147,10 +147,12 @@ class UpscCsatPyqBankTest {
         assertEquals(8, diagramOptionQs)
 
         // Every question maps to a valid CSAT microtheme. Bank topic strings carry the bare
-        // Gujarati name; seed display names append the English title in parentheses.
+        // Gujarati name (including pre-v3 legacy bare names like જુઓ); seed display names
+        // append the English title in parentheses.
         val bareSuffix = Regex("\\s*\\([^()]*\\)$")
         val validCsatNames = MicrothemeSeedData.csatMicrothemes
-            .map { it.name.replace(bareSuffix, "").trim() }.toSet()
+            .map { it.name.replace(bareSuffix, "").trim() }.toSet() +
+            MicrothemeSeedData.csatLegacyBareNames.values.flatten()
         bank.questions.forEach { q ->
             assertTrue("Invalid topic ${q.topicName}", q.topicName in validCsatNames)
             assertTrue(q.microthemes.isNotEmpty())

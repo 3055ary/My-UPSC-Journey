@@ -16,7 +16,7 @@ object MicrothemeSeedData {
     const val REASONING_SUBJECT_ID = 13L
     const val CURRENT_AFFAIRS_SUBJECT_ID = 14L
     const val CSAT_SUBJECT_ID = 15L
-    const val CSAT_CATALOG_VERSION = 2
+    const val CSAT_CATALOG_VERSION = 3
 
     val defaultExams: List<ExamEntity> = listOf(
         ExamEntity(1L, "UPSC", "UPSC", "Union Public Service Commission", "", "#9255F5", 1, true),
@@ -352,7 +352,7 @@ object MicrothemeSeedData {
         m(1522, CSAT_SUBJECT_ID, 22, "ડેટા પર્યાપ્તતા (Data Sufficiency)", 0, "Data Sufficiency, DS"),
         m(1523, CSAT_SUBJECT_ID, 23, "ગદ્યાંશ (Reading Comprehension)", 0, "Reading Comprehension, Comprehension"),
         m(1524, CSAT_SUBJECT_ID, 24, "કેલેન્ડર (Calendar)", 0, "Calendar"),
-        m(1525, CSAT_SUBJECT_ID, 25, "જુઓ (Watch)", 0, "Look, Observation, Visual Inspection"),
+        m(1525, CSAT_SUBJECT_ID, 25, "ઘડિયાળ (Watch)", 0, "Watch, Clock, Problems on Clock"),
         m(1526, CSAT_SUBJECT_ID, 26, "દિશા પરીક્ષણ (Direction Test)", 0, "Direction Test, Direction Sense"),
         m(1527, CSAT_SUBJECT_ID, 27, "કોડિંગ-ડીકોડિંગ (Coding-Decoding)", 0, "Coding-Decoding, Coding Decoding"),
         m(1528, CSAT_SUBJECT_ID, 28, "શ્રેણી (Series)", 0, "Series, Number and Letter Series"),
@@ -384,6 +384,14 @@ object MicrothemeSeedData {
 
     /** Dedicated list of the 52 built-in CSAT (Paper-II) microthemes. */
     val csatMicrothemes: List<MicrothemeEntity> = microthemes.filter { it.subjectId == CSAT_SUBJECT_ID }
+
+    /**
+     * Bare Gujarati names used for built-in CSAT microthemes by older catalog versions,
+     * keyed by seed microtheme id. Lets catalog upgrades and bundled-bank/import
+     * resolution recognize pre-rename rows and topic strings (1525: "જુઓ" in v1/v2,
+     * renamed to "ઘડિયાળ (Watch)" in catalog v3).
+     */
+    val csatLegacyBareNames: Map<Long, Set<String>> = mapOf(1525L to setOf("જુઓ"))
 
     val defaultLibraryFolders: List<LibraryFolderEntity> = listOf(
         LibraryFolderEntity(id = 1L, name = "NCERT", parentFolderId = null, isSystemDefault = true, sortOrder = 1, categoryGroup = "STUDY"),
