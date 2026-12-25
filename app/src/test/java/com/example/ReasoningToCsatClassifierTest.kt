@@ -210,7 +210,7 @@ class ReasoningToCsatClassifierTest {
 
         // 9) Coded arithmetic (UPSC CSAT 2019 Q74 / GPSC26 #28) -> સરળીકરણ
         val codedMath = ReasoningToCsatClassifier.classify(
-            questionText = "જો '+' નો અर्थ '×' અને '×' નો અर्थ '-' હોય, તો 12 + 6 - 4 × 2 = ?",
+            questionText = "જો '+' નો અર્થ '×' અને '×' નો અર્થ '-' હોય, તો 12 + 6 - 4 × 2 = ?",
             options = listOf("48", "68", "72", "80")
         )
         assertEquals("case 9 codedMath got=$codedMath", "સરળીકરણ", codedMath?.primaryName)
