@@ -1516,7 +1516,9 @@ private fun UpscNavGraph(
                 onSignInSuccess = onRefreshAuthUser,
                 onSignOut = onSignOut,
                 onDeleteAllCloudAiData = { cloudVm?.deleteAllCloudAiData() },
-                onDeleteAllPyqs = modulesVm::deleteAllPyqs
+                onDeleteAllPyqs = modulesVm::deleteAllPyqs,
+                onSurvivalBackupNow = modulesVm::survivalBackupNow,
+                onSurvivalAutoBackupChange = modulesVm::setSurvivalAutoBackup
             )
         }
 

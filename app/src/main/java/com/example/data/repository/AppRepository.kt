@@ -54,7 +54,13 @@ import com.example.data.seed.UpscCsatPyqBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
+import android.util.Log
+import com.example.data.backup.SurvivalBackupPolicy
+import com.example.data.backup.SurvivalBackupStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
@@ -71,6 +77,16 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
+
+/** Outcome of a survival-backup write attempt (see [AppRepository.writeSurvivalBackupIfNeeded]). */
+sealed interface SurvivalBackupOutcome {
+    data class Written(val bytes: Long) : SurvivalBackupOutcome
+    data object SkippedOptOut : SurvivalBackupOutcome
+    data object SkippedUnchanged : SurvivalBackupOutcome
+    data object Unsupported : SurvivalBackupOutcome
+}
+
+private const val TAG = "AppRepository"
 
 private const val CLONE_SNAPSHOT_ENTRY = "snapshot.json"
 private const val CLONE_README_ENTRY = "README.txt"
@@ -3441,11 +3457,151 @@ class AppRepository(
         plannerDao.deleteAllTasks()
     }
 
+    // ------------------------------------------------------------------
+    // Uninstall-proof survival backup (Downloads/MyUPSC-Journey ZIP).
+    // The clone ZIP is periodically copied to shared Downloads storage via
+    // MediaStore, where it survives uninstall. On a fresh install with no
+    // user data yet, startup restores it automatically before bank seeding.
+    // ------------------------------------------------------------------
+
+    private val survivalMutex = Mutex()
+
+    private val _survivalRestoreEvent =
+        MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
+
+    /** One-shot Gujarati message emitted after an automatic survival restore. */
+    val survivalRestoreEvent: SharedFlow<String> = _survivalRestoreEvent.asSharedFlow()
+
+    /** Cheap change detector: row counts/text lengths + filesDir totals (excl. datastore). */
+    internal suspend fun computeSurvivalFingerprint(): String {
+        val questions = getAllQuestionsSync()
+        val micros = syllabusDao.getAllMicrothemesSync()
+        var fileCount = 0L
+        var fileBytes = 0L
+        context.filesDir.walkTopDown()
+            .onEnter { dir -> dir.name != "datastore" }
+            .filter { it.isFile }
+            .forEach { file ->
+                fileCount++
+                fileBytes += file.length()
+            }
+        return listOf(
+            questions.size.toLong(),
+            questions.sumOf { (it.questionText.length + it.explanation.length).toLong() },
+            micros.size.toLong(),
+            micros.count { it.isCustom }.toLong(),
+            syllabusDao.getAllSubjectsSync().count { it.isCustom }.toLong(),
+            flashcardDao.getAllCardsSync().size.toLong(),
+            plannerDao.getAllTasksSync().size.toLong(),
+            libraryDao.getAllFilesSync().size.toLong(),
+            notebookDao.getAllSync().size.toLong(),
+            fileCount,
+            fileBytes
+        ).joinToString("|")
+    }
+
+    /** True once the user has added any of their own content beyond the seeded catalog. */
+    internal suspend fun hasSurvivalUserData(): Boolean =
+        getAllQuestionsSync().isNotEmpty() ||
+            flashcardDao.getAllCardsSync().isNotEmpty() ||
+            plannerDao.getAllTasksSync().isNotEmpty() ||
+            libraryDao.getAllFilesSync().isNotEmpty() ||
+            syllabusDao.getAllSubjectsSync().any { it.isCustom } ||
+            syllabusDao.getAllMicrothemesSync().any { it.isCustom }
+
+    /**
+     * Writes a fresh clone ZIP to Downloads when the data fingerprint changed
+     * (or daily / when forced, unless the user opted out). Returns what happened
+     * so callers can show a Gujarati status message.
+     */
+    suspend fun writeSurvivalBackupIfNeeded(force: Boolean = false): Result<SurvivalBackupOutcome> =
+        survivalMutex.withLock {
+            runCatching {
+                val prefs = preferencesRepository.preferencesFlow.first()
+                val fingerprint = computeSurvivalFingerprint()
+                val shouldWrite = SurvivalBackupPolicy.shouldWrite(
+                    fingerprintChanged = fingerprint != prefs.survivalBackupFingerprint,
+                    lastWriteAtMillis = prefs.survivalBackupAtMillis,
+                    nowMillis = System.currentTimeMillis(),
+                    optOut = prefs.survivalBackupOptOut,
+                    force = force
+                )
+                if (!shouldWrite) {
+                    return@runCatching if (prefs.survivalBackupOptOut && !force) {
+                        SurvivalBackupOutcome.SkippedOptOut
+                    } else {
+                        SurvivalBackupOutcome.SkippedUnchanged
+                    }
+                }
+                if (!SurvivalBackupStore.isSupported) {
+                    return@runCatching SurvivalBackupOutcome.Unsupported
+                }
+                val tmp = File(context.cacheDir, "survival_backup_tmp.zip")
+                try {
+                    tmp.outputStream().use { out -> exportCloneZip(out) }
+                    val bytes = SurvivalBackupStore.write(context, tmp)
+                    preferencesRepository.updateSurvivalBackupRecord(
+                        fingerprint = fingerprint,
+                        atMillis = System.currentTimeMillis(),
+                        bytes = bytes
+                    )
+                    SurvivalBackupOutcome.Written(bytes)
+                } finally {
+                    tmp.delete()
+                }
+            }
+        }
+
+    /**
+     * On a fresh install (seeded catalog only, no user content yet), restores the
+     * Downloads survival ZIP left behind by a previous install. Returns true when
+     * a restore actually happened.
+     */
+    suspend fun restoreSurvivalBackupIfFreshInstall(): Boolean = survivalMutex.withLock {
+        runCatching {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            if (prefs.survivalBackupOptOut) return@runCatching false
+            if (hasSurvivalUserData()) return@runCatching false
+            val input = SurvivalBackupStore.openLatest(context) ?: return@runCatching false
+            val restoredRecords = input.use { stream ->
+                restoreCloneZip(stream).getOrThrow()
+            }
+            val now = System.currentTimeMillis()
+            preferencesRepository.updateSurvivalRestoredAt(now)
+            preferencesRepository.updateSurvivalBackupRecord(
+                fingerprint = computeSurvivalFingerprint(),
+                atMillis = now,
+                bytes = SurvivalBackupStore.latestInfo(context)?.sizeBytes ?: 0L
+            )
+            _survivalRestoreEvent.tryEmit(
+                "તમારો પહેલાંનો ડેટા (પેપરો, પ્રશ્નો અને બીજું બધું) આ નવા ઇન્સ્ટોલમાં પાછો મેળવાયો છે!"
+            )
+            restoredRecords > 0
+        }.getOrElse { error ->
+            Log.w(TAG, "Survival backup restore skipped: ${error.message}", error)
+            false
+        }
+    }
+
+    /** Deletes the Downloads survival ZIP and its bookkeeping (factory reset). */
+    suspend fun deleteSurvivalBackup() = survivalMutex.withLock {
+        runCatching { SurvivalBackupStore.delete(context) }
+        preferencesRepository.updateSurvivalBackupRecord(
+            fingerprint = "",
+            atMillis = 0L,
+            bytes = 0L
+        )
+    }
+
     suspend fun factoryResetAllData() {
         db.withTransaction {
             db.clearAllTables()
         }
         preferencesRepository.resetSettingsOnly()
+        // Forget the Downloads survival backup too, so a deliberate factory reset
+        // is not undone by the fresh-install auto-restore on a later launch.
+        deleteSurvivalBackup()
+        preferencesRepository.updateSurvivalBackupOptOut(true)
         ensureInitialSeedData()
         ensureUpscCsatPyqBank()
     }

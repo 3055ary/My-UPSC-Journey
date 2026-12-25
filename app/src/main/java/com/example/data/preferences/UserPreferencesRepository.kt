@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -60,7 +61,17 @@ data class UserPreferences(
     val practiceLinkRecoveryDone: Boolean = false,
     /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
     val pyqAutoRepairVersion: Int = 0,
-    val fontScale: Float = 1.0f
+    val fontScale: Float = 1.0f,
+    /** Fingerprint of the userdata snapshot kept in the Downloads survival backup. */
+    val survivalBackupFingerprint: String = "",
+    /** Epoch millis of the last successful survival-backup write (0 = never). */
+    val survivalBackupAtMillis: Long = 0L,
+    /** Size in bytes of the last survival-backup ZIP (0 = never). */
+    val survivalBackupBytes: Long = 0L,
+    /** User turned the uninstall-proof auto backup off (also set by factory reset). */
+    val survivalBackupOptOut: Boolean = false,
+    /** Epoch millis when a survival backup was auto-restored on this install (0 = never). */
+    val survivalRestoredAtMillis: Long = 0L
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -124,6 +135,11 @@ class UserPreferencesRepository internal constructor(
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
         val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
+        val SURVIVAL_BACKUP_FINGERPRINT = stringPreferencesKey("survival_backup_fingerprint")
+        val SURVIVAL_BACKUP_AT = longPreferencesKey("survival_backup_at")
+        val SURVIVAL_BACKUP_BYTES = longPreferencesKey("survival_backup_bytes")
+        val SURVIVAL_BACKUP_OPT_OUT = booleanPreferencesKey("survival_backup_opt_out")
+        val SURVIVAL_RESTORED_AT = longPreferencesKey("survival_restored_at")
     }
 
     /**
@@ -175,7 +191,12 @@ class UserPreferencesRepository internal constructor(
             reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
             pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
-            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
+            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
+            survivalBackupFingerprint = prefs[Keys.SURVIVAL_BACKUP_FINGERPRINT] ?: "",
+            survivalBackupAtMillis = prefs[Keys.SURVIVAL_BACKUP_AT] ?: 0L,
+            survivalBackupBytes = prefs[Keys.SURVIVAL_BACKUP_BYTES] ?: 0L,
+            survivalBackupOptOut = prefs[Keys.SURVIVAL_BACKUP_OPT_OUT] ?: false,
+            survivalRestoredAtMillis = prefs[Keys.SURVIVAL_RESTORED_AT] ?: 0L
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -308,6 +329,22 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateCsatCatalogVersion(version: Int) {
         prefsEdit { it[Keys.CSAT_CATALOG_VERSION] = version }
+    }
+
+    suspend fun updateSurvivalBackupRecord(fingerprint: String, atMillis: Long, bytes: Long) {
+        prefsEdit {
+            it[Keys.SURVIVAL_BACKUP_FINGERPRINT] = fingerprint
+            it[Keys.SURVIVAL_BACKUP_AT] = atMillis
+            it[Keys.SURVIVAL_BACKUP_BYTES] = bytes
+        }
+    }
+
+    suspend fun updateSurvivalBackupOptOut(optOut: Boolean) {
+        prefsEdit { it[Keys.SURVIVAL_BACKUP_OPT_OUT] = optOut }
+    }
+
+    suspend fun updateSurvivalRestoredAt(atMillis: Long) {
+        prefsEdit { it[Keys.SURVIVAL_RESTORED_AT] = atMillis }
     }
 
     suspend fun updateReasoningToCsatMoveVersion(version: Int) {
