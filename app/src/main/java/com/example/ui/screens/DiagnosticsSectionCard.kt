@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.diagnostics.CrashLogEntry
 import com.example.data.diagnostics.CrashLogStore
+import com.example.data.diagnostics.StartupTimings
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,20 @@ fun DiagnosticsSectionCard() {
             style = MaterialTheme.typography.bodySmall,
             color = ext.textMuted
         )
+        StartupTimings.summary()?.let { timing ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                timing,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.cyan,
+                modifier = Modifier.testTag("startup_timings")
+            )
+            Text(
+                "સ્પ્લેશ = એપ ખૂલવાનો સમય, હોમ ડેટા = ડેશબોર્ડ પર આંકડા આવવાનો સમય. બંને ઓછા હોવા જોઈએ.",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+        }
         Spacer(Modifier.height(10.dp))
 
         val latest = entries.firstOrNull()

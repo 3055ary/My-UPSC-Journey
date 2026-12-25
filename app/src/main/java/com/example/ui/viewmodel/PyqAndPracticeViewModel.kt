@@ -48,6 +48,7 @@ import com.example.data.repository.AppRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
@@ -113,6 +114,15 @@ class PyqAndPracticeViewModel(
     private val repository: AppRepository
 ) : ViewModel() {
 
+    private companion object {
+        /**
+         * Delay before the once-per-version question repair touches the bank. Repairs are not
+         * urgent, and the full-bank regex pass right as this screen opens made the first list
+         * look stuck after every update.
+         */
+        const val PYQ_AUTO_REPAIR_DELAY_MS = 8_000L
+    }
+
     private val importer = PyqPdfImporter(app)
     private val pdfExtractor = OfflinePdfTextExtractor(app)
     private val verbatimPyqService = VerbatimPdfPyqService(app)
@@ -154,6 +164,10 @@ class PyqAndPracticeViewModel(
         // noise — once per installed app version instead of on every launch (the full-table
         // regex scan used to run at startup on every open and made loading feel slow).
         appScope.launch(Dispatchers.IO) {
+            // The repair itself reads the whole bank and re-runs regexes over every question.
+            // Right after an update that is exactly when this screen is opening, so give the
+            // first frame, the question list and the small tables a clear runway first.
+            delay(PYQ_AUTO_REPAIR_DELAY_MS)
             runCatching {
                 val report = repository.repairExistingPyqsOncePerVersion(
                     appVersionCode = BuildConfig.VERSION_CODE

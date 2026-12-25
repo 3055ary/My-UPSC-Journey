@@ -94,6 +94,16 @@ sealed interface SurvivalBackupOutcome {
 
 private const val TAG = "AppRepository"
 
+/** Tables whose contents are captured by the Downloads survival backup. */
+private val SURVIVAL_BACKUP_TABLES = arrayOf(
+    "pyq_questions",
+    "microthemes",
+    "subjects",
+    "flashcards",
+    "study_tasks",
+    "library_files"
+)
+
 private const val CLONE_SNAPSHOT_ENTRY = "snapshot.json"
 private const val CLONE_README_ENTRY = "README.txt"
 private const val CLONE_FILES_PREFIX = "files/"
@@ -141,6 +151,14 @@ class AppRepository(
 ) {
     companion object {
         const val REASONING_TO_CSAT_MOVE_VERSION = 1
+
+        /**
+         * Version of the one-time "move bundled source labels from સોર્સ / PDF into પેપર"
+         * fixups. They are migrations, not per-launch behaviour: running them every start
+         * meant five unindexed UPDATE scans plus a full read of every sourced question
+         * before the user could reach the home screen.
+         */
+        const val SOURCE_LABEL_MOVE_VERSION = 1
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -200,6 +218,20 @@ class AppRepository(
         }
         return read.await()
     }
+
+    /**
+     * A row-less "did anything the survival backup cares about change?" pulse.
+     *
+     * The backup watcher used to get this signal by merging six full-table Flows — the entire
+     * question bank, every microtheme, subject, flashcard, task and library row — from process
+     * start, mapping thousands of entities on every launch and after every single edit, only to
+     * restart a debounce timer. Room's invalidation tracker emits the same pulse as bare table
+     * names without reading a single row.
+     */
+    fun observeSurvivalBackupSignals(): Flow<Unit> = db.invalidationTracker
+        .createFlow(*SURVIVAL_BACKUP_TABLES)
+        .mapLatest { }
+        .flowOn(Dispatchers.IO)
 
     val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = db.invalidationTracker
         .createFlow("pyq_questions")
@@ -431,17 +463,26 @@ class AppRepository(
             // installs that already took the banks get fixed without any bank re-run.
             // Same for CSAT questions carrying "UPSC CSAT 202..." in સોર્સ / PDF: move the
             // label into the question's પેપર box and clear સોર્સ / PDF (and bundled sourceBook).
-            db.withTransaction {
-                moveBundledSourceLabelsToPaper()
-                moveCsatSourceLabelsToPaperInTx()
+            // Both passes are one-time fixups for rows written by older versions, but they
+            // used to run on *every* launch inside a write transaction: five unindexed
+            // UPDATE scans plus a full read of every question that has a સોર્સ / PDF value.
+            // A version marker makes them run once per install like every other migration.
+            if (prefs.sourceLabelMoveVersion < SOURCE_LABEL_MOVE_VERSION) {
+                db.withTransaction {
+                    moveBundledSourceLabelsToPaper()
+                    moveCsatSourceLabelsToPaperInTx()
+                }
+                preferencesRepository.updateSourceLabelMoveVersion(SOURCE_LABEL_MOVE_VERSION)
             }
             // Existing install upgrade path: if PYQs are already stored on this device,
             // move all compatible `તર્ક` questions into `CSAT` microthemes immediately on
             // startup. Fresh installs have 0 PYQs during ensureInitialSeedData() and run
             // ensureReasoningQuestionsMovedToCsat() in UpscApplication right after the
             // bundled PYQ banks load.
-            if (getAllQuestionsSync().isNotEmpty() &&
-                prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION
+            // Cheap flag first: the old order read the entire question bank on every single
+            // launch just to short-circuit on a boolean that already said "done".
+            if (prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION &&
+                getAllQuestionsSync().isNotEmpty()
             ) {
                 ensureCsatCatalogIfNeeded()
                 db.withTransaction {
@@ -3713,14 +3754,22 @@ class AppRepository(
         ).joinToString("|")
     }
 
-    /** True once the user has added any of their own content beyond the seeded catalog. */
+    /**
+     * "Does this install already hold anything the user created?"
+     *
+     * This runs on every launch (the fresh-install restore probe), and it used to answer by
+     * materialising the whole question bank, every flashcard, every task, every library row
+     * and the full subject/microtheme catalogs — a few thousand rows of JSON-heavy objects
+     * just to learn whether one of them is non-empty. Six `COUNT(*)` queries answer exactly
+     * the same question without reading a single row.
+     */
     internal suspend fun hasSurvivalUserData(): Boolean =
-        getAllQuestionsSync().isNotEmpty() ||
-            flashcardDao.getAllCardsSync().isNotEmpty() ||
-            plannerDao.getAllTasksSync().isNotEmpty() ||
-            libraryDao.getAllFilesSync().isNotEmpty() ||
-            syllabusDao.getAllSubjectsSync().any { it.isCustom } ||
-            syllabusDao.getAllMicrothemesSync().any { it.isCustom }
+        pyqDao.getQuestionCount() > 0 ||
+            flashcardDao.getCardCount() > 0 ||
+            plannerDao.getTaskCount() > 0 ||
+            libraryDao.getFileCount() > 0 ||
+            syllabusDao.getCustomSubjectCount() > 0 ||
+            syllabusDao.getCustomMicrothemeCount() > 0
 
     /**
      * Writes a fresh clone ZIP to Downloads when the data fingerprint changed
@@ -3731,6 +3780,22 @@ class AppRepository(
         survivalMutex.withLock {
             runCatching {
                 val prefs = preferencesRepository.preferencesFlow.first()
+                // Cheap gate FIRST. `computeSurvivalFingerprint()` reads the whole question
+                // bank, every flashcard/task and walks filesDir, and `exportCloneZip()`
+                // serialises + zips everything — running either of them on every launch (or
+                // 30 s after every edit) made the app feel like it never finished loading.
+                // A minimum interval keeps the disaster-recovery copy fresh while making the
+                // normal path a single preferences read.
+                if (!force) {
+                    if (prefs.survivalBackupOptOut) return@runCatching SurvivalBackupOutcome.SkippedOptOut
+                    if (SurvivalBackupPolicy.tooSoon(
+                            lastWriteAtMillis = prefs.survivalBackupAtMillis,
+                            nowMillis = System.currentTimeMillis()
+                        )
+                    ) {
+                        return@runCatching SurvivalBackupOutcome.SkippedUnchanged
+                    }
+                }
                 val fingerprint = computeSurvivalFingerprint()
                 val shouldWrite = SurvivalBackupPolicy.shouldWrite(
                     fingerprintChanged = fingerprint != prefs.survivalBackupFingerprint,

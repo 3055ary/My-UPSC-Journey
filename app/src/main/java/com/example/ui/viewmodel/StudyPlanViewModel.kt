@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 
 data class StudyPlanUiState(
     val loading: Boolean = true,
@@ -45,7 +46,9 @@ class StudyPlanViewModel(
     }
 
     fun refresh() {
-        launchSafe {
+        // `store.load()` reads a JSON file on the device; it used to run on the main thread
+        // during ViewModel construction, i.e. inside the first frame.
+        launchSafe(Dispatchers.IO) {
             val boxes = store.load()
             val subjects = repository.subjectsFlow.first()
             _state.update {

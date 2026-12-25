@@ -21,6 +21,20 @@ object SurvivalBackupPolicy {
     /** Even without data changes, refresh the survival copy at least once a day. */
     const val REFRESH_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
 
+    /**
+     * A write is never allowed more often than this, no matter how often the data changes.
+     *
+     * The backup is a disaster-recovery copy (it survives uninstall), not a live mirror: a
+     * few minutes of staleness is harmless, while writing it after every edit meant a full
+     * export + ZIP + MediaStore copy of the entire database several times per session —
+     * which is what made the app feel slow right after launch and while typing.
+     */
+    const val MIN_WRITE_INTERVAL_MS: Long = 10L * 60L * 1000L
+
+    /** True while the last successful write is too recent to justify another one. */
+    fun tooSoon(lastWriteAtMillis: Long, nowMillis: Long): Boolean =
+        lastWriteAtMillis > 0L && nowMillis - lastWriteAtMillis < MIN_WRITE_INTERVAL_MS
+
     fun shouldWrite(
         fingerprintChanged: Boolean,
         lastWriteAtMillis: Long,

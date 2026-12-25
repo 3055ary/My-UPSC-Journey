@@ -9,8 +9,13 @@ import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
 import com.example.data.repository.SurvivalBackupOutcome
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,6 +115,36 @@ class SurvivalBackupTest {
                 nowMillis = now,
                 optOut = false,
                 force = false
+            )
+        )
+    }
+
+    /**
+     * The backup must never run more often than [SurvivalBackupPolicy.MIN_WRITE_INTERVAL_MS].
+     *
+     * This is the guard that turned "export + ZIP + MediaStore copy of the whole database"
+     * from an every-launch / every-edit cost into an at-most-once-per-ten-minutes cost. It
+     * has to answer *before* the fingerprint is computed, because computing the fingerprint
+     * is itself a full-bank scan plus a filesDir walk.
+     */
+    @Test
+    fun minimumWriteIntervalThrottlesRepeatedWrites() {
+        val now = 10L * SurvivalBackupPolicy.MIN_WRITE_INTERVAL_MS
+        // Never written before -> allowed.
+        assertFalse(SurvivalBackupPolicy.tooSoon(lastWriteAtMillis = 0L, nowMillis = now))
+        // Written a second ago -> throttled, no matter how much the data changed.
+        assertTrue(SurvivalBackupPolicy.tooSoon(now - 1_000L, now))
+        // Exactly at the interval -> allowed again.
+        assertFalse(
+            SurvivalBackupPolicy.tooSoon(
+                lastWriteAtMillis = now - SurvivalBackupPolicy.MIN_WRITE_INTERVAL_MS,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            SurvivalBackupPolicy.tooSoon(
+                lastWriteAtMillis = now - SurvivalBackupPolicy.MIN_WRITE_INTERVAL_MS - 1L,
+                nowMillis = now
             )
         )
     }
@@ -285,5 +320,60 @@ class SurvivalBackupTest {
         val afterDelete = repository.computeSurvivalFingerprint()
         assertNotEquals(afterEdit, afterDelete)
         assertFalse(repository.pyqQuestionsFlow.first().any { it.id == added.id })
+    }
+
+    @Test
+    fun changedDataIsStillThrottledRightAfterAWrite() = runBlocking {
+        repository.ensureInitialSeedData()
+        // Pretend a backup was written a moment ago for a *different* fingerprint: the data
+        // really has changed since, but the copy on disk is seconds old.
+        prefsRepository.updateSurvivalBackupRecord(
+            fingerprint = "stale-fingerprint",
+            atMillis = System.currentTimeMillis(),
+            bytes = 1L
+        )
+
+        val outcome = repository.writeSurvivalBackupIfNeeded().getOrThrow()
+
+        assertEquals(
+            "A write seconds ago must suppress the second full export on this launch",
+            SurvivalBackupOutcome.SkippedUnchanged,
+            outcome
+        )
+    }
+
+    @Test
+    fun survivalBackupSignalFiresWithoutReadingRows() = runBlocking {
+        repository.ensureInitialSeedData()
+        val subjects = repository.subjectsFlow.first()
+        val micros = repository.microthemesFlow.first()
+        val s1 = subjects.first()
+        val m1 = micros.first { it.subjectId == s1.id }
+
+        val signal = CompletableDeferred<Unit>()
+        val collector = launch(Dispatchers.IO) {
+            repository.observeSurvivalBackupSignals().collect { signal.complete(Unit) }
+        }
+        try {
+            // Let the invalidation observer attach before writing.
+            delay(250)
+            repository.addManualPyq(
+                PyqQuestionEntity(
+                    questionText = "Signal Q",
+                    optionA = "A",
+                    optionB = "B",
+                    optionC = "C",
+                    optionD = "D",
+                    correctOption = "A",
+                    examYear = 2024,
+                    subjectId = s1.id,
+                    contentHash = repository.computeQuestionHash("Signal Q", "A", "B")
+                ),
+                listOf(m1.id)
+            )
+            withTimeout(10_000) { signal.await() }
+        } finally {
+            collector.cancel()
+        }
     }
 }

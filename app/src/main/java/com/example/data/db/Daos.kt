@@ -130,6 +130,12 @@ interface SyllabusDao {
     @Query("SELECT COUNT(*) FROM microthemes")
     suspend fun getMicrothemeCount(): Int
 
+    @Query("SELECT COUNT(*) FROM subjects WHERE isCustom = 1")
+    suspend fun getCustomSubjectCount(): Int
+
+    @Query("SELECT COUNT(*) FROM microthemes WHERE isCustom = 1")
+    suspend fun getCustomMicrothemeCount(): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMicrothemesIgnore(microthemes: List<MicrothemeEntity>)
 
@@ -191,6 +197,10 @@ interface PyqDao {
      */
     @Query("SELECT * FROM pyq_questions ORDER BY examYear DESC, id ASC LIMIT :limit OFFSET :offset")
     suspend fun getQuestionPageSync(limit: Int, offset: Int): List<PyqQuestionEntity>
+
+    /** Cheap existence check — used by startup checks that must not read the whole bank. */
+    @Query("SELECT COUNT(*) FROM pyq_questions")
+    suspend fun getQuestionCount(): Int
 
     @Query("SELECT * FROM pyq_questions WHERE id = :id")
     suspend fun getQuestionById(id: Long): PyqQuestionEntity?
@@ -464,6 +474,9 @@ interface FlashcardDao {
     @Query("SELECT * FROM flashcards")
     suspend fun getAllCardsSync(): List<FlashcardEntity>
 
+    @Query("SELECT COUNT(*) FROM flashcards")
+    suspend fun getCardCount(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCard(card: FlashcardEntity): Long
 
@@ -490,6 +503,9 @@ interface PlannerDao {
 
     @Query("SELECT * FROM study_tasks")
     suspend fun getAllTasksSync(): List<StudyTaskEntity>
+
+    @Query("SELECT COUNT(*) FROM study_tasks")
+    suspend fun getTaskCount(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTask(task: StudyTaskEntity): Long
@@ -607,6 +623,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM library_files")
     suspend fun getAllFilesSync(): List<LibraryFileEntity>
+
+    @Query("SELECT COUNT(*) FROM library_files")
+    suspend fun getFileCount(): Int
 
     @Query("SELECT * FROM library_files WHERE id = :id LIMIT 1")
     suspend fun getFileByIdSync(id: Long): LibraryFileEntity?
