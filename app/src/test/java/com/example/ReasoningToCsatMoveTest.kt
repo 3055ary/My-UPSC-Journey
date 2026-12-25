@@ -350,7 +350,7 @@ class ReasoningToCsatMoveTest {
                 topicName = "તર્ક પ્રશ્નો",
                 contentHash = repository.computeQuestionHash("150 નો 20% કેટલો થાય?", "20", "25")
             ),
-            listOf(reasonMicroId)
+            listOf(reasoningMicroId)
         )
         // Subject-less question linked to તર્ક microtheme must also move to CSAT!
         val qSubjectLessId = repository.addManualPyq(
