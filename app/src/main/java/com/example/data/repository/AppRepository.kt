@@ -4,7 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.backup.BackupJsonCodec
-import com.example.data.backup.DriveBackupManager
+import com.example.data.backup.FolderBackupManager
+import com.example.data.backup.FolderPermissionLostException
 import com.example.data.backup.UpscFullBackup
 import com.example.data.db.CapsuleEntity
 import com.example.data.db.CurrentAffairsEntity
@@ -2676,6 +2677,22 @@ class AppRepository(
     }
 
     /**
+     * Manual duplicate-view override for one question (0 auto / 1 forced in / 2 forced out).
+     * A plain flag flip, so it goes through [PyqDao.updateQuestion] rather than the
+     * edit-history-preserving path used for content edits.
+     */
+    suspend fun setPyqDuplicateOverride(questionId: Long, override: Int) {
+        val existing = pyqDao.getQuestionById(questionId) ?: return
+        if (existing.duplicateOverride == override) return
+        pyqDao.updateQuestion(existing.copy(duplicateOverride = override))
+    }
+
+    /** Same override applied to every id that still exists. */
+    suspend fun setPyqDuplicateOverrideForIds(ids: List<Long>, override: Int) {
+        ids.distinct().forEach { setPyqDuplicateOverride(it, override) }
+    }
+
+    /**
      * Scans all stored PYQ questions and safely repairs:
      * 1. Merged side-by-side 2-option rows like "(A) X (b) Y" / "(C) Z (d) W" into 4 options (A/B/C/D)
      * 2. Coaching/publication watermarks, URLs/telegram promos, bare trailing page numbers (e.g. "61)")
@@ -3667,20 +3684,25 @@ class AppRepository(
     // only the seeded banks exist locally).
     // ------------------------------------------------------------------
 
-    private val driveBackupManager = DriveBackupManager(context)
+    private val folderBackupManager = FolderBackupManager(context)
 
-    /** Uploads a fresh full clone ZIP of the current app state to Google Drive. */
-    suspend fun driveBackupNow(accountEmail: String): Result<Long> = runCatching {
+    /** Writes a fresh full clone ZIP into the user-chosen Drive folder now. */
+    suspend fun driveBackupNow(folderUri: String): Result<Long> = runCatching {
         withContext(Dispatchers.IO) {
             val tmp = File(context.cacheDir, "drive_backup_tmp.zip")
             try {
                 tmp.outputStream().use { out -> exportCloneZip(out) }
                 val bytes = tmp.length()
-                driveBackupManager.uploadBackup(accountEmail, tmp)
+                try {
+                    folderBackupManager.writeBackup(folderUri, tmp)
+                } catch (error: FolderPermissionLostException) {
+                    preferencesRepository.updateDriveFolderUri("")
+                    throw error
+                }
                 preferencesRepository.updateDriveBackupRecord(
                     atMillis = System.currentTimeMillis(),
                     bytes = bytes,
-                    accountEmail = accountEmail
+                    folderUri = folderUri
                 )
                 bytes
             } finally {
@@ -3690,19 +3712,27 @@ class AppRepository(
     }
 
     /**
-     * Downloads the Drive backup (if any) and merges it into this install.
-     * Returns the restored record count (0 = no backup file in Drive yet).
+     * Reads the backup ZIP from the chosen Drive folder (if present) and
+     * merges it into this install. Returns the restored record count
+     * (0 = no backup file in that folder yet).
      */
-    suspend fun driveRestoreNow(accountEmail: String): Result<Int> = runCatching {
+    suspend fun driveRestoreNow(folderUri: String): Result<Int> = runCatching {
         withContext(Dispatchers.IO) {
-            val opened = driveBackupManager.openLatestBackup(accountEmail)
-            if (opened == null) {
+            val stream = try {
+                folderBackupManager.openBackup(folderUri)
+            } catch (error: FolderPermissionLostException) {
+                preferencesRepository.updateDriveFolderUri("")
+                throw error
+            }
+            if (stream == null) {
+                preferencesRepository.updateDriveFolderUri(folderUri)
                 0
             } else {
-                val restored = opened.second.use { stream ->
-                    restoreCloneZip(stream).getOrThrow()
+                val restored = stream.use { input ->
+                    restoreCloneZip(input).getOrThrow()
                 }
                 preferencesRepository.updateDriveRestoreRecord(System.currentTimeMillis())
+                preferencesRepository.updateDriveFolderUri(folderUri)
                 restored
             }
         }
