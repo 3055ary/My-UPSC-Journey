@@ -1201,7 +1201,7 @@ private fun OfflineDraftPreviewCard(
 
         Spacer(Modifier.height(6.dp))
         draft.allOptionPairs.forEach { (key, opt) ->
-            val isAns = draft.correctOption.equals(key, true)
+            val isAns = com.example.data.db.isCorrectPyqOption(draft.correctOption, key)
             Text(
                 text = "($key) $opt",
                 style = MaterialTheme.typography.bodySmall,

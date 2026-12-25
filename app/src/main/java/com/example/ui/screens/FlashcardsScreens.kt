@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
+import com.example.data.seed.MicrothemeSeedData
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
@@ -311,7 +312,8 @@ fun FlashcardsScreen(
                     ) {
                         Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("14 UPSC વિષય Leitner ડેક્સ તૈયાર કરો")
+                        val coreSubjectCount = state.subjects.size.takeIf { it > 0 } ?: MicrothemeSeedData.subjects.size
+                        Text("$coreSubjectCount UPSC વિષય Leitner ડેક્સ તૈયાર કરો")
                     }
                 }
             }

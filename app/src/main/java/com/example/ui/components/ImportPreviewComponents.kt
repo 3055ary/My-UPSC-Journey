@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.example.data.db.resolvePyqImageModel
 import com.example.data.importengine.MediaStorageAndBitmapUtils
 import com.example.ui.theme.LocalUpscColors
 import kotlinx.coroutines.launch
@@ -85,7 +86,10 @@ fun ImageEditorAndPreviewDialog(
     var cropBottom by remember { mutableFloatStateOf(0.95f) }
     var isProcessing by remember { mutableStateOf(false) }
 
-    val canEditLocalFile = !activePath.startsWith("content://") && File(activePath).exists()
+    val canEditLocalFile = !activePath.startsWith("content://") &&
+        !activePath.startsWith("asset://") &&
+        !activePath.startsWith("file://") &&
+        File(activePath).exists()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -127,7 +131,7 @@ fun ImageEditorAndPreviewDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val model: Any = if (activePath.startsWith("content://")) Uri.parse(activePath) else File(activePath)
+                    val model: Any = resolvePyqImageModel(activePath)
                     AsyncImage(
                         model = model,
                         contentDescription = "પ્રીવ્યુ ઇમેજ",

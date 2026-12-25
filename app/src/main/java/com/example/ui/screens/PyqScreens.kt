@@ -68,6 +68,10 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
+import com.example.data.db.formatPyqCorrectAnswerDisplay
+import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDeletedPyqQuestion
+import com.example.data.db.resolvePyqImageModel
 import com.example.ui.components.BulkPyqEditDialog
 import com.example.ui.components.BulkPyqMoveDialog
 import com.example.ui.components.BulkSelectionBar
@@ -1278,7 +1282,7 @@ fun PyqDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             imagePaths.forEach { path ->
-                                val model: Any = if (path.startsWith("content://")) Uri.parse(path) else File(path)
+                                val model: Any = resolvePyqImageModel(path)
                                 AsyncImage(
                                     model = model,
                                     contentDescription = "પ્રશ્ન છબી (ઝૂમ કરો)",
@@ -1331,7 +1335,7 @@ fun PyqDetailScreen(
                     Spacer(Modifier.height(4.dp))
                     Spacer(Modifier.height(10.dp))
                     allQuestionOptions.forEach { (key, opt) ->
-                        val isAns = question.correctOption.equals(key, true)
+                        val isAns = isCorrectPyqOption(question.correctOption, key)
                         val optSlot = richMedia.optionSlot(key)
                         val hideOptText = optSlot.hasImage && optSlot.replaceText
                         Surface(
@@ -1361,7 +1365,9 @@ fun PyqDetailScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     if (question.correctOption.isNotBlank()) {
-                        Text("સત્તાવાર જવાબ: (${question.correctOption})", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
+                        Text("સત્તાવાર જવાબ: ${formatPyqCorrectAnswerDisplay(question.correctOption)}", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
+                    } else if (isDeletedPyqQuestion(question.correctOption, question.explanation)) {
+                        Text("પ્રશ્ન વિલોપિત (UPSC દ્વારા રદ — Question Deleted)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                     } else {
                         Text("સત્તાવાર જવાબ ઉપલબ્ધ નથી (Not Verified)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                     }

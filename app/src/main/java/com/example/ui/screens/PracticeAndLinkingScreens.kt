@@ -74,6 +74,9 @@ import coil.compose.AsyncImage
 import com.example.data.db.PyqLinkEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
+import com.example.data.db.formatPyqCorrectAnswerDisplay
+import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.resolvePyqImageModel
 import com.example.data.export.ExportedResultSummary
 import com.example.data.export.PyqResultExporter
 import com.example.ui.components.CircularProgressRing
@@ -1102,7 +1105,7 @@ fun PyqPracticeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     imgPaths.forEach { path ->
-                                        val model: Any = if (path.startsWith("content://")) Uri.parse(path) else File(path)
+                                        val model: Any = resolvePyqImageModel(path)
                                         AsyncImage(
                                             model = model,
                                             contentDescription = "પ્રશ્ન છબી (ઝૂમ કરો)",
@@ -1121,7 +1124,7 @@ fun PyqPracticeScreen(
 
                     items(practiceOptions) { (key, text) ->
                         val isSelected = chosen == key
-                        val isRightOpt = isRevealed && q.correctOption.equals(key, true)
+                        val isRightOpt = isRevealed && isCorrectPyqOption(q.correctOption, key)
                         val isWrongSelected = isRevealed && isSelected && q.correctOption.isNotBlank() && !isRightOpt
                         val optSlot = richMedia.optionSlot(key)
                         val hideOptText = optSlot.hasImage && optSlot.replaceText
@@ -1226,7 +1229,7 @@ fun PyqPracticeScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
+                                            text = "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }.let { if (it.length > 1) formatPyqCorrectAnswerDisplay(it) else it }}",
                                             style = MaterialTheme.typography.titleSmall,
                                             color = ext.emerald
                                         )
@@ -1301,7 +1304,7 @@ fun PyqPracticeScreen(
                                             annoPhotos.forEach { path ->
                                                 androidx.compose.foundation.layout.Box {
                                                     AsyncImage(
-                                                        model = File(path),
+                                                        model = resolvePyqImageModel(path),
                                                         contentDescription = "નોંધ ફોટો",
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier
@@ -1524,7 +1527,7 @@ fun PyqPracticeScreen(
 
                     items(activeQuestions, key = { it.id }) { q ->
                         val sel = selectedOptions[q.id].orEmpty()
-                        val isRight = sel.isNotBlank() && q.correctOption.equals(sel, true)
+                        val isRight = sel.isNotBlank() && isCorrectPyqOption(q.correctOption, sel)
                         val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
                         val ann = annotations[q.id]
                         val aHi = remember(ann?.highlightsJson) {

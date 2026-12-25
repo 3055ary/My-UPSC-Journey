@@ -1,8 +1,10 @@
 package com.example.data.db
 
+import android.net.Uri
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 
 @Serializable
 data class MediaSlot(
@@ -12,7 +14,9 @@ data class MediaSlot(
     val widthPercent: Int = 100,
     val fitMode: String = "FIT" // "FIT" or "CROP"
 ) {
-    val hasImage: Boolean get() = imagePath.isNotBlank()
+    val hasImage: Boolean get() = imagePath.split("|").any { it.isNotBlank() }
+    val imagePathsList: List<String>
+        get() = imagePath.split("|").map { it.trim() }.filter { it.isNotBlank() }
 }
 
 @Serializable
@@ -61,4 +65,62 @@ object PyqRichMediaCodec {
 fun PyqQuestionEntity.hasQuestionMediaOrText(): Boolean {
     val cfg = PyqRichMediaCodec.parse(richMediaJson)
     return questionText.isNotBlank() || cfg.questionMedia.hasImage
+}
+
+/**
+ * Checks whether [optionKey] is accepted by [correctOption], supporting both single official keys
+ * ("A", "B", "C", "D") and UPSC dual-answer keys ("A/D", "B/C", "B/D", "C/D").
+ */
+fun isCorrectPyqOption(correctOption: String?, optionKey: String): Boolean {
+    val key = optionKey.trim().uppercase()
+    if (key.isEmpty()) return false
+    val accepted = correctOption.orEmpty()
+        .uppercase()
+        .split("/", ",", "|", "&", " ", "અને", "and")
+        .map { it.trim().removePrefix("(").removeSuffix(")") }
+        .filter { it.isNotEmpty() }
+    return key in accepted
+}
+
+/** True when the official answer key accepts more than one option (e.g. UPSC "A/D", "B/C"). */
+fun isDualAnswerKey(correctOption: String?): Boolean {
+    val tokens = correctOption.orEmpty()
+        .uppercase()
+        .split("/", ",", "|", "&")
+        .map { it.trim().removePrefix("(").removeSuffix(")") }
+        .filter { it.isNotEmpty() }
+    return tokens.size > 1
+}
+
+/** True when a question has no official answer because it was deleted/cancelled by UPSC/exam body. */
+fun isDeletedPyqQuestion(correctOption: String?, explanation: String): Boolean {
+    if (!correctOption.isNullOrBlank()) return false
+    return explanation.contains("delete", ignoreCase = true) ||
+        explanation.contains("રદ") ||
+        explanation.contains("विलोपित")
+}
+
+/** Formats an official answer key for UI display, including UPSC dual-answer notices. */
+fun formatPyqCorrectAnswerDisplay(correctOption: String): String {
+    val trimmed = correctOption.trim()
+    if (trimmed.isEmpty()) return ""
+    return if (isDualAnswerKey(trimmed)) {
+        "(${trimmed.uppercase()}) — UPSC દ્વારા બહુવિકલ્પ માન્ય"
+    } else {
+        "(${trimmed.uppercase()})"
+    }
+}
+
+/**
+ * Resolves a PYQ image path into a Coil-compatible model, supporting bundled APK assets
+ * ("asset://pyq/csat_diagrams/..."), Android content URIs ("content://..."), and local files.
+ */
+fun resolvePyqImageModel(imagePath: String): Any {
+    val clean = imagePath.trim()
+    return when {
+        clean.startsWith("asset://") -> "file:///android_asset/" + clean.removePrefix("asset://").trimStart('/')
+        clean.startsWith("content://") || clean.startsWith("file://") ||
+            clean.startsWith("http://") || clean.startsWith("https://") -> Uri.parse(clean)
+        else -> File(clean)
+    }
 }
