@@ -10,6 +10,7 @@ import android.widget.Toast
 import com.example.data.background.AppUpdateDownloadManager
 import com.example.data.background.BackgroundTaskManager
 import com.example.data.db.UpscDatabase
+import com.example.data.diagnostics.CrashLogStore
 import com.example.data.mains.MainsAiService
 import com.example.data.mains.MainsFirestoreRepository
 import com.example.data.notebook.NotebookRepository
@@ -59,6 +60,8 @@ class UpscApplication : Application() {
      */
     private val backgroundErrorHandler = CoroutineExceptionHandler { _, error ->
         Log.e(TAG, "Unhandled application-scope coroutine failure", error)
+        // Kept on disk so a silent background failure can actually be seen and reported.
+        runCatching { CrashLogStore.recordBackgroundError(this, "applicationScope", error) }
         Handler(Looper.getMainLooper()).post {
             runCatching {
                 Toast.makeText(this, "અણધાર્યી ભૂલ આવી — કૃપા કરીને ફરી પ્રયાસ કરો.", Toast.LENGTH_LONG).show()
@@ -114,6 +117,9 @@ class UpscApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // FIRST: record why the process died, so a crash can be diagnosed from the phone
+        // (Settings → ડાયગ્નોસ્ટિક્સ) instead of guessed at.
+        CrashLogStore.install(this)
         // Track whether the app is visible so background tasks know when to post completion notifications.
         runCatching {
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -146,33 +152,17 @@ class UpscApplication : Application() {
             // A seed/migration problem must not terminate the process through an uncaught
             // coroutine exception. Each task is independent so one failure cannot block others.
             publish(1, "પ્રારંભિક ડેટા તૈયાર થઈ રહ્યો છે…")
-            runCatching {
-                repository.ensureInitialSeedData()
-            }.onFailure { error ->
-                Log.e(TAG, "Unable to initialize local catalog", error)
-            }
+            guarded("initial catalog seed") { repository.ensureInitialSeedData() }
             // Skipped under Robolectric: unit tests expect an empty PYQ bank and call
             // ensureDysoPyqBank() themselves when they need it.
             if (!gateSkipped) {
                 publish(2, "પેપર-બેન્ક તૈયાર થઈ રહી છે…")
-                runCatching { repository.ensureDysoPyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the DY.SO. question paper", error)
-                }
-                runCatching { repository.ensureStiPyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the STI question paper", error)
-                }
-                runCatching { repository.ensureSti2026PyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the STI 2026 question paper", error)
-                }
-                runCatching { repository.ensureGpsc2026PyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the GPSC 2026 question paper", error)
-                }
-                runCatching { repository.ensureGpsc2025PyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the GPSC 2025 question paper", error)
-                }
-                runCatching { repository.ensureUpscCsatPyqBank() }.onFailure { error ->
-                    Log.e(TAG, "Unable to add the UPSC CSAT (2014-2024) question bank", error)
-                }
+                guarded("the DY.SO. question paper") { repository.ensureDysoPyqBank() }
+                guarded("the STI question paper") { repository.ensureStiPyqBank() }
+                guarded("the STI 2026 question paper") { repository.ensureSti2026PyqBank() }
+                guarded("the GPSC 2026 question paper") { repository.ensureGpsc2026PyqBank() }
+                guarded("the GPSC 2025 question paper") { repository.ensureGpsc2025PyqBank() }
+                guarded("the UPSC CSAT (2014-2024) question bank") { repository.ensureUpscCsatPyqBank() }
             }
             // ---- Gate opens HERE: the app is usable from this point on. ----
             publish(3, "એપ તૈયાર છે…")
@@ -211,6 +201,26 @@ class UpscApplication : Application() {
         runCatching {
             AppUpdateWorker.schedule(this)
         }.onFailure { error -> Log.e(TAG, "Unable to schedule update checks", error) }
+    }
+
+    /**
+     * Runs one startup step and never lets it kill the process.
+     *
+     * [runCatching] only catches [Exception]; an [OutOfMemoryError] while parsing a large
+     * bundled bank (the CSAT asset is >3 MB of JSON) or a [StackOverflowError] escaped it
+     * and terminated the app a few seconds after the user opened it. Errors are caught
+     * and reported here as well, so a heavy seed can at worst be skipped and retried on
+     * the next launch instead of crashing the app.
+     */
+    private inline fun guarded(label: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Log.e(TAG, "Startup step failed: $label", error)
+            runCatching { CrashLogStore.recordBackgroundError(this, "startup/$label", error) }
+        }
     }
 
     private companion object {

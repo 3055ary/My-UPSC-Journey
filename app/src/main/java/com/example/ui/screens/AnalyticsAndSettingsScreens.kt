@@ -871,6 +871,10 @@ fun SettingsScreen(
             }
 
             item {
+                DiagnosticsSectionCard()
+            }
+
+            item {
                 DarkCard(accentBorder = ext.coral.copy(alpha = 0.5f)) {
                     Text("એપ Reset અને Data Management", style = MaterialTheme.typography.titleMedium, color = ext.coral)
                     Spacer(Modifier.height(8.dp))
