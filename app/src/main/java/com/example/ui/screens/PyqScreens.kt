@@ -801,7 +801,7 @@ fun PyqBankScreen(
                             if (showDupSection) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી અલગ બતાવેલી છે",
+                                    "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી પણ આ યાદીમાં છે",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.pink
                                 )
