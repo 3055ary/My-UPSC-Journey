@@ -227,13 +227,14 @@ fun CatalogManagerScreen(
     val matchesExamFilter: (PyqQuestionEntity) -> Boolean = remember(filterExamId, examMap) {
         val examId = filterExamId
         val exam = examId?.let { examMap[it] }
-        { question ->
+        val predicate: (PyqQuestionEntity) -> Boolean = { question ->
             examId == null || question.examId == examId ||
                 (exam != null && (
                     question.examName.equals(exam.name, true) ||
                         question.examCategory.equals(exam.shortCode, true)
                     ))
         }
+        predicate
     }
 
     /** Years that actually exist for the current exam + subject selection (newest first). */
