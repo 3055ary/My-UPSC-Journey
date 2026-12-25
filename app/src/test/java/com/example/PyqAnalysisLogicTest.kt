@@ -510,7 +510,8 @@ class PyqAnalysisLogicTest {
         assertEquals(listOf("A.pdf" to 1, "B.pdf" to 1), stat.sourceCounts)
         // Single-source rows behave exactly as before.
         val single = PyqAnalysisLogic.buildStats(
-            themes, listOf(subject), exams, links,
+            themes, listOf(subject), exams,
+            listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 2)),
             listOf(q(2, year = 2020, source = "Solo.pdf")), emptyMap()
         ).first()
         assertEquals(listOf("Solo.pdf" to 1), single.sourceCounts)
