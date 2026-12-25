@@ -65,6 +65,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -185,12 +186,45 @@ fun PyqMicrothemeAnalysisScreen(
             it.subjectId?.let { id -> chartSubjectById[id]?.name } ?: "અન્ય"
         }
     }
+    // Subject × selected-exam/year matrix. Columns:
+    //  - several exams + picked years → one column per exam•year combo,
+    //  - several exams → one column per exam (most questions first),
+    //  - otherwise → one column per year, newest → oldest.
+    // Every question lands in exactly one column ("અન્ય" for missing year),
+    // so cell sums, row totals and the header count always agree.
+    val subjectMatrixColumns = remember(
+        chartScopeQuestions, chartSubjectById, selectedExamIds, selectedYears, state.exams
+    ) {
+        val examById = state.exams.associateBy { it.id }
+        val useExamCols = selectedExamIds.size > 1
+        val splitByYear = useExamCols && selectedYears.isNotEmpty()
+        chartScopeQuestions
+            .map { q ->
+                val subject = q.subjectId?.let { id -> chartSubjectById[id]?.name } ?: "અન્ય"
+                val col = when {
+                    splitByYear ->
+                        if (q.examYear > 0) "${PyqAnalysisLogic.examLabel(q, examById)} ${q.examYear}" else "અન્ય"
+                    useExamCols -> PyqAnalysisLogic.examLabel(q, examById)
+                    else -> if (q.examYear > 0) q.examYear.toString() else "અન્ય"
+                }
+                col to subject
+            }
+            .groupBy({ it.first }, { it.second })
+            .map { (header, subjects) -> header to subjects.groupingBy { it }.eachCount() }
+            .sortedWith(
+                if (useExamCols) {
+                    compareByDescending<Pair<String, Map<String, Int>>> { it.second.values.sum() }
+                } else {
+                    compareByDescending<Pair<String, Map<String, Int>>> { it.first.toIntOrNull() ?: Int.MIN_VALUE }
+                }
+            )
+    }
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
     }
     val chartSourceCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) {
-            it.sourcePdfName.ifBlank { it.paper.substringAfter(" • ", "").trim().ifBlank { "અન્ય" } }
+            com.example.data.db.paperSourceBucket(it)
         }
     }
     val chartTopThemeRows = remember(subjectFilteredList) {
@@ -235,19 +269,6 @@ fun PyqMicrothemeAnalysisScreen(
             coveredThemes = chartScopedThemeIds.size,
             attempted = attemptAccuracy.first,
             correct = attemptAccuracy.second
-        )
-    }
-
-    val themeNameById = remember(state.microthemes) {
-        state.microthemes.associate { it.id to it.name }
-    }
-    // Per-microtheme question counts for the current selection (exams + years
-    // + subjects), most asked first — the exact figures behind the charts.
-    val tableThemeRows = remember(chartScopeQuestions, themeNameById, state.questionMicrothemeLinks) {
-        PyqAnalysisLogic.themeCounts(
-            scopedQuestionIds = chartScopeQuestions.mapTo(mutableSetOf()) { it.id },
-            links = state.questionMicrothemeLinks.map { it.questionId to it.microthemeId },
-            themeNameById = themeNameById
         )
     }
 
@@ -397,6 +418,44 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            // 1b3. Subject multi-select — sits with the exam/year pills so the whole
+            // selection (exam + year + subject) is picked in one place; empty = all.
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "વિષય પસંદગી (એક થી વધુ):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ext.textMuted
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterPill(
+                            label = "બધા વિષયો",
+                            selected = selectedSubjectIds.isEmpty(),
+                            onClick = { selectedSubjectIds = emptySet() },
+                            modifier = Modifier.testTag("filter_subject_all")
+                        )
+                        state.subjects.forEach { subject ->
+                            FilterPill(
+                                label = subject.name,
+                                selected = subject.id in selectedSubjectIds,
+                                onClick = {
+                                    selectedSubjectIds =
+                                        if (subject.id in selectedSubjectIds) selectedSubjectIds - subject.id
+                                        else selectedSubjectIds + subject.id
+                                },
+                                modifier = Modifier.testTag("filter_subject_${subject.id}")
+                            )
+                        }
+                    }
+                }
+            }
+
             // 1c. Extended analysis: charts, graphs and bars for the current selection.
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -448,22 +507,36 @@ fun PyqMicrothemeAnalysisScreen(
                 YearTrendLineCard(yearCounts = yearCounts)
             }
 
-            // Subject-wise bars: the heaviest subjects in the selection.
+            // Subject-wise bars: every subject of the selection (exams + years
+            // filtered) with count + share, each in its own colour.
             item {
                 AnalysisBarsCard(
                     title = "વિષય પ્રમાણે પ્રશ્નો",
-                    subtitle = "સૌથી વધુ પ્રશ્નવાળા વિષયો (ટોપ 8)",
-                    rows = chartSubjectCounts.take(8),
+                    subtitle = "બધા વિષયો — સંખ્યા અને ટકાવારી (દરેક અલગ કલર)",
+                    rows = chartSubjectCounts,
                     total = chartScopeQuestions.size,
                     testTag = "chart_subject_bars"
                 )
+            }
+
+            // Subject × exam/year matrix: every subject against each selected
+            // exam (multi-select) or each year of the scope, counts per cell.
+            if (subjectMatrixColumns.isNotEmpty() && chartSubjectCounts.isNotEmpty()) {
+                item {
+                    SubjectMatrixCard(
+                        rows = chartSubjectCounts,
+                        columns = subjectMatrixColumns,
+                        total = chartScopeQuestions.size,
+                        testTag = "chart_subject_matrix"
+                    )
+                }
             }
 
             // Question-type donut: what kind of questions the selection contains.
             item {
                 AnalysisDonutCard(
                     title = "પ્રશ્ન પ્રકાર મિશ્રણ",
-                    rows = chartTypeCounts,
+                    rows = chartTypeCounts.map { PyqAnalysisLogic.questionTypeLabel(it.first) to it.second },
                     testTag = "chart_type_donut"
                 )
             }
@@ -488,10 +561,6 @@ fun PyqMicrothemeAnalysisScreen(
                     total = chartScopeQuestions.size,
                     testTag = "chart_top_themes_bars"
                 )
-            }
-
-            item {
-                AnalysisThemeTable(rows = tableThemeRows)
             }
 
             item {
@@ -564,41 +633,6 @@ fun PyqMicrothemeAnalysisScreen(
                         color = if (scopeTotal == 0) ext.textMuted else if (topCoverPct >= 80) ext.emerald else ext.gold,
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-
-            // 3. Subject Filter Strip (Horizontal Scroll)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "વિષય પસંદગી (એક થી વધુ):",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ext.textMuted
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill(
-                            label = "બધા વિષયો",
-                            selected = selectedSubjectIds.isEmpty(),
-                            onClick = { selectedSubjectIds = emptySet() }
-                        )
-                        state.subjects.forEach { subject ->
-                            FilterPill(
-                                label = subject.name,
-                                selected = subject.id in selectedSubjectIds,
-                                onClick = {
-                                    selectedSubjectIds =
-                                        if (subject.id in selectedSubjectIds) selectedSubjectIds - subject.id
-                                        else selectedSubjectIds + subject.id
-                                }
-                            )
-                        }
-                    }
                 }
             }
 
@@ -822,11 +856,37 @@ fun PyqMicrothemeAnalysisScreen(
                         // Full breakdown: which years/exams/sources/types — comparable across cards.
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             if (itemStat.yearCounts.isNotEmpty()) {
-                                BreakdownLine(
-                                    "વર્ષો",
-                                    itemStat.yearCounts.take(4).joinToString(" • ") { "${it.first}(${it.second})" },
-                                    if (itemStat.yearCounts.size > 4) " +${itemStat.yearCounts.size - 4} વધુ" else ""
-                                )
+                                if (selectedExamIds.size > 1) {
+                                    // Multi-exam selection: every exam's years (newest → oldest)
+                                    // in its own colour so the groups stay distinguishable.
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "વર્ષો:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ext.gold,
+                                            modifier = Modifier.width(64.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            itemStat.examYearCounts.forEachIndexed { index, (exam, years) ->
+                                                Text(
+                                                    text = "$exam: " + years.joinToString(" • ") { "${it.first}(${it.second})" },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = analysisChartPalette[index % analysisChartPalette.size]
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    // Every year of the selection, newest first — nothing hidden.
+                                    BreakdownLine(
+                                        "વર્ષો",
+                                        itemStat.yearCounts
+                                            .sortedByDescending { it.first }
+                                            .joinToString(" • ") { "${it.first}(${it.second})" },
+                                        ""
+                                    )
+                                }
                             }
                             if (itemStat.examCounts.isNotEmpty()) {
                                 BreakdownLine(
@@ -845,7 +905,7 @@ fun PyqMicrothemeAnalysisScreen(
                             if (itemStat.typeCounts.isNotEmpty()) {
                                 BreakdownLine(
                                     "કેવા",
-                                    itemStat.typeCounts.take(4).joinToString(" • ") { "${it.first}(${it.second})" },
+                                    itemStat.typeCounts.take(4).joinToString(" • ") { "${PyqAnalysisLogic.questionTypeLabel(it.first)}(${it.second})" },
                                     ""
                                 )
                             }
@@ -945,7 +1005,7 @@ fun PyqMicrothemeAnalysisScreen(
                     "પ્રશ્નો" to { s -> "${s.pyqCount}" },
                     "વિષય" to { s -> s.subjectName },
                     "વર્ષો" to { s ->
-                        s.yearCounts.take(4).joinToString(" • ") { "${it.first}(${it.second})" }
+                        s.yearCounts.sortedByDescending { it.first }.joinToString(" • ") { "${it.first}(${it.second})" }
                             .ifBlank { "—" }
                     },
                     "પરીક્ષા" to { s ->
@@ -956,7 +1016,8 @@ fun PyqMicrothemeAnalysisScreen(
                             .ifBlank { "—" }
                     },
                     "કેવા" to { s ->
-                        s.typeCounts.joinToString(" • ") { "${it.first}(${it.second})" }.ifBlank { "—" }
+                        s.typeCounts.joinToString(" • ") { "${PyqAnalysisLogic.questionTypeLabel(it.first)}(${it.second})" }
+                            .ifBlank { "—" }
                     },
                     "પ્રયાસ" to { s ->
                         if (s.attemptedCount == 0) "—" else "${s.correctCount}/${s.attemptedCount} સાચા"
@@ -1273,6 +1334,165 @@ private fun AnalysisBarsCard(
                     total = total,
                     color = analysisChartPalette[index % analysisChartPalette.size]
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Subject × exam/year matrix: all subjects of the scope down the side, each
+ * selected exam (or each year, newest → oldest) as a coloured column, counts in
+ * the cells and the subject's share of the selection in the golden total column.
+ */
+@Composable
+private fun SubjectMatrixCard(
+    rows: List<Pair<String, Int>>,
+    columns: List<Pair<String, Map<String, Int>>>,
+    total: Int,
+    testTag: String
+) {
+    val ext = LocalUpscColors.current
+    DarkCard(modifier = Modifier.testTag(testTag)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "વિષય × પરીક્ષા / વર્ષ",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "$total પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
+            }
+            Text(
+                text = "પસંદ કરેલી પરીક્ષાઓ/વર્ષો મુજબ વિષયવાર સંખ્યા — દરેક કોલમ અલગ કલર",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            if (total == 0) {
+                Text(
+                    text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            } else {
+                Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    // Header row: subject column + one coloured header per exam/year + total.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "વિષય",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.textMuted,
+                            modifier = Modifier.width(116.dp)
+                        )
+                        columns.forEachIndexed { index, (header, _) ->
+                            Text(
+                                text = header,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = analysisChartPalette[index % analysisChartPalette.size],
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(58.dp)
+                            )
+                        }
+                        Text(
+                            text = "કુલ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.gold,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(70.dp)
+                        )
+                    }
+                    rows.forEach { (subject, subjectTotal) ->
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = subject,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(116.dp)
+                            )
+                            columns.forEachIndexed { index, (_, cells) ->
+                                val count = cells[subject] ?: 0
+                                Text(
+                                    text = if (count > 0) "$count" else "–",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (count > 0) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (count > 0) {
+                                        analysisChartPalette[index % analysisChartPalette.size]
+                                    } else {
+                                        ext.textMuted
+                                    },
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(58.dp)
+                                )
+                            }
+                            val share = if (total > 0) (subjectTotal * 100 + total / 2) / total else 0
+                            Text(
+                                text = "$subjectTotal ($share%)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.gold,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(70.dp)
+                            )
+                        }
+                    }
+                    // Footer: per-column total (+ share of the selection) in the
+                    // column's own colour, and the grand total — cell sums always
+                    // match these, so the table is exactly the app's data.
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "કુલ સંખ્યા",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.gold,
+                            modifier = Modifier.width(116.dp)
+                        )
+                        columns.forEachIndexed { index, (_, cells) ->
+                            val colTotal = cells.values.sum()
+                            val colShare = if (total > 0) (colTotal * 100 + total / 2) / total else 0
+                            Text(
+                                text = if (total > 0) "$colTotal\n$colShare%" else "$colTotal",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = analysisChartPalette[index % analysisChartPalette.size],
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(58.dp)
+                            )
+                        }
+                        Text(
+                            text = "$total",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.gold,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(70.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1669,138 +1889,6 @@ private fun CoachingInsightsCard(lines: List<String>) {
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Per-microtheme question table for the current selection — every distinct
- * microtheme asked under the selected exams/years/subjects with its exact
- * count, ordered most → least; names wrap fully (no truncation).
- */
-@Composable
-private fun AnalysisThemeTable(rows: List<Pair<String, Int>>) {
-    val ext = LocalUpscColors.current
-    DarkCard(
-        elevated = true,
-        accentBorder = ext.cyan.copy(alpha = 0.40f),
-        modifier = Modifier.testTag("analysis_theme_table")
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.TrendingUp,
-                        contentDescription = null,
-                        tint = ext.cyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "માઇક્રો થીમવાર પ્રશ્નો — કોષ્ટક",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ext.cyan
-                    )
-                }
-                Text(
-                    text = "${rows.size} થીમ્સ",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ext.textMuted
-                )
-            }
-            Text(
-                text = "પસંદગી મુજબ (પરીક્ષા • વર્ષ • વિષય) — સૌથી વધુથી ઓછા પ્રશ્નો",
-                style = MaterialTheme.typography.labelSmall,
-                color = ext.textMuted
-            )
-            if (rows.isEmpty()) {
-                Text(
-                    text = "પસંદગીમાં પૂછાયેલા પ્રશ્નો નથી.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.textMuted
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "#",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ext.textMuted,
-                        modifier = Modifier.width(28.dp)
-                    )
-                    Text(
-                        text = "માઇક્રો થીમ",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ext.textMuted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "પ્રશ્નો",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ext.textMuted,
-                        modifier = Modifier.width(52.dp),
-                        textAlign = TextAlign.End
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(ext.cardBorder.copy(alpha = 0.6f))
-                )
-                rows.forEachIndexed { index, (name, count) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = "${index + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ext.textMuted,
-                            modifier = Modifier.width(28.dp)
-                        )
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            text = "$count",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = ext.cyan,
-                            modifier = Modifier.width(52.dp),
-                            textAlign = TextAlign.End
-                        )
-                    }
-                    if (index != rows.lastIndex) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(ext.cardBorder.copy(alpha = 0.35f))
-                        )
-                    }
                 }
             }
         }

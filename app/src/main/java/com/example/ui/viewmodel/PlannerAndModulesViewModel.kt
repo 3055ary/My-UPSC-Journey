@@ -27,10 +27,12 @@ import com.example.data.repository.AppRepository
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
 import com.example.worker.RevisionNotificationScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -134,11 +136,15 @@ class PlannerAndModulesViewModel(
         )
     }.combine(repository.capsulesFlow) { base, capsules ->
         base.copy(capsules = capsules)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = ModulesUiState()
-    )
+    }
+        // The whole database snapshot (questions, links, sessions) is mapped here; keep it
+        // off the main thread so the first frame is not blocked by tens of thousands of rows.
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ModulesUiState()
+        )
 
     fun clearStatus() { statusMsg.value = null }
 
@@ -540,7 +546,7 @@ class PlannerAndModulesViewModel(
 
     fun factoryReset() = viewModelScope.launch {
         repository.factoryResetAllData()
-        statusMsg.value = "એપ ફેક્ટરી રીસેટ થઈ (225 માઇક્રોથીમ્સ પુનઃસ્થાપિત)"
+        statusMsg.value = "એપ ફેક્ટરી રીસેટ થઈ (15 વિષયો / 277 માઇક્રોથીમ્સ પુનઃસ્થાપિત)"
     }
 
     fun deleteAllPyqs() = viewModelScope.launch {

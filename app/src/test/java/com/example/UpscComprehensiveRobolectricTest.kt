@@ -146,8 +146,8 @@ class UpscComprehensiveRobolectricTest {
         val subjects = repository.subjectsFlow.first()
         val microthemes = repository.microthemesFlow.first()
 
-        assertEquals(14, subjects.size)
-        assertEquals(225, microthemes.size)
+        assertEquals(15, subjects.size)
+        assertEquals(277, microthemes.size)
         assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
 
         val expected = mapOf(
@@ -164,7 +164,8 @@ class UpscComprehensiveRobolectricTest {
             "અન્ય વિષયો" to (8 to 61),
             "નૈતિકતા" to (3 to 3),
             "તર્ક" to (0 to 0),
-            "કરંટ અફેર્સ" to (0 to 0)
+            "કરંટ અફેર્સ" to (0 to 0),
+            "CSAT" to (52 to 0)
         )
 
         subjects.forEach { subj ->
@@ -519,7 +520,7 @@ class UpscComprehensiveRobolectricTest {
 
         val restoreResult = repository.restoreFromBackupJson(json)
         assertTrue(restoreResult.isSuccess)
-        assertEquals(225, repository.microthemesFlow.first().size)
+        assertEquals(277, repository.microthemesFlow.first().size)
         assertTrue(repository.topicsFlow.first().any { it.name == "Custom Federalism Topic" })
         assertTrue(repository.mainsAnswersFlow.first().any { it.questionPrompt.contains("Federalism") })
         assertTrue(repository.currentAffairsFlow.first().any { it.title == "Finance Commission 16th" })
@@ -1292,7 +1293,7 @@ class UpscComprehensiveRobolectricTest {
     fun libraryFolderAdminMergeCycleGuardAndSubjectSyncWork() = runBlocking {
         repository.ensureInitialSeedData()
         val createdCount = repository.syncAllSubjectLibraryFolders()
-        assertEquals(14, createdCount)
+        assertEquals(15, createdCount)
         assertEquals(0, repository.syncAllSubjectLibraryFolders())
 
         val parentId = repository.upsertLibraryFolder(LibraryFolderEntity(name = "Parent Folder"))
@@ -1321,7 +1322,7 @@ class UpscComprehensiveRobolectricTest {
     fun leitnerCoreSubjectsAndMicrothemeFlashcardsWork() = runBlocking {
         repository.ensureInitialSeedData()
         val created = repository.ensureCoreSubjectLeitnerDecks()
-        assertEquals(14, created)
+        assertEquals(15, created)
         assertEquals(0, repository.ensureCoreSubjectLeitnerDecks())
 
         val subject = repository.subjectsFlow.first().first()

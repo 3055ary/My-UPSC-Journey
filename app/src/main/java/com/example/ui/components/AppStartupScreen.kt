@@ -64,7 +64,7 @@ fun AppStartupScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "પહેલીવાર ખોલવાની પ્રક્રિયા ચાલુ છે…",
+                text = "એપ તૈયાર થઈ રહી છે… (ડેટા લોડ થાય છે)",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalUpscColors.current.textMuted,
                 textAlign = TextAlign.Center

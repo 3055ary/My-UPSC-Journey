@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.UpscApplication
 import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.ExamEntity
@@ -39,6 +40,7 @@ import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
 import com.example.data.pyqimport.PdfExtractionOutcome
 import com.example.data.pyqimport.PdfSourceItem
+import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.pyqimport.VerbatimMainsQuestionDraft
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -145,10 +148,14 @@ class PyqAndPracticeViewModel(
                 offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
             }
         }
-        // Automatically & idempotently repair legacy merged 2-option questions and watermark noise on startup
+        // Automatically & idempotently repair legacy merged 2-option questions and watermark
+        // noise — once per installed app version instead of on every launch (the full-table
+        // regex scan used to run at startup on every open and made loading feel slow).
         appScope.launch(Dispatchers.IO) {
             runCatching {
-                val report = repository.repairExistingPyqs()
+                val report = repository.repairExistingPyqsOncePerVersion(
+                    appVersionCode = BuildConfig.VERSION_CODE
+                ) ?: return@runCatching
                 if (report.repairedCount > 0) {
                     statusMsg.value =
                         "${report.repairedCount} પ્રશ્નો ઓટો-રિપેર થયા (${report.optionsSplitCount} માં 4 ઓપ્શન અલગ, ${report.watermarkCleanedCount} માંથી વોટરમાર્ક/નંબર સાફ)"
@@ -205,11 +212,15 @@ class PyqAndPracticeViewModel(
             statusMessage = l.d,
             offlineImport = off
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = PyqModuleUiState()
-    )
+    }
+        // The whole database snapshot (questions, links, sessions) is mapped here; keep it
+        // off the main thread so the first frame is not blocked by tens of thousands of rows.
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PyqModuleUiState()
+        )
 
     fun clearStatus() { statusMsg.value = null }
 
@@ -1076,14 +1087,18 @@ class PyqAndPracticeViewModel(
                 verificationStatus = verification,
                 needsReview = verification != "VERIFIED",
                 contentHash = OfflineSubjectMapper.computeNormalizedHash(d.questionText, d.optionA, d.optionB),
+                topicName = OfflineSubjectMapper.resolveImportTopicName(
+                    d.topicName, d.suggestedMicrothemeIds, uiState.value.microthemes
+                ),
                 examName = d.examName.ifBlank { d.examCategory },
                 paper = d.paper,
-                topicName = d.topicName.trim(),
                 questionType = d.questionType,
                 originalLanguage = d.detectedLanguage,
                 originalText = d.questionText.trim(),
                 officialKeyReference = if (d.correctOption.isNotBlank() && d.sourceLabel.isNotBlank()) "Source: ${d.sourceLabel}" else "",
-                sourceBook = d.sourceLabel,
+                // A source is stored only when it is actually written inside the question
+                // (NCERT/BOOK/other); questions without a written source get no source.
+                sourceBook = QuestionSourceExtractor.extractSource(d.questionText, d.explanation),
                 imagePathsJson = jsonCodec.encodeToString(d.attachedImagePaths),
                 examCategory = d.examCategory,
                 statementsJson = jsonCodec.encodeToString(d.statements),
@@ -1278,9 +1293,13 @@ class PyqAndPracticeViewModel(
                 subjectId = c.suggestedSubjectId,
                 sourcePdfName = c.sourcePdfName,
                 sourcePageNumber = c.sourcePageNumber,
+                // Store the source only when the question writes one (NCERT/BOOK/other).
+                sourceBook = QuestionSourceExtractor.extractSource(c.questionText, c.explanation),
                 verificationStatus = "NOT_VERIFIED",
                 needsReview = true,
-                topicName = c.topicName,
+                topicName = OfflineSubjectMapper.resolveImportTopicName(
+                    c.topicName, c.suggestedMicrothemeIds, uiState.value.microthemes
+                ),
                 contentHash = repository.computeQuestionHash(c.questionText, c.optionA, c.optionB)
             )
             entity to c.suggestedMicrothemeIds

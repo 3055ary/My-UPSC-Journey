@@ -832,6 +832,7 @@ private fun UpscNavGraph(
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
                 onUpdateMicrotheme = homeVm::updateMicrotheme,
                 onLinkPyq = homeVm::linkPyqToMicrotheme,
+                onLinkPyqs = homeVm::linkPyqsToMicrotheme,
                 onUnlinkPyq = homeVm::unlinkPyqFromMicrotheme,
                 onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
                 onDeleteMicrotheme = homeVm::deleteMicrotheme,

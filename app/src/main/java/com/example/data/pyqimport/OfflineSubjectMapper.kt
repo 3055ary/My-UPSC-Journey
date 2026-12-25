@@ -105,6 +105,9 @@ object OfflineSubjectMapper {
                 lowerExp.contains("ir") || lowerExp.contains("international") || lowerExp.contains("આંતરરાષ્ટ્રીય") -> listOf("international", "આંતરરાષ્ટ્રીય")
                 lowerExp.contains("gov") || lowerExp.contains("શાસન") -> listOf("governance", "શાસન")
                 lowerExp.contains("ethic") || lowerExp.contains("નીતિ") || lowerExp.contains("નૈતિક") -> listOf("ethic", "નૈતિક")
+                lowerExp.contains("csat") || lowerExp.contains("સીસેટ") || lowerExp.contains("સિસેટ") ||
+                    lowerExp.contains("civil services aptitude") || lowerExp.contains("paper-ii") ||
+                    lowerExp.contains("paper ii") || lowerExp.contains("paper-2") -> listOf("csat", "સીસેટ", "સિસેટ")
                 lowerExp.contains("misc") || lowerExp.contains("current") || lowerExp.contains("off") || lowerExp.contains("અન્ય") -> listOf("off topic", "અન્ય")
                 else -> null
             }
@@ -141,7 +144,8 @@ object OfflineSubjectMapper {
             listOf("agri", "કૃષિ") to listOf("crop", "msp", "kharif", "rabi", "soil", "irrigation", "fertilizer", "horticulture", "seed", "પાક", "સિંચાઈ", "જમીન", "ખેતી", "ફસલ", "सिंचाई", "मृदा", "फसल", "कृषि"),
             listOf("international", "આંતરરાષ્ટ્રીય") to listOf("united nations", "unsc", "brics", "g20", "asean", "wto", "imf", "nato", "quad", "bilateral", "treaty", "સંયુક્ત રાષ્ટ્ર", "આંતરરાષ્ટ્રીય", "संयुक्त राष्ट्र", "अंतरराष्ट्रीय"),
             listOf("governance", "શાસન") to listOf("e-governance", "rti", "citizen charter", "niti aayog", "self-help group", "panchayati", "scheme", "yojana", "યોજના", "સુશાસન", "योजना", "सुशासन"),
-            listOf("ethic", "નૈતિક") to listOf("integrity", "aptitude", "emotional intelligence", "probity", "conflict of interest", "ethical", "નૈતિકતા", "प्रामाणिकता")
+            listOf("ethic", "નૈતિક") to listOf("integrity", "emotional intelligence", "probity", "conflict of interest", "ethical", "નૈતિકતા", "प्रामाणिकता"),
+            listOf("csat", "સીસેટ", "સિસેટ") to listOf("csat", "comprehension", "data sufficiency", "syllogism", "profit and loss", "time and work", "નફો અને નુકસાન", "ટકાવારી", "સરેરાશ", "સમય અને કાર્ય", "ગદ્યાંશ", "ડેટા પર્યાપ્તતા")
         )
 
         var bestSubjectTokens: List<String>? = null
@@ -211,6 +215,26 @@ object OfflineSubjectMapper {
 
         val resolvedTopic = scoped.firstOrNull { it.id in matchedIds }?.name?.replace("\"", "") ?: ""
         return resolvedTopic to matchedIds
+    }
+
+    /**
+     * topicName shown on and stored with an imported question: the explicit printed topic
+     * when there is one, otherwise — when the import assigned EXACTLY ONE microtheme —
+     * that microtheme's name, so the pairing survives as a durable `topicName` trace for
+     * link recovery. Multiple assignments stay blank (the link rows are the source of
+     * truth for those); never overwrites an explicit topic.
+     */
+    fun resolveImportTopicName(
+        explicitTopic: String,
+        microthemeIds: List<Long>,
+        microthemes: List<MicrothemeEntity>
+    ): String {
+        val explicit = explicitTopic.trim()
+        if (explicit.isNotBlank()) return explicit
+        if (microthemeIds.size != 1) return ""
+        return microthemes.find { it.id == microthemeIds.first() }
+            ?.name?.replace("\"", "")?.trim()
+            ?: ""
     }
 
     fun computeNormalizedHash(questionText: String, optionA: String, optionB: String): String {

@@ -17,6 +17,12 @@ data class MicrothemeStatsRow(
     val pdfLinkedCount: Int = 0
 )
 
+/** Recovery hint: a question that a practice session had scoped to a microtheme. */
+data class PracticeMicrothemeHint(
+    val questionId: Long,
+    val microthemeId: Long
+)
+
 data class SubjectProgressRow(
     val subjectId: Long,
     val totalTopics: Int,
@@ -26,6 +32,11 @@ data class SubjectProgressRow(
 data class LatestQuestionAttemptRow(
     val questionId: Long,
     val isCorrect: Boolean
+)
+
+data class QuestionIdHashRow(
+    val id: Long,
+    val contentHash: String
 )
 
 @Dao
@@ -187,6 +198,12 @@ interface PyqDao {
     @Query("SELECT contentHash FROM pyq_questions")
     suspend fun getAllContentHashes(): List<String>
 
+    @Query("SELECT * FROM pyq_questions WHERE sourcePdfName != '' OR sourceBook != ''")
+    suspend fun getQuestionsWithSourceSync(): List<PyqQuestionEntity>
+
+    @Query("SELECT id, contentHash FROM pyq_questions WHERE contentHash IN (:hashes)")
+    suspend fun getQuestionIdsByContentHashes(hashes: List<String>): List<QuestionIdHashRow>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionIgnore(question: PyqQuestionEntity): Long
 
@@ -343,6 +360,9 @@ interface PyqDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionMicrothemeLink(link: QuestionMicrothemeCrossRef)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertQuestionMicrothemeLinks(links: List<QuestionMicrothemeCrossRef>)
+
     @Query("DELETE FROM question_microtheme_links WHERE questionId = :questionId AND microthemeId = :microthemeId")
     suspend fun deleteQuestionMicrothemeLink(questionId: Long, microthemeId: Long)
 
@@ -390,6 +410,21 @@ interface PyqDao {
         """
     )
     fun observeMicrothemeStats(): Flow<List<MicrothemeStatsRow>>
+
+    /**
+     * Questions a practice session was run inside a specific microtheme for — a durable
+     * trace of the question↔microtheme pairing used to restore links wiped by the old
+     * REPLACE-on-edit bug (links themselves are gone, but the session scope survives).
+     */
+    @Query(
+        """
+        SELECT DISTINCT r.questionId AS questionId, s.microthemeFilterId AS microthemeId
+        FROM user_question_responses r
+        INNER JOIN practice_sessions s ON s.id = r.sessionId
+        WHERE s.microthemeFilterId IS NOT NULL
+        """
+    )
+    suspend fun getPracticeMicrothemeHints(): List<PracticeMicrothemeHint>
 
     @Query(
         """

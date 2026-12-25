@@ -3,7 +3,10 @@ package com.example
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import com.example.data.background.AppUpdateDownloadManager
 import com.example.data.background.BackgroundTaskManager
 import com.example.data.db.UpscDatabase
@@ -12,8 +15,8 @@ import com.example.data.mains.MainsFirestoreRepository
 import com.example.data.notebook.NotebookRepository
 import com.example.data.notebook.SearchablePdfGenerator
 import com.example.data.preferences.UserPreferencesRepository
-import com.example.data.tts.GlobalTtsManager
 import com.example.data.repository.AppRepository
+import com.example.data.tts.GlobalTtsManager
 import com.example.worker.AppUpdateWorker
 import com.example.worker.RevisionNotificationScheduler
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -22,14 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import android.os.Handler
-import android.os.Looper
-import android.widget.Toast
 
 /**
- * First-launch initialization progress. The app gate shows this until all
- * seed/bank work finishes, so the user SEES why the first open after install
- * takes time instead of staring at a slow load with zero feedback.
+ * First-launch initialization progress. The app gate shows this until the fresh-install
+ * seed/bank work finishes, so the user SEES why the first open after install takes time
+ * instead of staring at a slow load with zero feedback.
  */
 data class StartupStatus(
     val ready: Boolean,
@@ -38,8 +38,15 @@ data class StartupStatus(
     val label: String
 ) {
     companion object {
-        /** initial catalog + 5 paper banks = 6 phases (ready = step 6). */
-        const val TOTAL_STEPS = 6
+        /**
+         * Startup is now 3 phases on purpose: catalog seed (1) → bundled paper banks (2)
+         * → ready (3). The old 7-phase chain also made every launch wait for full-table
+         * housekeeping (link rebuild, practice recovery, revision rollover, APK cleanup)
+         * before the gate opened, which made a normal launch feel like a slow load.
+         * That housekeeping still runs — it now runs in the background *after* the gate
+         * opens, so the home screen paints immediately.
+         */
+        const val TOTAL_STEPS = 3
     }
 }
 
@@ -67,12 +74,13 @@ class UpscApplication : Application() {
             ready = false,
             step = 0,
             total = StartupStatus.TOTAL_STEPS,
-            label = "શરૂઆતની તૈયારીચાલુ છે…"
+            label = "શરૂઆતની તૈયારી ચાલુ છે…"
         )
     )
 
     /** Flips the gate open (idempotent; also used by the gate's safety timeout). */
     fun markStartupReady() {
+        if (startupStatus.value.ready) return
         startupStatus.value = StartupStatus(
             ready = true,
             step = StartupStatus.TOTAL_STEPS,
@@ -137,8 +145,8 @@ class UpscApplication : Application() {
             }
             // A seed/migration problem must not terminate the process through an uncaught
             // coroutine exception. Each task is independent so one failure cannot block others.
+            publish(1, "પ્રારંભિક ડેટા તૈયાર થઈ રહ્યો છે…")
             runCatching {
-                publish(1, "પ્રારંભિક ડેટા તૈયાર થઈરહ્યો છે…")
                 repository.ensureInitialSeedData()
             }.onFailure { error ->
                 Log.e(TAG, "Unable to initialize local catalog", error)
@@ -146,26 +154,33 @@ class UpscApplication : Application() {
             // Skipped under Robolectric: unit tests expect an empty PYQ bank and call
             // ensureDysoPyqBank() themselves when they need it.
             if (!gateSkipped) {
-                publish(2, "DY.SO. 2025 પેપર-બેન્ક…")
+                publish(2, "પેપર-બેન્ક તૈયાર થઈ રહી છે…")
                 runCatching { repository.ensureDysoPyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the DY.SO. question paper", error)
                 }
-                publish(3, "STI + STI 2026 પેપર-બેન્ક…")
                 runCatching { repository.ensureStiPyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the STI question paper", error)
                 }
                 runCatching { repository.ensureSti2026PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the STI 2026 question paper", error)
                 }
-                publish(4, "GPSC 2026 + GPSC 2025 પેપર-બેન્ક…")
                 runCatching { repository.ensureGpsc2026PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the GPSC 2026 question paper", error)
                 }
                 runCatching { repository.ensureGpsc2025PyqBank() }.onFailure { error ->
                     Log.e(TAG, "Unable to add the GPSC 2025 question paper", error)
                 }
-                publish(5, "રિવિઝન નોંધ + APK સફાઈ…")
+                runCatching { repository.ensureUpscCsatPyqBank() }.onFailure { error ->
+                    Log.e(TAG, "Unable to add the UPSC CSAT (2014-2024) question bank", error)
+                }
             }
+            // ---- Gate opens HERE: the app is usable from this point on. ----
+            publish(3, "એપ તૈયાર છે…")
+            markStartupReady()
+
+            // Everything below is idempotent housekeeping. It used to run BEFORE the gate
+            // opened, so every single launch waited for full-table scans before the first
+            // screen appeared. Running it after the gate keeps launches fast.
             // One-time recovery of microtheme links wiped by the pre-v1.0.145 REPLACE bug.
             runCatching {
                 val rebuilt = repository.rebuildMicrothemeLinksFromTopicNames()
@@ -173,13 +188,18 @@ class UpscApplication : Application() {
             }.onFailure { error ->
                 Log.e(TAG, "Microtheme link rebuild failed: ${error.message}", error)
             }
+            // Second pass: restore links from practice-session microtheme scope + heal subjects.
+            runCatching {
+                val restored = repository.recoverLinksFromPracticeSessions()
+                if (restored > 0) Log.i(TAG, "Restored $restored microtheme link(s) from practice sessions")
+            }.onFailure { error ->
+                Log.e(TAG, "Practice-session link recovery failed: ${error.message}", error)
+            }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
                 Log.e(TAG, "Unable to roll over missed revisions", error)
             }
             runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
                 .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }
-            // Always open the gate, even after a swallowed failure above.
-            markStartupReady()
         }
         runCatching {
             backgroundTaskManager.ensureNotificationChannel()

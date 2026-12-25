@@ -48,6 +48,8 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.SubjectEntity
+import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDualAnswerKey
 import com.example.ui.theme.LocalUpscColors
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -88,6 +90,31 @@ private fun encodeExtraOptionE(optEText: String): String {
     return arr.toString()
 }
 
+/**
+ * Known options for the editor's pickers (sources / question types / solution
+ * methods) collected from the questions already in the app, so the dialog can
+ * offer one-tap selection alongside free-text "add new".
+ */
+data class PyqEditorKnownOptions(
+    val sources: List<String> = emptyList(),
+    val types: List<String> = emptyList(),
+    val methods: List<String> = emptyList()
+) {
+    companion object {
+        val Empty = PyqEditorKnownOptions()
+
+        fun from(questions: List<PyqQuestionEntity>): PyqEditorKnownOptions = PyqEditorKnownOptions(
+            sources = questions
+                .flatMap { it.sourcePdfName.split(",").map(String::trim) }
+                .filter { it.isNotBlank() && !it.equals("Manual Entry", ignoreCase = true) }
+                .distinct()
+                .sorted(),
+            types = questions.map { it.questionType }.filter { it.isNotBlank() }.distinct().sorted(),
+            methods = questions.map { it.solutionMethod }.filter { it.isNotBlank() }.distinct().sorted()
+        )
+    }
+}
+
 @Composable
 fun PyqEditorDialog(
     initial: PyqQuestionEntity?,
@@ -97,6 +124,7 @@ fun PyqEditorDialog(
     initialLinkedMicroIds: List<Long>,
     defaultSubjectId: Long? = null,
     defaultExamId: Long? = null,
+    known: PyqEditorKnownOptions = PyqEditorKnownOptions.Empty,
     initialTab: Int = 0, // 0 = Content & Photos, 1 = Exam/Subject/Links
     onDismiss: () -> Unit,
     onSave: (PyqQuestionEntity, List<Long>) -> Unit
@@ -120,6 +148,21 @@ fun PyqEditorDialog(
     var paper by remember(initial) { mutableStateOf(initial?.paper ?: "Prelims") }
     var topicName by remember(initial) { mutableStateOf(initial?.topicName.orEmpty()) }
     var sourceName by remember(initial) { mutableStateOf(initial?.sourcePdfName ?: "Manual Entry") }
+    // Multi-select sources: the chips hold picked known sources; the text field above
+    // writes a free "where it came from" — both are saved joined with ", ".
+    var selectedSources by remember(initial) {
+        mutableStateOf(
+            initial?.sourcePdfName?.split(",")?.map(String::trim)?.filter(String::isNotBlank)?.toSet()
+                ?: emptySet()
+        )
+    }
+    var questionType by remember(initial) {
+        mutableStateOf(initial?.questionType?.ifBlank { "MCQ" } ?: "MCQ")
+    }
+    var solutionMethod by remember(initial) { mutableStateOf(initial?.solutionMethod.orEmpty()) }
+    var extraSources by remember { mutableStateOf(listOf<String>()) }
+    var extraTypes by remember { mutableStateOf(listOf<String>()) }
+    var extraMethods by remember { mutableStateOf(listOf<String>()) }
     var selectedSubjectId by remember(initial) { mutableStateOf(initial?.subjectId ?: defaultSubjectId) }
     var selectedMicroIds by remember(initial, initialLinkedMicroIds) { mutableStateOf(initialLinkedMicroIds.toSet()) }
     var microSearch by remember { mutableStateOf("") }
@@ -318,10 +361,17 @@ fun PyqEditorDialog(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (isDualAnswerKey(correctOption)) {
+                                FilterPill(
+                                    label = "બહુવિકલ્પ ($correctOption)",
+                                    selected = true,
+                                    onClick = { /* preserve dual answer unless user taps a single option */ }
+                                )
+                            }
                             listOf("A", "B", "C", "D", "E", "").forEach { opt ->
                                 FilterPill(
                                     label = opt.ifBlank { "ખાલી" },
-                                    selected = correctOption.equals(opt, true),
+                                    selected = if (opt.isBlank()) correctOption.isBlank() else isCorrectPyqOption(correctOption, opt),
                                     onClick = { correctOption = opt }
                                 )
                             }
@@ -476,11 +526,65 @@ fun PyqEditorDialog(
                             OutlinedTextField(
                                 value = sourceName,
                                 onValueChange = { sourceName = it },
-                                label = { Text("સોર્સ / PDF") },
+                                label = { Text("ક્યાંથી આવ્યું? (સોર્સ)") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        // Question type — pick a known type or add a new one.
+                        EditorChoiceChips(
+                            label = "પ્રશ્ન પ્રકાર",
+                            options = (com.example.data.pyqimport.OfflineQuestionType.entries.map { it.code } +
+                                known.types + extraTypes + questionType).distinct(),
+                            selected = setOf(questionType),
+                            multi = false,
+                            display = com.example.ui.screens.PyqAnalysisLogic::questionTypeLabel,
+                            onToggle = { questionType = it },
+                            onAdd = { text ->
+                                extraTypes = (extraTypes + text).distinct()
+                                questionType = text
+                            },
+                            addPlaceholder = "નવો પ્રકાર"
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // How to solve — pick a method or add your own.
+                        EditorChoiceChips(
+                            label = "કેવી રીતે સોલ્વ કરવું?",
+                            options = (solutionMethodStarters + known.methods + extraMethods + solutionMethod)
+                                .filter { it.isNotBlank() }.distinct(),
+                            selected = setOf(solutionMethod),
+                            multi = false,
+                            display = { it },
+                            onToggle = { solutionMethod = it },
+                            onAdd = { text ->
+                                extraMethods = (extraMethods + text).distinct()
+                                solutionMethod = text
+                            },
+                            addPlaceholder = "નવી રીત"
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // Sources — select any number of known sources, or add a new one.
+                        EditorChoiceChips(
+                            label = "સોર્સ (એક થી વધુ)",
+                            options = (known.sources + extraSources + selectedSources).distinct(),
+                            selected = selectedSources,
+                            multi = true,
+                            display = { it },
+                            onToggle = { opt ->
+                                selectedSources = if (opt in selectedSources) {
+                                    selectedSources - opt
+                                } else {
+                                    selectedSources + opt
+                                }
+                            },
+                            onAdd = { text ->
+                                extraSources = (extraSources + text).distinct()
+                                selectedSources = selectedSources + text
+                                if (sourceName == "Manual Entry" || sourceName.isBlank()) sourceName = text
+                            },
+                            addPlaceholder = "નવો સોર્સ"
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -526,7 +630,6 @@ fun PyqEditorDialog(
                         explanation = explanation.trim(),
                         examYear = examYearText.toIntOrNull() ?: 0,
                         subjectId = selectedSubjectId,
-                        sourcePdfName = sourceName.trim(),
                         verificationStatus = status,
                         needsReview = status != "VERIFIED",
                         personalNotes = notes.trim(),
@@ -538,7 +641,15 @@ fun PyqEditorDialog(
                         topicName = topicName.trim(),
                         statementsJson = pyqDialogJson.encodeToString(stmtsList),
                         extraOptionsJson = extraOptsJson,
-                        richMediaJson = encodedMedia
+                        richMediaJson = encodedMedia,
+                        questionType = questionType.trim().ifBlank { "MCQ" },
+                        solutionMethod = solutionMethod.trim(),
+                        // Picked chips + free-text field, comma-joined. The default
+                        // "Manual Entry" placeholder only survives when nothing else was chosen.
+                        sourcePdfName = (selectedSources + sourceName.trim())
+                            .filter { it.isNotBlank() && (it != "Manual Entry" || selectedSources.isEmpty()) }
+                            .distinct()
+                            .joinToString(", ")
                     )
                     onSave(entity, selectedMicroIds.toList())
                     onDismiss()
@@ -549,6 +660,93 @@ fun PyqEditorDialog(
             TextButton(onClick = onDismiss) { Text("રદ કરો") }
         }
     )
+}
+
+/** Starter labels for "how to solve" — the rest comes from known/added options. */
+private val solutionMethodStarters = listOf(
+    "તર્ક દ્વારા",
+    "કાઢીનાખવાની રીત",
+    "યાદ રાખવાની રીત",
+    "ગણતરી",
+    "નકશો / આકૃતિ",
+    "અનુમાન"
+)
+
+/**
+ * Horizontal chip picker used by the PYQ editor: known options + a "＋ નવું" chip that
+ * reveals a text field for self-added values. `multi` toggles membership in `selected`;
+ * single-select replaces the selection.
+ */
+@Composable
+private fun EditorChoiceChips(
+    label: String,
+    options: List<String>,
+    selected: Set<String>,
+    multi: Boolean,
+    display: (String) -> String,
+    onToggle: (String) -> Unit,
+    onAdd: (String) -> Unit,
+    addPlaceholder: String
+) {
+    var adding by remember { mutableStateOf(false) }
+    var newText by remember { mutableStateOf("") }
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = LocalUpscColors.current.textMuted
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { opt ->
+                FilterPill(
+                    label = display(opt),
+                    selected = opt in selected,
+                    onClick = { onToggle(opt) },
+                    accentColor = LocalUpscColors.current.gold
+                )
+            }
+            FilterPill(
+                label = "＋ નવું",
+                selected = adding,
+                onClick = {
+                    adding = !adding
+                    newText = ""
+                },
+                accentColor = LocalUpscColors.current.gold
+            )
+        }
+        if (adding) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = newText,
+                    onValueChange = { newText = it },
+                    label = { Text(addPlaceholder) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    enabled = newText.isNotBlank(),
+                    onClick = {
+                        val text = newText.trim()
+                        onAdd(text)
+                        newText = ""
+                        adding = false
+                    }
+                ) { Text("ઉમેરો") }
+            }
+        }
+    }
 }
 
 @Composable

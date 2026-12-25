@@ -54,6 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
+import com.example.data.db.formatPyqCorrectAnswerDisplay
+import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDeletedPyqQuestion
+import com.example.data.db.resolvePyqImageModel
 import com.example.ui.components.DarkCard
 import com.example.ui.components.FilterPill
 import com.example.ui.components.ImageEditorAndPreviewDialog
@@ -829,9 +833,9 @@ fun McqTestScreen(
                         item {
                             DarkCard(accentBorder = ext.cyan) {
                                 Text(
-                                    "સાચો જવાબ: ${q.correctOption.ifBlank { "Unverified" }}",
+                                    "સાચો જવાબ: ${if (isDeletedPyqQuestion(q.correctOption, q.explanation)) "વિલોપિત" else q.correctOption.ifBlank { "Unverified" }.let { if (it.length > 1) formatPyqCorrectAnswerDisplay(it) else it }}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (chosen.equals(q.correctOption, true)) ext.emerald else ext.gold
+                                    color = if (isCorrectPyqOption(q.correctOption, chosen)) ext.emerald else ext.gold
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 com.example.ui.components.AnnotationToolbar(
@@ -859,7 +863,7 @@ fun McqTestScreen(
                                         annoPhotos.forEach { path ->
                                             androidx.compose.foundation.layout.Box {
                                                 coil.compose.AsyncImage(
-                                                    model = java.io.File(path),
+                                                    model = resolvePyqImageModel(path),
                                                     contentDescription = "નોંધ ફોટો",
                                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                                     modifier = Modifier
@@ -904,6 +908,14 @@ fun McqTestScreen(
                                         )
                                     }
                                 }
+                                if (showExplanation && richMedia.explanationMedia.hasImage) {
+                                    Spacer(Modifier.height(6.dp))
+                                    ScaledMediaSlotImage(
+                                        slot = richMedia.explanationMedia,
+                                        contentDescription = "સમજૂતી ફોટો",
+                                        onImageClick = { zoomImagePath = it }
+                                    )
+                                }
                             }
                         }
                     }
@@ -939,11 +951,11 @@ fun McqTestScreen(
                 val attempted = activeQuestions.count { !selectedOptions[it.id].isNullOrBlank() }
                 val correct = activeQuestions.count {
                     val s = selectedOptions[it.id].orEmpty()
-                    s.isNotBlank() && it.correctOption.equals(s, true)
+                    s.isNotBlank() && isCorrectPyqOption(it.correctOption, s)
                 }
                 val incorrect = activeQuestions.count {
                     val s = selectedOptions[it.id].orEmpty()
-                    s.isNotBlank() && it.correctOption.isNotBlank() && !it.correctOption.equals(s, true)
+                    s.isNotBlank() && it.correctOption.isNotBlank() && !isCorrectPyqOption(it.correctOption, s)
                 }
                 val unanswered = activeQuestions.size - attempted
                 val marks = if (negativeMarkingEnabled) (correct * 2.0) - (incorrect * (2.0 / 3.0)) else correct * 2.0
@@ -957,7 +969,7 @@ fun McqTestScreen(
                 val subjMap = state.subjects.associateBy { it.id }
                 val weakSubjects = activeQuestions.groupBy { it.subjectId }.mapNotNull { (sId, qs) ->
                     val sAtt = qs.count { !selectedOptions[it.id].isNullOrBlank() }
-                    val sCor = qs.count { val s = selectedOptions[it.id].orEmpty(); s.isNotBlank() && it.correctOption.equals(s, true) }
+                    val sCor = qs.count { val s = selectedOptions[it.id].orEmpty(); s.isNotBlank() && isCorrectPyqOption(it.correctOption, s) }
                     if (sAtt > 0) (subjMap[sId]?.name ?: "અન્ય") to ((sCor * 100) / sAtt) else null
                 }
 
@@ -1099,6 +1111,15 @@ fun McqTestScreen(
                                     )
                                 }
                             }
+                            val resRichMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
+                            if (resRichMedia.explanationMedia.hasImage) {
+                                Spacer(Modifier.height(6.dp))
+                                ScaledMediaSlotImage(
+                                    slot = resRichMedia.explanationMedia,
+                                    contentDescription = "સમજૂતી ફોટો",
+                                    onImageClick = { zoomImagePath = it }
+                                )
+                            }
                             if (q.additionalNotes.isNotBlank()) {
                                 Text("વધારાની નોંધ: ${q.additionalNotes}", style = MaterialTheme.typography.labelSmall, color = ext.gold)
                             }
@@ -1116,6 +1137,7 @@ fun McqTestScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = state.questionMicrothemeLinks.filter { it.questionId == editQ.id }.map { it.microthemeId },
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { editingQuestion = null },
             onSave = onSaveFullPyq
         )

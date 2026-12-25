@@ -23,7 +23,13 @@ data class MicrothemePyqStat(
     /** questionType (MCQ/STATEMENT/…) -> count (desc). */
     val typeCounts: List<Pair<String, Int>> = emptyList(),
     /** Distinct question ids behind this stat — used for coverage math. */
-    val distinctQuestionIds: Set<Long> = emptySet()
+    val distinctQuestionIds: Set<Long> = emptySet(),
+    /**
+     * exam label -> its years (year desc) with question counts — the multi-exam
+     * year display: each exam keeps its own chronological run so the UI can
+     * colour the groups differently.
+     */
+    val examYearCounts: List<Pair<String, List<Pair<Int, Int>>>> = emptyList()
 )
 
 /**
@@ -40,6 +46,40 @@ object PyqAnalysisLogic {
     fun examLabel(question: PyqQuestionEntity, examById: Map<Long, ExamEntity>): String =
         question.examId?.let { examById[it]?.name }?.takeIf { it.isNotBlank() }
             ?: question.examName.ifBlank { "UPSC" }
+
+    /**
+     * Gujarati display label for a stored questionType code. Unknown codes (types the
+     * user added themselves in the editor) pass through unchanged so custom types stay
+     * readable. Legacy aliases (MCQ/STATEMENT/…) map alongside the current enum codes.
+     */
+    fun questionTypeLabel(code: String): String = when (code) {
+        "STANDARD_MCQ", "MCQ" -> "સામાન્ય MCQ"
+        "STATEMENT_BASED", "STATEMENT" -> "નિવેદન આધારિત"
+        "MULTIPLE_STATEMENTS" -> "અનેક નિવેદનો"
+        "CORRECT_INCORRECT_STATEMENTS" -> "સાચા/ખોટા નિવેદનો"
+        "MATCH_FOLLOWING" -> "જોડાણ (Match)"
+        "CHRONOLOGY_SEQUENCE" -> "કાલક્રમ"
+        "ASSERTION_REASON" -> "દાવો-કારણ"
+        "CODE_BASED" -> "કોડ આધારિત"
+        "MULTIPLE_CORRECT_OPTIONS" -> "અનેક સાચા વિકલ્પ"
+        "PASSAGE_BASED" -> "ગદ્યાંશ આધારિત"
+        "MAP_DIAGRAM_BASED" -> "નકશો/આકૃતિ"
+        "MAP_BASED" -> "નકશા આધારિત"
+        "DIAGRAM_BASED" -> "આકૃતિ આધારિત"
+        "MULTILINGUAL_PYQ" -> "બહુભાષી PYQ"
+        else -> code
+    }
+
+    /**
+     * A question's sources as individual entries — multi-source imports store
+     * "A, B" in sourcePdfName, and every source it came from should count.
+     */
+    fun sourcesOf(question: PyqQuestionEntity): List<String> {
+        if (question.sourcePdfName.isNotBlank()) {
+            return question.sourcePdfName.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        }
+        return listOf(com.example.data.db.paperSourceBucket(question))
+    }
 
     /**
      * value -> count for the given questions, sorted by count (desc), ties by
@@ -121,13 +161,18 @@ object PyqAnalysisLogic {
                     .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first }),
                 examCounts = linked.groupingBy { examLabel(it, examNameById) }
                     .eachCount().toList().sortedByDescending { it.second },
-                sourceCounts = linked.groupingBy {
-                    it.sourcePdfName.ifBlank { it.paper.substringAfter(" • ", "").trim().ifBlank { "અન્ય" } }
-                }
-                    .eachCount().toList().sortedByDescending { it.second },
+                sourceCounts = linked.flatMap { sourcesOf(it) }
+                    .groupingBy { it }.eachCount().toList().sortedByDescending { it.second },
                 typeCounts = linked.groupingBy { it.questionType.ifBlank { "MCQ" } }
                     .eachCount().toList().sortedByDescending { it.second },
-                distinctQuestionIds = linked.mapTo(mutableSetOf()) { it.id }
+                distinctQuestionIds = linked.mapTo(mutableSetOf()) { it.id },
+                examYearCounts = linked.filter { it.examYear > 0 }
+                    .groupBy { examLabel(it, examNameById) }
+                    .map { (exam, qs) ->
+                        exam to qs.groupingBy { it.examYear }.eachCount().toList()
+                            .sortedByDescending { it.first }
+                    }
+                    .sortedByDescending { group -> group.second.sumOf { it.second } }
             )
         }.sortedByDescending { it.pyqCount }
     }
@@ -296,7 +341,7 @@ object PyqAnalysisLogic {
 
         if (typeCounts.isNotEmpty()) {
             val top = typeCounts.first()
-            out += "પ્રકાર: ${top.first} ${pct(top.second)}% — એ પ્રકારના mock વધુ આપો."
+            out += "પ્રકાર: ${questionTypeLabel(top.first)} ${pct(top.second)}% — એ પ્રકારના mock વધુ આપો."
         }
 
         if (!topThemeName.isNullOrBlank() && topThemeCount > 0) {

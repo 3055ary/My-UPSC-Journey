@@ -48,10 +48,10 @@ class MicrothemeLocalizationTest {
     }
 
     @Test
-    fun all14SubjectsAnd225MicrothemesAreLocalizedInGujarati() {
+    fun all15SubjectsAnd277MicrothemesAreLocalizedInGujarati() {
         val subjects = MicrothemeSeedData.subjects
-        assertEquals(14, subjects.size)
-        assertEquals((1L..14L).toList(), subjects.map { it.id })
+        assertEquals(15, subjects.size)
+        assertEquals((1L..15L).toList(), subjects.map { it.id })
 
         val expectedNames = mapOf(
             1L to "ભારતીય રાજવ્યવસ્થા",
@@ -67,7 +67,8 @@ class MicrothemeLocalizationTest {
             11L to "અન્ય વિષયો",
             12L to "નૈતિકતા",
             13L to "તર્ક",
-            14L to "કરંટ અફેર્સ"
+            14L to "કરંટ અફેર્સ",
+            15L to "CSAT"
         )
         subjects.forEach { subj ->
             assertEquals(expectedNames[subj.id], subj.name)
@@ -75,8 +76,8 @@ class MicrothemeLocalizationTest {
         }
 
         val micros = MicrothemeSeedData.microthemes
-        assertEquals(225, micros.size)
-        assertEquals(225, micros.map { it.id }.distinct().size)
+        assertEquals(277, micros.size)
+        assertEquals(277, micros.map { it.id }.distinct().size)
         micros.forEach { m ->
             assertTrue("Microtheme ${m.id} name blank", m.name.isNotBlank())
             assertTrue("Microtheme ${m.id} englishAlias blank", m.englishAlias.isNotBlank())

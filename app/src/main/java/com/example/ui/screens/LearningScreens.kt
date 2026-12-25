@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.db.CapsuleEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
@@ -694,7 +695,13 @@ fun PreviousPapersScreen(
                                         Text(question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                         com.example.ui.components.VerificationBadge(question.verificationStatus)
                                     }
-                                    Text("${question.sourcePdfName.ifBlank { question.paper.ifBlank { "સ્રોત નોંધેલ નથી" } }} • પૃષ્ઠ ${question.sourcePageNumber}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                    val writtenSource = QuestionSourceExtractor.extractSource(
+                                        question.questionText,
+                                        question.explanation
+                                    )
+                                    if (writtenSource.isNotBlank()) {
+                                        Text("સોર્સ: $writtenSource", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                    }
                                 }
                             }
                         }
@@ -1091,7 +1098,20 @@ fun MistakeNotebookScreen(
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             com.example.ui.components.VerificationBadge(question.verificationStatus)
-                            Text("${question.examName} • ${question.examYear} • ${question.sourcePdfName.ifBlank { question.paper.ifBlank { "સ્રોત નોંધેલ નથી" } }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, modifier = Modifier.weight(1f))
+                            val writtenSource = QuestionSourceExtractor.extractSource(
+                                question.questionText,
+                                question.explanation
+                            )
+                            Text(
+                                buildString {
+                                    append(question.examName)
+                                    append(" • ${question.examYear}")
+                                    if (writtenSource.isNotBlank()) append(" • સોર્સ: $writtenSource")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(

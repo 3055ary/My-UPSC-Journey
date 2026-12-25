@@ -139,4 +139,33 @@ class BundledSourceToPaperTest {
             assertEquals("", migrated.sourcePdfName)
         }
     }
+
+    @Test
+    fun legacyCsatRowsAlsoMoveUpscCsatLabelFromSourceToPaper() = runBlocking {
+        repository.ensureInitialSeedData()
+        repository.ensureUpscCsatPyqBank()
+        val csatRows = repository.getAllPyqQuestionsSync()
+        assertEquals(874, csatRows.size)
+
+        val target = csatRows.first { it.examYear == 2024 && it.paper.endsWith("Q. 4") }
+        val legacyLabel = "UPSC CSAT 2024 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 4"
+        db.pyqDao().updateQuestion(
+            target.copy(
+                paper = "Prelims CSAT",
+                sourcePdfName = legacyLabel,
+                sourceBook = legacyLabel
+            )
+        )
+
+        repository.ensureInitialSeedData()
+
+        val allAfter = repository.getAllPyqQuestionsSync()
+        assertEquals(874, allAfter.size)
+        assertTrue(allAfter.all { it.paper.startsWith("Prelims CSAT • UPSC CSAT ") })
+        assertTrue(allAfter.all { it.sourcePdfName.isBlank() && it.sourceBook.isBlank() })
+        val after = db.pyqDao().getQuestionById(target.id)!!
+        assertEquals("Prelims CSAT • $legacyLabel", after.paper)
+        assertEquals("", after.sourcePdfName)
+        assertEquals("", after.sourceBook)
+    }
 }
