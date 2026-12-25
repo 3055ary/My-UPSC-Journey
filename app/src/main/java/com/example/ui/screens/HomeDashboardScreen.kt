@@ -93,7 +93,6 @@ import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.FilterPill
 import com.example.ui.components.GradientHeroCard
-import com.example.ui.components.LavenderFeatureCard
 import com.example.ui.components.PastelQuickTile
 import com.example.ui.components.StatBadgePill
 import com.example.ui.theme.LocalUpscColors
@@ -128,7 +127,6 @@ fun HomeDashboardScreen(
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
-    val epochDay = remember { DateTimeUtils.currentEpochDay() }
 
     var taskFilter by remember { mutableStateOf("TODAY") }
     var showEditNameDialog by remember { mutableStateOf(false) }
@@ -146,7 +144,6 @@ fun HomeDashboardScreen(
     val pendingAll = state.tasks.filter { !it.isCompleted }
     val todayRevisions = todayTasks.filter { it.isRevision }
     val upcomingRevisions = state.tasks.filter { it.isRevision && !it.isCompleted && it.dateIso > today }
-    val dueFlashcards = state.flashcards.count { it.nextReviewEpochDay <= epochDay }
     val todayMinutes = state.studyTimeLogs.filter { it.dateIso == today }.sumOf { it.durationMinutes }
     val targetMinutes = state.preferences.dailyStudyTargetMinutes.coerceAtLeast(1)
 
@@ -615,82 +612,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 7. Full-Width Light Lavender Feature Cards (Matches Reference Screenshot)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LavenderFeatureCard(
-                    title = "દૈનિક રૂટિન & આદતો",
-                    subtitle = "સ્ટ્રીક્સ • અભ્યાસ સમય • આજના રિવિઝન",
-                    icon = Icons.Default.LocalFireDepartment,
-                    onClick = { onNavigateRoute("revisions") },
-                    centeredLayout = true
-                )
-                LavenderFeatureCard(
-                    title = "MCQ SHEET & પ્રેક્ટિસ સેન્ટર",
-                    subtitle = "વિષય સંચાલન • પ્રશ્ન બેંક (${state.pyqQuestions.size}) • લાઇવ ટેસ્ટ • પરિણામ વિશ્લેષણ",
-                    icon = Icons.Default.Quiz,
-                    onClick = { onNavigateRoute("pyq_hub") }
-                )
-                LavenderFeatureCard(
-                    title = "PYQ Import Center (Exact PDF + Offline)",
-                    subtitle = "AI સચોટ PDF/Photo → PYQ • Bulk Text • Structured Import",
-                    icon = Icons.Default.PictureAsPdf,
-                    onClick = { onNavigateRoute("pyq_import") },
-                    modifier = Modifier.testTag("lavender_offline_pyq_import_card")
-                )
-                LavenderFeatureCard(
-                    title = "Smart Flash Cards (${state.flashcards.size})",
-                    subtitle = "$dueFlashcards બાકી • Leitner 5-Box સ્પેસ્ડ રિપીટિશન",
-                    icon = Icons.Default.Style,
-                    onClick = { onNavigateRoute("flashcards") },
-                    modifier = Modifier.testTag("lavender_flashcards_card")
-                )
-            }
-        }
-
-        // 8. Subject-wise Progress Snapshot
-        item {
-            val masteredMicrothemes = state.microthemes.count { it.isMastered }
-            DarkCard(onClick = { onNavigateRoute("syllabus") }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "વિષયવાર પ્રગતિ ($masteredMicrothemes/${state.microthemes.size} માઇક્રોથીમ્સ)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.primaryPurple, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.height(10.dp))
-                state.subjects.take(4).forEach { subject ->
-                    val micros = state.microthemes.filter { it.subjectId == subject.id }
-                    val mastered = micros.count { it.isMastered }
-                    val ratio = if (micros.isNotEmpty()) mastered.toFloat() / micros.size else 0f
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(subject.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("$mastered/${micros.size}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { ratio },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = DateTimeUtils.parseColorHex(subject.colorHex),
-                            trackColor = ext.cardBorder.copy(alpha = 0.45f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 9. Customizable Quick Access Shortcuts
+        // 7. Customizable Quick Access Shortcuts
         if (state.preferences.showQuickAccessSection) {
             item {
                 Row(
@@ -777,18 +699,44 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 10. Recent Practice & Activity Summary
-        if (state.practiceSessions.isNotEmpty()) {
-            item {
-                val latest = state.practiceSessions.first()
-                DarkCard(onClick = { onNavigateRoute("analytics") }) {
-                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(6.dp))
+        // 8. Subject-wise Progress Snapshot
+        item {
+            val masteredMicrothemes = state.microthemes.count { it.isMastered }
+            DarkCard(onClick = { onNavigateRoute("syllabus") }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "${latest.title} • ${latest.correctCount}/${latest.totalQuestions} સાચા (${"%.1f".format(latest.accuracyPercent)}%)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.emerald
+                        text = "વિષયવાર પ્રગતિ ($masteredMicrothemes/${state.microthemes.size} માઇક્રોથીમ્સ)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.primaryPurple, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                state.subjects.forEach { subject ->
+                    val micros = state.microthemes.filter { it.subjectId == subject.id }
+                    val mastered = micros.count { it.isMastered }
+                    val ratio = if (micros.isNotEmpty()) mastered.toFloat() / micros.size else 0f
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(subject.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("$mastered/${micros.size}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = DateTimeUtils.parseColorHex(subject.colorHex),
+                            trackColor = ext.cardBorder.copy(alpha = 0.45f)
+                        )
+                    }
                 }
             }
         }
