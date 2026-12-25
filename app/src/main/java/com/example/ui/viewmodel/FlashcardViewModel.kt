@@ -96,38 +96,38 @@ class FlashcardViewModel(
 
     fun clearStatus() { statusMsgFlow.value = null }
 
-    fun saveDeck(deck: FlashcardDeckEntity) = viewModelScope.launch {
+    fun saveDeck(deck: FlashcardDeckEntity) = launchSafe {
         if (deck.title.isNotBlank()) repository.upsertDeck(deck)
     }
 
-    fun deleteDeck(deck: FlashcardDeckEntity) = viewModelScope.launch {
+    fun deleteDeck(deck: FlashcardDeckEntity) = launchSafe {
         repository.deleteDeck(deck)
     }
 
-    fun saveCard(card: FlashcardEntity) = viewModelScope.launch {
+    fun saveCard(card: FlashcardEntity) = launchSafe {
         if (card.frontText.isNotBlank() && card.backText.isNotBlank()) {
             repository.upsertCard(card)
         }
     }
 
-    fun deleteCard(card: FlashcardEntity) = viewModelScope.launch {
+    fun deleteCard(card: FlashcardEntity) = launchSafe {
         repository.deleteCard(card)
     }
 
-    fun toggleImportant(card: FlashcardEntity) = viewModelScope.launch {
+    fun toggleImportant(card: FlashcardEntity) = launchSafe {
         repository.upsertCard(card.copy(isImportant = !card.isImportant))
     }
 
-    fun toggleForgotten(card: FlashcardEntity) = viewModelScope.launch {
+    fun toggleForgotten(card: FlashcardEntity) = launchSafe {
         repository.toggleCardForgotten(card)
     }
 
-    fun linkCardToDeck(card: FlashcardEntity, extraDeckId: Long) = viewModelScope.launch {
+    fun linkCardToDeck(card: FlashcardEntity, extraDeckId: Long) = launchSafe {
         repository.linkCardToDeck(card, extraDeckId)
         statusMsgFlow.value = "કાર્ડ ડુપ્લિકેટ વિના બીજા ડેક સાથે જોડાયું!"
     }
 
-    fun unlinkCardFromDeck(card: FlashcardEntity, deckId: Long) = viewModelScope.launch {
+    fun unlinkCardFromDeck(card: FlashcardEntity, deckId: Long) = launchSafe {
         repository.unlinkCardFromDeck(card, deckId)
     }
 
@@ -136,7 +136,7 @@ class FlashcardViewModel(
         subjectId: Long?,
         microthemeId: Long?,
         rawText: String
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         val parsed = rawText.lines()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -160,18 +160,18 @@ class FlashcardViewModel(
         if (parsed.isNotEmpty()) repository.insertBulkCards(parsed)
     }
 
-    fun reviewCard(card: FlashcardEntity, outcome: String) = viewModelScope.launch {
+    fun reviewCard(card: FlashcardEntity, outcome: String) = launchSafe {
         undoSnapshot.value = card
         repository.reviewFlashcard(card, outcome)
     }
 
-    fun undoLastReview() = viewModelScope.launch {
+    fun undoLastReview() = launchSafe {
         val snapshot = undoSnapshot.value ?: return@launch
         repository.restoreCardState(snapshot)
         undoSnapshot.value = null
     }
 
-    fun ensureCoreSubjectLeitnerDecks() = viewModelScope.launch {
+    fun ensureCoreSubjectLeitnerDecks() = launchSafe {
         val created = repository.ensureCoreSubjectLeitnerDecks()
         statusMsgFlow.value = if (created > 0) {
             "$created UPSC વિષય માટે Leitner ફ્લેશકાર્ડ ડેક તૈયાર થયા!"
@@ -187,7 +187,7 @@ class FlashcardViewModel(
         backText: String,
         notes: String = "",
         cardType: String = "CONCEPT_BASED"
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         if (frontText.isNotBlank() && backText.isNotBlank()) {
             repository.createFlashcardForMicrotheme(
                 subjectId = subjectId,
@@ -216,7 +216,7 @@ class FlashcardViewModel(
     fun importDeckJson(rawJson: String, subjectId: Long? = null, microthemeId: Long? = null): Result<Int> {
         return runCatching {
             val payload = exportCodec.decodeFromString(DeckExportPayload.serializer(), rawJson)
-            viewModelScope.launch {
+            launchSafe {
                 val deckId = repository.upsertDeck(
                     FlashcardDeckEntity(
                         title = payload.deckTitle.ifBlank { "આયાત કરેલ ડેક" },

@@ -148,7 +148,7 @@ class PlannerAndModulesViewModel(
 
     fun clearStatus() { statusMsg.value = null }
 
-    fun saveCapsule(capsule: CapsuleEntity) = viewModelScope.launch {
+    fun saveCapsule(capsule: CapsuleEntity) = launchSafe {
         if (capsule.title.isBlank() || capsule.content.isBlank()) {
             statusMsg.value = "કૅપ્સ્યૂલનું શીર્ષક અને લખાણ જરૂરી છે."
             return@launch
@@ -157,11 +157,11 @@ class PlannerAndModulesViewModel(
         statusMsg.value = "કૅપ્સ્યૂલ સાચવાયું!"
     }
 
-    fun toggleCapsuleRead(capsule: CapsuleEntity) = viewModelScope.launch {
+    fun toggleCapsuleRead(capsule: CapsuleEntity) = launchSafe {
         repository.upsertCapsule(capsule.copy(isRead = !capsule.isRead))
     }
 
-    fun deleteCapsule(capsule: CapsuleEntity) = viewModelScope.launch {
+    fun deleteCapsule(capsule: CapsuleEntity) = launchSafe {
         repository.deleteCapsule(capsule)
         statusMsg.value = "કૅપ્સ્યૂલ ડિલીટ થયું!"
     }
@@ -171,79 +171,79 @@ class PlannerAndModulesViewModel(
         return repository.hasTaskOverlap(dateIso, startMin, durationMin, excludeId)
     }
 
-    fun saveTask(task: StudyTaskEntity, autoCreateRevisions: Boolean) = viewModelScope.launch {
+    fun saveTask(task: StudyTaskEntity, autoCreateRevisions: Boolean) = launchSafe {
         repository.upsertTask(task, createRevisionsIfTopic = autoCreateRevisions)
         statusMsg.value = if (autoCreateRevisions) "કાર્ય અને +1,3,7,15,30 રિવિઝન ઉમેરાયા!" else "કાર્ય સાચવાયું!"
     }
 
-    fun toggleTaskCompleted(task: StudyTaskEntity) = viewModelScope.launch {
+    fun toggleTaskCompleted(task: StudyTaskEntity) = launchSafe {
         repository.toggleTaskCompleted(task)
     }
 
-    fun rescheduleRevision(task: StudyTaskEntity, newDateIso: String, newStartMinutes: Int) = viewModelScope.launch {
+    fun rescheduleRevision(task: StudyTaskEntity, newDateIso: String, newStartMinutes: Int) = launchSafe {
         repository.upsertTask(task.copy(dateIso = newDateIso, startTimeMinutes = newStartMinutes))
         statusMsg.value = "રિવિઝન $newDateIso પર ખસેડાયું"
     }
 
-    fun deleteTask(task: StudyTaskEntity) = viewModelScope.launch {
+    fun deleteTask(task: StudyTaskEntity) = launchSafe {
         repository.deleteTask(task)
     }
 
     // --- Mains Answer Writing ---
-    fun saveMainsAnswer(answer: MainsAnswerEntity) = viewModelScope.launch {
+    fun saveMainsAnswer(answer: MainsAnswerEntity) = launchSafe {
         repository.upsertMainsAnswer(answer)
         statusMsg.value = if (answer.isDraft) "ડ્રાફ્ટ સાચવાયો" else "જવાબ સબમિટ અને સાચવાયો!"
     }
 
-    fun deleteMainsAnswer(answer: MainsAnswerEntity) = viewModelScope.launch {
+    fun deleteMainsAnswer(answer: MainsAnswerEntity) = launchSafe {
         repository.deleteMainsAnswer(answer)
     }
 
     // --- Current Affairs ---
-    fun saveCurrentAffair(item: CurrentAffairsEntity) = viewModelScope.launch {
+    fun saveCurrentAffair(item: CurrentAffairsEntity) = launchSafe {
         repository.upsertCurrentAffair(item)
         statusMsg.value = "કરંટ અફેર્સ નોંધ સાચવાઈ!"
     }
 
-    fun deleteCurrentAffair(item: CurrentAffairsEntity) = viewModelScope.launch {
+    fun deleteCurrentAffair(item: CurrentAffairsEntity) = launchSafe {
         repository.deleteCurrentAffair(item)
     }
 
     // --- Study Library & PDF Cover Thumbnails ---
-    fun saveFolder(folder: LibraryFolderEntity) = viewModelScope.launch {
+    fun saveFolder(folder: LibraryFolderEntity) = launchSafe {
         if (folder.name.isNotBlank()) {
             repository.upsertLibraryFolder(folder)
             statusMsg.value = "ફોલ્ડર '${folder.name.trim()}' સાચવાયું!"
         }
     }
 
-    fun deleteFolder(folder: LibraryFolderEntity, moveContentsToFolderId: Long? = null) = viewModelScope.launch {
+    fun deleteFolder(folder: LibraryFolderEntity, moveContentsToFolderId: Long? = null) = launchSafe {
         if (!folder.isSystemDefault) {
             repository.deleteLibraryFolderSafely(folder, moveContentsToFolderId)
             statusMsg.value = "ફોલ્ડર '${folder.name}' ડિલીટ થયું"
         }
     }
 
-    fun moveFolder(folderId: Long, newParentId: Long?) = viewModelScope.launch {
+    fun moveFolder(folderId: Long, newParentId: Long?) = launchSafe {
         val ok = repository.moveLibraryFolder(folderId, newParentId)
         statusMsg.value = if (ok) "ફોલ્ડર ખસેડાયું!" else "ફોલ્ડર તેના પોતાના સબફોલ્ડરમાં ખસેડી શકાય નહીં."
     }
 
-    fun mergeFolders(sourceFolderId: Long, targetFolderId: Long) = viewModelScope.launch {
+    fun mergeFolders(sourceFolderId: Long, targetFolderId: Long) = launchSafe {
         val ok = repository.mergeLibraryFolders(sourceFolderId, targetFolderId)
         statusMsg.value = if (ok) "ફોલ્ડર્સ સુરક્ષિત રીતે મર્જ થયા!" else "ફોલ્ડર મર્જ કરી શકાયું નહીં."
     }
 
-    fun reorderFolder(folder: LibraryFolderEntity, delta: Int) = viewModelScope.launch {
+    fun reorderFolder(folder: LibraryFolderEntity, delta: Int) = launchSafe {
         repository.reorderLibraryFolder(folder, delta)
     }
 
-    fun toggleFolderHidden(folder: LibraryFolderEntity) = viewModelScope.launch {
+    fun toggleFolderHidden(folder: LibraryFolderEntity) = launchSafe {
         repository.toggleLibraryFolderHidden(folder)
         statusMsg.value = if (!folder.isHidden) "'${folder.name}' છુપાવ્યું" else "'${folder.name}' હવે દેખાશે"
     }
 
-    fun syncSubjectFolders() = viewModelScope.launch {
+    fun syncSubjectFolders() = launchSafe {
         val created = repository.syncAllSubjectLibraryFolders()
         statusMsg.value = if (created > 0) "$created વિષય ફોલ્ડર્સ ઉમેરાયા!" else "બધા વિષય ફોલ્ડર્સ પહેલેથી તૈયાર છે"
     }
@@ -359,56 +359,56 @@ class PlannerAndModulesViewModel(
         }
     }
 
-    fun renameFile(file: LibraryFileEntity, newTitle: String) = viewModelScope.launch {
+    fun renameFile(file: LibraryFileEntity, newTitle: String) = launchSafe {
         if (newTitle.isNotBlank()) {
             repository.renameLibraryFile(file, newTitle)
             statusMsg.value = "ફાઇલનું નામ બદલાયું: ${newTitle.trim()}"
         }
     }
 
-    fun toggleFileFavorite(file: LibraryFileEntity) = viewModelScope.launch {
+    fun toggleFileFavorite(file: LibraryFileEntity) = launchSafe {
         repository.toggleLibraryFileFavorite(file)
     }
 
-    fun moveFileToFolder(file: LibraryFileEntity, targetFolderId: Long) = viewModelScope.launch {
+    fun moveFileToFolder(file: LibraryFileEntity, targetFolderId: Long) = launchSafe {
         repository.moveLibraryFile(file, targetFolderId)
         statusMsg.value = "ફાઇલ ખસેડાઈ!"
     }
 
-    fun saveFile(file: LibraryFileEntity) = viewModelScope.launch {
+    fun saveFile(file: LibraryFileEntity) = launchSafe {
         if (file.title.isNotBlank()) repository.upsertLibraryFile(file)
     }
 
-    fun deleteFile(file: LibraryFileEntity) = viewModelScope.launch {
+    fun deleteFile(file: LibraryFileEntity) = launchSafe {
         repository.deleteLibraryFile(file)
         statusMsg.value = "'${file.title}' ડિલીટ થઈ"
     }
 
     // --- Settings & Backup ---
-    fun updateLanguage(mode: String) = viewModelScope.launch {
+    fun updateLanguage(mode: String) = launchSafe {
         repository.preferencesRepository.updateLanguageMode(mode)
     }
 
-    fun updateDarkTheme(style: DarkThemeStyle) = viewModelScope.launch {
+    fun updateDarkTheme(style: DarkThemeStyle) = launchSafe {
         repository.preferencesRepository.updateDarkThemeStyle(style)
     }
 
-    fun updateFontScale(scale: Float) = viewModelScope.launch {
+    fun updateFontScale(scale: Float) = launchSafe {
         repository.preferencesRepository.updateFontScale(scale)
         statusMsg.value = "ફૉન્ટ સાઇઝ બદલાયો"
     }
 
-    fun updateTargets(studyMin: Int, flashTarget: Int, pyqTarget: Int) = viewModelScope.launch {
+    fun updateTargets(studyMin: Int, flashTarget: Int, pyqTarget: Int) = launchSafe {
         repository.preferencesRepository.updateStudyTargets(studyMin, flashTarget, pyqTarget)
         statusMsg.value = "દૈનિક ટાર્ગેટ અપડેટ થયા"
     }
 
-    fun updateRevisionIntervals(csv: String) = viewModelScope.launch {
+    fun updateRevisionIntervals(csv: String) = launchSafe {
         repository.preferencesRepository.updateRevisionIntervals(csv)
         statusMsg.value = "રિવિઝન અંતરાલ સાચવાયા"
     }
 
-    fun updateNotifications(enabled: Boolean, hour: Int, minute: Int) = viewModelScope.launch {
+    fun updateNotifications(enabled: Boolean, hour: Int, minute: Int) = launchSafe {
         repository.preferencesRepository.updateNotificationSettings(enabled, hour, minute)
         if (enabled) {
             RevisionNotificationScheduler.scheduleDailyCheck(app)
@@ -418,11 +418,11 @@ class PlannerAndModulesViewModel(
         }
     }
 
-    fun updateDashboardVisibility(quote: Boolean, countdown: Boolean, quickAccess: Boolean) = viewModelScope.launch {
+    fun updateDashboardVisibility(quote: Boolean, countdown: Boolean, quickAccess: Boolean) = launchSafe {
         repository.preferencesRepository.updateDashboardVisibility(quote, countdown, quickAccess)
     }
 
-    fun updateFatal5Criteria(csv: String) = viewModelScope.launch {
+    fun updateFatal5Criteria(csv: String) = launchSafe {
         repository.preferencesRepository.updateFatal5Criteria(csv)
     }
 
@@ -534,22 +534,22 @@ class PlannerAndModulesViewModel(
         }
     }
 
-    fun resetDailyProgress() = viewModelScope.launch {
+    fun resetDailyProgress() = launchSafe {
         repository.resetDailyProgressOnly()
         statusMsg.value = "આજની પ્રગતિ રીસેટ થઈ"
     }
 
-    fun resetStudyPlans() = viewModelScope.launch {
+    fun resetStudyPlans() = launchSafe {
         repository.resetStudyPlansOnly()
         statusMsg.value = "સ્ટડી પ્લાન રીસેટ થયા"
     }
 
-    fun factoryReset() = viewModelScope.launch {
+    fun factoryReset() = launchSafe {
         repository.factoryResetAllData()
         statusMsg.value = "એપ ફેક્ટરી રીસેટ થઈ (15 વિષયો / 277 માઇક્રોથીમ્સ પુનઃસ્થાપિત)"
     }
 
-    fun deleteAllPyqs() = viewModelScope.launch {
+    fun deleteAllPyqs() = launchSafe {
         repository.deleteAllPyqs()
         statusMsg.value = "બધા PYQ પ્રશ્નો કાયમી રીતે ડિલીટ થઈ ગયા!"
     }

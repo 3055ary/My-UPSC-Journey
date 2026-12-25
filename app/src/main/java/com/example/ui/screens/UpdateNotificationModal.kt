@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -173,7 +174,7 @@ fun UpdateNotificationModal(
         installPercent = 0
         installLabel = "APK ફાઇલ ચકાસાઈ રહી છે…"
         errorMessage = null
-        scope.launch {
+        scope.launchSafe {
             val outcome = ApkInstallCoordinator.stageAndCommit(
                 context = context,
                 apkFile = apkFile,
@@ -396,7 +397,7 @@ fun UpdateNotificationModal(
         downloadedApkFile = null
         verifiedApkPath = null
         needsInstallPermission = false
-        scope.launch {
+        scope.launchSafe {
             val res = GitHubUpdateChecker.checkOfficialRelease(context)
             val cachedApk = if (res is ReleaseCheckResult.UpdateAvailable) {
                 withContext(Dispatchers.IO) {
@@ -438,7 +439,7 @@ fun UpdateNotificationModal(
             return
         }
 
-        scope.launch {
+        scope.launchSafe {
             val outcome = withContext(Dispatchers.IO) {
                 val cached = GitHubUpdateChecker.getCachedVerifiedApkIfReady(context, avail.latestVersionCode)
                 if (cached != null) {

@@ -44,8 +44,13 @@ object CrashLogStore {
     private const val BACKGROUND_FILE = "last_background_error.txt"
     private const val MAX_DETAIL_CHARS = 60_000
 
+    /** Application context kept only so non-fatal failures can be recorded from anywhere. */
+    @Volatile
+    private var appContext: Context? = null
+
     /** Chains a recording handler in front of whatever handler is currently installed. */
     fun install(application: Application) {
+        appContext = application.applicationContext
         runCatching {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             if (previous is RecordingHandler) return
@@ -95,6 +100,12 @@ object CrashLogStore {
             }
             File(dir(context), BACKGROUND_FILE).writeText(text)
         }.onFailure { failure -> Log.e(TAG, "Unable to write background error", failure) }
+    }
+
+    /** Records a caught-but-unexpected failure from anywhere in the app. Never throws. */
+    fun recordNonFatal(tag: String, error: Throwable) {
+        val context = appContext ?: return
+        recordBackgroundError(context, tag, error)
     }
 
     fun backgroundError(context: Context): String? = runCatching {

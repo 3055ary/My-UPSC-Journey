@@ -139,12 +139,19 @@ fun HomeDashboardScreen(
     var showAddTileDialog by remember { mutableStateOf(false) }
     var showUpdateNotificationModal by remember { mutableStateOf(false) }
 
-    val todayTasks = state.tasks.filter { it.dateIso == today }
-    val completedToday = todayTasks.count { it.isCompleted }
-    val pendingAll = state.tasks.filter { !it.isCompleted }
-    val todayRevisions = todayTasks.filter { it.isRevision }
-    val upcomingRevisions = state.tasks.filter { it.isRevision && !it.isCompleted && it.dateIso > today }
-    val todayMinutes = state.studyTimeLogs.filter { it.dateIso == today }.sumOf { it.durationMinutes }
+    // Derived once per data change instead of on every recomposition (the dashboard is
+    // re-composed on every animation frame while cards animate in and on every keystroke
+    // in the quick-task dialog).
+    val todayTasks = remember(state.tasks, today) { state.tasks.filter { it.dateIso == today } }
+    val completedToday = remember(todayTasks) { todayTasks.count { it.isCompleted } }
+    val pendingAll = remember(state.tasks) { state.tasks.filter { !it.isCompleted } }
+    val todayRevisions = remember(todayTasks) { todayTasks.filter { it.isRevision } }
+    val upcomingRevisions = remember(state.tasks, today) {
+        state.tasks.filter { it.isRevision && !it.isCompleted && it.dateIso > today }
+    }
+    val todayMinutes = remember(state.studyTimeLogs, today) {
+        state.studyTimeLogs.filter { it.dateIso == today }.sumOf { it.durationMinutes }
+    }
     val targetMinutes = state.preferences.dailyStudyTargetMinutes.coerceAtLeast(1)
 
     val dailyProgress = remember(todayTasks, todayMinutes, targetMinutes) {
@@ -163,11 +170,15 @@ fun HomeDashboardScreen(
         }
     }
 
-    val quote = MicrothemeSeedData.motivationalQuotes.getOrElse(
-        state.preferences.currentQuoteIndex % MicrothemeSeedData.motivationalQuotes.size
-    ) { MicrothemeSeedData.motivationalQuotes.first() }
+    val quote = remember(state.preferences.currentQuoteIndex) {
+        MicrothemeSeedData.motivationalQuotes.getOrElse(
+            state.preferences.currentQuoteIndex % MicrothemeSeedData.motivationalQuotes.size
+        ) { MicrothemeSeedData.motivationalQuotes.first() }
+    }
 
-    val visibleTiles = state.dashboardTiles.filter { it.isVisible }.sortedBy { it.sortOrder }
+    val visibleTiles = remember(state.dashboardTiles) {
+        state.dashboardTiles.filter { it.isVisible }.sortedBy { it.sortOrder }
+    }
 
     LazyColumn(
         modifier = Modifier

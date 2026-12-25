@@ -121,7 +121,7 @@ class MainsEvaluatorViewModel(
     private val _topperStudy = MutableStateFlow(TopperStudyState())
 
     init {
-        viewModelScope.launch {
+        launchSafe {
             val storedTopper = MainsTopperInsightStore.latestAny(app)
             if (storedTopper != null) {
                 _topperStudy.value = TopperStudyState(insights = storedTopper)
@@ -224,7 +224,7 @@ class MainsEvaluatorViewModel(
         val uid = currentFirebaseUserOrNull()?.uid
         _authUid.value = uid
         if (!uid.isNullOrBlank()) {
-            viewModelScope.launch { firestoreRepo.ensureUserProfile() }
+            launchSafe { firestoreRepo.ensureUserProfile() }
         }
     }
 
@@ -254,7 +254,7 @@ class MainsEvaluatorViewModel(
 
     fun addOcrImageUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
+        launchSafe {
             val res = MainsVisionOcrService.loadBitmapsFromImageUris(app, uris)
             res.onSuccess { loaded ->
                 _ocrPages.value = (_ocrPages.value + loaded.bitmaps).take(MainsVisionOcrService.MAX_PAGES_PER_UPLOAD)
@@ -270,7 +270,7 @@ class MainsEvaluatorViewModel(
     }
 
     fun addOcrPdfUri(uri: Uri) {
-        viewModelScope.launch {
+        launchSafe {
             val res = MainsVisionOcrService.renderBitmapsFromPdfUri(app, uri)
             res.onSuccess { loaded ->
                 _ocrPages.value = (_ocrPages.value + loaded.bitmaps).take(MainsVisionOcrService.MAX_PAGES_PER_UPLOAD)
@@ -726,7 +726,7 @@ class MainsEvaluatorViewModel(
             isStudying = true,
             progress = "ટોપર કોપીના ફોટા લોડ થઈરહ્યા છે…"
         )
-        viewModelScope.launch {
+        launchSafe {
             try {
                 val loaded = MainsVisionOcrService.loadBitmapsFromImageUris(app, uris).getOrNull()
                 val bitmaps = loaded?.bitmaps.orEmpty()
@@ -771,7 +771,7 @@ class MainsEvaluatorViewModel(
             ?: _activeResult.value?.takeIf { it.id == evalId }
             ?: return
         val updated = current.copy(fairnessVote = vote, fairnessStars = stars.coerceIn(0, 5))
-        viewModelScope.launch {
+        launchSafe {
             replaceLocalRecord(updated)
             val uid = currentFirebaseUserOrNull()?.uid
             if (!uid.isNullOrBlank()) {
@@ -844,7 +844,7 @@ class MainsEvaluatorViewModel(
         evaluationSummary: String = ""
     ) {
         if (questionText.isBlank() && answerText.isBlank()) return
-        viewModelScope.launch {
+        launchSafe {
             val words = MainsScoringMath.countWords(answerText)
             repository.upsertMainsAnswer(
                 MainsAnswerEntity(
@@ -1049,7 +1049,7 @@ class MainsEvaluatorViewModel(
         val target = uiState.value.evaluations.find { it.id == evalId }
         val updatedLocal = _localEvaluations.value.filterNot { it.id == evalId }
         _localEvaluations.value = updatedLocal
-        viewModelScope.launch {
+        launchSafe {
             MainsLocalEvaluationStore.saveAll(app, updatedLocal)
             target?.let {
                 val paths = MainsScoringMath.decodeStringList(it.localPagePathsJson)
@@ -1066,7 +1066,7 @@ class MainsEvaluatorViewModel(
         }
         val uid = currentFirebaseUserOrNull()?.uid
         if (!uid.isNullOrBlank()) {
-            viewModelScope.launch { firestoreRepo.deleteMainsEvaluation(evalId) }
+            launchSafe { firestoreRepo.deleteMainsEvaluation(evalId) }
         }
     }
 }

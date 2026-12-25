@@ -78,7 +78,7 @@ class DocumentTranslatorViewModel(
     private var activeJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        launchSafe {
             val saved = TranslatorLocalStore.loadAll(app)
             _uiState.value = _uiState.value.copy(history = saved)
         }
@@ -129,7 +129,7 @@ class DocumentTranslatorViewModel(
     }
 
     fun setSelectedPdf(uri: Uri) {
-        viewModelScope.launch {
+        launchSafe {
             val (name, count) = withContext(Dispatchers.IO) {
                 runCatching {
                     val n = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -172,7 +172,7 @@ class DocumentTranslatorViewModel(
 
     fun addImageUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
+        launchSafe {
             val remaining = (MAX_SELECTED_IMAGES - _uiState.value.selectedImageUris.size).coerceAtLeast(0)
             if (remaining == 0) {
                 _uiState.value = _uiState.value.copy(errorMessage = "એક બેચમાં મહત્તમ $MAX_SELECTED_IMAGES ફોટા પસંદ કરી શકાય છે.")
@@ -452,7 +452,7 @@ class DocumentTranslatorViewModel(
     }
 
     fun deleteHistoryRecord(id: String) {
-        viewModelScope.launch {
+        launchSafe {
             val target = _uiState.value.history.find { it.id == id }
             if (target != null && target.savedPdfPath.isNotBlank()) {
                 runCatching { File(target.savedPdfPath).delete() }

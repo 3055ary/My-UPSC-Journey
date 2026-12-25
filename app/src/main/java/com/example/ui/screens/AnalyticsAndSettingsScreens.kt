@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import android.content.Intent
 import android.widget.Toast
 import android.Manifest
@@ -772,7 +773,7 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
-                                scope.launch {
+                                scope.launchSafe {
                                     val json = onExportJsonString()
                                     clipboard.setText(AnnotatedString(json))
                                 }

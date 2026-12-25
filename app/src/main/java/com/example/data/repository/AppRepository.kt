@@ -52,7 +52,11 @@ import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -131,9 +135,43 @@ class AppRepository(
     val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes().resilient(tag = "microthemesFlow")
     val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress().resilient(tag = "subjectProgressFlow")
 
+    /**
+     * The full question bank is needed by several UI states at the same time (home +
+     * syllabus, PYQ/practice and the modules hub all combine it). Each collector used to
+     * run its own `getAllQuestionsSync()`, so a cold start read and materialised the whole
+     * bank two or three times in parallel — the main reason the first screens took seconds
+     * to fill in (and tripled the memory the bank occupies).
+     *
+     * Concurrent reads are now coalesced into a single query whose result list (the same
+     * instances) is handed to every waiting collector. A read that starts *after* a write
+     * still runs fresh — only overlapping reads are shared, so no invalidation is lost.
+     */
+    private val questionsReadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val questionsReadLock = Any()
+    private var questionsReadInFlight: Deferred<List<PyqQuestionEntity>>? = null
+
+    private suspend fun readAllQuestionsCoalesced(): List<PyqQuestionEntity> {
+        val read = synchronized(questionsReadLock) {
+            val inFlight = questionsReadInFlight
+            if (inFlight != null) {
+                inFlight
+            } else {
+                val fresh = questionsReadScope.async { getAllQuestionsSync() }
+                questionsReadInFlight = fresh
+                fresh.invokeOnCompletion {
+                    synchronized(questionsReadLock) {
+                        if (questionsReadInFlight === fresh) questionsReadInFlight = null
+                    }
+                }
+                fresh
+            }
+        }
+        return read.await()
+    }
+
     val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = db.invalidationTracker
         .createFlow("pyq_questions")
-        .mapLatest { getAllQuestionsSync() }
+        .mapLatest { readAllQuestionsCoalesced() }
         .flowOn(Dispatchers.IO)
         .resilient(tag = "pyqQuestionsFlow")
     val questionMicrothemeLinksFlow: Flow<List<QuestionMicrothemeCrossRef>> = pyqDao.observeAllQuestionMicrothemeLinks().resilient(tag = "questionMicrothemeLinksFlow")

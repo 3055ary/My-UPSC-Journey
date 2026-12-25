@@ -131,18 +131,18 @@ class PyqAndPracticeViewModel(
             .map { list -> list.associateBy { it.questionId } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    fun saveQuestionAnnotation(annotation: QuestionAnnotationEntity) = viewModelScope.launch {
+    fun saveQuestionAnnotation(annotation: QuestionAnnotationEntity) = launchSafe {
         repository.upsertQuestionAnnotation(annotation)
     }
 
-    fun clearQuestionAnnotation(questionId: Long) = viewModelScope.launch {
+    fun clearQuestionAnnotation(questionId: Long) = launchSafe {
         repository.clearQuestionAnnotation(questionId)
     }
 
     private var activeBatchJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        launchSafe {
             val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE")
             if (job != null) {
                 offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
@@ -237,7 +237,7 @@ class PyqAndPracticeViewModel(
     }
 
     // --- Mode 1: Selectable PDF Text Extraction ---
-    fun addPdfUris(uris: List<Uri>) = viewModelScope.launch {
+    fun addPdfUris(uris: List<Uri>) = launchSafe {
         if (uris.isEmpty()) return@launch
         val items = withContext(Dispatchers.IO) {
             uris.mapNotNull { uri ->
@@ -761,7 +761,7 @@ class PyqAndPracticeViewModel(
     }
 
     fun loadTextFileIntoStructured(uri: Uri) {
-        viewModelScope.launch {
+        launchSafe {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     val text = app.contentResolver.openInputStream(uri)
@@ -1026,7 +1026,7 @@ class PyqAndPracticeViewModel(
         )
     }
 
-    fun addAttachmentImagesToOfflineDraft(tempId: String, uris: List<Uri>) = viewModelScope.launch {
+    fun addAttachmentImagesToOfflineDraft(tempId: String, uris: List<Uri>) = launchSafe {
         val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launch
         val savedPaths = uris.mapNotNull { MediaStorageAndBitmapUtils.copyImageUriToLocalFile(app, it, "pyq_att") }
         if (savedPaths.isNotEmpty()) {
@@ -1034,7 +1034,7 @@ class PyqAndPracticeViewModel(
         }
     }
 
-    fun addCameraImageToOfflineDraft(tempId: String, file: File) = viewModelScope.launch {
+    fun addCameraImageToOfflineDraft(tempId: String, file: File) = launchSafe {
         val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launch
         val savedPath = MediaStorageAndBitmapUtils.copyFileToLocalMedia(app, file, "pyq_cam") ?: return@launch
         updateOfflineDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPath))
@@ -1146,7 +1146,7 @@ class PyqAndPracticeViewModel(
     }
 
     fun discardOfflineDrafts() {
-        viewModelScope.launch {
+        launchSafe {
             repository.getLatestRecoverableImportJob("PYQ_OFFLINE")?.let { repository.deleteImportJob(it) }
         }
         offlineSlice.value = offlineSlice.value.copy(
@@ -1175,7 +1175,7 @@ class PyqAndPracticeViewModel(
         statusMsg.value = "${restored.size} અધૂરા ઇમ્પોર્ટ પ્રશ્નો પુનઃસ્થાપિત થયા."
     }
 
-    fun discardRecoverableOfflineJob() = viewModelScope.launch {
+    fun discardRecoverableOfflineJob() = launchSafe {
         offlineSlice.value.recoverableOfflineJob?.let { repository.deleteImportJob(it) }
         offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = null)
     }
@@ -1326,77 +1326,77 @@ class PyqAndPracticeViewModel(
         previewState.value = null
     }
 
-    fun saveExam(exam: ExamEntity) = viewModelScope.launch {
+    fun saveExam(exam: ExamEntity) = launchSafe {
         repository.saveOrRenameExam(exam)
         statusMsg.value = if (exam.id == 0L) "નવી પરીક્ષા ઉમેરાઈ!" else "પરીક્ષાનું નામ/માહિતી સમગ્ર એપમાં અપડેટ થઈ!"
     }
 
-    fun moveExamOrder(exam: ExamEntity, delta: Int) = viewModelScope.launch {
+    fun moveExamOrder(exam: ExamEntity, delta: Int) = launchSafe {
         repository.moveExamOrder(exam, delta)
     }
 
-    fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = viewModelScope.launch {
+    fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = launchSafe {
         repository.deleteExam(exam, moveContentToExamId)
         statusMsg.value = if (moveContentToExamId != null) "પરીક્ષા ડિલીટ થઈ અને સામગ્રી ખસેડાઈ" else "પરીક્ષા ડિલીટ થઈ"
     }
 
-    fun saveSubject(subject: SubjectEntity) = viewModelScope.launch {
+    fun saveSubject(subject: SubjectEntity) = launchSafe {
         repository.addOrUpdateSubject(subject)
         statusMsg.value = if (subject.id == 0L) "નવો વિષય ઉમેરાયો!" else "વિષય સમગ્ર એપમાં અપડેટ થયો!"
     }
 
-    fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = viewModelScope.launch {
+    fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = launchSafe {
         repository.moveSubjectOrder(subject, delta)
     }
 
-    fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = viewModelScope.launch {
+    fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = launchSafe {
         repository.moveSubjectToExam(subject, targetExamId, alsoMovePyqs)
         statusMsg.value = "વિષય પસંદ કરેલ પરીક્ષા સાથે લિંક/ખસેડાયો!"
     }
 
-    fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) = viewModelScope.launch {
+    fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) = launchSafe {
         repository.deleteSubject(subject, moveContentToSubjectId)
         statusMsg.value = if (moveContentToSubjectId != null) "વિષય ડિલીટ થયો અને બધો ડેટા ખસેડાયો" else "વિષય ડિલીટ થયો"
     }
 
-    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = viewModelScope.launch {
+    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = launchSafe {
         if (name.isNotBlank()) {
             repository.addCustomMicrotheme(subjectId, name, historicalCount, notes)
             statusMsg.value = "નવી માઇક્રોથીમ ઉમેરાઈ!"
         }
     }
 
-    fun updateMicrotheme(microtheme: MicrothemeEntity) = viewModelScope.launch {
+    fun updateMicrotheme(microtheme: MicrothemeEntity) = launchSafe {
         repository.updateMicrotheme(microtheme)
         statusMsg.value = "માઇક્રોથીમ સમગ્ર એપમાં અપડેટ થઈ!"
     }
 
-    fun moveMicrothemeToSubject(microtheme: MicrothemeEntity, targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean = true) = viewModelScope.launch {
+    fun moveMicrothemeToSubject(microtheme: MicrothemeEntity, targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean = true) = launchSafe {
         repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs)
         statusMsg.value = "માઇક્રોથીમ નવા વિષયમાં ખસેડાઈ!"
     }
 
-    fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = viewModelScope.launch {
+    fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = launchSafe {
         repository.transferMicrothemeLinks(fromMicroId, toMicroId, removeFromSource)
         statusMsg.value = "માઇક્રોથીમ PYQ લિંક્સ ટ્રાન્સફર થયા!"
     }
 
-    fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) = viewModelScope.launch {
+    fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) = launchSafe {
         repository.deleteMicrotheme(microtheme, moveLinksToMicroId)
         statusMsg.value = "માઇક્રોથીમ ડિલીટ થઈ"
     }
 
-    fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = viewModelScope.launch {
+    fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = launchSafe {
         if (!question.hasQuestionMediaOrText()) return@launch
         repository.addManualPyq(question, microthemeIds)
         statusMsg.value = "નવો PYQ પ્રશ્ન ઉમેરાયો!"
     }
 
-    fun updateQuestion(question: PyqQuestionEntity) = viewModelScope.launch {
+    fun updateQuestion(question: PyqQuestionEntity) = launchSafe {
         repository.updateQuestionPreservingHistory(question)
     }
 
-    fun saveFullPyqAndMicrothemes(question: PyqQuestionEntity, selectedMicrothemeIds: List<Long>) = viewModelScope.launch {
+    fun saveFullPyqAndMicrothemes(question: PyqQuestionEntity, selectedMicrothemeIds: List<Long>) = launchSafe {
         if (question.id == 0L) {
             if (question.hasQuestionMediaOrText()) {
                 repository.addManualPyq(question, selectedMicrothemeIds)
@@ -1420,40 +1420,40 @@ class PyqAndPracticeViewModel(
         targetExamId: Long?,
         targetSubjectId: Long?,
         moveMicrothemePair: Pair<Long?, Long>? = null
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         repository.movePyq(questionId, targetExamId, targetSubjectId, moveMicrothemePair)
         statusMsg.value = "PYQ સફળતાપૂર્વક ખસેડાયો!"
     }
 
-    fun deletePyq(question: PyqQuestionEntity) = viewModelScope.launch {
+    fun deletePyq(question: PyqQuestionEntity) = launchSafe {
         repository.deletePyq(question)
         statusMsg.value = "PYQ ડિલીટ થયો"
     }
 
-    fun deletePyqsByIds(ids: List<Long>) = viewModelScope.launch {
+    fun deletePyqsByIds(ids: List<Long>) = launchSafe {
         repository.deletePyqsByIds(ids)
         statusMsg.value = "${ids.size} PYQ ડિલીટ થયા"
     }
 
-    fun deleteAllPyqs() = viewModelScope.launch {
+    fun deleteAllPyqs() = launchSafe {
         repository.deleteAllPyqs()
         statusMsg.value = "એપમાંથી બધા PYQs ડિલીટ થયા"
     }
 
     /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ બીજા વર્ષમાં ખસેડો. */
-    fun movePyqsExamYear(fromYear: Int, toYear: Int) = viewModelScope.launch {
+    fun movePyqsExamYear(fromYear: Int, toYear: Int) = launchSafe {
         if (fromYear == toYear || toYear !in 1990..2100) return@launch
         repository.movePyqsExamYear(fromYear, toYear)
         statusMsg.value = "વર્ષ $fromYear ના બધા PYQ → $toYear ખસેડાયા"
     }
 
     /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ કાયમી ડિલીટ કરો. */
-    fun deletePyqsByExamYear(year: Int) = viewModelScope.launch {
+    fun deletePyqsByExamYear(year: Int) = launchSafe {
         repository.deletePyqsByExamYear(year)
         statusMsg.value = "વર્ષ $year ના બધા PYQ ડિલીટ થયા"
     }
 
-    fun repairPyqs(customNoisePhrases: List<String> = emptyList()) = viewModelScope.launch(Dispatchers.IO) {
+    fun repairPyqs(customNoisePhrases: List<String> = emptyList()) = launchSafe(Dispatchers.IO) {
         val report = runCatching { repository.repairExistingPyqs(customNoisePhrases) }
             .onFailure { statusMsg.value = "રિપેર નિષ્ફળ: ${it.message}" }
             .getOrNull() ?: return@launch
@@ -1464,29 +1464,29 @@ class PyqAndPracticeViewModel(
         }
     }
 
-    fun moveQuestionToMicrotheme(questionId: Long, fromMicrothemeId: Long?, toMicrothemeId: Long) = viewModelScope.launch {
+    fun moveQuestionToMicrotheme(questionId: Long, fromMicrothemeId: Long?, toMicrothemeId: Long) = launchSafe {
         repository.moveQuestionToMicrotheme(questionId, fromMicrothemeId, toMicrothemeId)
         statusMsg.value = "પ્રશ્ન સફળતાપૂર્વક નવી માઇક્રોથીમમાં ખસેડ્યો (ઇતિહાસ અને નોંધો સુરક્ષિત)!"
     }
 
-    fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
+    fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) = launchSafe {
         repository.linkQuestionToMicrotheme(questionId, microthemeId)
     }
 
-    fun unlinkQuestionFromMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
+    fun unlinkQuestionFromMicrotheme(questionId: Long, microthemeId: Long) = launchSafe {
         repository.unlinkQuestionFromMicrotheme(questionId, microthemeId)
     }
 
-    fun createPyqLink(sourceId: Long, targetId: Long, type: String, note: String) = viewModelScope.launch {
+    fun createPyqLink(sourceId: Long, targetId: Long, type: String, note: String) = launchSafe {
         val ok = repository.createPyqLink(sourceId, targetId, type, note)
         statusMsg.value = if (ok) "PYQ જોડાણ સફળતાપૂર્વક સાચવાયું!" else "આ જોડાણ પહેલેથી જ મોજૂદ છે અથવા માન્ય નથી."
     }
 
-    fun updatePyqLink(link: PyqLinkEntity) = viewModelScope.launch {
+    fun updatePyqLink(link: PyqLinkEntity) = launchSafe {
         repository.updatePyqLink(link)
     }
 
-    fun deletePyqLink(link: PyqLinkEntity) = viewModelScope.launch {
+    fun deletePyqLink(link: PyqLinkEntity) = launchSafe {
         repository.deletePyqLink(link)
     }
 
@@ -1503,7 +1503,7 @@ class PyqAndPracticeViewModel(
         startedAt: Long,
         negativeMarkingEnabled: Boolean = true,
         onSaved: (Long) -> Unit
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         val id = repository.savePracticeSession(
             title = title,
             mode = mode,
@@ -1520,12 +1520,12 @@ class PyqAndPracticeViewModel(
         onSaved(id)
     }
 
-    fun exportPracticeResultPdf(summary: ExportedResultSummary, onReady: (File) -> Unit) = viewModelScope.launch {
+    fun exportPracticeResultPdf(summary: ExportedResultSummary, onReady: (File) -> Unit) = launchSafe {
         val file = withContext(Dispatchers.IO) { PyqResultExporter.exportResultPdf(app, summary) }
         onReady(file)
     }
 
-    fun exportPracticeResultImage(summary: ExportedResultSummary, onReady: (File) -> Unit) = viewModelScope.launch {
+    fun exportPracticeResultImage(summary: ExportedResultSummary, onReady: (File) -> Unit) = launchSafe {
         val file = withContext(Dispatchers.IO) { PyqResultExporter.exportResultImage(app, summary) }
         onReady(file)
     }
@@ -1535,7 +1535,7 @@ class PyqAndPracticeViewModel(
         logStudyTime: Boolean = false,
         statusNotice: String? = null,
         onSaved: (Long) -> Unit = {}
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         val savedId = repository.upsertOmrSheet(sheet, logStudyTime)
         if (!statusNotice.isNullOrBlank()) {
             statusMsg.value = statusNotice
@@ -1543,7 +1543,7 @@ class PyqAndPracticeViewModel(
         onSaved(savedId)
     }
 
-    fun deleteOmrSheet(sheet: OmrSheetEntity) = viewModelScope.launch {
+    fun deleteOmrSheet(sheet: OmrSheetEntity) = launchSafe {
         repository.deleteOmrSheet(sheet)
         statusMsg.value = "OMR શીટ કાઢી નાખી"
     }

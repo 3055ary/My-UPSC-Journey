@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.launchSafe
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -471,7 +472,7 @@ fun PlannerScreen(
                         durationMinutes = dur,
                         priority = if (isImportant) "IMPORTANT" else "NORMAL"
                     )
-                    scope.launch {
+                    scope.launchSafe {
                         val overlaps = onCheckOverlap(newTask.dateIso, newTask.startTimeMinutes, newTask.durationMinutes, 0L)
                         if (overlaps) {
                             overlapWarningTask = newTask to createRevisions

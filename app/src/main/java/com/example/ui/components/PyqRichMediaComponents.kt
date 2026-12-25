@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.launchSafe
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -154,7 +155,7 @@ fun MediaSlotEditorBlock(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
+            scope.launchSafe {
                 isCopying = true
                 val localPath = MediaStorageAndBitmapUtils.copyImageUriToLocalFile(context, uri, "pyq_slot")
                 isCopying = false
@@ -170,7 +171,7 @@ fun MediaSlotEditorBlock(
     ) { success ->
         val f = pendingCameraFile
         if (success && f != null && f.exists()) {
-            scope.launch {
+            scope.launchSafe {
                 isCopying = true
                 val localPath = MediaStorageAndBitmapUtils.copyFileToLocalMedia(context, f, "pyq_cam")
                 isCopying = false

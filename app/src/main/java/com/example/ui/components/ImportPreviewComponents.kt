@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.launchSafe
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -181,7 +182,7 @@ fun ImageEditorAndPreviewDialog(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                scope.launch {
+                                scope.launchSafe {
                                     isProcessing = true
                                     val rotated = MediaStorageAndBitmapUtils.rotateImage90(context, activePath)
                                     isProcessing = false
@@ -233,7 +234,7 @@ fun ImageEditorAndPreviewDialog(
                             }
                             Button(
                                 onClick = {
-                                    scope.launch {
+                                    scope.launchSafe {
                                         isProcessing = true
                                         val cropped = MediaStorageAndBitmapUtils.cropImageNormalized(
                                             context, activePath, cropLeft, cropTop, cropRight, cropBottom

@@ -141,15 +141,15 @@ class HomeAndSyllabusViewModel(
         scopeYears = emptySet()
     }
 
-    fun updateUserName(name: String) = viewModelScope.launch {
+    fun updateUserName(name: String) = launchSafe {
         repository.preferencesRepository.updateUserName(name)
     }
 
-    fun nextQuote() = viewModelScope.launch {
+    fun nextQuote() = launchSafe {
         repository.preferencesRepository.nextQuote(MicrothemeSeedData.motivationalQuotes.size)
     }
 
-    fun saveTargetExam(name: String, dateIso: String, notes: String, id: Long = 0L) = viewModelScope.launch {
+    fun saveTargetExam(name: String, dateIso: String, notes: String, id: Long = 0L) = launchSafe {
         if (name.isNotBlank() && dateIso.isNotBlank()) {
             repository.upsertTargetExam(
                 TargetExamEntity(id = id, name = name.trim(), examDateIso = dateIso.trim(), targetNotes = notes.trim())
@@ -157,11 +157,11 @@ class HomeAndSyllabusViewModel(
         }
     }
 
-    fun deleteTargetExam(exam: TargetExamEntity) = viewModelScope.launch {
+    fun deleteTargetExam(exam: TargetExamEntity) = launchSafe {
         repository.deleteTargetExam(exam)
     }
 
-    fun toggleTaskCompleted(task: StudyTaskEntity) = viewModelScope.launch {
+    fun toggleTaskCompleted(task: StudyTaskEntity) = launchSafe {
         repository.toggleTaskCompleted(task)
     }
 
@@ -173,7 +173,7 @@ class HomeAndSyllabusViewModel(
         subjectId: Long?,
         important: Boolean,
         createRevisions: Boolean
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         if (title.isBlank()) return@launch
         repository.upsertTask(
             StudyTaskEntity(
@@ -189,24 +189,24 @@ class HomeAndSyllabusViewModel(
         )
     }
 
-    fun logStudySession(minutes: Int, subjectId: Long?, dateIso: String) = viewModelScope.launch {
+    fun logStudySession(minutes: Int, subjectId: Long?, dateIso: String) = launchSafe {
         if (minutes > 0) {
             repository.logStudyActivity(dateIso, subjectId, "STUDY", minutes)
         }
     }
 
     // Dashboard tile customization
-    fun moveDashboardTile(tile: DashboardTileConfigEntity, delta: Int) = viewModelScope.launch {
+    fun moveDashboardTile(tile: DashboardTileConfigEntity, delta: Int) = launchSafe {
         repository.moveDashboardTile(tile, delta)
     }
 
-    fun renameDashboardTile(tile: DashboardTileConfigEntity, newTitle: String, newSubtitle: String) = viewModelScope.launch {
+    fun renameDashboardTile(tile: DashboardTileConfigEntity, newTitle: String, newSubtitle: String) = launchSafe {
         if (newTitle.isNotBlank()) {
             repository.upsertDashboardTile(tile.copy(title = newTitle.trim(), subtitle = newSubtitle.trim()))
         }
     }
 
-    fun deleteOrHideDashboardTile(tile: DashboardTileConfigEntity) = viewModelScope.launch {
+    fun deleteOrHideDashboardTile(tile: DashboardTileConfigEntity) = launchSafe {
         if (tile.isCustom) {
             repository.deleteDashboardTile(tile)
         } else {
@@ -214,7 +214,7 @@ class HomeAndSyllabusViewModel(
         }
     }
 
-    fun addCustomDashboardTile(title: String, subtitle: String, routeKey: String) = viewModelScope.launch {
+    fun addCustomDashboardTile(title: String, subtitle: String, routeKey: String) = launchSafe {
         if (title.isBlank()) return@launch
         val nextOrder = (uiState.value.dashboardTiles.maxOfOrNull { it.sortOrder } ?: 0) + 1
         repository.upsertDashboardTile(
@@ -231,89 +231,89 @@ class HomeAndSyllabusViewModel(
         )
     }
 
-    fun restoreAllDefaultTiles() = viewModelScope.launch {
+    fun restoreAllDefaultTiles() = launchSafe {
         uiState.value.dashboardTiles.forEach { tile ->
             if (!tile.isVisible) repository.upsertDashboardTile(tile.copy(isVisible = true))
         }
     }
 
     // Exams & Subjects
-    fun saveExam(exam: ExamEntity) = viewModelScope.launch {
+    fun saveExam(exam: ExamEntity) = launchSafe {
         repository.saveOrRenameExam(exam)
     }
 
-    fun moveExamOrder(exam: ExamEntity, delta: Int) = viewModelScope.launch {
+    fun moveExamOrder(exam: ExamEntity, delta: Int) = launchSafe {
         repository.moveExamOrder(exam, delta)
     }
 
-    fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = viewModelScope.launch {
+    fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = launchSafe {
         repository.deleteExam(exam, moveContentToExamId)
     }
 
-    fun saveSubject(subject: SubjectEntity) = viewModelScope.launch {
+    fun saveSubject(subject: SubjectEntity) = launchSafe {
         repository.addOrUpdateSubject(subject)
     }
 
-    fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = viewModelScope.launch {
+    fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = launchSafe {
         repository.moveSubjectOrder(subject, delta)
     }
 
     // Syllabus / microtheme ordering. [visibleIds] is the on-screen list in its current
     // order, so ↑/↓ always move a row past the neighbour the user can actually see.
-    fun reorderSubject(subjectId: Long, delta: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+    fun reorderSubject(subjectId: Long, delta: Int, visibleIds: List<Long> = emptyList()) = launchSafe {
         repository.reorderSubject(subjectId, delta, visibleIds)
     }
 
-    fun setSubjectPosition(subjectId: Long, position: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+    fun setSubjectPosition(subjectId: Long, position: Int, visibleIds: List<Long> = emptyList()) = launchSafe {
         repository.setSubjectPosition(subjectId, position, visibleIds)
     }
 
-    fun reorderMicrotheme(microthemeId: Long, delta: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+    fun reorderMicrotheme(microthemeId: Long, delta: Int, visibleIds: List<Long> = emptyList()) = launchSafe {
         repository.reorderMicrotheme(microthemeId, delta, visibleIds)
     }
 
-    fun setMicrothemePosition(microthemeId: Long, position: Int, visibleIds: List<Long> = emptyList()) = viewModelScope.launch {
+    fun setMicrothemePosition(microthemeId: Long, position: Int, visibleIds: List<Long> = emptyList()) = launchSafe {
         repository.setMicrothemePosition(microthemeId, position, visibleIds)
     }
 
-    fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = viewModelScope.launch {
+    fun moveSubjectToExam(subject: SubjectEntity, targetExamId: Long?, alsoMovePyqs: Boolean = true) = launchSafe {
         repository.moveSubjectToExam(subject, targetExamId, alsoMovePyqs)
     }
 
-    fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) = viewModelScope.launch {
+    fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) = launchSafe {
         repository.deleteSubject(subject, moveContentToSubjectId)
     }
 
     // Syllabus & Microthemes
-    fun saveTopic(topic: TopicEntity, scheduleRevisions: Boolean = true) = viewModelScope.launch {
+    fun saveTopic(topic: TopicEntity, scheduleRevisions: Boolean = true) = launchSafe {
         if (topic.name.isNotBlank()) {
             repository.addOrUpdateTopic(topic, scheduleRevisions)
         }
     }
 
-    fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) = viewModelScope.launch {
+    fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) = launchSafe {
         repository.moveTopicToSubject(topic, targetSubjectId)
     }
 
-    fun deleteTopic(topic: TopicEntity) = viewModelScope.launch {
+    fun deleteTopic(topic: TopicEntity) = launchSafe {
         repository.deleteTopic(topic)
     }
 
-    fun saveSubtopic(subtopic: SubtopicEntity) = viewModelScope.launch {
+    fun saveSubtopic(subtopic: SubtopicEntity) = launchSafe {
         if (subtopic.name.isNotBlank()) {
             repository.addOrUpdateSubtopic(subtopic)
         }
     }
 
-    fun deleteSubtopic(subtopic: SubtopicEntity) = viewModelScope.launch {
+    fun deleteSubtopic(subtopic: SubtopicEntity) = launchSafe {
         repository.deleteSubtopic(subtopic)
     }
 
-    fun updateMicrotheme(microtheme: MicrothemeEntity) = viewModelScope.launch {
+    fun updateMicrotheme(microtheme: MicrothemeEntity) = launchSafe {
         repository.updateMicrotheme(microtheme)
     }
 
-    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = viewModelScope.launch {
+    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = launchSafe {
         if (name.isNotBlank()) {
             repository.addCustomMicrotheme(subjectId, name, historicalCount, notes)
         }
@@ -323,37 +323,37 @@ class HomeAndSyllabusViewModel(
         microtheme: MicrothemeEntity,
         targetSubjectId: Long,
         alsoMoveLinkedPyqs: Boolean = true
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs)
     }
 
-    fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = viewModelScope.launch {
+    fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = launchSafe {
         repository.transferMicrothemeLinks(fromMicroId, toMicroId, removeFromSource)
     }
 
-    fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) = viewModelScope.launch {
+    fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) = launchSafe {
         repository.deleteMicrotheme(microtheme, moveLinksToMicroId)
     }
 
-    fun linkPyqToMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
+    fun linkPyqToMicrotheme(questionId: Long, microthemeId: Long) = launchSafe {
         repository.linkQuestionToMicrotheme(questionId, microthemeId)
     }
 
-    fun linkPyqsToMicrotheme(questionIds: List<Long>, microthemeId: Long) = viewModelScope.launch {
+    fun linkPyqsToMicrotheme(questionIds: List<Long>, microthemeId: Long) = launchSafe {
         repository.linkQuestionsToMicrotheme(questionIds, microthemeId)
     }
 
-    fun unlinkPyqFromMicrotheme(questionId: Long, microthemeId: Long) = viewModelScope.launch {
+    fun unlinkPyqFromMicrotheme(questionId: Long, microthemeId: Long) = launchSafe {
         repository.unlinkQuestionFromMicrotheme(questionId, microthemeId)
     }
 
-    fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = viewModelScope.launch {
+    fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = launchSafe {
         if (question.hasQuestionMediaOrText()) {
             repository.addManualPyq(question, microthemeIds)
         }
     }
 
-    fun updatePyq(question: PyqQuestionEntity) = viewModelScope.launch {
+    fun updatePyq(question: PyqQuestionEntity) = launchSafe {
         repository.updateQuestionPreservingHistory(question)
     }
 
@@ -362,11 +362,11 @@ class HomeAndSyllabusViewModel(
         targetExamId: Long?,
         targetSubjectId: Long?,
         moveMicrothemePair: Pair<Long?, Long>? = null
-    ) = viewModelScope.launch {
+    ) = launchSafe {
         repository.movePyq(questionId, targetExamId, targetSubjectId, moveMicrothemePair)
     }
 
-    fun deletePyq(question: PyqQuestionEntity) = viewModelScope.launch {
+    fun deletePyq(question: PyqQuestionEntity) = launchSafe {
         repository.deletePyq(question)
     }
 }
