@@ -157,7 +157,7 @@ fun AppUpdateSectionCard(
                     }
                 }
             )
-            if (attempt != installAttempt) return@launch
+            if (attempt != installAttempt) return@launchSafe
             when (outcome) {
                 is ApkInstallOutcome.ConfirmationRequired -> {
                     installStageLabel = "Android ઇન્સ્ટોલર ખૂલી રહ્યું છે… તેમાં 'Install' પર પુષ્ટિ કરો."
