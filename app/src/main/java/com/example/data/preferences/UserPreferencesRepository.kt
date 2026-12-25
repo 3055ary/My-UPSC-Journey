@@ -51,6 +51,8 @@ data class UserPreferences(
     val microthemeLinkRebuildDone: Boolean = false,
     val csatCatalogVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
+    /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
+    val pyqAutoRepairVersion: Int = 0,
     val fontScale: Float = 1.0f
 ) {
     fun parsedRevisionIntervals(): List<Int> {
@@ -110,6 +112,7 @@ class UserPreferencesRepository internal constructor(
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
+        val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
@@ -146,6 +149,7 @@ class UserPreferencesRepository internal constructor(
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
+            pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
     }
@@ -265,6 +269,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updatePracticeLinkRecoveryDone(done: Boolean) {
         dataStore.edit { it[Keys.PRACTICE_LINK_RECOVERY_DONE] = done }
+    }
+
+    suspend fun updatePyqAutoRepairVersion(versionCode: Int) {
+        dataStore.edit { it[Keys.PYQ_AUTO_REPAIR_VERSION] = versionCode }
     }
 
     suspend fun resetSettingsOnly() {

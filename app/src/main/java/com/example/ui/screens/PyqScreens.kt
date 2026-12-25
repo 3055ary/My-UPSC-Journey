@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
+import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
 import com.example.data.db.isDeletedPyqQuestion
@@ -335,6 +336,7 @@ fun PyqHubScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = emptyList(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { showAddPyqDialog = false },
             onSave = onAddManualPyq
         )
@@ -766,10 +768,11 @@ fun PyqBankScreen(
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
+                            val qWrittenSource = QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
                             Text(
                                 text = buildString {
                                     if (metaExtras.isNotBlank()) append("$metaExtras • ")
-                                    append(q.sourcePdfName.ifBlank { q.paper.substringAfter(" • ", q.paper) }.take(24))
+                                    if (qWrittenSource.isNotBlank()) append("સોર્સ: $qWrittenSource")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
@@ -895,10 +898,11 @@ fun PyqBankScreen(
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
+                            val qWrittenSource = QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
                             Text(
                                 text = buildString {
                                     if (metaExtras.isNotBlank()) append("$metaExtras • ")
-                                    append(q.sourcePdfName.ifBlank { q.paper.substringAfter(" • ", q.paper) }.take(24))
+                                    if (qWrittenSource.isNotBlank()) append("સોર્સ: $qWrittenSource")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
@@ -918,6 +922,7 @@ fun PyqBankScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = editingPyq?.let { qMicroMap[it.id].orEmpty() }.orEmpty(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             defaultSubjectId = selectedSubjectId.takeIf { it != -1L },
             defaultExamId = selectedExamId,
             onDismiss = { showPyqEditor = false },
@@ -1202,14 +1207,36 @@ fun PyqDetailScreen(
         ) {
             item {
                 DarkCard(elevated = true) {
-                    val sourceLabel = question.sourcePdfName.ifBlank {
-                        question.paper.substringAfter(" • ", question.paper).trim()
-                    }.ifBlank { "નોંધેલ નથી" }
+                    // The generic PDF/source label is removed from the card. A source is
+                    // shown only for questions that actually mention one (NCERT/BOOK/
+                    // other) in their text or explanation — preferring the stored
+                    // source field, falling back to on-the-fly extraction.
+                    val writtenSource = question.sourceBook.ifBlank {
+                        QuestionSourceExtractor.extractSource(
+                            question.questionText,
+                            question.explanation
+                        )
+                    }
                     Text(
-                        "સ્રોત: $sourceLabel (પૃષ્ઠ ${question.sourcePageNumber}) • ${question.examCategory} • ${question.originalLanguage}",
+                        "• ${question.examCategory} • ${question.originalLanguage}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.cyan
                     )
+                    if (writtenSource.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "સોર્સ: $writtenSource",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.cyan
+                        )
+                    }
+                    if (question.solutionMethod.isNotBlank()) {
+                        Text(
+                            "સોધવાની રીત: ${question.solutionMethod}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.gold
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.example.ui.components.VerificationBadge(question.verificationStatus)
@@ -1229,9 +1256,9 @@ fun PyqDetailScreen(
                             }
                         )
                     }
-                    if (question.sourceBook.isNotBlank() || question.paper.isNotBlank() || question.topicName.isNotBlank()) {
+                    if (question.paper.isNotBlank() || question.topicName.isNotBlank()) {
                         Text(
-                            listOf(question.paper, question.topicName, question.sourceBook).filter { it.isNotBlank() }.joinToString(" • "),
+                            listOf(question.paper, question.topicName).filter { it.isNotBlank() }.joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.textMuted
                         )
@@ -1612,6 +1639,7 @@ fun PyqDetailScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = linkedMicroIds.toList(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { showEditQuestionDialog = false },
             onSave = onSaveFullPyq
         )

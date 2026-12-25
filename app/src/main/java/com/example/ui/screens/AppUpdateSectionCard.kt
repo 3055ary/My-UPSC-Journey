@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,12 +44,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.UpscApplication
+import com.example.data.update.ApkInstallCoordinator
+import com.example.data.update.ApkInstallOutcome
+import com.example.data.update.ApkInstallUpdate
 import com.example.data.update.ApkInstallerUtils
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.ReleaseCheckResult
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -76,6 +82,9 @@ fun AppUpdateSectionCard(
     var verifiedApkFile by remember { mutableStateOf<File?>(null) }
     var waitingInstallPermission by remember { mutableStateOf(false) }
     var isPreparingInstall by remember { mutableStateOf(false) }
+    var installPercent by remember { mutableIntStateOf(0) }
+    var installStageLabel by remember { mutableStateOf<String?>(null) }
+    var installAttempt by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val isDownloading = dlState?.isDownloading ?: localIsDownloading
@@ -99,6 +108,26 @@ fun AppUpdateSectionCard(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    val installLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val avail = releaseState as? ReleaseCheckResult.UpdateAvailable
+        val installedCode = ApkInstallerUtils.getCurrentVersionCode(context)
+        if (avail != null && installedCode >= avail.latestVersionCode) {
+            isPreparingInstall = false
+            installStageLabel = null
+            verifiedApkFile = null
+            onStatusMessage("અપડેટ સફળતાપૂર્વક ઇન્સ્ટોલ થયું: v${avail.latestVersionName}")
+            runCatching { ApkInstallerUtils.cleanupStaleCachedApks(context) }
+        } else if (result.resultCode == Activity.RESULT_CANCELED) {
+            isPreparingInstall = false
+            installStageLabel = null
+            errorMessage = "ઇન્સ્ટોલેશન રદ થયું. ફરીથી 'Install Update' દબાવો."
+        }
+        // Otherwise the system installer is still finishing; the PackageInstaller
+        // callback reports the final result (see ApkInstallCoordinator).
+    }
+
     fun launchVerifiedApk(apkFile: File, expectedVersionCode: Int? = (releaseState as? ReleaseCheckResult.UpdateAvailable)?.latestVersionCode) {
         if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
             waitingInstallPermission = true
@@ -109,23 +138,96 @@ fun AppUpdateSectionCard(
         waitingInstallPermission = false
         errorMessage = null
         isPreparingInstall = true
+        installPercent = 0
+        installStageLabel = "APK ફાઇલ ચકાસાઈ રહી છે…"
+        val attempt = ++installAttempt
         scope.launch {
-            // Fast path: stream directly into PackageInstaller.Session (no redundant FileProvider copy).
-            val sessionRes = ApkInstallerUtils.installWithPackageInstallerSession(
+            // Fast path: stream directly into PackageInstaller.Session with real byte progress,
+            // then show Android's confirmation dialog from THIS Activity (never from the receiver).
+            val outcome = ApkInstallCoordinator.stageAndCommit(
                 context = context,
                 apkFile = apkFile,
-                expectedMinVersionCode = expectedVersionCode
+                expectedMinVersionCode = expectedVersionCode,
+                onUpdate = { update: ApkInstallUpdate ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (attempt != installAttempt) return@launch
+                        installPercent = update.percent
+                        installStageLabel = update.label
+                    }
+                }
             )
-            isPreparingInstall = false
-            if (sessionRes.isSuccess) {
-                onStatusMessage("ઝડપી ઇન્સ્ટોલર શરૂ થયું...")
-            } else {
-                // Safe fallback to legacy ACTION_VIEW intent on OEMs with restricted PackageInstaller sessions.
-                runCatching {
-                    val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = false)
-                    context.startActivity(intent)
-                }.onFailure { err ->
-                    errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
+            if (attempt != installAttempt) return@launch
+            when (outcome) {
+                is ApkInstallOutcome.ConfirmationRequired -> {
+                    installStageLabel = "Android ઇન્સ્ટોલર ખૂલી રહ્યું છે… તેમાં 'Install' પર પુષ્ટિ કરો."
+                    val resultDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+                        ApkInstallCoordinator.awaitInstallResult()
+                    }
+                    val launched = runCatching { installLauncher.launch(outcome.confirmIntent) }
+                    if (launched.isFailure) {
+                        runCatching {
+                            installLauncher.launch(
+                                ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
+                            )
+                        }.onFailure { err ->
+                            isPreparingInstall = false
+                            installStageLabel = null
+                            errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
+                        }
+                    }
+                    when (val finalOutcome = resultDeferred.await()) {
+                        ApkInstallOutcome.Installed -> {
+                            isPreparingInstall = false
+                            installStageLabel = null
+                            verifiedApkFile = null
+                            onStatusMessage("અપડેટ ઇન્સ્ટોલ થઈ ગયું છે.")
+                        }
+
+                        ApkInstallOutcome.Cancelled -> {
+                            isPreparingInstall = false
+                            installStageLabel = null
+                            errorMessage = "ઇન્સ્ટોલેશન રદ થયું. ફરીથી 'Install Update' દબાવો."
+                        }
+
+                        is ApkInstallOutcome.Failed -> {
+                            isPreparingInstall = false
+                            installStageLabel = null
+                            errorMessage = finalOutcome.message
+                        }
+
+                        ApkInstallOutcome.NoResponse -> {
+                            isPreparingInstall = false
+                            installStageLabel = null
+                        }
+
+                        is ApkInstallOutcome.ConfirmationRequired -> Unit
+                    }
+                }
+
+                ApkInstallOutcome.Installed -> {
+                    isPreparingInstall = false
+                    installStageLabel = null
+                    verifiedApkFile = null
+                    onStatusMessage("અપડેટ ઇન્સ્ટોલ થઈ ગયું છે.")
+                }
+
+                ApkInstallOutcome.Cancelled -> {
+                    isPreparingInstall = false
+                    installStageLabel = null
+                    errorMessage = "ઇન્સ્ટોલેશન રદ થયું. ફરીથી 'Install Update' દબાવો."
+                }
+
+                is ApkInstallOutcome.Failed, ApkInstallOutcome.NoResponse -> {
+                    // Safe fallback to the legacy ACTION_VIEW installer on OEMs with
+                    // restricted PackageInstaller sessions.
+                    isPreparingInstall = false
+                    installStageLabel = null
+                    runCatching {
+                        val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = false)
+                        context.startActivity(intent)
+                    }.onFailure { err ->
+                        errorMessage = "ઇન્સ્ટોલેશન નિષ્ફળ: ${err.localizedMessage}"
+                    }
                 }
             }
         }
@@ -134,10 +236,20 @@ fun AppUpdateSectionCard(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             val readyFile = verifiedApkFile
-            if (event == Lifecycle.Event.ON_RESUME && waitingInstallPermission && readyFile != null && readyFile.exists()) {
-                if (ApkInstallerUtils.canRequestPackageInstalls(context)) {
-                    waitingInstallPermission = false
-                    launchVerifiedApk(readyFile)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val avail = releaseState as? ReleaseCheckResult.UpdateAvailable
+                val installedCode = ApkInstallerUtils.getCurrentVersionCode(context)
+                if (isPreparingInstall && avail != null && installedCode >= avail.latestVersionCode) {
+                    // Came back from the system installer with the update applied.
+                    isPreparingInstall = false
+                    installStageLabel = null
+                    verifiedApkFile = null
+                    onStatusMessage("અપડેટ સફળતાપૂર્વક ઇન્સ્ટોલ થયું: v${avail.latestVersionName}")
+                } else if (waitingInstallPermission && readyFile != null && readyFile.exists()) {
+                    if (ApkInstallerUtils.canRequestPackageInstalls(context)) {
+                        waitingInstallPermission = false
+                        launchVerifiedApk(readyFile)
+                    }
                 }
             }
         }
@@ -253,7 +365,27 @@ fun AppUpdateSectionCard(
 
         if (isPreparingInstall) {
             Spacer(Modifier.height(6.dp))
-            Text("ઝડપી ઇન્સ્ટોલર તૈયાર થઈ રહ્યું છે...", style = MaterialTheme.typography.labelMedium, color = ext.cyan)
+            Text(
+                installStageLabel ?: "ઝડપી ઇન્સ્ટોલર તૈયાર થઈ રહ્યું છે...",
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.cyan
+            )
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { (installPercent.coerceIn(0, 100)) / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .testTag("install_progress_bar"),
+                color = ext.cyan,
+                trackColor = ext.cardBorder
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "ઇન્સ્ટોલેશન પ્રગતિ: $installPercent%",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.cyan
+            )
         }
 
         if (isDownloading) {
@@ -328,6 +460,7 @@ fun AppUpdateSectionCard(
                             }
                         }
                     },
+                    enabled = !isPreparingInstall,
                     colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
                     modifier = Modifier
                         .weight(1f)

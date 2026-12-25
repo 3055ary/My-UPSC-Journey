@@ -190,7 +190,9 @@ data class PyqQuestionEntity(
     // v6 Unified Exam Relation
     val examId: Long? = null,
     // v7 Rich Media (Per-section Photo + Size + Replace-Text mode)
-    val richMediaJson: String = "{}"
+    val richMediaJson: String = "{}",
+    // v14: how to approach/solve the question (user-picked or self-added label)
+    val solutionMethod: String = ""
 )
 
 /**
