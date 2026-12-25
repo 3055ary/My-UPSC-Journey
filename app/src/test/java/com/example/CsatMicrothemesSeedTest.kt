@@ -62,7 +62,7 @@ class CsatMicrothemesSeedTest {
         "ડેટા પર્યાપ્તતા (Data Sufficiency)",
         "ગદ્યાંશ (Reading Comprehension)",
         "કેલેન્ડર (Calendar)",
-        "જુઓ (Watch)",
+        "ઘડિયાળ (Watch)",
         "દિશા પરીક્ષણ (Direction Test)",
         "કોડિંગ-ડીકોડિંગ (Coding-Decoding)",
         "શ્રેણી (Series)",
@@ -397,6 +397,11 @@ class CsatMicrothemesSeedTest {
         repository.updateMicrotheme(
             db.syllabusDao().getMicrothemeById(1501L)!!.copy(name = "સંખ્યા પ્રણાલી (મારું નામ)")
         )
+        // Simulate a v2-era row for 1525 still carrying the pre-rename "જુઓ (Watch)" name:
+        // legacy bare-name matching must rename it in place to "ઘડિયાળ (Watch)".
+        db.syllabusDao().updateMicrotheme(
+            db.syllabusDao().getMicrothemeById(1525L)!!.copy(name = "જુઓ (Watch)")
+        )
 
         repository.ensureInitialSeedData()
 
@@ -408,6 +413,7 @@ class CsatMicrothemesSeedTest {
         assertEquals(expected52CsatNames.drop(1), csatMicros.drop(1).map { it.name })
         assertEquals("સંખ્યા પ્રણાલી (મારું નામ)", csatMicros.first { it.id == 1501L }.name)
         assertEquals("ટકાવારી (Percentage)", csatMicros.first { it.id == 1504L }.name)
+        assertEquals("ઘડિયાળ (Watch)", csatMicros.first { it.id == 1525L }.name)
         assertTrue(
             db.pyqDao().getAllQuestionMicrothemeLinksSync()
                 .any { it.questionId == pyqId && it.microthemeId == 1504L }

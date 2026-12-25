@@ -670,8 +670,14 @@ class AppRepository(
                     val base = bareCsatName(m.name)
                     if (base.isNotBlank()) byBaseNameLower.putIfAbsent(base, m.id)
                 }
-                val seedIdByBaseNameLower = MicrothemeSeedData.csatMicrothemes.associate {
-                    bareCsatName(it.name) to it.id
+                val seedIdByBaseNameLower = MicrothemeSeedData.csatMicrothemes
+                    .associate { bareCsatName(it.name) to it.id }
+                    .toMutableMap()
+                // Bank JSON refs still use pre-v3 bare names (e.g. જુઓ for 1525 ઘડિયાળ).
+                MicrothemeSeedData.csatLegacyBareNames.forEach { (legacySeedId, legacyNames) ->
+                    legacyNames.forEach { legacy ->
+                        seedIdByBaseNameLower.putIfAbsent(legacy.trim().lowercase(), legacySeedId)
+                    }
                 }
 
                 fun resolveCsatMicrothemeId(ref: UpscCsatPyqBank.MicrothemeRef): Long? {
@@ -1163,6 +1169,8 @@ class AppRepository(
             MicrothemeSeedData.csatMicrothemes.forEach { seed ->
                 val seedNameNorm = seed.name.trim().lowercase()
                 val seedBaseNorm = bareCsatName(seed.name)
+                val legacyBases = MicrothemeSeedData.csatLegacyBareNames[seed.id].orEmpty()
+                    .map { it.trim().lowercase() }.toSet()
                 val seedAliases = seed.englishAlias.split(",")
                     .map { it.trim().lowercase() }
                     .filter { it.isNotBlank() }
@@ -1173,13 +1181,16 @@ class AppRepository(
                         .filter { it.isNotBlank() }
                     exName == seedNameNorm ||
                         bareCsatName(existing.name) == seedBaseNorm ||
+                        bareCsatName(existing.name) in legacyBases ||
+                        (!existing.isCustom && existing.id == seed.id) ||
                         (seedNameNorm in exAliases) ||
                         (exName.isNotBlank() && exName in seedAliases)
                 }
                 if (matched != null) {
                     if (!matched.isCustom &&
-                        matched.name.trim().lowercase() == seedBaseNorm &&
-                        matched.name != seed.name
+                        matched.name != seed.name &&
+                        (matched.name.trim().lowercase() == seedBaseNorm ||
+                            bareCsatName(matched.name) in legacyBases)
                     ) {
                         syllabusDao.updateMicrotheme(
                             matched.copy(name = seed.name, englishAlias = seed.englishAlias)
