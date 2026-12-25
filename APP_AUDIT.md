@@ -429,3 +429,9 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - **Kept, untouched:** section 8 "વિષયવાર પ્રગતિ" snapshot (still opens the syllabus), now renumbered 7 with the following sections renumbered 8/9; the pastel quick tiles above (My Folders / Study Planner / Analytics / Revisions) and everything else on Home are unchanged.
 - **Cleanup:** the `epochDay` / `dueFlashcards` locals existed only for the Smart Flash Cards subtitle and are gone, as is this file's `LavenderFeatureCard` import. The `LavenderFeatureCard` composable itself stays — `PyqScreens.kt` still uses it. All four destinations remain reachable from elsewhere (bottom nav / More hub, pastel Revisions tile, custom shortcut tiles), so no feature was lost.
 - **Tests:** grep confirms no test referenced the removed card titles or testTags.
+
+## 2026-12-25 — Home: recent-activity card removed; subject progress to the very bottom, all subjects
+- **User follow-up (Gujarati + screenshot of "તાજેતરની પ્રવૃત્તિ & પ્રદર્શન"):** remove that too, place વિષયવાર પ્રગતિ at the very bottom of the home screen, and show every subject's progress in it.
+- **Removed:** the final LazyColumn section "Recent Practice & Activity Summary" (latest practice session title + correct/total line, tapping through to Analytics). It only ever rendered when practiceSessions was non-empty; the Analytics pastel tile and the analytics screens are unchanged, so no information path is lost.
+- **Moved + widened:** the Subject-wise Progress Snapshot — previously right after the pastel tiles and capped at the first four subjects (`.take(4)`) — is now the **last** LazyColumn item, after Customizable Quick Access Shortcuts, and iterates **all** of `state.subjects` (each subject's mastered/total microthemes bar). Header count and tap-to-syllabus behaviour unchanged. Section comments renumbered (7 shortcuts, 8 progress).
+- **Tests:** grep confirms no test referenced the removed section's title.

@@ -612,49 +612,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 7. Subject-wise Progress Snapshot
-        item {
-            val masteredMicrothemes = state.microthemes.count { it.isMastered }
-            DarkCard(onClick = { onNavigateRoute("syllabus") }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "વિષયવાર પ્રગતિ ($masteredMicrothemes/${state.microthemes.size} માઇક્રોથીમ્સ)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.primaryPurple, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.height(10.dp))
-                state.subjects.take(4).forEach { subject ->
-                    val micros = state.microthemes.filter { it.subjectId == subject.id }
-                    val mastered = micros.count { it.isMastered }
-                    val ratio = if (micros.isNotEmpty()) mastered.toFloat() / micros.size else 0f
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(subject.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("$mastered/${micros.size}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { ratio },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = DateTimeUtils.parseColorHex(subject.colorHex),
-                            trackColor = ext.cardBorder.copy(alpha = 0.45f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 8. Customizable Quick Access Shortcuts
+        // 7. Customizable Quick Access Shortcuts
         if (state.preferences.showQuickAccessSection) {
             item {
                 Row(
@@ -741,18 +699,44 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 9. Recent Practice & Activity Summary
-        if (state.practiceSessions.isNotEmpty()) {
-            item {
-                val latest = state.practiceSessions.first()
-                DarkCard(onClick = { onNavigateRoute("analytics") }) {
-                    Text("તાજેતરની પ્રવૃત્તિ & પ્રદર્શન", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(6.dp))
+        // 8. Subject-wise Progress Snapshot
+        item {
+            val masteredMicrothemes = state.microthemes.count { it.isMastered }
+            DarkCard(onClick = { onNavigateRoute("syllabus") }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "${latest.title} • ${latest.correctCount}/${latest.totalQuestions} સાચા (${"%.1f".format(latest.accuracyPercent)}%)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.emerald
+                        text = "વિષયવાર પ્રગતિ ($masteredMicrothemes/${state.microthemes.size} માઇક્રોથીમ્સ)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = ext.primaryPurple, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                state.subjects.forEach { subject ->
+                    val micros = state.microthemes.filter { it.subjectId == subject.id }
+                    val mastered = micros.count { it.isMastered }
+                    val ratio = if (micros.isNotEmpty()) mastered.toFloat() / micros.size else 0f
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(subject.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("$mastered/${micros.size}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = DateTimeUtils.parseColorHex(subject.colorHex),
+                            trackColor = ext.cardBorder.copy(alpha = 0.45f)
+                        )
+                    }
                 }
             }
         }
