@@ -258,7 +258,7 @@ class PyqDetailViewLogicTest {
         assertEquals(
             listOf(2L),
             PyqDetailViewLogic.selectedQuestions(
-                rows.filter { it.id != 2 } + rows.first { it.id == 2 },
+                rows.filter { it.id != 2L } + rows.first { it.id == 2L },
                 setOf(2L),
                 true
             ).map { it.id }
