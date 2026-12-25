@@ -53,7 +53,7 @@ data class UpscCsatPyqBank(
 
     companion object {
         const val ASSET_PATH = "pyq/upsc_csat_2014_2024_hi.json"
-        const val VERSION = 1
+        const val VERSION = 2
 
         private val json = Json { ignoreUnknownKeys = true }
 

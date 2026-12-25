@@ -164,7 +164,7 @@ class UpscCsatPyqBankTest {
         // Every question is under CSAT (15L), exam UPSC, paper Prelims CSAT, language HI, sourcePdfName populated.
         assertTrue(stored.all { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID })
         assertTrue(stored.all { it.examName == "UPSC" && it.examCategory == "UPSC" && it.examYear in 2014..2024 })
-        assertTrue(stored.all { it.paper == "Prelims CSAT" && it.sourcePdfName.isNotBlank() && it.sourceBook.isNotBlank() })
+        assertTrue(stored.all { it.paper == "Prelims CSAT" && it.sourcePdfName.isNotBlank() && it.sourceBook.isBlank() })
         assertTrue(stored.all { it.originalLanguage == "HI" && it.originalText == it.questionText })
         assertTrue(stored.all { it.verificationStatus == "NOT_VERIFIED" && it.needsReview })
         assertTrue(stored.all { it.sourcePageNumber in 7..312 })
