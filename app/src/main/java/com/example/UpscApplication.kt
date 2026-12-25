@@ -163,6 +163,12 @@ class UpscApplication : Application() {
                 guarded("the GPSC 2026 question paper") { repository.ensureGpsc2026PyqBank() }
                 guarded("the GPSC 2025 question paper") { repository.ensureGpsc2025PyqBank() }
                 guarded("the UPSC CSAT (2014-2024) question bank") { repository.ensureUpscCsatPyqBank() }
+                guarded("moving compatible reasoning questions to CSAT") {
+                    val report = repository.ensureReasoningQuestionsMovedToCsat()
+                    if (report.movedCount > 0) {
+                        Log.i(TAG, "Moved ${report.movedCount} compatible reasoning question(s) to CSAT microthemes")
+                    }
+                }
             }
             // ---- Gate opens HERE: the app is usable from this point on. ----
             publish(3, "એપ તૈયાર છે…")
