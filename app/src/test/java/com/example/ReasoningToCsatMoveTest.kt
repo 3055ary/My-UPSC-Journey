@@ -291,7 +291,7 @@ class ReasoningToCsatMoveTest {
 
         // 3) Pure GS/GK noise stayed in તર્ક (never polluted CSAT).
         val gsNoiseAfter = db.pyqDao().getQuestionById(gsNoiseId)!!
-        assertEquals(reasoningId, gsNoiseAfter.subjectId)
+        assertEquals("GS noise must stay in તર્ક, got topic=${gsNoiseAfter.topicName}", reasoningId, gsNoiseAfter.subjectId)
         assertFalse(gsNoiseAfter.subjectId == csatId)
 
         // 4) Polity question untouched.
@@ -367,7 +367,7 @@ class ReasoningToCsatMoveTest {
         )
 
         val report = repository.moveReasoningQuestionsToCsat()
-        assertEquals(3, report.movedCount)
+        assertEquals("Expected 3 moved in custom/rehomed test, got $report", 3, report.movedCount)
         assertEquals(99L, db.pyqDao().getQuestionById(qNumId)!!.subjectId)
         assertEquals("સંખ્યા પ્રણાલી (મારી નોંધ)", db.pyqDao().getQuestionById(qNumId)!!.topicName)
         assertEquals(null, db.pyqDao().getQuestionById(qNumId)!!.topicId)
@@ -401,14 +401,14 @@ class ReasoningToCsatMoveTest {
         // Export a legacy backup where the question is still in તર્ક, then wipe and restore.
         val legacyBackup = repository.exportBackupJson()
         repository.factoryResetAllData()
-        assertTrue(repository.getAllPyqQuestionsSync().isEmpty())
+        assertTrue("Expected empty pyq_questions after factoryResetAllData, got ${repository.getAllPyqQuestionsSync().size}", repository.getAllPyqQuestionsSync().isEmpty())
 
         val restoreRes = repository.restoreFromBackupJson(legacyBackup)
-        assertTrue(restoreRes.isSuccess)
+        assertTrue("restoreFromBackupJson failed: ${restoreRes.exceptionOrNull()?.stackTraceToString()}", restoreRes.isSuccess)
         val restored = db.pyqDao().getQuestionById(qId)
-        assertNotNull(restored)
-        assertEquals(MicrothemeSeedData.CSAT_SUBJECT_ID, restored!!.subjectId)
-        assertEquals("કોયડો", restored.topicName)
-        assertTrue(restored.isBookmarked)
+        assertNotNull("Expected restored question id=$qId in DB", restored)
+        assertEquals("Expected restored subjectId=CSAT, got topicName=${restored!!.topicName}", MicrothemeSeedData.CSAT_SUBJECT_ID, restored.subjectId)
+        assertEquals("Expected restored topicName=કોયડો", "કોયડો", restored.topicName)
+        assertTrue("Expected restored isBookmarked=true", restored.isBookmarked)
     }
 }

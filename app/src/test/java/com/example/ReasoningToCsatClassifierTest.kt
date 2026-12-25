@@ -154,7 +154,7 @@ class ReasoningToCsatClassifierTest {
             questionText = "અનન્યા સવારે 7 કલાકમાં 20 મિનિટ બાકી હતી ત્યારે સ્ટેશન પર પહોંચી, પરંતુ ટ્રેન 7:55 AM વાગ્યે આવી. તે કેટલી વાર રાહ જોશે?",
             topicName = "કેલેન્ડર અને તારીખ"
         )
-        assertEquals("અંકગણિત તર્ક", dyso22?.primaryName)
+        assertEquals("case 1 dyso22 got=$dyso22", "અંકગણિત તર્ક", dyso22?.primaryName)
 
         // 2) GPSC26 #5: Divisibility "3, 5, 7 અને 9 વડે વિભાજીત થાય" -> લઘુત્તમ અને મહાનતમ ગુણાંક
         val gpsc26_5 = ReasoningToCsatClassifier.classify(
@@ -162,96 +162,96 @@ class ReasoningToCsatClassifierTest {
             options = listOf("315", "630", "945", "1260"),
             topicName = "સંખ્યા પદ્ધતિ"
         )
-        assertEquals("લઘુત્તમ અને મહાનતમ ગુણાંક", gpsc26_5?.primaryName)
+        assertEquals("case 2 gpsc26_5 got=$gpsc26_5", "લઘુત્તમ અને મહાનતમ ગુણાંક", gpsc26_5?.primaryName)
 
         // 3) GPSC25 #5: Benches as triangle vertices -> ક્રમચયો અને સંયોજનો (+ આકારોની ગણતરી)
         val gpsc25_5 = ReasoningToCsatClassifier.classify(
             questionText = "એક ઉદ્યાનમાં 7 બેન્ચ આવેલી છે. જો કોઈપણ ત્રણ બેન્ચને શિરોબિંદુ તરીકે પસંદ કરીને કેટલા વિવિધ ત્રિકોણાકાર ક્ષેત્રો બનાવી શકાય?",
             topicName = "ક્ષેત્રફળ અને વિકર્ણ"
         )
-        assertEquals("ક્રમચયો અને સંયોજનો", gpsc25_5?.primaryName)
-        assertTrue(gpsc25_5!!.secondaryNames.contains("આકારોની ગણતરી"))
+        assertEquals("case 3 gpsc25_5 got=$gpsc25_5", "ક્રમચયો અને સંયોજનો", gpsc25_5?.primaryName)
+        assertTrue("case 3 secondary got=$gpsc25_5", gpsc25_5!!.secondaryNames.contains("આકારોની ગણતરી"))
 
         // 4) GPSC26 #8: Department employee table -> ડેટા અર્થઘટન (+ ટકાવારી)
         val gpsc26_8 = ReasoningToCsatClassifier.classify(
             questionText = "એક કંપનીના 5 વિભાગોમાં પૂર્ણ-સમય કામ કરતા પુરુષ કર્મચારીઓની કુલ સંખ્યાના કેટલા ટકા કર્મચારીઓ છે?",
             topicName = "કોષ્ટક આધારિત પ્રશ્નો"
         )
-        assertEquals("ડેટા અર્થઘટન", gpsc26_8?.primaryName)
-        assertTrue(gpsc26_8!!.secondaryNames.contains("ટકાવારી"))
+        assertEquals("case 4 gpsc26_8 got=$gpsc26_8", "ડેટા અર્થઘટન", gpsc26_8?.primaryName)
+        assertTrue("case 4 secondary got=$gpsc26_8", gpsc26_8!!.secondaryNames.contains("ટકાવારી"))
 
         // 5) DY.SO #5: Visual pattern table with ? -> જુઓ
         val dyso5 = ReasoningToCsatClassifier.classify(
             questionText = "નીચેના કોષ્ટકમાં પ્રશ્નાર્થ (?) ની જગ્યા પર શું આવશે?",
             topicName = "માહિતી વિશ્લેષણ"
         )
-        assertEquals("જુઓ", dyso5?.primaryName)
+        assertEquals("case 5 dyso5 got=$dyso5", "જુઓ", dyso5?.primaryName)
 
         // 6) Data sufficiency must NEVER falsely fire on "અપૂરતી" (insufficient)
         val ds = ReasoningToCsatClassifier.classify(
             questionText = "x ની કિંમત શું છે? વિધાન 1 અને વિધાન 2 જવાબ આપવા માટે પૂરતું છે.",
             options = listOf("વિધાન 1 એકલું પર્યાપ્ત છે", "વિધાન 2 એકલું પર્યાપ્ત છે", "બંને સાથે પર્યાપ્ત છે", "બંને સાથે પણ અપૂરતી છે")
         )
-        assertEquals("ડેટા પર્યાપ્તતા", ds?.primaryName)
+        assertEquals("case 6 ds got=$ds", "ડેટા પર્યાપ્તતા", ds?.primaryName)
 
         // 7) Profit & Loss must NEVER falsely trigger on "ખોટી સંખ્યા" (wrong number in Average)
         val avgWrong = ReasoningToCsatClassifier.classify(
             questionText = "5 સંખ્યાઓની સરેરાશ 20 છે. ભૂલથી 18 લખાઈ ગયેલી ખોટી છે અને સાચી સંખ્યા 28 હોય તો નવી સરેરાશ શું થાય?",
             topicName = "સરેરાશ"
         )
-        assertEquals("સરેરાશ", avgWrong?.primaryName)
+        assertEquals("case 7 avgWrong got=$avgWrong", "સરેરાશ", avgWrong?.primaryName)
 
         // 8) Profit & Loss triggers accurately on real profit/loss wording
         val profitLoss = ReasoningToCsatClassifier.classify(
             questionText = "એક વેપારીએ રૂ. 400 માં વસ્તુ ખરીદી અને રૂ. 460 માં વેચે છે. વેચવાથી તેને કેટલો નફો થયો?",
             topicName = "નફો-ખોટ અને મિશ્રણ"
         )
-        assertEquals("નફો અને નુકસાન", profitLoss?.primaryName)
+        assertEquals("case 8 profitLoss got=$profitLoss", "નફો અને નુકસાન", profitLoss?.primaryName)
 
         // 9) Coded arithmetic (UPSC CSAT 2019 Q74 / GPSC26 #28) -> સરળીકરણ
         val codedMath = ReasoningToCsatClassifier.classify(
             questionText = "જો '+' નો અर्थ '×' અને '×' નો અर्थ '-' હોય, તો 12 + 6 - 4 × 2 = ?",
             options = listOf("48", "68", "72", "80")
         )
-        assertEquals("સરળીકરણ", codedMath?.primaryName)
+        assertEquals("case 9 codedMath got=$codedMath", "સરળીકરણ", codedMath?.primaryName)
 
         // 10) Syllogism -> (વાજબી) સિલોજીઝમ
         val syllogism = ReasoningToCsatClassifier.classify(
             questionText = "વિધાન: બધા કૂતરાં પ્રાણીઓ છે. બધા પ્રાણીઓ સજીવ છે. તારણો: I. બધા કૂતરાં સજીવ છે. II. કેટલાક સજીવ કૂતરાં છે.",
             options = listOf("ફક્ત I અનુસરે છે", "ફક્ત II અનુસરે છે", "બંને અનુસરે છે", "કોઈ નહીં")
         )
-        assertEquals("(વાજબી) સિલોજીઝમ", syllogism?.primaryName)
+        assertEquals("case 10 syllogism got=$syllogism", "(વાજબી) સિલોજીઝમ", syllogism?.primaryName)
 
         // 11) Blood relations & Word Formation & Word Arrangement (Bakul Patel patterns)
         val blood = ReasoningToCsatClassifier.classify(
             questionText = "તસવીર તરફ ઈશારો કરતાં રમેશ કહે છે કે, તે મારા પિતાની એકમાત્ર પુત્રીનો પુત્ર છે.",
             topicName = "સંબંધોનો આંબો"
         )
-        assertEquals("લોહીના સંબંધો", blood?.primaryName)
+        assertEquals("case 11a blood got=$blood", "લોહીના સંબંધો", blood?.primaryName)
 
         val wordForm = ReasoningToCsatClassifier.classify(
             questionText = "આપેલા પ્રશ્ન શબ્દમાંથી નીચેનામાંથી કયો શબ્દ ન બની શકે? 'ENVIRONMENT'",
             topicName = "આપેલા પ્રશ્ન શબ્દમાંથી નીચેનામાંથી કયો શબ્દ ન બની શકે?"
         )
-        assertEquals("શબ્દ રચના કસોટી", wordForm?.primaryName)
+        assertEquals("case 11b wordForm got=$wordForm", "શબ્દ રચના કસોટી", wordForm?.primaryName)
 
         val wordOrder = ReasoningToCsatClassifier.classify(
             questionText = "નીચેના શબ્દોને અંગ્રેજી શબ્દકોશ પ્રમાણે ગોઠવો.",
             options = listOf("1,2,3,4", "2,1,4,3", "3,2,1,4", "4,3,2,1"),
             topicName = "શબ્દોની ગોઠવણી"
         )
-        assertEquals("શબ્દોની ગોઠવણી", wordOrder?.primaryName)
+        assertEquals("case 11c wordOrder got=$wordOrder", "શબ્દોની ગોઠવણી", wordOrder?.primaryName)
 
         // 12) English CSAT / Reasoning questions
         val enDir = ReasoningToCsatClassifier.classify(
             questionText = "Rahul walks 10 km towards North, turns right and walks 5 km. Which direction is he facing now?"
         )
-        assertEquals("દિશા પરીક્ષણ", enDir?.primaryName)
+        assertEquals("case 12a enDir got=$enDir", "દિશા પરીક્ષણ", enDir?.primaryName)
 
         val enPct = ReasoningToCsatClassifier.classify(
             questionText = "If the price of rice increases by 20%, by what percentage should consumption be reduced?"
         )
-        assertEquals("ટકાવારી", enPct?.primaryName)
+        assertEquals("case 12b enPct got=$enPct", "ટકાવારી", enPct?.primaryName)
     }
 
     @Test

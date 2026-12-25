@@ -132,6 +132,21 @@ jobs:
               continue
             fi
             grep -E '(^e: |error:|FAILED|FAILURE|Exception|Error|failed|Could not|Compilation|Assertion|expected|but was|at com.example|AppStartup|MavenArtifactFetcher)' test-output.log | head -n 100 | sed 's/^/::error::/'
+            python3 - <<'PY' || true
+import glob, xml.etree.ElementTree as ET
+for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+    try:
+        root = ET.parse(path).getroot()
+    except Exception:
+        continue
+    for tc in root.findall("testcase"):
+        for fail in list(tc.findall("failure")) + list(tc.findall("error")):
+            msg = (fail.attrib.get("message") or "").strip().replace("\n", " | ")[:400]
+            body = (fail.text or "").strip().splitlines()[:6]
+            print(f"::error::JUNIT {tc.attrib.get('classname','')}.{tc.attrib.get('name','')}: {msg}")
+            for line in body:
+                print(f"::error::  {line[:300]}")
+PY
             echo "::endgroup::"
             exit "$TEST_STATUS"
           done

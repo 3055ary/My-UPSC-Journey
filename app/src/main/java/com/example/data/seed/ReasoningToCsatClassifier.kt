@@ -220,6 +220,7 @@ object ReasoningToCsatClassifier {
         Regex("ડેટા\\s*અર્થઘટન|માહિતી\\s*વિશ્લેષણ|કોષ્ટક\\s*આધારિત|ડેટા\\s*પર્યાપ્તતા|પર્યાપ્તતા"),
         Regex("નિષ્કર્ષ|ધારણા"),
         Regex("અંકગણિત|સંખ્યા|એકમ\\s*પદ્ધતિ|વ્યવહારુ\\s*ગણતરી"),
+        Regex("તર્ક(?:શાસ્ત્ર)?\\s*પ્રશ્ન|તાર્કિક\\s*પ્રશ્ન|રિઝનિંગ\\s*પ્રશ્ન"),
         Regex("ડાઇસ|પાસો|ઘન\\s*અને\\s*ઘનાકાર|આકારોની\\s*ગણતરી|પ્રતિબિંબ|કાગળ\\s*કાપવા"),
         Regex("ચાર\\s*આકૃતિઓ|આકૃતિઓ.*સંબંધોને.*દર્શાવતી|પરસ્પર\\s*સંબંધોને\\s*યોગ્ય\\s*રીતે"),
         Regex("\\b(direction|reasoning|logical|puzzle|seating|blood\\s*relation|syllogism|coding|series|calendar|odd\\s*one\\s*out|analogy|classification|ranking|alphabet|venn|data\\s*interpretation|data\\s*sufficiency|percentage|average|profit|ratio|mixture|time\\s*and\\s*work|pipe|simple\\s*interest|compound\\s*interest|area|volume|permutation|probability|number\\s*system|simplification|word\\s*formation|word\\s*order|arithmetic|dice|cube|mirror|paper\\s*cutting|counting\\s*figures|statement\\s*and|conclusion|assumption|argument)\\b")
@@ -227,12 +228,14 @@ object ReasoningToCsatClassifier {
 
     private val GK_NOISE_PATTERNS: List<Regex> = listOf(
         Regex("ભારતીય\\s*બંધારણ"),
+        Regex("ઘડતર\\s*સમિતિ|સંવિધાન\\s*સભા"),
         Regex("સ્વતંત્રતા\\s*સેનાની"),
         Regex("મુઘલ"),
         Regex("ગાંધીજી"),
         Regex("પ્રધાનમંત્રી"),
         Regex("રાષ્ટ્રપતિની\\s*ચૂંટણી"),
-        Regex("લોકસભા|રાજ્યસભા"),
+        Regex("લોકસભાના\\s*(પ્રથમ|સ્પીકર|અધ્યક્ષ|સભ્યોની\\s*સંખ્યા)|રાજ્યસભાના\\s*(પ્રથમ|સ્પીકર|અધ્યક્ષ|સભ્યોની\\s*સંખ્યા)"),
+        Regex("કેટલા\\s*રાજ્યો\\s*છે|કેન્દ્રશાસિત\\s*પ્રદેશ"),
         Regex("અનુચ્છેદ\\s*\\d+"),
         Regex("સ્થાપના\\s*થઈ"),
         Regex("કોણે\\s*લખ્યું"),
@@ -329,11 +332,8 @@ object ReasoningToCsatClassifier {
 
         val hasExplicitReasoningMicro = matchesAny(ml, EXPLICIT_REASONING_MICRO_PATTERNS)
 
-        // 0. Reject pure GS/GK noise that was placed inside a generic તર્ક microtheme
-        if (!hasExplicitReasoningMicro &&
-            matchesAny(q, GK_NOISE_PATTERNS) &&
-            !matchesAny(qo, STRONG_REASONING_TEXT_CUES)
-        ) {
+        // 0. Reject pure GS/GK noise placed inside any તર્ક microtheme
+        if (matchesAny(q, GK_NOISE_PATTERNS) && !matchesAny(qo, STRONG_REASONING_TEXT_CUES)) {
             return null
         }
 
@@ -505,7 +505,7 @@ object ReasoningToCsatClassifier {
                 Regex("વિધાન\\s*[1૧iઇ]\\s*પૂરતું\\s*છે"),
                 Regex("જવાબ\\s*આપવા\\s*માટે\\s*પૂરત"),
                 Regex("નક્કી\\s*કરી\\s*શકાય\\s*છે|ગણતરી\\s*કરી\\s*શકાય\\s*છે"),
-                Regex("\\bअकेला\\s*पर्याप्त\\b|\\bपर्याप्त\\s*है\\.?(?:\\s|$)|उत्तर\\s*देने\\s*के\\s*लिए")
+                Regex("(?<!\\p{L})अकेला\\s*पर्याप्त(?!\\p{L})|(?<!\\p{L})पर्याप्त\\s*है\\.?(?:\\s|$)|उत्तर\\s*देने\\s*के\\s*लिए")
             )) && matchesAny(qo, listOf(
                 Regex("વિધાન\\s*[1૧iઇ]|નિવેદન[- ]?[1૧iઇ]|શરત\\s*[1૧]|કથન|જવાબ\\s*આપવા\\s*માટે|જવાબ\\s*મેળવવા\\s*માટે|પૂરતું\\s*છે|પૂરતા\\s*છે|પર્યાપ્ત\\s*છે|પર્યાપ્ત\\s*નથી|મશીન\\s*x\\s*અને\\s*y")
             ))
@@ -742,7 +742,7 @@ object ReasoningToCsatClassifier {
 
         // 3.17 Look / Observation
         if (matchesAny(qo, listOf(
-                Regex("^જુઓ\\b|નીચેની\\s*આકૃતિમાં.*\\?|પેટર્ન.*પૂર્ણ|લુક\\s*અને\\s*જુઓ|नीचे\\s*दी\\s*गई\\s*आकृति.*प्रश्न\\s*चिह्न")
+                Regex("^જુઓ(?:\\s|:|-|$)|નીચેની\\s*આકૃતિમાં.*\\?|પેટર્ન.*પૂર્ણ|લુક\\s*અને\\s*જુઓ|नीचे\\s*दी\\s*गई\\s*आकृति.*प्रश्न\\s*चिह्न")
             )) && !containsAny(qo, listOf("ક્ષેત્રફળ", "પરિમિતિ", "ત્રિકોણ બની શકે", "લંબચોરસની લંબાઈ"))
         ) {
             return CsatMicrothemeMatch("જુઓ", reason = "look / observation")
@@ -990,14 +990,16 @@ object ReasoningToCsatClassifier {
         // 3.41 Final fallback ONLY when clearly mathematical / logical reasoning (never pure GS/GK)
         val hasMathOrLogicCue = hasExplicitReasoningMicro || matchesAny(
             qo,
-            listOf(Regex("ગણતરી\\s*કરો|શોધો|કેટલા\\s*થાય|કેટલા\\s*છે\\?|કેટલી\\s*છે\\?|\\d+\\s*[+\\-×÷*/=]\\s*\\d+"))
+            listOf(
+                Regex("ગણતરી\\s*કરો|શોધો|ગણતાં|ગણતા|ગણીએ|કેટલા\\s*થાય|કેટલા\\s*છે\\?|કેટલી\\s*છે\\?|કઈ\\s*છે\\?|કયો\\s*છે\\?|કઈ\\s*સંખ્યા|કઈ\\s*સંખ્યાને|કેટલો\\s*થાય|કેટલી\\s*થાય|\\d+\\s*ગણત|\\d+\\s*[+\\-×÷*/=]\\s*\\d+")
+            )
         ) || matchesAny(
             expl,
             listOf(Regex("કોયડો|ગણતરી|વિકલ્પ|સમીકરણ|શ્રેણી|દિશા|ગુણોત્તર|ટકાવારી|સરેરાશ|નિષ્કર્ષ"))
         )
         if (hasMathOrLogicCue &&
             matchesAny(qo, listOf(Regex("\\d+"))) &&
-            !matchesAny(qo, listOf(Regex("અનુચ્છેદ|સન\\s*\\d{4}|ઇ\\.સ\\.|સાલમાં|સ્થાપના|ચૂંટણી|ભારત\\s*સરકાર|ગુજરાત\\s*સરકાર")))
+            !matchesAny(qo, listOf(Regex("અનુચ્છેદ|સન\\s*\\d{4}|ઇ\\.સ\\.|સાલમાં|સ્થાપના|ચૂંટણી|ભારત\\s*સરકાર|ગુજરાત\\s*સરકાર|રાજ્યો|જિલ્લા|કેન્દ્રશાસિત")))
         ) {
             return CsatMicrothemeMatch("અંકગણિત તર્ક", reason = "arithmetic/logic fallback")
         }
