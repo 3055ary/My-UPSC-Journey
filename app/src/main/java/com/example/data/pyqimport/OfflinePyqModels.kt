@@ -68,6 +68,7 @@ data class OfflinePyqDraft(
     val topicName: String = "",
     val suggestedMicrothemeIds: List<Long> = emptyList(),
     val questionType: String = OfflineQuestionType.STANDARD_MCQ.code,
+    val solutionMethod: String = "",
     val questionText: String,
     val statements: List<String> = emptyList(),
     val optionA: String = "",
@@ -111,6 +112,49 @@ data class OfflinePyqDraft(
             DuplicateResolution.SAVE_SEPARATE,
             DuplicateResolution.NOT_DUPLICATE
         )
+}
+
+/**
+ * Default metadata prefilled on the PYQ Import Center: every question created
+ * from the current PDF/photo extraction receives the NON-BLANK values below.
+ * A blank/zero/null field is never auto-filled — the extractor's own value
+ * (or the empty default) stays exactly as produced, and per-question edits in
+ * the preview dialog win over these defaults.
+ *
+ * Adding a future import field takes three touches and nothing else:
+ *  1. add its property here with the "empty" default,
+ *  2. apply it in [applyTo] (only when it differs from the default),
+ *  3. add its control to the "ડિફોલ્ટ માહિતી" form in PyqImportScreen.
+ * Nothing else reads these values, so nothing can drift out of sync.
+ */
+data class ImportFieldDefaults(
+    val year: Int = 0,
+    val paper: String = "",
+    val subjectId: Long? = null,
+    val microthemeIds: List<Long> = emptyList(),
+    val source: String = "",
+    val questionType: String = "",
+    val solutionMethod: String = ""
+) {
+    /** True when the user filled nothing — then extraction output must stay untouched. */
+    val isBlank: Boolean
+        get() = year == 0 && paper.isBlank() && subjectId == null &&
+            microthemeIds.isEmpty() && source.isBlank() &&
+            questionType.isBlank() && solutionMethod.isBlank()
+
+    /** Non-default fields win; default (blank) fields keep the draft's own value. */
+    fun applyTo(draft: OfflinePyqDraft): OfflinePyqDraft = if (isBlank) draft else draft.copy(
+        examYear = if (year > 0) year else draft.examYear,
+        paper = paper.ifBlank { draft.paper },
+        subjectId = subjectId ?: draft.subjectId,
+        sourceLabel = source.ifBlank { draft.sourceLabel },
+        questionType = questionType.ifBlank { draft.questionType },
+        solutionMethod = solutionMethod.ifBlank { draft.solutionMethod },
+        suggestedMicrothemeIds = (draft.suggestedMicrothemeIds + microthemeIds).distinct()
+    )
+
+    fun applyToAll(drafts: List<OfflinePyqDraft>): List<OfflinePyqDraft> =
+        if (isBlank) drafts else drafts.map { applyTo(it) }
 }
 
 @Serializable

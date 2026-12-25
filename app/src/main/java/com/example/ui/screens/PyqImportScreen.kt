@@ -70,12 +70,16 @@ import com.example.ui.components.GeminiApiKeyDialog
 import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.DuplicateResolution
 import com.example.data.pyqimport.ExtraOptionItem
+import com.example.data.pyqimport.ImportFieldDefaults
 import com.example.data.pyqimport.OfflineExamCategory
 import com.example.data.pyqimport.OfflineImportTab
 import com.example.data.pyqimport.OfflinePyqDraft
+import com.example.data.pyqimport.OfflineQuestionType
 import com.example.ui.components.DarkCard
+import com.example.ui.components.EditorChoiceChips
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
+import com.example.ui.components.solutionMethodStarters
 import com.example.ui.components.MultiImageAttachmentStrip
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
@@ -92,6 +96,7 @@ fun PyqImportScreen(
     onAddPdfUris: (List<Uri>) -> Unit,
     onRemovePdfSource: (String) -> Unit,
     onUpdatePdfConfig: (Boolean, Int, Int, String) -> Unit,
+    onUpdatePdfDefaults: (ImportFieldDefaults) -> Unit = {},
     onExtractPdfs: () -> Unit,
     onUpdateBulkInputs: (String, Boolean, String, String, String) -> Unit,
     onCleanBulkText: () -> Unit,
@@ -381,6 +386,139 @@ fun PyqImportScreen(
                                 }
                             }
 
+                            // Prefill metadata stamped onto EVERY question this PDF/photo
+                            // extraction creates. Blank fields never auto-fill anything;
+                            // the preview dialog still edits per question afterwards.
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "ડિફોલ્ટ માહિતી — બનાવાયેલા બધા પ્રશ્નોમાં આપોઆપ (ખાલી છોડો તો નહીં ઉમેરાય):",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.textMuted
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            val dflt = off.pdfDefaults
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = if (dflt.year > 0) dflt.year.toString() else "",
+                                    onValueChange = {
+                                        onUpdatePdfDefaults(
+                                            dflt.copy(year = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0)
+                                        )
+                                    },
+                                    label = { Text("વર્ષ") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = dflt.paper,
+                                    onValueChange = { onUpdatePdfDefaults(dflt.copy(paper = it)) },
+                                    label = { Text("પેપર") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = dflt.source,
+                                onValueChange = { onUpdatePdfDefaults(dflt.copy(source = it)) },
+                                label = { Text("સોર્સ") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text("વિષય:", style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterPill(
+                                    label = "નહીં",
+                                    selected = dflt.subjectId == null,
+                                    onClick = { onUpdatePdfDefaults(dflt.copy(subjectId = null)) }
+                                )
+                                state.subjects.forEach { s ->
+                                    FilterPill(
+                                        label = s.name,
+                                        selected = dflt.subjectId == s.id,
+                                        onClick = {
+                                            onUpdatePdfDefaults(
+                                                dflt.copy(subjectId = if (dflt.subjectId == s.id) null else s.id)
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (dflt.subjectId != null) {
+                                val micros = state.microthemes.filter { it.subjectId == dflt.subjectId }
+                                Text(
+                                    text = "માઇક્રોથીમ (${dflt.microthemeIds.size}):",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    micros.forEach { m ->
+                                        val isSel = m.id in dflt.microthemeIds
+                                        FilterPill(
+                                            label = m.name.take(26),
+                                            selected = isSel,
+                                            onClick = {
+                                                onUpdatePdfDefaults(
+                                                    dflt.copy(
+                                                        microthemeIds = if (isSel) dflt.microthemeIds - m.id
+                                                        else dflt.microthemeIds + m.id
+                                                    )
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "માઇક્રોથીમ માટે ઉપર વિષય પસંદ કરો",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            EditorChoiceChips(
+                                label = "પ્રશ્ન પ્રકાર (બધામાં):",
+                                options = (OfflineQuestionType.entries.map { it.code } + dflt.questionType)
+                                    .filter { it.isNotBlank() }.distinct(),
+                                selected = if (dflt.questionType.isBlank()) emptySet() else setOf(dflt.questionType),
+                                multi = false,
+                                display = PyqAnalysisLogic::questionTypeLabel,
+                                onToggle = { code ->
+                                    onUpdatePdfDefaults(
+                                        dflt.copy(questionType = if (dflt.questionType == code) "" else code)
+                                    )
+                                },
+                                onAdd = { text -> onUpdatePdfDefaults(dflt.copy(questionType = text)) },
+                                addPlaceholder = "નવો પ્રકાર"
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            EditorChoiceChips(
+                                label = "કેવી રીતે સોલ્વ કરવું (બધામાં):",
+                                options = (solutionMethodStarters +
+                                    state.questions.map { it.solutionMethod }.filter { it.isNotBlank() } +
+                                    dflt.solutionMethod).filter { it.isNotBlank() }.distinct(),
+                                selected = if (dflt.solutionMethod.isBlank()) emptySet() else setOf(dflt.solutionMethod),
+                                multi = false,
+                                display = { it },
+                                onToggle = { method ->
+                                    onUpdatePdfDefaults(
+                                        dflt.copy(solutionMethod = if (dflt.solutionMethod == method) "" else method)
+                                    )
+                                },
+                                onAdd = { text -> onUpdatePdfDefaults(dflt.copy(solutionMethod = text)) },
+                                addPlaceholder = "નવી રીત"
+                            )
+
                             Spacer(Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -436,15 +574,6 @@ fun PyqImportScreen(
                                 Text("જેવું છે તેવું સચોટ PYQ બનાવો (Exact Extract)")
                             }
 
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = onOpenTranslator,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("PDF / ફોટો English → ગુજરાતી / હિન્દી ભાષાંતર કરો")
-                            }
                             if (state.statusMessage?.contains("App Check", ignoreCase = true) == true) {
                                 Spacer(Modifier.height(8.dp))
                                 OutlinedButton(

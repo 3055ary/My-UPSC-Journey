@@ -1019,6 +1019,7 @@ private fun UpscNavGraph(
                 onAddPdfUris = pyqVm::addPdfUris,
                 onRemovePdfSource = pyqVm::removePdfSource,
                 onUpdatePdfConfig = pyqVm::updatePdfConfig,
+                onUpdatePdfDefaults = pyqVm::updatePdfDefaults,
                 onExtractPdfs = pyqVm::extractSelectedPdfsOffline,
                 onUpdateBulkInputs = pyqVm::updateBulkInputs,
                 onCleanBulkText = pyqVm::cleanBulkTextInEditor,
@@ -1572,7 +1573,9 @@ private fun UpscNavGraph(
                 onSignInSuccess = onRefreshAuthUser,
                 onSignOut = onSignOut,
                 onDeleteAllCloudAiData = { cloudVm?.deleteAllCloudAiData() },
-                onDeleteAllPyqs = modulesVm::deleteAllPyqs
+                onDeleteAllPyqs = modulesVm::deleteAllPyqs,
+                onSurvivalBackupNow = modulesVm::survivalBackupNow,
+                onSurvivalAutoBackupChange = modulesVm::setSurvivalAutoBackup
             )
         }
 

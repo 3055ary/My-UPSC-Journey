@@ -24,6 +24,7 @@ import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
+import com.example.data.repository.SurvivalBackupOutcome
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
 import com.example.worker.RevisionNotificationScheduler
@@ -77,6 +78,14 @@ class PlannerAndModulesViewModel(
 
     private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
     private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
+
+    init {
+        // Surface the one-time "survival backup restored" message (reinstall after
+        // uninstall) through the same status channel as other backup messages.
+        viewModelScope.launch {
+            repository.survivalRestoreEvent.collect { msg -> statusMsg.value = msg }
+        }
+    }
 
     private val partA = combine(
         repository.preferencesFlow,
@@ -427,6 +436,52 @@ class PlannerAndModulesViewModel(
     }
 
     suspend fun exportBackupJson(): String = repository.exportBackupJson()
+
+    /** Writes the uninstall-proof survival ZIP to Downloads/MyUPSC-Journey now. */
+    fun survivalBackupNow() {
+        val taskId = "survival_backup_now"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "સુરક્ષા બેકઅપ",
+            detail = "Downloads માં બેકઅપ સેવ થઈ રહ્યું છે...",
+            routeKey = "settings"
+        )
+        appScope.launch {
+            repository.writeSurvivalBackupIfNeeded(force = true)
+                .onSuccess { outcome ->
+                    val msg = when (outcome) {
+                        is SurvivalBackupOutcome.Written -> {
+                            val mb = outcome.bytes / 1024.0 / 1024.0
+                            "સુરક્ષા બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — Downloads/MyUPSC-Journey માં! " +
+                                "એપ અનઇન્સ્ટોલ કરી ફરી ઇન્સ્ટોલ કરો તો પણ ડેટા પાછો મળશે."
+                        }
+                        SurvivalBackupOutcome.SkippedOptOut -> "ઓટો-બેકઅપ બંધ છે — પહેલા તે ચાલુ કરો."
+                        SurvivalBackupOutcome.SkippedUnchanged -> "ડેટા પહેલેથી જ સેવાયેલો છે."
+                        SurvivalBackupOutcome.Unsupported -> "આ Android વર્ઝનમાં ઓટો-બેકઅપ ઉપલભ્ય નથી — JSON/Clone બેકઅપ વાપરો."
+                    }
+                    statusMsg.value = msg
+                    taskManager?.finishTask(taskId, "બેકઅપ પૂર્ણ", msg)
+                }
+                .onFailure { error ->
+                    val msg = "સુરક્ષા બેકઅપ નિષ્ફળ: ${error.message}"
+                    statusMsg.value = msg
+                    taskManager?.finishTask(taskId, "બેકઅપ ભૂલ", msg, isError = true)
+                }
+        }
+    }
+
+    /** Toggles the automatic uninstall-proof backup (off = opt-out preference). */
+    fun setSurvivalAutoBackup(enabled: Boolean) {
+        appScope.launch {
+            repository.preferencesRepository.updateSurvivalBackupOptOut(!enabled)
+            if (enabled) {
+                survivalBackupNow()
+            } else {
+                statusMsg.value = "ઓટો-બેકઅપ બંધ કર્યું. (Downloads માં પડેલી જૂની ફાઇલ રહેશે — જોઈએ તો કાઢી નાખો.)"
+            }
+        }
+    }
 
     fun exportBackupToUri(uri: Uri) = appScope.launch {
         val taskId = "backup_export"

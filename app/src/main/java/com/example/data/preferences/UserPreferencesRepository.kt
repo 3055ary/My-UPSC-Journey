@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -53,13 +54,26 @@ data class UserPreferences(
     val gpsc2026BankVersion: Int = 0,
     val gpsc2025BankVersion: Int = 0,
     val upscCsatBankVersion: Int = 0,
+    val upscSubjectsBankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val microthemeLinkRebuildDone: Boolean = false,
     val csatCatalogVersion: Int = 0,
+    val reasoningToCsatMoveVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
+    val questionTypeBackfillVersion: Int = 0,
     /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
     val pyqAutoRepairVersion: Int = 0,
-    val fontScale: Float = 1.0f
+    val fontScale: Float = 1.0f,
+    /** Fingerprint of the userdata snapshot kept in the Downloads survival backup. */
+    val survivalBackupFingerprint: String = "",
+    /** Epoch millis of the last successful survival-backup write (0 = never). */
+    val survivalBackupAtMillis: Long = 0L,
+    /** Size in bytes of the last survival-backup ZIP (0 = never). */
+    val survivalBackupBytes: Long = 0L,
+    /** User turned the uninstall-proof auto backup off (also set by factory reset). */
+    val survivalBackupOptOut: Boolean = false,
+    /** Epoch millis when a survival backup was auto-restored on this install (0 = never). */
+    val survivalRestoredAtMillis: Long = 0L
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -116,12 +130,20 @@ class UserPreferencesRepository internal constructor(
         val GPSC_2026_BANK_VERSION = intPreferencesKey("gpsc_2026_bank_version")
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
         val UPSC_CSAT_BANK_VERSION = intPreferencesKey("upsc_csat_bank_version")
+        val UPSC_SUBJECTS_BANK_VERSION = intPreferencesKey("upsc_subjects_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
+        val REASONING_TO_CSAT_MOVE_VERSION = intPreferencesKey("reasoning_to_csat_move_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
+        val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
         val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
+        val SURVIVAL_BACKUP_FINGERPRINT = stringPreferencesKey("survival_backup_fingerprint")
+        val SURVIVAL_BACKUP_AT = longPreferencesKey("survival_backup_at")
+        val SURVIVAL_BACKUP_BYTES = longPreferencesKey("survival_backup_bytes")
+        val SURVIVAL_BACKUP_OPT_OUT = booleanPreferencesKey("survival_backup_opt_out")
+        val SURVIVAL_RESTORED_AT = longPreferencesKey("survival_restored_at")
     }
 
     /**
@@ -167,12 +189,20 @@ class UserPreferencesRepository internal constructor(
             gpsc2026BankVersion = prefs[Keys.GPSC_2026_BANK_VERSION] ?: 0,
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
             upscCsatBankVersion = prefs[Keys.UPSC_CSAT_BANK_VERSION] ?: 0,
+            upscSubjectsBankVersion = prefs[Keys.UPSC_SUBJECTS_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
+            reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
+            questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
             pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
-            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
+            fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
+            survivalBackupFingerprint = prefs[Keys.SURVIVAL_BACKUP_FINGERPRINT] ?: "",
+            survivalBackupAtMillis = prefs[Keys.SURVIVAL_BACKUP_AT] ?: 0L,
+            survivalBackupBytes = prefs[Keys.SURVIVAL_BACKUP_BYTES] ?: 0L,
+            survivalBackupOptOut = prefs[Keys.SURVIVAL_BACKUP_OPT_OUT] ?: false,
+            survivalRestoredAtMillis = prefs[Keys.SURVIVAL_RESTORED_AT] ?: 0L
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -291,8 +321,16 @@ class UserPreferencesRepository internal constructor(
         prefsEdit { it[Keys.GPSC_2025_BANK_VERSION] = version }
     }
 
+    suspend fun updateQuestionTypeBackfillVersion(version: Int) {
+        prefsEdit { it[Keys.QUESTION_TYPE_BACKFILL_VERSION] = version }
+    }
+
     suspend fun updateUpscCsatBankVersion(version: Int) {
         prefsEdit { it[Keys.UPSC_CSAT_BANK_VERSION] = version }
+    }
+
+    suspend fun updateUpscSubjectsBankVersion(version: Int) {
+        prefsEdit { it[Keys.UPSC_SUBJECTS_BANK_VERSION] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
@@ -305,6 +343,26 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateCsatCatalogVersion(version: Int) {
         prefsEdit { it[Keys.CSAT_CATALOG_VERSION] = version }
+    }
+
+    suspend fun updateSurvivalBackupRecord(fingerprint: String, atMillis: Long, bytes: Long) {
+        prefsEdit {
+            it[Keys.SURVIVAL_BACKUP_FINGERPRINT] = fingerprint
+            it[Keys.SURVIVAL_BACKUP_AT] = atMillis
+            it[Keys.SURVIVAL_BACKUP_BYTES] = bytes
+        }
+    }
+
+    suspend fun updateSurvivalBackupOptOut(optOut: Boolean) {
+        prefsEdit { it[Keys.SURVIVAL_BACKUP_OPT_OUT] = optOut }
+    }
+
+    suspend fun updateSurvivalRestoredAt(atMillis: Long) {
+        prefsEdit { it[Keys.SURVIVAL_RESTORED_AT] = atMillis }
+    }
+
+    suspend fun updateReasoningToCsatMoveVersion(version: Int) {
+        prefsEdit { it[Keys.REASONING_TO_CSAT_MOVE_VERSION] = version }
     }
 
     suspend fun updatePracticeLinkRecoveryDone(done: Boolean) {

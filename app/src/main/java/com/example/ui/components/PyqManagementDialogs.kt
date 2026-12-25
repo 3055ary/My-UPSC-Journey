@@ -663,7 +663,7 @@ fun PyqEditorDialog(
 }
 
 /** Starter labels for "how to solve" — the rest comes from known/added options. */
-private val solutionMethodStarters = listOf(
+val solutionMethodStarters = listOf(
     "તર્ક દ્વારા",
     "કાઢીનાખવાની રીત",
     "યાદ રાખવાની રીત",
@@ -678,7 +678,7 @@ private val solutionMethodStarters = listOf(
  * single-select replaces the selection.
  */
 @Composable
-private fun EditorChoiceChips(
+fun EditorChoiceChips(
     label: String,
     options: List<String>,
     selected: Set<String>,

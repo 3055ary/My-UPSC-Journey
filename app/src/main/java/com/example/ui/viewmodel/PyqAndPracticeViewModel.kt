@@ -31,6 +31,7 @@ import com.example.data.pdf.PyqPdfImporter
 import com.example.data.pyqimport.BatchImportProgress
 import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.DuplicateResolution
+import com.example.data.pyqimport.ImportFieldDefaults
 import com.example.data.pyqimport.OfflineBulkTextCleaner
 import com.example.data.pyqimport.OfflineExamCategory
 import com.example.data.pyqimport.OfflineImportTab
@@ -68,6 +69,7 @@ data class OfflineImportUiSlice(
     val pdfStartPage: Int = 1,
     val pdfEndPage: Int = 20,
     val pdfExamCategory: String = OfflineExamCategory.UPSC.code,
+    val pdfDefaults: ImportFieldDefaults = ImportFieldDefaults(),
     val pdfOutcome: PdfExtractionOutcome? = null,
     val verbatimForceVision: Boolean = false,
     val verbatimMainsDrafts: List<VerbatimMainsQuestionDraft> = emptyList(),
@@ -279,6 +281,11 @@ class PyqAndPracticeViewModel(
         )
     }
 
+    /** Prefill metadata applied to every question of the next PDF/photo extraction. */
+    fun updatePdfDefaults(defaults: ImportFieldDefaults) {
+        offlineSlice.value = offlineSlice.value.copy(pdfDefaults = defaults)
+    }
+
     fun extractSelectedPdfsOffline() {
         val slice = offlineSlice.value
         if (slice.pdfSources.isEmpty()) {
@@ -360,15 +367,16 @@ class PyqAndPracticeViewModel(
                     statusMessage = messages.joinToString(" | ")
                 )
 
+                val defaultedDrafts = offlineSlice.value.pdfDefaults.applyToAll(allDrafts)
                 persistOfflineCheckpoint(
                     mode = "PDF_TEXT",
                     summary = combinedOutcome.sourceName.take(120),
-                    drafts = allDrafts
+                    drafts = defaultedDrafts
                 )
 
                 offlineSlice.value = offlineSlice.value.copy(
                     pdfOutcome = combinedOutcome,
-                    offlineDrafts = allDrafts,
+                    offlineDrafts = defaultedDrafts,
                     batchProgress = BatchImportProgress(),
                     activeImportTab = if (allDrafts.isNotEmpty()) OfflineImportTab.PREVIEW_EDIT else OfflineImportTab.PDF_UPLOAD
                 )
@@ -482,17 +490,18 @@ class PyqAndPracticeViewModel(
                     }
                 }
 
-                if (allMcqs.isNotEmpty()) {
+                val defaultedMcqs = offlineSlice.value.pdfDefaults.applyToAll(allMcqs)
+                if (defaultedMcqs.isNotEmpty()) {
                     persistOfflineCheckpoint(
                         mode = "AI_VERBATIM_PDF",
                         summary = slice.pdfSources.joinToString(", ") { it.displayName }.take(120),
-                        drafts = allMcqs
+                        drafts = defaultedMcqs
                     )
                 }
 
                 val mergedSummary = summaries.joinToString(" | ")
                 offlineSlice.value = offlineSlice.value.copy(
-                    offlineDrafts = allMcqs,
+                    offlineDrafts = defaultedMcqs,
                     verbatimMainsDrafts = allMains,
                     verbatimWarnings = allWarnings,
                     verbatimStatusSummary = mergedSummary,
@@ -569,11 +578,12 @@ class PyqAndPracticeViewModel(
                     }
                 )
                 res.onSuccess { out ->
-                    if (out.mcqDrafts.isNotEmpty()) {
-                        persistOfflineCheckpoint("AI_VERBATIM_PHOTO", out.sourceName, out.mcqDrafts)
+                    val defaultedPhoto = offlineSlice.value.pdfDefaults.applyToAll(out.mcqDrafts)
+                    if (defaultedPhoto.isNotEmpty()) {
+                        persistOfflineCheckpoint("AI_VERBATIM_PHOTO", out.sourceName, defaultedPhoto)
                     }
                     offlineSlice.value = offlineSlice.value.copy(
-                        offlineDrafts = out.mcqDrafts,
+                        offlineDrafts = defaultedPhoto,
                         verbatimMainsDrafts = out.mainsDrafts,
                         verbatimWarnings = out.warnings,
                         verbatimStatusSummary = out.statusMessage,
@@ -1093,6 +1103,7 @@ class PyqAndPracticeViewModel(
                 examName = d.examName.ifBlank { d.examCategory },
                 paper = d.paper,
                 questionType = d.questionType,
+                solutionMethod = d.solutionMethod,
                 originalLanguage = d.detectedLanguage,
                 originalText = d.questionText.trim(),
                 officialKeyReference = if (d.correctOption.isNotBlank() && d.sourceLabel.isNotBlank()) "Source: ${d.sourceLabel}" else "",
@@ -1168,7 +1179,7 @@ class PyqAndPracticeViewModel(
             return
         }
         offlineSlice.value = offlineSlice.value.copy(
-            offlineDrafts = restored,
+            offlineDrafts = offlineSlice.value.pdfDefaults.applyToAll(restored),
             activeImportTab = OfflineImportTab.PREVIEW_EDIT,
             recoverableOfflineJob = null
         )

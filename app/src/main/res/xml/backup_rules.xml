@@ -1,13 +1,15 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android Auto Backup rules (API < 31 via android:fullBackupContent).
+    Explicitly include the Room database, shared preferences, DataStore and
+    every filesDir blob (imported PDFs/images, notebook photos) so user-added
+    papers and questions can come back after reinstall on the same device and
+    Google account. The app ALSO writes its own uninstall-proof clone ZIP to
+    Download/MyUPSC-Journey (see SurvivalBackupStore), because cloud Auto
+    Backup has a 25 MB quota and depends on system scheduling.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <include domain="database" path="." />
+    <include domain="sharedpref" path="." />
+    <include domain="file" path="." />
 </full-backup-content>

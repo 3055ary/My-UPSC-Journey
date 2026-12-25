@@ -41,15 +41,18 @@ import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.pyqimport.QuestionHashes
+import com.example.data.pyqimport.QuestionTypeBackfill
 import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.Gpsc2025PyqBank
 import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
+import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
+import com.example.data.seed.UpscSubjectsPyqBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +60,13 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import android.util.Log
+import com.example.data.backup.SurvivalBackupPolicy
+import com.example.data.backup.SurvivalBackupStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
@@ -74,6 +83,16 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
+
+/** Outcome of a survival-backup write attempt (see [AppRepository.writeSurvivalBackupIfNeeded]). */
+sealed interface SurvivalBackupOutcome {
+    data class Written(val bytes: Long) : SurvivalBackupOutcome
+    data object SkippedOptOut : SurvivalBackupOutcome
+    data object SkippedUnchanged : SurvivalBackupOutcome
+    data object Unsupported : SurvivalBackupOutcome
+}
+
+private const val TAG = "AppRepository"
 
 private const val CLONE_SNAPSHOT_ENTRY = "snapshot.json"
 private const val CLONE_README_ENTRY = "README.txt"
@@ -106,11 +125,24 @@ data class LibraryPdfImportResult(
     val existingFile: LibraryFileEntity? = null
 )
 
+data class ReasoningToCsatMoveReport(
+    val scannedCount: Int = 0,
+    val movedCount: Int = 0,
+    val skippedIncompatibleCount: Int = 0,
+    val linksRemovedCount: Int = 0,
+    val linksAddedCount: Int = 0,
+    val targetCountsByMicrotheme: Map<String, Int> = emptyMap()
+)
+
 class AppRepository(
     private val context: Context,
     private val db: UpscDatabase,
     val preferencesRepository: UserPreferencesRepository
 ) {
+    companion object {
+        const val REASONING_TO_CSAT_MOVE_VERSION = 1
+    }
+
     private val syllabusDao = db.syllabusDao()
     private val pyqDao = db.pyqDao()
     private val flashcardDao = db.flashcardDao()
@@ -287,6 +319,30 @@ class AppRepository(
         return moved
     }
 
+    /**
+     * Gives every stored PYQ that still has no question type (blank or the legacy "MCQ"
+     * default) the type its text reads as: statement, match, passage, code, assertion-reason…
+     * Rows that already carry a type are never touched. Runs once per
+     * [QuestionTypeBackfill.VERSION]; a later bump re-runs it. Returns the rows changed.
+     */
+    suspend fun backfillQuestionTypesIfNeeded(): Int {
+        if (preferencesRepository.preferencesFlow.first().questionTypeBackfillVersion >= QuestionTypeBackfill.VERSION) {
+            return 0
+        }
+        var changed = 0
+        db.withTransaction {
+            pyqDao.getAllQuestionsSync().forEach { q ->
+                val code = QuestionTypeBackfill.inferCode(
+                    q.questionType, q.questionText, q.optionA, q.optionB, q.optionC, q.optionD
+                ) ?: return@forEach
+                pyqDao.updateQuestion(q.copy(questionType = code))
+                changed++
+            }
+        }
+        preferencesRepository.updateQuestionTypeBackfillVersion(QuestionTypeBackfill.VERSION)
+        return changed
+    }
+
     suspend fun ensureInitialSeedData() {
         seedMutex.withLock {
             val prefs = preferencesRepository.preferencesFlow.first()
@@ -378,6 +434,20 @@ class AppRepository(
             db.withTransaction {
                 moveBundledSourceLabelsToPaper()
                 moveCsatSourceLabelsToPaperInTx()
+            }
+            // Existing install upgrade path: if PYQs are already stored on this device,
+            // move all compatible `તર્ક` questions into `CSAT` microthemes immediately on
+            // startup. Fresh installs have 0 PYQs during ensureInitialSeedData() and run
+            // ensureReasoningQuestionsMovedToCsat() in UpscApplication right after the
+            // bundled PYQ banks load.
+            if (getAllQuestionsSync().isNotEmpty() &&
+                prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION
+            ) {
+                ensureCsatCatalogIfNeeded()
+                db.withTransaction {
+                    moveReasoningQuestionsToCsatInTx()
+                }
+                preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
             }
         }
     }
@@ -671,13 +741,33 @@ class AppRepository(
                 val seedIdByNameLower = MicrothemeSeedData.csatMicrothemes.associate {
                     it.name.trim().lowercase() to it.id
                 }
+                // Bank refs carry the bare Gujarati name (no "(English)" suffix), so index the
+                // parenthetical-stripped base names of both DB rows and seed entries as well.
+                fun bareCsatName(name: String): String =
+                    name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+                val byBaseNameLower = mutableMapOf<String, Long>()
+                csatMicrothemes.forEach { m ->
+                    val base = bareCsatName(m.name)
+                    if (base.isNotBlank()) byBaseNameLower.putIfAbsent(base, m.id)
+                }
+                val seedIdByBaseNameLower = MicrothemeSeedData.csatMicrothemes
+                    .associate { bareCsatName(it.name) to it.id }
+                    .toMutableMap()
+                // Bank JSON refs still use pre-v3 bare names (e.g. જુઓ for 1525 ઘડિયાળ).
+                MicrothemeSeedData.csatLegacyBareNames.forEach { (legacySeedId, legacyNames) ->
+                    legacyNames.forEach { legacy ->
+                        seedIdByBaseNameLower.putIfAbsent(legacy.trim().lowercase(), legacySeedId)
+                    }
+                }
 
                 fun resolveCsatMicrothemeId(ref: UpscCsatPyqBank.MicrothemeRef): Long? {
                     val n = ref.name.trim().lowercase()
                     val a = ref.englishAlias.trim().lowercase()
                     return byNameLower[n]?.id
+                        ?: byBaseNameLower[n]
                         ?: (if (a.isNotBlank()) byAliasLower[a] else null)
                         ?: seedIdByNameLower[n]?.takeIf { sid -> csatMicrothemes.any { it.id == sid } }
+                        ?: seedIdByBaseNameLower[n]?.takeIf { sid -> csatMicrothemes.any { it.id == sid } }
                 }
 
                 val hashes = bank.questions.map { computeQuestionHash(it.questionText, it.optionA, it.optionB) }
@@ -818,6 +908,131 @@ class AppRepository(
                 moveCsatSourceLabelsToPaperInTx()
             }
             preferencesRepository.updateUpscCsatBankVersion(UpscCsatPyqBank.VERSION)
+        }
+    }
+
+    /**
+     * Imports the 1,994 verbatim UPSC Prelims PYQs (2008–2026) filed subject-wise
+     * ([UpscSubjectsPyqBank]). Each question goes to the subject and microtheme named in its
+     * source record (the built-in Gujarati names in [MicrothemeSeedData]). Runs once per
+     * install/version, so later user edits, bookmarks, or deletions are never overwritten.
+     * Questions already in the bank (same content hash) are skipped.
+     */
+    suspend fun ensureUpscSubjectsPyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().upscSubjectsBankVersion >= UpscSubjectsPyqBank.VERSION) return
+            val bank = UpscSubjectsPyqBank.parse(
+                context.assets.open(UpscSubjectsPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            if (bank.questions.isEmpty()) {
+                preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
+                return
+            }
+            db.withTransaction {
+                val exams = syllabusDao.getAllExamsSync()
+                val upscExamId = exams.find {
+                    it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true)
+                }?.id ?: syllabusDao.upsertExam(
+                    ExamEntity(
+                        name = bank.exam,
+                        shortCode = bank.exam,
+                        colorHex = "#0EA5E9",
+                        sortOrder = exams.size + 1,
+                        isDefault = true
+                    )
+                )
+
+                val allSubjects = syllabusDao.getAllSubjectsSync()
+                fun subjectIdFor(name: String): Long? {
+                    val n = name.trim()
+                    allSubjects.find { it.gujaratiName == n || it.name == n }?.let { return it.id }
+                    val seedId = MicrothemeSeedData.subjects.find { it.gujaratiName == n || it.name == n }?.id
+                    return seedId?.takeIf { sid -> allSubjects.any { it.id == sid } }
+                }
+
+                val allMicrothemes = syllabusDao.getAllMicrothemesSync()
+                fun microthemeIdFor(subjectId: Long, name: String): Long? {
+                    val n = name.trim().lowercase()
+                    val siblings = allMicrothemes.filter { it.subjectId == subjectId }
+                    return siblings.find { it.name.trim().lowercase() == n }?.id
+                        ?: siblings.find { m ->
+                            m.englishAlias.split(",").any { it.trim().lowercase() == n }
+                        }?.id
+                }
+
+                // Hash covers the statements/options/answer/year/page too: the same stem with the
+                // same first two options can be a different question in another year.
+                fun contentHash(q: UpscSubjectsPyqBank.Question): String = computeQuestionHash(
+                    q.questionText,
+                    q.optionA,
+                    listOf(q.optionB, q.optionC, q.optionD, q.correctOption, q.year.toString(), q.page.toString())
+                        .joinToString("|")
+                )
+
+                val hashes = bank.questions.map { contentHash(it) }
+                val existingHashes = HashSet<String>()
+                hashes.distinct().chunked(100).forEach { chunk ->
+                    pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
+                        existingHashes.add(row.contentHash)
+                    }
+                }
+
+                val baseTimestamp = System.currentTimeMillis()
+                val pending = ArrayList<Pair<PyqQuestionEntity, Long>>(bank.questions.size)
+                bank.questions.forEachIndexed { idx, q ->
+                    val hash = hashes[idx]
+                    if (hash in existingHashes) return@forEachIndexed
+                    val subjectId = subjectIdFor(q.subject) ?: return@forEachIndexed
+                    val microthemeId = microthemeIdFor(subjectId, q.microtheme)
+                    existingHashes.add(hash)
+                    pending.add(
+                        PyqQuestionEntity(
+                            questionText = q.questionText,
+                            optionA = q.optionA,
+                            optionB = q.optionB,
+                            optionC = q.optionC,
+                            optionD = q.optionD,
+                            correctOption = q.correctOption,
+                            explanation = q.explanation,
+                            examYear = q.year,
+                            subjectId = subjectId,
+                            topicId = null,
+                            sourcePdfName = q.sourcePdfName,
+                            sourcePageNumber = q.page,
+                            verificationStatus = "NOT_VERIFIED",
+                            isBookmarked = false,
+                            needsReview = true,
+                            personalNotes = "",
+                            contentHash = hash,
+                            createdAt = baseTimestamp + idx,
+                            examName = bank.exam,
+                            paper = q.paper,
+                            topicName = q.microtheme,
+                            questionType = "MCQ",
+                            originalLanguage = q.originalLanguage,
+                            originalText = q.questionText,
+                            additionalNotes = q.additionalNotes,
+                            examCategory = bank.exam,
+                            imagePathsJson = "[]",
+                            richMediaJson = "{}",
+                            examId = upscExamId
+                        ) to (microthemeId ?: 0L)
+                    )
+                }
+
+                pending.map { it.first }.chunked(100).forEachIndexed { chunkIdx, entities ->
+                    val insertedIds = pyqDao.insertQuestionsIgnore(entities)
+                    val links = ArrayList<QuestionMicrothemeCrossRef>(entities.size)
+                    insertedIds.forEachIndexed { pos, id ->
+                        val microthemeId = pending[chunkIdx * 100 + pos].second
+                        if (id > 0L && microthemeId > 0L) {
+                            links.add(QuestionMicrothemeCrossRef(questionId = id, microthemeId = microthemeId))
+                        }
+                    }
+                    if (links.isNotEmpty()) pyqDao.insertQuestionMicrothemeLinks(links)
+                }
+            }
+            preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
         }
     }
 
@@ -1147,21 +1362,46 @@ class AppRepository(
             var nextSrNo = (existingInCsat.maxOfOrNull { it.srNo } ?: 0) + 1
             val toInsert = mutableListOf<MicrothemeEntity>()
 
+            // CSAT display names carry their English title in a trailing parenthesis
+            // ("ટકાવારી (Percentage)"). Match on the bare Gujarati base name too so rows
+            // seeded by catalog v1 (pure Gujarati names) are recognized instead of being
+            // duplicated; an untouched built-in row still carrying its old pure-Gujarati
+            // name is renamed in place (same id, links/progress kept), while user-edited
+            // or custom rows are never overwritten.
+            fun bareCsatName(name: String): String =
+                name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+
             MicrothemeSeedData.csatMicrothemes.forEach { seed ->
                 val seedNameNorm = seed.name.trim().lowercase()
+                val seedBaseNorm = bareCsatName(seed.name)
+                val legacyBases = MicrothemeSeedData.csatLegacyBareNames[seed.id].orEmpty()
+                    .map { it.trim().lowercase() }.toSet()
                 val seedAliases = seed.englishAlias.split(",")
                     .map { it.trim().lowercase() }
                     .filter { it.isNotBlank() }
-                val alreadyPresent = existingInCsat.any { existing ->
+                val matched = existingInCsat.firstOrNull { existing ->
                     val exName = existing.name.trim().lowercase()
                     val exAliases = existing.englishAlias.split(",")
                         .map { it.trim().lowercase() }
                         .filter { it.isNotBlank() }
                     exName == seedNameNorm ||
+                        bareCsatName(existing.name) == seedBaseNorm ||
+                        bareCsatName(existing.name) in legacyBases ||
+                        (!existing.isCustom && existing.id == seed.id) ||
                         (seedNameNorm in exAliases) ||
                         (exName.isNotBlank() && exName in seedAliases)
                 }
-                if (!alreadyPresent) {
+                if (matched != null) {
+                    if (!matched.isCustom &&
+                        matched.name != seed.name &&
+                        (matched.name.trim().lowercase() == seedBaseNorm ||
+                            bareCsatName(matched.name) in legacyBases)
+                    ) {
+                        syllabusDao.updateMicrotheme(
+                            matched.copy(name = seed.name, englishAlias = seed.englishAlias)
+                        )
+                    }
+                } else {
                     val desiredId = if (seed.id !in usedMicrothemeIds) {
                         seed.id
                     } else {
@@ -1187,6 +1427,261 @@ class AppRepository(
         }
         preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
         return csatSubjectId
+    }
+
+    internal fun isReasoningSubject(subject: SubjectEntity): Boolean {
+        if (isCsatSubject(subject)) return false
+        if (!subject.isCustom && subject.id == MicrothemeSeedData.REASONING_SUBJECT_ID) {
+            return true
+        }
+        return ReasoningToCsatClassifier.isReasoningSubjectLabel(
+            name = subject.name,
+            gujaratiName = subject.gujaratiName,
+            englishAlias = subject.englishAlias
+        )
+    }
+
+    /**
+     * Version-gated startup migration that moves all compatible questions from microthemes
+     * of the Reasoning (`તર્ક`) subject into compatible microthemes of the `CSAT` subject.
+     */
+    suspend fun ensureReasoningQuestionsMovedToCsat(): ReasoningToCsatMoveReport = seedMutex.withLock {
+        val currentVersion = preferencesRepository.preferencesFlow.first().reasoningToCsatMoveVersion
+        if (currentVersion >= REASONING_TO_CSAT_MOVE_VERSION) {
+            return@withLock ReasoningToCsatMoveReport()
+        }
+        ensureCsatCatalogIfNeeded()
+        val report = db.withTransaction { moveReasoningQuestionsToCsatInTx() }
+        preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
+        report
+    }
+
+    /**
+     * Idempotent migration that moves every compatible question under `તર્ક` microthemes
+     * (or directly under the `તર્ક` subject) into its matching `CSAT` microtheme(s).
+     * Preserves question IDs, contentHash, exam/year/paper/source, bookmarks, notes,
+     * practice responses, answers, and verification status. Leaves genuinely incompatible
+     * GS/GK questions in `તર્ક`, leaves `તર્ક` subject & microthemes intact, and never alters
+     * existing CSAT or unrelated-subject questions.
+     */
+    suspend fun moveReasoningQuestionsToCsat(): ReasoningToCsatMoveReport = seedMutex.withLock {
+        ensureCsatCatalogIfNeeded()
+        val report = db.withTransaction { moveReasoningQuestionsToCsatInTx() }
+        preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
+        report
+    }
+
+    private suspend fun moveReasoningQuestionsToCsatInTx(): ReasoningToCsatMoveReport {
+        val allSubjects = syllabusDao.getAllSubjectsSync()
+        val allMicrothemes = syllabusDao.getAllMicrothemesSync()
+        val csatSubjects = allSubjects.filter { isCsatSubject(it) }
+        if (csatSubjects.isEmpty()) return ReasoningToCsatMoveReport()
+
+        val targetCsatSubject = csatSubjects.firstOrNull {
+            it.id == MicrothemeSeedData.CSAT_SUBJECT_ID && !it.isCustom && isCsatSubject(it)
+        } ?: csatSubjects
+            .sortedWith(compareBy<SubjectEntity>({ if (it.isCustom) 1 else 0 }, { it.sortOrder }, { it.id }))
+            .first()
+
+        val csatSubjectIds = csatSubjects.mapTo(hashSetOf()) { it.id }
+        val csatMicrothemes = allMicrothemes.filter { it.subjectId in csatSubjectIds }
+        if (csatMicrothemes.isEmpty()) return ReasoningToCsatMoveReport()
+
+        val csatMicroIdsSet = csatMicrothemes.mapTo(hashSetOf()) { it.id }
+        // The classifier vocabulary is the bare Gujarati names; seed display names append
+        // the English title in parentheses, so key these maps by the bare base name.
+        fun bareCsatCanonicalName(name: String): String =
+            name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+        val seedIdToCanonical = MicrothemeSeedData.csatMicrothemes.associate {
+            it.id to bareCsatCanonicalName(it.name)
+        }
+        val seedAliasesByCanonical = MicrothemeSeedData.csatMicrothemes.associate { seed ->
+            bareCsatCanonicalName(seed.name) to seed.englishAlias.split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+        }
+        val canonicalCsatNamesLower = ReasoningToCsatClassifier.CSAT_MICROTHEME_NAMES
+            .mapTo(hashSetOf()) { it.lowercase() }
+
+        val csatMicroByExactName = HashMap<String, MicrothemeEntity>()
+        val csatMicroByAlternateKey = HashMap<String, MicrothemeEntity>()
+
+        // Pass 1: exact canonical Gujarati name inside CSAT subject
+        csatMicrothemes.forEach { m ->
+            val normName = m.name.trim().lowercase()
+            if (normName in canonicalCsatNamesLower && normName !in csatMicroByExactName) {
+                csatMicroByExactName[normName] = m
+            }
+        }
+        // Pass 2: match user-renamed built-in CSAT microtheme by its seed ID
+        csatMicrothemes.forEach { m ->
+            val canonFromId = seedIdToCanonical[m.id] ?: return@forEach
+            if (canonFromId !in csatMicroByExactName && canonFromId !in csatMicroByAlternateKey) {
+                csatMicroByAlternateKey[canonFromId] = m
+            }
+        }
+        // Pass 3: match by English alias (e.g. user renamed Gujarati label to English)
+        csatMicrothemes.forEach { m ->
+            val exAliases = m.englishAlias.split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+            if (exAliases.isEmpty()) return@forEach
+            seedAliasesByCanonical.forEach { (canon, seedAliases) ->
+                if (canon !in csatMicroByExactName && canon !in csatMicroByAlternateKey &&
+                    exAliases.any { it in seedAliases }
+                ) {
+                    csatMicroByAlternateKey[canon] = m
+                }
+            }
+        }
+        // Pass 4: match user-suffixed/prefixed custom rename (e.g. "સંખ્યા પ્રણાલી (મારી નોંધ)")
+        csatMicrothemes.forEach { m ->
+            val normName = m.name.trim().lowercase()
+            if (normName.isBlank()) return@forEach
+            canonicalCsatNamesLower.forEach { canon ->
+                if (canon !in csatMicroByExactName && canon !in csatMicroByAlternateKey &&
+                    normName.startsWith(canon)
+                ) {
+                    csatMicroByAlternateKey[canon] = m
+                }
+            }
+        }
+
+        fun resolveCsatMicrotheme(canonicalName: String): MicrothemeEntity? {
+            val key = canonicalName.trim().lowercase()
+            return csatMicroByExactName[key] ?: csatMicroByAlternateKey[key]
+        }
+
+        val reasoningSubjectIds = allSubjects
+            .filter { isReasoningSubject(it) }
+            .mapTo(hashSetOf()) { it.id }
+        reasoningSubjectIds.removeAll(csatSubjectIds)
+
+        val reasoningMicroIds = hashSetOf<Long>()
+        allMicrothemes.forEach { m ->
+            if (m.subjectId in csatSubjectIds) return@forEach
+            if (m.subjectId in reasoningSubjectIds ||
+                ReasoningToCsatClassifier.isUnambiguousReasoningMicrothemeLabel(m.name, m.englishAlias)
+            ) {
+                reasoningMicroIds.add(m.id)
+            }
+        }
+        val reasoningMicroById = allMicrothemes
+            .filter { it.id in reasoningMicroIds }
+            .associateBy { it.id }
+
+        val allQuestions = pyqDao.getAllQuestionsSync()
+        if (allQuestions.isEmpty()) return ReasoningToCsatMoveReport()
+
+        val allLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
+        val linksByQuestionId = allLinks.groupBy { it.questionId }
+        val existingLinkPairs = allLinks.mapTo(hashSetOf()) { it.questionId to it.microthemeId }
+        val targetCountsByMicrotheme = LinkedHashMap<String, Int>()
+
+        var scannedCount = 0
+        var movedCount = 0
+        var skippedIncompatibleCount = 0
+        var linksRemovedCount = 0
+        var linksAddedCount = 0
+
+        for (q in allQuestions) {
+            val qLinks = linksByQuestionId[q.id].orEmpty()
+            val hasCsatLink = qLinks.any { it.microthemeId in csatMicroIdsSet }
+            if ((q.subjectId != null && q.subjectId in csatSubjectIds) || hasCsatLink) {
+                continue
+            }
+
+            val oldReasoningLinkIds = qLinks
+                .map { it.microthemeId }
+                .filter { it in reasoningMicroIds }
+            val inReasoningSubject = q.subjectId != null && q.subjectId in reasoningSubjectIds
+            val subjectLessReasoningTopic = q.subjectId == null && (
+                ReasoningToCsatClassifier.isUnambiguousReasoningMicrothemeLabel(q.topicName) ||
+                    ReasoningToCsatClassifier.isReasoningSubjectLabel(q.topicName)
+                )
+            if (!inReasoningSubject && oldReasoningLinkIds.isEmpty() && !subjectLessReasoningTopic) {
+                continue
+            }
+
+            scannedCount++
+            val linkedReasoningNames = oldReasoningLinkIds.mapNotNull { reasoningMicroById[it]?.name }
+            val match = ReasoningToCsatClassifier.classify(
+                questionText = q.questionText,
+                options = listOf(q.optionA, q.optionB, q.optionC, q.optionD),
+                explanation = q.explanation,
+                topicName = q.topicName,
+                linkedMicrothemeNames = linkedReasoningNames
+            )
+            if (match == null) {
+                skippedIncompatibleCount++
+                continue
+            }
+
+            val primaryMicro = resolveCsatMicrotheme(match.primaryName)
+                ?: match.secondaryNames.firstNotNullOfOrNull { resolveCsatMicrotheme(it) }
+            if (primaryMicro == null) {
+                skippedIncompatibleCount++
+                continue
+            }
+            val secondaryMicros = match.secondaryNames
+                .mapNotNull { resolveCsatMicrotheme(it) }
+                .filter { it.id != primaryMicro.id }
+
+            var questionChanged = false
+            val newSubjectId = targetCsatSubject.id
+            val newTopicName = primaryMicro.name
+            if (q.subjectId != newSubjectId || q.topicName != newTopicName || q.topicId != null) {
+                pyqDao.updateQuestion(
+                    q.copy(
+                        subjectId = newSubjectId,
+                        topicId = null,
+                        topicName = newTopicName
+                    )
+                )
+                questionChanged = true
+            }
+
+            val addedForQuestion = LinkedHashSet<Long>()
+            val targetMicros = buildList {
+                add(primaryMicro)
+                secondaryMicros.forEach { sm ->
+                    if (none { it.id == sm.id }) add(sm)
+                }
+            }
+            for (targetMicro in targetMicros) {
+                val pair = q.id to targetMicro.id
+                if (pair !in existingLinkPairs) {
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(q.id, targetMicro.id))
+                    existingLinkPairs.add(pair)
+                    addedForQuestion.add(targetMicro.id)
+                    linksAddedCount++
+                    questionChanged = true
+                }
+            }
+            for (oldMicroId in oldReasoningLinkIds) {
+                if (oldMicroId !in addedForQuestion) {
+                    pyqDao.deleteQuestionMicrothemeLink(q.id, oldMicroId)
+                    existingLinkPairs.remove(q.id to oldMicroId)
+                    linksRemovedCount++
+                    questionChanged = true
+                }
+            }
+
+            if (questionChanged) {
+                movedCount++
+                targetCountsByMicrotheme[primaryMicro.name] =
+                    (targetCountsByMicrotheme[primaryMicro.name] ?: 0) + 1
+            }
+        }
+
+        return ReasoningToCsatMoveReport(
+            scannedCount = scannedCount,
+            movedCount = movedCount,
+            skippedIncompatibleCount = skippedIncompatibleCount,
+            linksRemovedCount = linksRemovedCount,
+            linksAddedCount = linksAddedCount,
+            targetCountsByMicrotheme = targetCountsByMicrotheme
+        )
     }
 
     private suspend fun seedReasoningTopicsIfMissing(reasoningSubjectId: Long) {
@@ -2354,6 +2849,10 @@ class AppRepository(
         var created = 0
         db.withTransaction {
             val questions = getAllQuestionsSync().associateBy { it.id }.toMutableMap()
+            val subjects = syllabusDao.getAllSubjectsSync()
+            val csatSubjectIds = subjects.filter { isCsatSubject(it) }.mapTo(hashSetOf()) { it.id }
+            val reasoningSubjectIds = subjects.filter { isReasoningSubject(it) }.mapTo(hashSetOf()) { it.id }
+            reasoningSubjectIds.removeAll(csatSubjectIds)
             val microthemes = syllabusDao.getAllMicrothemesSync().associateBy { it.id }
             val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
                 .map { it.questionId to it.microthemeId }.toMutableSet()
@@ -2362,6 +2861,14 @@ class AppRepository(
                 if (hint.questionId !in questions || hint.microthemeId !in microthemes) continue
                 val key = hint.questionId to hint.microthemeId
                 if (key in existingLinks) continue
+                val hintedMicro = microthemes.getValue(hint.microthemeId)
+                val hintedQuestion = questions.getValue(hint.questionId)
+                val alreadyInCsat = (hintedQuestion.subjectId != null && hintedQuestion.subjectId in csatSubjectIds) ||
+                    existingLinks.any { link ->
+                        val linkedSubjId = microthemes[link.second]?.subjectId
+                        link.first == hint.questionId && linkedSubjId != null && linkedSubjId in csatSubjectIds
+                    }
+                if (hintedMicro.subjectId in reasoningSubjectIds && alreadyInCsat) continue
                 pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(hint.questionId, hint.microthemeId))
                 existingLinks.add(key)
                 touchedMicros.add(hint.microthemeId)
@@ -3044,6 +3551,15 @@ class AppRepository(
         }
         preferencesRepository.updateInitialCatalogSeeded(true)
         preferencesRepository.updateCsatCatalogVersion(csatVersionAfterRestore)
+        if (backup.pyqQuestions.isNotEmpty()) {
+            if (csatVersionAfterRestore == 0) {
+                ensureCsatCatalogIfNeeded()
+            }
+            db.withTransaction {
+                moveReasoningQuestionsToCsatInTx()
+            }
+        }
+        preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
         restoredRecords
     }
 
@@ -3130,12 +3646,177 @@ class AppRepository(
         plannerDao.deleteAllTasks()
     }
 
+    // ------------------------------------------------------------------
+    // Uninstall-proof survival backup (Downloads/MyUPSC-Journey ZIP).
+    // The clone ZIP is periodically copied to shared Downloads storage via
+    // MediaStore, where it survives uninstall. On a fresh install with no
+    // user data yet, startup restores it automatically before bank seeding.
+    // ------------------------------------------------------------------
+
+    private val survivalMutex = Mutex()
+
+    private val _survivalRestoreEvent =
+        MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
+
+    /** One-shot Gujarati message emitted after an automatic survival restore. */
+    val survivalRestoreEvent: SharedFlow<String> = _survivalRestoreEvent.asSharedFlow()
+
+    /** Cheap change detector: row counts/text lengths + filesDir totals (excl. datastore). */
+    internal suspend fun computeSurvivalFingerprint(): String {
+        val questions = getAllQuestionsSync()
+        val micros = syllabusDao.getAllMicrothemesSync()
+        val subjects = syllabusDao.getAllSubjectsSync()
+        val cards = flashcardDao.getAllCardsSync()
+        val tasks = plannerDao.getAllTasksSync()
+        var fileCount = 0L
+        var fileBytes = 0L
+        context.filesDir.walkTopDown()
+            .onEnter { dir -> dir.name != "datastore" }
+            .filter { it.isFile }
+            .forEach { file ->
+                fileCount++
+                fileBytes += file.length()
+            }
+        // Content hashes catch same-length edits (text corrections, renames,
+        // answer-key changes) that leave every row count identical; Room DB/WAL
+        // file stats catch any remaining mutation (toggles, link changes).
+        // Together, every add/edit/delete flips the fingerprint, so the
+        // Downloads backup always mirrors the current state — deletions included.
+        val dbFile = context.getDatabasePath("my_upsc_journey.db")
+        val walFile = File(dbFile.path + "-wal")
+        return listOf(
+            questions.size.toLong(),
+            questions.sumOf { (it.questionText.length + it.explanation.length).toLong() },
+            questions.sumOf {
+                it.questionText.hashCode().toLong() +
+                    it.explanation.hashCode().toLong() +
+                    it.correctOption.hashCode().toLong() +
+                    it.topicName.hashCode().toLong()
+            },
+            micros.size.toLong(),
+            micros.count { it.isCustom }.toLong(),
+            micros.sumOf { it.name.hashCode().toLong() },
+            subjects.count { it.isCustom }.toLong(),
+            subjects.sumOf { it.name.hashCode().toLong() },
+            cards.size.toLong(),
+            cards.sumOf { (it.frontText.hashCode() + it.backText.hashCode()).toLong() },
+            tasks.size.toLong(),
+            tasks.sumOf { it.title.hashCode().toLong() },
+            libraryDao.getAllFilesSync().size.toLong(),
+            notebookDao.getAllSync().size.toLong(),
+            fileCount,
+            fileBytes,
+            dbFile.length(),
+            dbFile.lastModified(),
+            walFile.length(),
+            walFile.lastModified()
+        ).joinToString("|")
+    }
+
+    /** True once the user has added any of their own content beyond the seeded catalog. */
+    internal suspend fun hasSurvivalUserData(): Boolean =
+        getAllQuestionsSync().isNotEmpty() ||
+            flashcardDao.getAllCardsSync().isNotEmpty() ||
+            plannerDao.getAllTasksSync().isNotEmpty() ||
+            libraryDao.getAllFilesSync().isNotEmpty() ||
+            syllabusDao.getAllSubjectsSync().any { it.isCustom } ||
+            syllabusDao.getAllMicrothemesSync().any { it.isCustom }
+
+    /**
+     * Writes a fresh clone ZIP to Downloads when the data fingerprint changed
+     * (or daily / when forced, unless the user opted out). Returns what happened
+     * so callers can show a Gujarati status message.
+     */
+    suspend fun writeSurvivalBackupIfNeeded(force: Boolean = false): Result<SurvivalBackupOutcome> =
+        survivalMutex.withLock {
+            runCatching {
+                val prefs = preferencesRepository.preferencesFlow.first()
+                val fingerprint = computeSurvivalFingerprint()
+                val shouldWrite = SurvivalBackupPolicy.shouldWrite(
+                    fingerprintChanged = fingerprint != prefs.survivalBackupFingerprint,
+                    lastWriteAtMillis = prefs.survivalBackupAtMillis,
+                    nowMillis = System.currentTimeMillis(),
+                    optOut = prefs.survivalBackupOptOut,
+                    force = force
+                )
+                if (!shouldWrite) {
+                    return@runCatching if (prefs.survivalBackupOptOut && !force) {
+                        SurvivalBackupOutcome.SkippedOptOut
+                    } else {
+                        SurvivalBackupOutcome.SkippedUnchanged
+                    }
+                }
+                if (!SurvivalBackupStore.isSupported) {
+                    return@runCatching SurvivalBackupOutcome.Unsupported
+                }
+                val tmp = File(context.cacheDir, "survival_backup_tmp.zip")
+                try {
+                    tmp.outputStream().use { out -> exportCloneZip(out) }
+                    val bytes = SurvivalBackupStore.write(context, tmp)
+                    preferencesRepository.updateSurvivalBackupRecord(
+                        fingerprint = fingerprint,
+                        atMillis = System.currentTimeMillis(),
+                        bytes = bytes
+                    )
+                    SurvivalBackupOutcome.Written(bytes)
+                } finally {
+                    tmp.delete()
+                }
+            }
+        }
+
+    /**
+     * On a fresh install (seeded catalog only, no user content yet), restores the
+     * Downloads survival ZIP left behind by a previous install. Returns true when
+     * a restore actually happened.
+     */
+    suspend fun restoreSurvivalBackupIfFreshInstall(): Boolean = survivalMutex.withLock {
+        runCatching {
+            val prefs = preferencesRepository.preferencesFlow.first()
+            if (prefs.survivalBackupOptOut) return@runCatching false
+            if (hasSurvivalUserData()) return@runCatching false
+            val input = SurvivalBackupStore.openLatest(context) ?: return@runCatching false
+            val restoredRecords = input.use { stream ->
+                restoreCloneZip(stream).getOrThrow()
+            }
+            val now = System.currentTimeMillis()
+            preferencesRepository.updateSurvivalRestoredAt(now)
+            preferencesRepository.updateSurvivalBackupRecord(
+                fingerprint = computeSurvivalFingerprint(),
+                atMillis = now,
+                bytes = SurvivalBackupStore.latestInfo(context)?.sizeBytes ?: 0L
+            )
+            _survivalRestoreEvent.tryEmit(
+                "તમારો પહેલાંનો ડેટા (પેપરો, પ્રશ્નો અને બીજું બધું) આ નવા ઇન્સ્ટોલમાં પાછો મેળવાયો છે!"
+            )
+            restoredRecords > 0
+        }.getOrElse { error ->
+            Log.w(TAG, "Survival backup restore skipped: ${error.message}", error)
+            false
+        }
+    }
+
+    /** Deletes the Downloads survival ZIP and its bookkeeping (factory reset). */
+    suspend fun deleteSurvivalBackup() = survivalMutex.withLock {
+        runCatching { SurvivalBackupStore.delete(context) }
+        preferencesRepository.updateSurvivalBackupRecord(
+            fingerprint = "",
+            atMillis = 0L,
+            bytes = 0L
+        )
+    }
+
     suspend fun factoryResetAllData() {
         db.withTransaction {
             db.clearAllTables()
         }
         preferencesRepository.resetSettingsOnly()
+        // Forget the Downloads survival backup too, so a deliberate factory reset
+        // is not undone by the fresh-install auto-restore on a later launch.
+        deleteSurvivalBackup()
+        preferencesRepository.updateSurvivalBackupOptOut(true)
         ensureInitialSeedData()
         ensureUpscCsatPyqBank()
+        ensureUpscSubjectsPyqBank()
     }
 }
