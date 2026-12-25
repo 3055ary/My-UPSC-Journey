@@ -51,6 +51,7 @@ import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
+import com.example.data.seed.UpscSubjectsPyqBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
@@ -828,6 +829,131 @@ class AppRepository(
                 moveCsatSourceLabelsToPaperInTx()
             }
             preferencesRepository.updateUpscCsatBankVersion(UpscCsatPyqBank.VERSION)
+        }
+    }
+
+    /**
+     * Imports the 1,994 verbatim UPSC Prelims PYQs (2008–2026) filed subject-wise
+     * ([UpscSubjectsPyqBank]). Each question goes to the subject and microtheme named in its
+     * source record (the built-in Gujarati names in [MicrothemeSeedData]). Runs once per
+     * install/version, so later user edits, bookmarks, or deletions are never overwritten.
+     * Questions already in the bank (same content hash) are skipped.
+     */
+    suspend fun ensureUpscSubjectsPyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().upscSubjectsBankVersion >= UpscSubjectsPyqBank.VERSION) return
+            val bank = UpscSubjectsPyqBank.parse(
+                context.assets.open(UpscSubjectsPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            if (bank.questions.isEmpty()) {
+                preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
+                return
+            }
+            db.withTransaction {
+                val exams = syllabusDao.getAllExamsSync()
+                val upscExamId = exams.find {
+                    it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true)
+                }?.id ?: syllabusDao.upsertExam(
+                    ExamEntity(
+                        name = bank.exam,
+                        shortCode = bank.exam,
+                        colorHex = "#0EA5E9",
+                        sortOrder = exams.size + 1,
+                        isDefault = true
+                    )
+                )
+
+                val allSubjects = syllabusDao.getAllSubjectsSync()
+                fun subjectIdFor(name: String): Long? {
+                    val n = name.trim()
+                    allSubjects.find { it.gujaratiName == n || it.name == n }?.let { return it.id }
+                    val seedId = MicrothemeSeedData.subjects.find { it.gujaratiName == n || it.name == n }?.id
+                    return seedId?.takeIf { sid -> allSubjects.any { it.id == sid } }
+                }
+
+                val allMicrothemes = syllabusDao.getAllMicrothemesSync()
+                fun microthemeIdFor(subjectId: Long, name: String): Long? {
+                    val n = name.trim().lowercase()
+                    val siblings = allMicrothemes.filter { it.subjectId == subjectId }
+                    return siblings.find { it.name.trim().lowercase() == n }?.id
+                        ?: siblings.find { m ->
+                            m.englishAlias.split(",").any { it.trim().lowercase() == n }
+                        }?.id
+                }
+
+                // Hash covers the statements/options/answer/year/page too: the same stem with the
+                // same first two options can be a different question in another year.
+                fun contentHash(q: UpscSubjectsPyqBank.Question): String = computeQuestionHash(
+                    q.questionText,
+                    q.optionA,
+                    listOf(q.optionB, q.optionC, q.optionD, q.correctOption, q.year.toString(), q.page.toString())
+                        .joinToString("|")
+                )
+
+                val hashes = bank.questions.map { contentHash(it) }
+                val existingHashes = HashSet<String>()
+                hashes.distinct().chunked(100).forEach { chunk ->
+                    pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
+                        existingHashes.add(row.contentHash)
+                    }
+                }
+
+                val baseTimestamp = System.currentTimeMillis()
+                val pending = ArrayList<Pair<PyqQuestionEntity, Long>>(bank.questions.size)
+                bank.questions.forEachIndexed { idx, q ->
+                    val hash = hashes[idx]
+                    if (hash in existingHashes) return@forEachIndexed
+                    val subjectId = subjectIdFor(q.subject) ?: return@forEachIndexed
+                    val microthemeId = microthemeIdFor(subjectId, q.microtheme)
+                    existingHashes.add(hash)
+                    pending.add(
+                        PyqQuestionEntity(
+                            questionText = q.questionText,
+                            optionA = q.optionA,
+                            optionB = q.optionB,
+                            optionC = q.optionC,
+                            optionD = q.optionD,
+                            correctOption = q.correctOption,
+                            explanation = q.explanation,
+                            examYear = q.year,
+                            subjectId = subjectId,
+                            topicId = null,
+                            sourcePdfName = q.sourcePdfName,
+                            sourcePageNumber = q.page,
+                            verificationStatus = "NOT_VERIFIED",
+                            isBookmarked = false,
+                            needsReview = true,
+                            personalNotes = "",
+                            contentHash = hash,
+                            createdAt = baseTimestamp + idx,
+                            examName = bank.exam,
+                            paper = q.paper,
+                            topicName = q.microtheme,
+                            questionType = "MCQ",
+                            originalLanguage = q.originalLanguage,
+                            originalText = q.questionText,
+                            additionalNotes = q.additionalNotes,
+                            examCategory = bank.exam,
+                            imagePathsJson = "[]",
+                            richMediaJson = "{}",
+                            examId = upscExamId
+                        ) to (microthemeId ?: 0L)
+                    )
+                }
+
+                pending.map { it.first }.chunked(100).forEachIndexed { chunkIdx, entities ->
+                    val insertedIds = pyqDao.insertQuestionsIgnore(entities)
+                    val links = ArrayList<QuestionMicrothemeCrossRef>(entities.size)
+                    insertedIds.forEachIndexed { pos, id ->
+                        val microthemeId = pending[chunkIdx * 100 + pos].second
+                        if (id > 0L && microthemeId > 0L) {
+                            links.add(QuestionMicrothemeCrossRef(questionId = id, microthemeId = microthemeId))
+                        }
+                    }
+                    if (links.isNotEmpty()) pyqDao.insertQuestionMicrothemeLinks(links)
+                }
+            }
+            preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
         }
     }
 
@@ -3448,5 +3574,6 @@ class AppRepository(
         preferencesRepository.resetSettingsOnly()
         ensureInitialSeedData()
         ensureUpscCsatPyqBank()
+        ensureUpscSubjectsPyqBank()
     }
 }

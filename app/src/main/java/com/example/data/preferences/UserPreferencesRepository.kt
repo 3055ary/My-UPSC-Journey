@@ -53,6 +53,7 @@ data class UserPreferences(
     val gpsc2026BankVersion: Int = 0,
     val gpsc2025BankVersion: Int = 0,
     val upscCsatBankVersion: Int = 0,
+    val upscSubjectsBankVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val microthemeLinkRebuildDone: Boolean = false,
     val csatCatalogVersion: Int = 0,
@@ -117,6 +118,7 @@ class UserPreferencesRepository internal constructor(
         val GPSC_2026_BANK_VERSION = intPreferencesKey("gpsc_2026_bank_version")
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
         val UPSC_CSAT_BANK_VERSION = intPreferencesKey("upsc_csat_bank_version")
+        val UPSC_SUBJECTS_BANK_VERSION = intPreferencesKey("upsc_subjects_bank_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
@@ -169,6 +171,7 @@ class UserPreferencesRepository internal constructor(
             gpsc2026BankVersion = prefs[Keys.GPSC_2026_BANK_VERSION] ?: 0,
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
             upscCsatBankVersion = prefs[Keys.UPSC_CSAT_BANK_VERSION] ?: 0,
+            upscSubjectsBankVersion = prefs[Keys.UPSC_SUBJECTS_BANK_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
@@ -296,6 +299,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateUpscCsatBankVersion(version: Int) {
         prefsEdit { it[Keys.UPSC_CSAT_BANK_VERSION] = version }
+    }
+
+    suspend fun updateUpscSubjectsBankVersion(version: Int) {
+        prefsEdit { it[Keys.UPSC_SUBJECTS_BANK_VERSION] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
