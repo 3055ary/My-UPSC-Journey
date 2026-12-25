@@ -585,7 +585,6 @@ class AppRepository(
                     if (hash in existingIdsByHash) return@forEachIndexed
                     val resolvedPaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
                     val resolvedSource = q.sourcePdfName
-                    val resolvedBook = q.sourceBook.ifBlank { resolvedSource }
                     val hasVisuals = q.richMediaJson.isNotBlank() && q.richMediaJson != "{}"
                     entitiesToInsert.add(
                         PyqQuestionEntity(
@@ -613,7 +612,9 @@ class AppRepository(
                             questionType = if (hasVisuals) "DIAGRAM_BASED" else "MCQ",
                             originalLanguage = q.originalLanguage.ifBlank { "HI" },
                             originalText = q.questionText,
-                            sourceBook = resolvedBook,
+                            // Store the source only when the question writes one (NCERT/BOOK/
+                            // other); the seed's import label is never used as a source.
+                            sourceBook = QuestionSourceExtractor.extractSource(q.questionText, q.explanation),
                             examCategory = bank.exam.ifBlank { "UPSC" },
                             imagePathsJson = "[]",
                             richMediaJson = q.richMediaJson.ifBlank { "{}" },
@@ -665,6 +666,20 @@ class AppRepository(
                         val hash = hashes[idx]
                         val qId = existingIdsByHash[hash] ?: return@forEachIndexed
                         if (qId in newlyInsertedIds) return@forEachIndexed
+                        // Repair: older versions stored the CSAT import label in sourceBook.
+                        // A source is valid only when written in the question text, so clear
+                        // the label (user-edited sources that don't match the label are kept).
+                        val oldRow = pyqDao.getQuestionById(qId)
+                        if (oldRow != null && oldRow.sourceBook.isNotBlank() &&
+                            oldRow.sourceBook.startsWith("UPSC CSAT") &&
+                            oldRow.sourceBook != QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
+                        ) {
+                            pyqDao.updateQuestion(
+                                oldRow.copy(
+                                    sourceBook = QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
+                                )
+                            )
+                        }
                         val refs = if (q.microthemes.isNotEmpty()) {
                             q.microthemes
                         } else {
