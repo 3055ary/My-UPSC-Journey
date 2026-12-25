@@ -93,7 +93,6 @@ import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.components.FilterPill
 import com.example.ui.components.GradientHeroCard
-import com.example.ui.components.LavenderFeatureCard
 import com.example.ui.components.PastelQuickTile
 import com.example.ui.components.StatBadgePill
 import com.example.ui.theme.LocalUpscColors
@@ -128,7 +127,6 @@ fun HomeDashboardScreen(
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
-    val epochDay = remember { DateTimeUtils.currentEpochDay() }
 
     var taskFilter by remember { mutableStateOf("TODAY") }
     var showEditNameDialog by remember { mutableStateOf(false) }
@@ -146,7 +144,6 @@ fun HomeDashboardScreen(
     val pendingAll = state.tasks.filter { !it.isCompleted }
     val todayRevisions = todayTasks.filter { it.isRevision }
     val upcomingRevisions = state.tasks.filter { it.isRevision && !it.isCompleted && it.dateIso > today }
-    val dueFlashcards = state.flashcards.count { it.nextReviewEpochDay <= epochDay }
     val todayMinutes = state.studyTimeLogs.filter { it.dateIso == today }.sumOf { it.durationMinutes }
     val targetMinutes = state.preferences.dailyStudyTargetMinutes.coerceAtLeast(1)
 
@@ -615,40 +612,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 7. Full-Width Light Lavender Feature Cards (Matches Reference Screenshot)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LavenderFeatureCard(
-                    title = "દૈનિક રૂટિન & આદતો",
-                    subtitle = "સ્ટ્રીક્સ • અભ્યાસ સમય • આજના રિવિઝન",
-                    icon = Icons.Default.LocalFireDepartment,
-                    onClick = { onNavigateRoute("revisions") },
-                    centeredLayout = true
-                )
-                LavenderFeatureCard(
-                    title = "MCQ SHEET & પ્રેક્ટિસ સેન્ટર",
-                    subtitle = "વિષય સંચાલન • પ્રશ્ન બેંક (${state.pyqQuestions.size}) • લાઇવ ટેસ્ટ • પરિણામ વિશ્લેષણ",
-                    icon = Icons.Default.Quiz,
-                    onClick = { onNavigateRoute("pyq_hub") }
-                )
-                LavenderFeatureCard(
-                    title = "PYQ Import Center (Exact PDF + Offline)",
-                    subtitle = "AI સચોટ PDF/Photo → PYQ • Bulk Text • Structured Import",
-                    icon = Icons.Default.PictureAsPdf,
-                    onClick = { onNavigateRoute("pyq_import") },
-                    modifier = Modifier.testTag("lavender_offline_pyq_import_card")
-                )
-                LavenderFeatureCard(
-                    title = "Smart Flash Cards (${state.flashcards.size})",
-                    subtitle = "$dueFlashcards બાકી • Leitner 5-Box સ્પેસ્ડ રિપીટિશન",
-                    icon = Icons.Default.Style,
-                    onClick = { onNavigateRoute("flashcards") },
-                    modifier = Modifier.testTag("lavender_flashcards_card")
-                )
-            }
-        }
-
-        // 8. Subject-wise Progress Snapshot
+        // 7. Subject-wise Progress Snapshot
         item {
             val masteredMicrothemes = state.microthemes.count { it.isMastered }
             DarkCard(onClick = { onNavigateRoute("syllabus") }) {
@@ -690,7 +654,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 9. Customizable Quick Access Shortcuts
+        // 8. Customizable Quick Access Shortcuts
         if (state.preferences.showQuickAccessSection) {
             item {
                 Row(
@@ -777,7 +741,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 10. Recent Practice & Activity Summary
+        // 9. Recent Practice & Activity Summary
         if (state.practiceSessions.isNotEmpty()) {
             item {
                 val latest = state.practiceSessions.first()
