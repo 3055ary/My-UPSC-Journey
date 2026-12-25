@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 
 private const val DIRECT_EVAL_TAG = "MainsEvalVM"
 
@@ -121,7 +122,9 @@ class MainsEvaluatorViewModel(
     private val _topperStudy = MutableStateFlow(TopperStudyState())
 
     init {
-        launchSafe {
+        // Two JSON stores are read here; constructing this ViewModel happens on the first
+        // frame, so the reads must not sit between the user and the home screen.
+        launchSafe(Dispatchers.IO) {
             val storedTopper = MainsTopperInsightStore.latestAny(app)
             if (storedTopper != null) {
                 _topperStudy.value = TopperStudyState(insights = storedTopper)

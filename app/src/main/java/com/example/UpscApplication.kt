@@ -11,6 +11,7 @@ import com.example.data.background.AppUpdateDownloadManager
 import com.example.data.background.BackgroundTaskManager
 import com.example.data.db.UpscDatabase
 import com.example.data.diagnostics.CrashLogStore
+import com.example.data.diagnostics.StartupTimings
 import com.example.data.mains.MainsAiService
 import com.example.data.mains.MainsFirestoreRepository
 import com.example.data.notebook.NotebookRepository
@@ -52,6 +53,14 @@ data class StartupStatus(
          * opens, so the home screen paints immediately.
          */
         const val TOTAL_STEPS = 3
+
+        /**
+         * How long the post-gate housekeeping (link rebuild, practice recovery, revision
+         * rollover, APK cleanup) waits before touching the database. The gate is already open
+         * when it runs, so this only buys the first screens a quiet IO window instead of
+         * queueing full-table scans behind the user's very first taps.
+         */
+        const val HOUSEKEEPING_START_DELAY_MS = 6_000L
     }
 }
 
@@ -88,6 +97,7 @@ class UpscApplication : Application() {
     /** Flips the gate open (idempotent; also used by the gate's safety timeout). */
     fun markStartupReady() {
         if (startupStatus.value.ready) return
+        StartupTimings.markGateOpen()
         startupStatus.value = StartupStatus(
             ready = true,
             step = StartupStatus.TOTAL_STEPS,
@@ -124,6 +134,8 @@ class UpscApplication : Application() {
         // FIRST: record why the process died, so a crash can be diagnosed from the phone
         // (Settings → ડાયગ્નોસ્ટિક્સ) instead of guessed at.
         CrashLogStore.install(this)
+        // Start the launch stopwatch before anything else touches the database.
+        StartupTimings.markProcessStart()
         // Track whether the app is visible so background tasks know when to post completion notifications.
         runCatching {
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -205,28 +217,34 @@ class UpscApplication : Application() {
             publish(3, "એપ તૈયાર છે…")
             openGate()
 
-            // Everything below is idempotent housekeeping. It used to run BEFORE the gate
-            // opened, so every single launch waited for full-table scans before the first
-            // screen appeared. Running it after the gate keeps launches fast.
-            // One-time recovery of microtheme links wiped by the pre-v1.0.145 REPLACE bug.
-            runCatching {
-                val rebuilt = repository.rebuildMicrothemeLinksFromTopicNames()
-                if (rebuilt > 0) Log.i(TAG, "Rebuilt $rebuilt microtheme link(s) from topicName")
-            }.onFailure { error ->
-                Log.e(TAG, "Microtheme link rebuild failed: ${error.message}", error)
+            // Everything below is idempotent housekeeping, and each item full-scans
+            // questions, links or sessions. It used to run the instant the gate opened, so the
+            // user's very first taps competed with back-to-back table scans on the same Room
+            // executor and the app kept "feeling busy" right after launch. The gate is already
+            // open here, so let the first screens settle first, and keep the repairs sequential
+            // (they touch the same tables).
+            applicationScope.launch {
+                delay(StartupStatus.HOUSEKEEPING_START_DELAY_MS)
+                // One-time recovery of microtheme links wiped by the pre-v1.0.145 REPLACE bug.
+                runCatching {
+                    val rebuilt = repository.rebuildMicrothemeLinksFromTopicNames()
+                    if (rebuilt > 0) Log.i(TAG, "Rebuilt $rebuilt microtheme link(s) from topicName")
+                }.onFailure { error ->
+                    Log.e(TAG, "Microtheme link rebuild failed: ${error.message}", error)
+                }
+                // Second pass: restore links from practice-session microtheme scope + heal subjects.
+                runCatching {
+                    val restored = repository.recoverLinksFromPracticeSessions()
+                    if (restored > 0) Log.i(TAG, "Restored $restored microtheme link(s) from practice sessions")
+                }.onFailure { error ->
+                    Log.e(TAG, "Practice-session link recovery failed: ${error.message}", error)
+                }
+                runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
+                    Log.e(TAG, "Unable to roll over missed revisions", error)
+                }
+                runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
+                    .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }
             }
-            // Second pass: restore links from practice-session microtheme scope + heal subjects.
-            runCatching {
-                val restored = repository.recoverLinksFromPracticeSessions()
-                if (restored > 0) Log.i(TAG, "Restored $restored microtheme link(s) from practice sessions")
-            }.onFailure { error ->
-                Log.e(TAG, "Practice-session link recovery failed: ${error.message}", error)
-            }
-            runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
-                Log.e(TAG, "Unable to roll over missed revisions", error)
-            }
-            runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
-                .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }
         }
         runCatching {
             backgroundTaskManager.ensureNotificationChannel()

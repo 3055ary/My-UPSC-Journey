@@ -78,7 +78,9 @@ class DocumentTranslatorViewModel(
     private var activeJob: Job? = null
 
     init {
-        launchSafe {
+        // File read, not a UI update: keep it off the main thread so constructing this
+        // ViewModel (which happens on the first frame) never blocks the first paint.
+        launchSafe(Dispatchers.IO) {
             val saved = TranslatorLocalStore.loadAll(app)
             _uiState.value = _uiState.value.copy(history = saved)
         }

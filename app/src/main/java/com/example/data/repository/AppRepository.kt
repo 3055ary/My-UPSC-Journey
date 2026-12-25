@@ -424,17 +424,29 @@ class AppRepository(
             // installs that already took the banks get fixed without any bank re-run.
             // Same for CSAT questions carrying "UPSC CSAT 202..." in સોર્સ / PDF: move the
             // label into the question's પેપર box and clear સોર્સ / PDF (and bundled sourceBook).
+            // Both passes stay idempotent and run on every start, but they now ask a
+            // single-column COUNT whether any row still needs the fix before doing the work:
+            // previously every launch paid five unindexed UPDATE scans plus a full read of
+            // every question carrying a સોર્સ / PDF value (i.e. most of an imported bank).
             db.withTransaction {
-                moveBundledSourceLabelsToPaper()
-                moveCsatSourceLabelsToPaperInTx()
+                if (bundledSourceLabels.isNotEmpty() &&
+                    pyqDao.countQuestionsWithSourceLabels(bundledSourceLabels) > 0
+                ) {
+                    moveBundledSourceLabelsToPaper()
+                }
+                if (pyqDao.countQuestionsWithCsatSourceLabel() > 0) {
+                    moveCsatSourceLabelsToPaperInTx()
+                }
             }
             // Existing install upgrade path: if PYQs are already stored on this device,
             // move all compatible `તર્ક` questions into `CSAT` microthemes immediately on
             // startup. Fresh installs have 0 PYQs during ensureInitialSeedData() and run
             // ensureReasoningQuestionsMovedToCsat() in UpscApplication right after the
             // bundled PYQ banks load.
-            if (getAllQuestionsSync().isNotEmpty() &&
-                prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION
+            // Cheap flag first: the old order read the entire question bank on every single
+            // launch just to short-circuit on a boolean that already said "done".
+            if (prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION &&
+                getAllQuestionsSync().isNotEmpty()
             ) {
                 ensureCsatCatalogIfNeeded()
                 db.withTransaction {

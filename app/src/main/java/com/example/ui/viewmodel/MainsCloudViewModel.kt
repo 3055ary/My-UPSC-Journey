@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 
 data class MainsCloudUiState(
     val userId: String = "",
@@ -178,7 +179,9 @@ class MainsCloudViewModel(
     )
 
     init {
-        launchSafe {
+        // Constructed on the first frame when a user is signed in; the local evaluation store
+        // is a blocking JSON file read, so the whole block belongs on IO.
+        launchSafe(Dispatchers.IO) {
             firestoreRepo.ensureUserProfile()
             _isAdmin.value = firestoreRepo.checkAdminRole(currentUserId)
             val locals = MainsLocalEvaluationStore.loadAll(app)

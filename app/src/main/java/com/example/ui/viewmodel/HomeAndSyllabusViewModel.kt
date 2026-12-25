@@ -21,6 +21,7 @@ import com.example.data.db.SubjectProgressRow
 import com.example.data.db.SubtopicEntity
 import com.example.data.db.TargetExamEntity
 import com.example.data.db.TopicEntity
+import com.example.data.diagnostics.StartupTimings
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
 import com.example.data.seed.MicrothemeSeedData
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -65,32 +68,46 @@ class HomeAndSyllabusViewModel(
         Tuple5(prefs, subjects, topics, subtopics, microthemes)
     }
 
-    private val statsFlow = combine(
-        repository.subjectProgressFlow,
-        repository.microthemeStatsFlow,
-        repository.pyqQuestionsFlow,
-        repository.questionMicrothemeLinksFlow,
-        repository.tasksFlow
-    ) { sProg, mStats, pyqs, qmLinks, tasks ->
-        Tuple5(sProg, mStats, pyqs, qmLinks, tasks)
+    /**
+     * Small tables the dashboard renders directly: today's tasks, target exams, flashcards,
+     * practice-session reports, study-time minutes and dashboard tiles. A few hundred light
+     * rows, always available within milliseconds.
+     */
+    private val planFlow = combine(
+        combine(repository.tasksFlow, repository.targetExamsFlow) { tasks, targets -> tasks to targets },
+        combine(repository.cardsFlow, repository.practiceSessionsFlow) { cards, sessions -> cards to sessions },
+        combine(repository.studyTimeLogsFlow, repository.dashboardTilesFlow) { logs, tiles -> logs to tiles }
+    ) { (tasks, targets), (cards, sessions), (logs, tiles) ->
+        HomePlanGroup(tasks, targets, cards, sessions, logs, tiles)
     }
 
-    private val activityFlow = combine(
-        repository.targetExamsFlow,
-        repository.cardsFlow,
-        repository.practiceSessionsFlow,
-        repository.studyTimeLogsFlow,
-        repository.dashboardTilesFlow
-    ) { exams, cards, sessions, logs, tiles ->
-        Tuple5(exams, cards, sessions, logs, tiles)
-    }
+    /**
+     * The heavy half of the dashboard state: the paged 900+ row question bank, one link row per
+     * question/microtheme pair, and the two aggregate tables.
+     *
+     * The home screen never renders those rows — it only shows the counts derived from them —
+     * and the outer [uiState] combine cannot emit until *every* upstream has emitted at least
+     * once. That made the whole dashboard (greeting, subjects, today's tasks, study timer) wait
+     * behind the slowest read in the app. This group therefore starts with an empty placeholder
+     * and drops the real rows in as soon as they arrive: nothing is faked, the placeholder
+     * carries no rows, and every other screen that does render questions simply re-composes a
+     * moment later.
+     */
+    private val bankFlow = combine(
+        repository.pyqQuestionsFlow,
+        repository.questionMicrothemeLinksFlow,
+        repository.subjectProgressFlow,
+        repository.microthemeStatsFlow
+    ) { pyqs, links, sProg, mStats ->
+        HomeBankGroup(pyqs, links, sProg, mStats)
+    }.onStart { emit(HomeBankGroup(emptyList(), emptyList(), emptyList(), emptyList())) }
 
     val uiState: StateFlow<HomeSyllabusUiState> = combine(
         baseFlow,
-        statsFlow,
-        activityFlow,
+        planFlow,
+        bankFlow,
         repository.examsFlow
-    ) { b, s, a, examList ->
+    ) { b, plan, bank, examList ->
         HomeSyllabusUiState(
             preferences = b.first,
             exams = examList,
@@ -98,20 +115,24 @@ class HomeAndSyllabusViewModel(
             topics = b.third,
             subtopics = b.fourth,
             microthemes = b.fifth,
-            subjectProgress = s.first.associateBy { it.subjectId },
-            microthemeStats = s.second.associateBy { it.microthemeId },
-            pyqQuestions = s.third,
-            questionMicrothemeLinks = s.fourth,
-            tasks = s.fifth,
-            targetExams = a.first,
-            flashcards = a.second,
-            practiceSessions = a.third,
-            studyTimeLogs = a.fourth,
-            dashboardTiles = a.fifth
+            subjectProgress = bank.subjectProgress.associateBy { it.subjectId },
+            microthemeStats = bank.microthemeStats.associateBy { it.microthemeId },
+            pyqQuestions = bank.pyqQuestions,
+            questionMicrothemeLinks = bank.questionMicrothemeLinks,
+            tasks = plan.tasks,
+            targetExams = plan.targetExams,
+            flashcards = plan.flashcards,
+            practiceSessions = plan.practiceSessions,
+            studyTimeLogs = plan.studyTimeLogs,
+            dashboardTiles = plan.dashboardTiles
         )
     }
         // The whole database snapshot (questions, links, sessions) is mapped here; keep it
         // off the main thread so the first frame is not blocked by tens of thousands of rows.
+        .onEach { state ->
+            // First emission that actually carries catalog rows = "the home screen has data".
+            if (state.subjects.isNotEmpty()) StartupTimings.markHomeData()
+        }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -377,4 +398,22 @@ private data class Tuple5<A, B, C, D, E>(
     val third: C,
     val fourth: D,
     val fifth: E
+)
+
+/** Small, always-available dashboard tables (tasks, tiles, timers). */
+private data class HomePlanGroup(
+    val tasks: List<StudyTaskEntity>,
+    val targetExams: List<TargetExamEntity>,
+    val flashcards: List<FlashcardEntity>,
+    val practiceSessions: List<PracticeSessionEntity>,
+    val studyTimeLogs: List<StudyTimeLogEntity>,
+    val dashboardTiles: List<DashboardTileConfigEntity>
+)
+
+/** The heavy, deferred dashboard tables (question bank + derived aggregates). */
+private data class HomeBankGroup(
+    val pyqQuestions: List<PyqQuestionEntity>,
+    val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef>,
+    val subjectProgress: List<SubjectProgressRow>,
+    val microthemeStats: List<MicrothemeStatsRow>
 )
