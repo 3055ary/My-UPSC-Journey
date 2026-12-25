@@ -244,5 +244,6 @@ class SurvivalBackupTest {
         } finally {
             freshDb.close()
         }
+        Unit
     }
 }
