@@ -133,6 +133,16 @@ class UpscApplication : Application() {
                 override fun onActivityStopped(activity: Activity) {
                     startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
                     backgroundTaskManager.setAppInForeground(startedActivityCount > 0)
+                    if (startedActivityCount == 0) {
+                        // App just went to background: refresh the uninstall-proof
+                        // Downloads backup if the user's data changed this session.
+                        this@UpscApplication.applicationScope.launch {
+                            runCatching { repository.writeSurvivalBackupIfNeeded() }
+                                .onFailure { error ->
+                                    Log.w(TAG, "Survival backup (background) failed: ${error.message}", error)
+                                }
+                        }
+                    }
                 }
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
                 override fun onActivityDestroyed(activity: Activity) = Unit
@@ -153,6 +163,16 @@ class UpscApplication : Application() {
             // coroutine exception. Each task is independent so one failure cannot block others.
             publish(1, "પ્રારંભિક ડેટા તૈયાર થઈ રહ્યો છે…")
             guarded("initial catalog seed") { repository.ensureInitialSeedData() }
+            // Reinstall after uninstall: restore the Downloads survival ZIP left by the
+            // previous install — must run before bank seeding (bundled questions would
+            // defeat the fresh-install check). No-op on normal launches with user data.
+            if (!gateSkipped) {
+                guarded("survival backup restore") {
+                    if (repository.restoreSurvivalBackupIfFreshInstall()) {
+                        Log.i(TAG, "Survival backup restored from Downloads")
+                    }
+                }
+            }
             // Skipped under Robolectric: unit tests expect an empty PYQ bank and call
             // ensureDysoPyqBank() themselves when they need it.
             if (!gateSkipped) {
@@ -193,6 +213,10 @@ class UpscApplication : Application() {
             }
             runCatching { repository.rolloverMissedRevisions() }.onFailure { error ->
                 Log.e(TAG, "Unable to roll over missed revisions", error)
+            }
+            // Refresh the Downloads survival backup when this session's data changed.
+            runCatching { repository.writeSurvivalBackupIfNeeded() }.onFailure { error ->
+                Log.w(TAG, "Survival backup (startup) failed: ${error.message}", error)
             }
             runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
                 .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }

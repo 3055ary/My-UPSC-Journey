@@ -1,19 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android Auto Backup / device-transfer rules (API 31+ via
+    android:dataExtractionRules). Mirror of backup_rules.xml: include the Room
+    database, shared preferences, DataStore and all filesDir content so
+    user-added papers/questions survive reinstall. The Downloads survival ZIP
+    (SurvivalBackupStore) is the quota-independent fallback.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="." />
     </device-transfer>
-    -->
 </data-extraction-rules>
