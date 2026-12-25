@@ -1,6 +1,8 @@
 package com.example
 
+import com.example.data.db.PyqDuplicateOverride
 import com.example.data.db.PyqQuestionEntity
+import com.example.ui.screens.pyqDuplicateBadge
 import com.example.ui.screens.pyqDuplicateIds
 import com.example.ui.screens.pyqDuplicateKey
 import com.example.ui.screens.pyqDuplicateOnly
@@ -94,5 +96,59 @@ class PyqDuplicateFilterTest {
     fun duplicateOnlyViewWithNoDuplicatesShowsNothing() {
         val list = listOf(q(1, "First question"), q(2, "Second question"))
         assertTrue(pyqDuplicateOnly(list, pyqDuplicateIds(list), enabled = true).isEmpty())
+    }
+
+    @Test
+    fun forcedInAddsAQuestionThatHasNoTextTwin() {
+        val unique = q(5, "A question no other row repeats.").copy(duplicateOverride = PyqDuplicateOverride.FORCE_IN)
+        val list = listOf(q(1, "First question"), q(2, "Second question"), unique)
+        assertEquals(setOf(5L), pyqDuplicateIds(list))
+    }
+
+    @Test
+    fun forcedOutRemovesOneCopyAndReClustersWhatRemains() {
+        val twinA = q(1, "Shared question text")
+        val twinB = q(2, "shared question text").copy(duplicateOverride = PyqDuplicateOverride.FORCE_OUT)
+        val twinC = q(3, "SHARED QUESTION TEXT")
+        // B is forced out, so only A and C remain in the cluster.
+        assertEquals(setOf(1L, 3L), pyqDuplicateIds(listOf(twinA, twinB, twinC)))
+    }
+
+    @Test
+    fun forcedOutOfEveryCopyLeavesNoDuplicates() {
+        val a = q(1, "Same text").copy(duplicateOverride = PyqDuplicateOverride.FORCE_OUT)
+        val b = q(2, "same text").copy(duplicateOverride = PyqDuplicateOverride.FORCE_OUT)
+        assertTrue(pyqDuplicateIds(listOf(a, b)).isEmpty())
+    }
+
+    @Test
+    fun forcedOutLeavesNothingWhenItWasTheOnlyTwin() {
+        val a = q(1, "Same text").copy(duplicateOverride = PyqDuplicateOverride.FORCE_OUT)
+        // With A out of the cluster only B remains, so there is no duplicate pair anymore.
+        assertTrue(pyqDuplicateIds(listOf(a, q(2, "Same text"))).isEmpty())
+    }
+
+    @Test
+    fun blankTextsAreStillIgnoredWhenForcedIn() {
+        val blank = q(9, "   ").copy(duplicateOverride = PyqDuplicateOverride.FORCE_IN)
+        assertEquals(setOf(9L), pyqDuplicateIds(listOf(blank)))
+    }
+
+    @Test
+    fun badgeDescribesAutomaticForcedInAndForcedOutStates() {
+        val auto = q(1, "Shared text")
+        val other = q(2, "Shared text")
+        val ids = pyqDuplicateIds(listOf(auto, other))
+
+        assertEquals("🔁 ડુપ્લિકેટ (બે કોપી)", pyqDuplicateBadge(auto, ids))
+        assertEquals(
+            "🔁 ડુપ્લિકેટમાં નાખેલ — ફક્ત ડુપ્લિકેટ વ્યૂમાં બતાવાય છે",
+            pyqDuplicateBadge(q(3, "Unique").copy(duplicateOverride = PyqDuplicateOverride.FORCE_IN), emptySet())
+        )
+        assertEquals(
+            "✓ ડુપ્લિકેટ યાદીમાંથી કાઢેલ",
+            pyqDuplicateBadge(q(4, "Unique").copy(duplicateOverride = PyqDuplicateOverride.FORCE_OUT), emptySet())
+        )
+        assertEquals(null, pyqDuplicateBadge(q(5, "Plain question"), emptySet()))
     }
 }

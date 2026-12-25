@@ -969,7 +969,9 @@ private fun UpscNavGraph(
                 onDeletePyq = pyqVm::deletePyq,
                 onDeleteAllPyqs = pyqVm::deleteAllPyqs,
                 onDeletePyqsByIds = pyqVm::deletePyqsByIds,
-                onRepairPyqs = pyqVm::repairPyqs
+                onRepairPyqs = pyqVm::repairPyqs,
+                onSetDuplicateOverride = pyqVm::setPyqDuplicateOverride,
+                onSetDuplicateOverrideForIds = pyqVm::setPyqDuplicateOverrideForIds
             )
         }
 

@@ -58,7 +58,11 @@ fun BulkSelectionBar(
     onDelete: () -> Unit,
     onMove: () -> Unit,
     onEdit: () -> Unit,
-    onBookmark: () -> Unit
+    onBookmark: () -> Unit,
+    onDuplicateIn: () -> Unit = {},
+    onDuplicateOut: () -> Unit = {},
+    /** Only the PYQ bank wires the "🔁 ડુપ્લિકેટ" overrides; other lists hide the buttons. */
+    showDuplicateActions: Boolean = false
 ) {
     val ext = LocalUpscColors.current
     Surface(
@@ -91,6 +95,10 @@ fun BulkSelectionBar(
                 BulkActionButton("⇄ ખસેડો", ext.cyan, onMove)
                 BulkActionButton("✎ એડિટ", ext.lavenderAccent, onEdit)
                 BulkActionButton("★ બુકમાર્ક", ext.gold, onBookmark)
+                if (showDuplicateActions) {
+                    BulkActionButton("🔁 ડુપ્લિકેટ નાખો", ext.pink, onDuplicateIn)
+                    BulkActionButton("✓ ડુપ્લિકેટ કાઢો", ext.emerald, onDuplicateOut)
+                }
             }
         }
     }

@@ -128,6 +128,22 @@ data class MicrothemeEntity(
     }
 }
 
+/**
+ * Manual override values stored in [PyqQuestionEntity.duplicateOverride] for the
+ * PYQ bank's "🔁 ફક્ત ડુપ્લિકેટ" view — the user can force a question into or out of
+ * the duplicate set, independent of the automatic text matching.
+ */
+object PyqDuplicateOverride {
+    /** Decide from the normalized question text only (the default). */
+    const val AUTO = 0
+
+    /** Always show in the duplicate-only view. */
+    const val FORCE_IN = 1
+
+    /** Never show in the duplicate-only view. */
+    const val FORCE_OUT = 2
+}
+
 @Serializable
 @Entity(
     tableName = "pyq_questions",
@@ -192,7 +208,10 @@ data class PyqQuestionEntity(
     // v7 Rich Media (Per-section Photo + Size + Replace-Text mode)
     val richMediaJson: String = "{}",
     // v14: how to approach/solve the question (user-picked or self-added label)
-    val solutionMethod: String = ""
+    val solutionMethod: String = "",
+    // v15: manual override for the "🔁 ફક્ત ડુપ્લિકેટ" view.
+    // 0 = automatic (text match decides), 1 = forced IN, 2 = forced OUT.
+    val duplicateOverride: Int = 0
 )
 
 /**
