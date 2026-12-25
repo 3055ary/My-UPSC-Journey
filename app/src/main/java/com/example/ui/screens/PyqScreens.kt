@@ -79,6 +79,7 @@ import com.example.data.db.isCorrectPyqOption
 import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.resolvePyqImageModel
 import com.example.ui.components.BulkPyqEditDialog
+import com.example.ui.components.BulkPyqEditLogic
 import com.example.ui.components.BulkPyqMoveDialog
 import com.example.ui.components.BulkSelectionBar
 import com.example.ui.components.ConfirmDeleteDialog
@@ -978,17 +979,16 @@ fun PyqBankScreen(
     if (showBulkEdit) {
         BulkPyqEditDialog(
             count = selectedIds.size,
+            exams = state.exams,
+            subjects = state.subjects,
+            microthemes = state.microthemes,
             onDismiss = { showBulkEdit = false },
-            onConfirm = { year, verification, bookmark ->
+            onConfirm = { patch ->
+                // Same patch engine as the Master Catalog Manager: every selected question
+                // gets exactly the fields the user changed, links included.
                 state.questions.filter { it.id in selectedIds }.forEach { q ->
-                    onSaveFullPyq(
-                        q.copy(
-                            examYear = year ?: q.examYear,
-                            verificationStatus = verification ?: q.verificationStatus,
-                            isBookmarked = bookmark ?: q.isBookmarked
-                        ),
-                        qMicroMap[q.id].orEmpty()
-                    )
+                    val desiredMicros = BulkPyqEditLogic.microthemeIds(qMicroMap[q.id].orEmpty(), patch)
+                    onSaveFullPyq(BulkPyqEditLogic.apply(q, patch), desiredMicros)
                 }
             }
         )

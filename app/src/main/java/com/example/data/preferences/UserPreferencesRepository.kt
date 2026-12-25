@@ -70,8 +70,8 @@ data class UserPreferences(
     val driveLastBackupBytes: Long = 0L,
     /** Epoch millis of the last Drive restore on this install (0 = never). */
     val driveLastRestoreAtMillis: Long = 0L,
-    /** Google account email used for the last Drive backup/restore. */
-    val driveAccountEmail: String = ""
+    /** User-chosen Drive folder URI (system picker) for manual backup/restore. */
+    val driveFolderUri: String = ""
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -140,7 +140,7 @@ class UserPreferencesRepository internal constructor(
         val DRIVE_LAST_BACKUP_AT = longPreferencesKey("drive_last_backup_at")
         val DRIVE_LAST_BACKUP_BYTES = longPreferencesKey("drive_last_backup_bytes")
         val DRIVE_LAST_RESTORE_AT = longPreferencesKey("drive_last_restore_at")
-        val DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
+        val DRIVE_FOLDER_URI = stringPreferencesKey("drive_folder_uri")
     }
 
     /**
@@ -198,7 +198,7 @@ class UserPreferencesRepository internal constructor(
             driveLastBackupAtMillis = prefs[Keys.DRIVE_LAST_BACKUP_AT] ?: 0L,
             driveLastBackupBytes = prefs[Keys.DRIVE_LAST_BACKUP_BYTES] ?: 0L,
             driveLastRestoreAtMillis = prefs[Keys.DRIVE_LAST_RESTORE_AT] ?: 0L,
-            driveAccountEmail = prefs[Keys.DRIVE_ACCOUNT_EMAIL] ?: ""
+            driveFolderUri = prefs[Keys.DRIVE_FOLDER_URI] ?: ""
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -341,12 +341,16 @@ class UserPreferencesRepository internal constructor(
         prefsEdit { it[Keys.CSAT_CATALOG_VERSION] = version }
     }
 
-    suspend fun updateDriveBackupRecord(atMillis: Long, bytes: Long, accountEmail: String) {
+    suspend fun updateDriveBackupRecord(atMillis: Long, bytes: Long, folderUri: String) {
         prefsEdit {
             it[Keys.DRIVE_LAST_BACKUP_AT] = atMillis
             it[Keys.DRIVE_LAST_BACKUP_BYTES] = bytes
-            it[Keys.DRIVE_ACCOUNT_EMAIL] = accountEmail
+            it[Keys.DRIVE_FOLDER_URI] = folderUri
         }
+    }
+
+    suspend fun updateDriveFolderUri(folderUri: String) {
+        prefsEdit { it[Keys.DRIVE_FOLDER_URI] = folderUri }
     }
 
     suspend fun updateDriveRestoreRecord(atMillis: Long) {

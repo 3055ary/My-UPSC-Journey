@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import android.app.Activity
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,7 +91,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.backup.DriveBackupPolicy
 import com.example.data.db.CapsuleEntity
 import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.StudyTaskEntity
@@ -114,9 +113,6 @@ import com.example.ui.theme.PastelGreenIcon
 import com.example.ui.theme.PastelRoseBg
 import com.example.ui.theme.PastelRoseIcon
 import com.example.ui.viewmodel.HomeSyllabusUiState
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.Scope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -148,56 +144,46 @@ fun HomeDashboardScreen(
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
 
-    // Manual Google Drive backup/restore (two small Home buttons; no auto backup).
-    // First press runs Google Sign-In with the Drive scope; later presses go
-    // straight to the ViewModel, which uploads/downloads the full clone ZIP.
+    // Manual Drive backup/restore (two small Home buttons; no auto backup).
+    // First press per install opens the system folder picker — choose the
+    // Google Drive folder there; the permission is persisted, so later
+    // presses write/read MyUPSC_Backup.zip in that folder directly. No Google
+    // sign-in or OAuth verification is involved.
     val driveContext = LocalContext.current
     val driveDateFormat = remember {
         SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("gu", "IN"))
     }
     var pendingDriveAction by remember { mutableStateOf<DriveButtonAction?>(null) }
-    val driveSignInOptions = remember {
-        GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(Scope(DriveBackupPolicy.DRIVE_FILE_SCOPE))
-            .build()
+    fun invokeDriveAction(action: DriveButtonAction, folderUri: String) {
+        if (action == DriveButtonAction.BACKUP) onDriveBackup(folderUri) else onDriveRestore(folderUri)
     }
-    val driveSignInClient = remember(driveContext) {
-        GoogleSignIn.getClient(driveContext, driveSignInOptions)
-    }
-    fun invokeDriveAction(action: DriveButtonAction, email: String) {
-        if (action == DriveButtonAction.BACKUP) onDriveBackup(email) else onDriveRestore(email)
-    }
-    val driveSignInLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
+    val driveFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
         val action = pendingDriveAction
         pendingDriveAction = null
         if (action != null) {
-            if (result.resultCode == Activity.RESULT_OK) {
-                val email = runCatching {
-                    val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).result
-                    account?.email ?: account?.account?.name
-                }.getOrNull()
-                if (!email.isNullOrBlank()) {
-                    invokeDriveAction(action, email)
-                } else {
-                    Toast.makeText(driveContext, "Google એકાઉન્ટ મળ્યું નથી.", Toast.LENGTH_SHORT).show()
+            if (uri != null) {
+                runCatching {
+                    driveContext.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
                 }
+                invokeDriveAction(action, uri.toString())
             } else {
-                Toast.makeText(driveContext, "Drive માટે Google Sign-In જરૂરી છે.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(driveContext, "Drive ફોલ્ડર પસંદ કર્યા વગર આગળ નહિ થાય.", Toast.LENGTH_SHORT).show()
             }
         }
     }
     fun startDriveAction(action: DriveButtonAction) {
         if (driveSyncInProgress) return
-        val account = GoogleSignIn.getLastSignedInAccount(driveContext)
-        val email = account?.email ?: account?.account?.name
-        if (!email.isNullOrBlank()) {
-            invokeDriveAction(action, email)
+        val savedFolderUri = state.preferences.driveFolderUri
+        if (savedFolderUri.isNotBlank()) {
+            invokeDriveAction(action, savedFolderUri)
         } else {
             pendingDriveAction = action
-            driveSignInLauncher.launch(driveSignInClient.signInIntent)
+            driveFolderLauncher.launch(null)
         }
     }
 
