@@ -1722,6 +1722,7 @@ fun PyqPracticeScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = qMicroMap[editQ.id].orEmpty(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { editingPracticeQuestion = null },
             onSave = onSaveFullPyq
         )

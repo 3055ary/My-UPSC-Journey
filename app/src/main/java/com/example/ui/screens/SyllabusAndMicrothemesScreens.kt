@@ -1662,6 +1662,7 @@ fun MicrothemeDetailScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = listOf(micro.id),
+            known = remember(state.pyqQuestions) { com.example.ui.components.PyqEditorKnownOptions.from(state.pyqQuestions) },
             defaultSubjectId = micro.subjectId,
             defaultExamId = subject?.examId,
             onDismiss = { showAddPyqDialog = false },

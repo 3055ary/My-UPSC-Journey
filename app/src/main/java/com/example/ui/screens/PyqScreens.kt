@@ -336,6 +336,7 @@ fun PyqHubScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = emptyList(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { showAddPyqDialog = false },
             onSave = onAddManualPyq
         )
@@ -921,6 +922,7 @@ fun PyqBankScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = editingPyq?.let { qMicroMap[it.id].orEmpty() }.orEmpty(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             defaultSubjectId = selectedSubjectId.takeIf { it != -1L },
             defaultExamId = selectedExamId,
             onDismiss = { showPyqEditor = false },
@@ -1226,6 +1228,13 @@ fun PyqDetailScreen(
                             "સોર્સ: $writtenSource",
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.cyan
+                        )
+                    }
+                    if (question.solutionMethod.isNotBlank()) {
+                        Text(
+                            "સોધવાની રીત: ${question.solutionMethod}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.gold
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -1630,6 +1639,7 @@ fun PyqDetailScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = linkedMicroIds.toList(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { showEditQuestionDialog = false },
             onSave = onSaveFullPyq
         )

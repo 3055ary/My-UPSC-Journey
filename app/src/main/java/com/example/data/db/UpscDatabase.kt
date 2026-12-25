@@ -406,6 +406,13 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // How to approach/solve the question (editor picker, optional).
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `solutionMethod` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -418,7 +425,8 @@ object DatabaseMigrations {
         MIGRATION_9_10,
         MIGRATION_10_11,
         MIGRATION_11_12,
-        MIGRATION_12_13
+        MIGRATION_12_13,
+        MIGRATION_13_14
     )
 }
 
@@ -454,7 +462,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
