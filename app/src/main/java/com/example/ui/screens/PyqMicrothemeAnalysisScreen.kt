@@ -418,6 +418,44 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            // 1b3. Subject multi-select — sits with the exam/year pills so the whole
+            // selection (exam + year + subject) is picked in one place; empty = all.
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "વિષય પસંદગી (એક થી વધુ):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ext.textMuted
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterPill(
+                            label = "બધા વિષયો",
+                            selected = selectedSubjectIds.isEmpty(),
+                            onClick = { selectedSubjectIds = emptySet() },
+                            modifier = Modifier.testTag("filter_subject_all")
+                        )
+                        state.subjects.forEach { subject ->
+                            FilterPill(
+                                label = subject.name,
+                                selected = subject.id in selectedSubjectIds,
+                                onClick = {
+                                    selectedSubjectIds =
+                                        if (subject.id in selectedSubjectIds) selectedSubjectIds - subject.id
+                                        else selectedSubjectIds + subject.id
+                                },
+                                modifier = Modifier.testTag("filter_subject_${subject.id}")
+                            )
+                        }
+                    }
+                }
+            }
+
             // 1c. Extended analysis: charts, graphs and bars for the current selection.
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -595,41 +633,6 @@ fun PyqMicrothemeAnalysisScreen(
                         color = if (scopeTotal == 0) ext.textMuted else if (topCoverPct >= 80) ext.emerald else ext.gold,
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-
-            // 3. Subject Filter Strip (Horizontal Scroll)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "વિષય પસંદગી (એક થી વધુ):",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ext.textMuted
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill(
-                            label = "બધા વિષયો",
-                            selected = selectedSubjectIds.isEmpty(),
-                            onClick = { selectedSubjectIds = emptySet() }
-                        )
-                        state.subjects.forEach { subject ->
-                            FilterPill(
-                                label = subject.name,
-                                selected = subject.id in selectedSubjectIds,
-                                onClick = {
-                                    selectedSubjectIds =
-                                        if (subject.id in selectedSubjectIds) selectedSubjectIds - subject.id
-                                        else selectedSubjectIds + subject.id
-                                }
-                            )
-                        }
-                    }
                 }
             }
 
