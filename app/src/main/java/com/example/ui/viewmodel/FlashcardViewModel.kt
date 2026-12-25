@@ -166,7 +166,7 @@ class FlashcardViewModel(
     }
 
     fun undoLastReview() = launchSafe {
-        val snapshot = undoSnapshot.value ?: return@launch
+        val snapshot = undoSnapshot.value ?: return@launchSafe
         repository.restoreCardState(snapshot)
         undoSnapshot.value = null
     }

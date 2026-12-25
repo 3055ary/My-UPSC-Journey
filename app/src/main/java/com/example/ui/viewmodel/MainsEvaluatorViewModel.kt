@@ -735,7 +735,7 @@ class MainsEvaluatorViewModel(
                         insights = keep,
                         error = "ફોટા લોડ ના થયા — ફરી પ્રયાસ કરો."
                     )
-                    return@launch
+                    return@launchSafe
                 }
                 val result = aiService.analyzeTopperCopy(bitmaps, paperType.code) { p ->
                     _topperStudy.value = _topperStudy.value.copy(progress = p)

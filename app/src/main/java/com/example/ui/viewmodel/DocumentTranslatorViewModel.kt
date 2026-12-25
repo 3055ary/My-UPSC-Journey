@@ -176,7 +176,7 @@ class DocumentTranslatorViewModel(
             val remaining = (MAX_SELECTED_IMAGES - _uiState.value.selectedImageUris.size).coerceAtLeast(0)
             if (remaining == 0) {
                 _uiState.value = _uiState.value.copy(errorMessage = "એક બેચમાં મહત્તમ $MAX_SELECTED_IMAGES ફોટા પસંદ કરી શકાય છે.")
-                return@launch
+                return@launchSafe
             }
             val toAdd = uris.take(remaining)
             // Decode ONLY tiny preview thumbnails for UI to prevent OutOfMemory crashes.
@@ -186,7 +186,7 @@ class DocumentTranslatorViewModel(
             }
             if (thumbs.isEmpty()) {
                 _uiState.value = _uiState.value.copy(errorMessage = "પસંદ કરેલા ફોટા લોડ થઈ શક્યા નહીં.")
-                return@launch
+                return@launchSafe
             }
             val mergedUris = (_uiState.value.selectedImageUris + toAdd.take(thumbs.size)).take(MAX_SELECTED_IMAGES)
             val mergedBmps = (_uiState.value.selectedImageBitmaps + thumbs).take(MAX_SELECTED_IMAGES)

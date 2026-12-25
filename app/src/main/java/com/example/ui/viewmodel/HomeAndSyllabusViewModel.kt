@@ -174,7 +174,7 @@ class HomeAndSyllabusViewModel(
         important: Boolean,
         createRevisions: Boolean
     ) = launchSafe {
-        if (title.isBlank()) return@launch
+        if (title.isBlank()) return@launchSafe
         repository.upsertTask(
             StudyTaskEntity(
                 title = title.trim(),
@@ -215,7 +215,7 @@ class HomeAndSyllabusViewModel(
     }
 
     fun addCustomDashboardTile(title: String, subtitle: String, routeKey: String) = launchSafe {
-        if (title.isBlank()) return@launch
+        if (title.isBlank()) return@launchSafe
         val nextOrder = (uiState.value.dashboardTiles.maxOfOrNull { it.sortOrder } ?: 0) + 1
         repository.upsertDashboardTile(
             DashboardTileConfigEntity(

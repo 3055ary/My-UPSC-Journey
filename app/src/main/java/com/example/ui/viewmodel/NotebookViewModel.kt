@@ -367,7 +367,7 @@ class NotebookViewModel(
             val notebook = _uiState.value.notebooks.firstOrNull { it.notebook.id == notebookId }?.notebook
             if (notebook == null) {
                 toast("ચોપડી મળી નહીં")
-                return@launch
+                return@launchSafe
             }
             val pages = repository.getPagesForExport(notebookId)
             runCatching { writer(notebook, pages) }

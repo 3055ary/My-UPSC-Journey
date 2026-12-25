@@ -151,7 +151,7 @@ class PlannerAndModulesViewModel(
     fun saveCapsule(capsule: CapsuleEntity) = launchSafe {
         if (capsule.title.isBlank() || capsule.content.isBlank()) {
             statusMsg.value = "કૅપ્સ્યૂલનું શીર્ષક અને લખાણ જરૂરી છે."
-            return@launch
+            return@launchSafe
         }
         repository.upsertCapsule(capsule)
         statusMsg.value = "કૅપ્સ્યૂલ સાચવાયું!"

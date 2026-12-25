@@ -238,7 +238,7 @@ class PyqAndPracticeViewModel(
 
     // --- Mode 1: Selectable PDF Text Extraction ---
     fun addPdfUris(uris: List<Uri>) = launchSafe {
-        if (uris.isEmpty()) return@launch
+        if (uris.isEmpty()) return@launchSafe
         val items = withContext(Dispatchers.IO) {
             uris.mapNotNull { uri ->
                 runCatching {
@@ -254,7 +254,7 @@ class PyqAndPracticeViewModel(
         }
         if (items.isEmpty()) {
             statusMsg.value = "પસંદ કરેલ PDF ફાઇલ વાંચી શકાઈ નહીં"
-            return@launch
+            return@launchSafe
         }
         val merged = (offlineSlice.value.pdfSources + items).distinctBy { it.uriString }
         val maxPages = merged.maxOfOrNull { it.pageCount } ?: 20
@@ -1027,7 +1027,7 @@ class PyqAndPracticeViewModel(
     }
 
     fun addAttachmentImagesToOfflineDraft(tempId: String, uris: List<Uri>) = launchSafe {
-        val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launch
+        val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launchSafe
         val savedPaths = uris.mapNotNull { MediaStorageAndBitmapUtils.copyImageUriToLocalFile(app, it, "pyq_att") }
         if (savedPaths.isNotEmpty()) {
             updateOfflineDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPaths))
@@ -1035,8 +1035,8 @@ class PyqAndPracticeViewModel(
     }
 
     fun addCameraImageToOfflineDraft(tempId: String, file: File) = launchSafe {
-        val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launch
-        val savedPath = MediaStorageAndBitmapUtils.copyFileToLocalMedia(app, file, "pyq_cam") ?: return@launch
+        val draft = offlineSlice.value.offlineDrafts.find { it.tempId == tempId } ?: return@launchSafe
+        val savedPath = MediaStorageAndBitmapUtils.copyFileToLocalMedia(app, file, "pyq_cam") ?: return@launchSafe
         updateOfflineDraft(draft.copy(attachedImagePaths = draft.attachedImagePaths + savedPath))
     }
 
@@ -1387,7 +1387,7 @@ class PyqAndPracticeViewModel(
     }
 
     fun addManualPyq(question: PyqQuestionEntity, microthemeIds: List<Long>) = launchSafe {
-        if (!question.hasQuestionMediaOrText()) return@launch
+        if (!question.hasQuestionMediaOrText()) return@launchSafe
         repository.addManualPyq(question, microthemeIds)
         statusMsg.value = "નવો PYQ પ્રશ્ન ઉમેરાયો!"
     }
@@ -1442,7 +1442,7 @@ class PyqAndPracticeViewModel(
 
     /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ બીજા વર્ષમાં ખસેડો. */
     fun movePyqsExamYear(fromYear: Int, toYear: Int) = launchSafe {
-        if (fromYear == toYear || toYear !in 1990..2100) return@launch
+        if (fromYear == toYear || toYear !in 1990..2100) return@launchSafe
         repository.movePyqsExamYear(fromYear, toYear)
         statusMsg.value = "વર્ષ $fromYear ના બધા PYQ → $toYear ખસેડાયા"
     }
@@ -1456,7 +1456,7 @@ class PyqAndPracticeViewModel(
     fun repairPyqs(customNoisePhrases: List<String> = emptyList()) = launchSafe(Dispatchers.IO) {
         val report = runCatching { repository.repairExistingPyqs(customNoisePhrases) }
             .onFailure { statusMsg.value = "રિપેર નિષ્ફળ: ${it.message}" }
-            .getOrNull() ?: return@launch
+            .getOrNull() ?: return@launchSafe
         statusMsg.value = if (report.repairedCount == 0) {
             "બધા ${report.scannedCount} પ્રશ્નો પહેલેથી જ સાફ અને 4-ઓપ્શન ફોર્મેટમાં છે!"
         } else {
