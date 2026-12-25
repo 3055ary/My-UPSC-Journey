@@ -9,12 +9,15 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Pure decision logic for the uninstall-proof "survival backup" ZIP that lives in
- * shared Downloads storage (`Download/MyUPSC-Journey/MyUPSC_Backup.zip`), so it
- * survives app uninstall/reinstall on the same device. Kept free of Android APIs
- * so the policy is unit-testable.
+ * shared Downloads storage (`Download/MyUPSC-Journey/MyUPSC_Backup_<ts>.zip`), so
+ * it survives app uninstall/reinstall on the same device. Kept free of Android
+ * APIs so the policy is unit-testable.
  */
 object SurvivalBackupPolicy {
 
@@ -41,21 +44,30 @@ object SurvivalBackupPolicy {
     ): Boolean = !hasUserData && !optOut && backupPresent
 }
 
-/** Metadata of the survival backup file currently waiting in Downloads. */
+/** Metadata of a survival backup file currently waiting in Downloads. */
 data class SurvivalBackupFileInfo(
     val sizeBytes: Long,
     val modifiedAtMillis: Long
 )
 
 /**
- * Reads/writes the survival clone ZIP through MediaStore so the file lives in
- * shared Downloads storage and survives uninstall (API 29+; on older versions the
+ * Reads/writes survival clone ZIPs through MediaStore so the files live in shared
+ * Downloads storage and survive uninstall (API 29+; on older versions the
  * app-scoped external folder would be wiped with the app, so writes are skipped
  * and Android Auto Backup / manual Clone ZIP remain the fallback).
+ *
+ * Writes are crash-safe: each backup is written to a NEW pending file and only
+ * published (IS_PENDING cleared) once complete; older copies are pruned only
+ * after the new one is safely published (newest two kept). A kill mid-write
+ * therefore leaves the previous backup intact. Pre-existing plain
+ * "MyUPSC_Backup.zip" files from older versions are still recognized.
  */
 object SurvivalBackupStore {
 
+    /** Legacy fixed display name (v1.0.165–v1.0.167); still matched by queries. */
     const val FILE_NAME = "MyUPSC_Backup.zip"
+
+    const val DISPLAY_NAME_PREFIX = "MyUPSC_Backup"
 
     /** MediaStore RELATIVE_PATH (no trailing slash on insert; read back with one). */
     const val RELATIVE_PATH_DIR = "Download/MyUPSC-Journey"
@@ -76,8 +88,8 @@ object SurvivalBackupStore {
             resolver.query(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 projection,
-                "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-                arrayOf(FILE_NAME),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf("$DISPLAY_NAME_PREFIX%.zip"),
                 "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
             )?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -110,18 +122,21 @@ object SurvivalBackupStore {
         return runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
     }
 
+    /** All survival ZIPs in Downloads, newest first (restore tries them in order). */
+    fun listBackupsNewestFirst(context: Context): List<Uri> =
+        queryBackups(context).map { it.first }
+
     /**
-     * Replaces any previous survival ZIP with [source]'s contents.
-     * Returns the number of bytes written. Throws [IOException] on failure.
+     * Publishes [source]'s contents as a new timestamped survival ZIP, then prunes
+     * all but the newest two copies. Returns bytes written. Throws [IOException]
+     * on failure (previous backups remain untouched in that case).
      */
     fun write(context: Context, source: File): Long {
         if (!isSupported) throw IOException("Survival backup requires Android 10+ (API 29+)")
         val resolver = context.contentResolver
-        queryBackups(context).forEach { (uri, _) ->
-            runCatching { resolver.delete(uri, null, null) }
-        }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, FILE_NAME)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${DISPLAY_NAME_PREFIX}_$stamp.zip")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
             put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH_DIR)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -146,10 +161,16 @@ object SurvivalBackupStore {
             runCatching { resolver.delete(uri, null, null) }
             throw error
         }
+        // New copy is safely published — now prune everything except it and the
+        // previous newest copy (kept as a fallback if the new file is damaged).
+        val others = queryBackups(context).map { it.first }.filter { it != uri }
+        others.forEachIndexed { index, oldUri ->
+            if (index > 0) runCatching { resolver.delete(oldUri, null, null) }
+        }
         return written
     }
 
-    /** Deletes the survival ZIP (used by factory reset so a reset is not undone). */
+    /** Deletes every survival ZIP (used by factory reset so a reset is not undone). */
     fun delete(context: Context): Boolean {
         if (!isSupported) return false
         var deletedAny = false
