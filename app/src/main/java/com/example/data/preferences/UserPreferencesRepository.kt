@@ -1,9 +1,11 @@
 package com.example.data.preferences
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -12,10 +14,14 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.util.resilient
 import com.example.ui.theme.DarkThemeStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "upsc_journey_prefs",
@@ -67,6 +73,8 @@ data class UserPreferences(
     }
 }
 
+private const val TAG = "UserPreferencesRepo"
+
 class UserPreferencesRepository internal constructor(
     private val dataStore: DataStore<Preferences>
 ) {
@@ -116,6 +124,20 @@ class UserPreferencesRepository internal constructor(
         val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
+    /**
+     * Last value that was read successfully. Served instead of crashing when the
+     * DataStore file cannot be read (disk full, IO error, contention).
+     */
+    private val lastKnownPreferences = AtomicReference<UserPreferences?>(null)
+
+    /**
+     * The single preference stream the whole app collects (Compose tree + every
+     * ViewModel). A raw `dataStore.data` throws on any read failure and, because it is
+     * collected from the UI, that exception used to reach Android's default handler and
+     * kill the process with no user action — the "app crashes by itself" report.
+     * It is now retried and can never throw: on failure the last good snapshot (or
+     * defaults) is emitted instead.
+     */
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
         val themeName = prefs[Keys.DARK_THEME_STYLE] ?: DarkThemeStyle.UPSC_HERITAGE.name
         val style = runCatching { DarkThemeStyle.valueOf(themeName) }.getOrDefault(DarkThemeStyle.UPSC_HERITAGE)
@@ -153,25 +175,43 @@ class UserPreferencesRepository internal constructor(
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f
         )
     }
+        .onEach { lastKnownPreferences.set(it) }
+        .resilient(
+            tag = "UserPreferences",
+            isRecoverable = { error -> error !is CancellationException },
+            fallback = { lastKnownPreferences.get() ?: UserPreferences() }
+        )
+
+    /**
+     * Every preference write funnels through here. A write can fail (no space left,
+     * IO error, DataStore contention) and the old code let that exception escape in
+     * whichever coroutine triggered it — often the UI scope — which crashed the app
+     * while the user was simply toggling a setting. A failed write now keeps the last
+     * good value on disk and is logged instead of killing the process.
+     */
+    private suspend fun prefsEdit(block: (MutablePreferences) -> Unit) {
+        runCatching { dataStore.edit(block) }
+            .onFailure { error -> Log.w(TAG, "Preference write failed: ${error.message}", error) }
+    }
 
     suspend fun updateUserName(name: String) {
-        dataStore.edit { it[Keys.USER_NAME] = name.trim().ifEmpty { "વિદ્યાર્થી" } }
+        prefsEdit { it[Keys.USER_NAME] = name.trim().ifEmpty { "વિદ્યાર્થી" } }
     }
 
     suspend fun updateLanguageMode(mode: String) {
-        dataStore.edit { it[Keys.LANGUAGE_MODE] = mode }
+        prefsEdit { it[Keys.LANGUAGE_MODE] = mode }
     }
 
     suspend fun updateDarkThemeStyle(style: DarkThemeStyle) {
-        dataStore.edit { it[Keys.DARK_THEME_STYLE] = style.name }
+        prefsEdit { it[Keys.DARK_THEME_STYLE] = style.name }
     }
 
     suspend fun updateFontScale(scale: Float) {
-        dataStore.edit { it[Keys.FONT_SCALE] = scale }
+        prefsEdit { it[Keys.FONT_SCALE] = scale }
     }
 
     suspend fun updateStudyTargets(studyMinutes: Int, flashcardTarget: Int, pyqTarget: Int) {
-        dataStore.edit {
+        prefsEdit {
             it[Keys.DAILY_STUDY_TARGET_MINUTES] = studyMinutes.coerceIn(15, 960)
             it[Keys.DAILY_FLASHCARD_TARGET] = flashcardTarget.coerceIn(1, 500)
             it[Keys.DAILY_PYQ_TARGET] = pyqTarget.coerceIn(1, 300)
@@ -179,11 +219,11 @@ class UserPreferencesRepository internal constructor(
     }
 
     suspend fun updateRevisionIntervals(csv: String) {
-        dataStore.edit { it[Keys.REVISION_INTERVALS] = csv }
+        prefsEdit { it[Keys.REVISION_INTERVALS] = csv }
     }
 
     suspend fun updateNotificationSettings(enabled: Boolean, hour: Int, minute: Int) {
-        dataStore.edit {
+        prefsEdit {
             it[Keys.NOTIFICATIONS_ENABLED] = enabled
             it[Keys.DAILY_REMINDER_HOUR] = hour.coerceIn(0, 23)
             it[Keys.DAILY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
@@ -191,7 +231,7 @@ class UserPreferencesRepository internal constructor(
     }
 
     suspend fun updateDashboardVisibility(showQuote: Boolean, showCountdown: Boolean, showQuickAccess: Boolean) {
-        dataStore.edit {
+        prefsEdit {
             it[Keys.SHOW_QUOTE_CARD] = showQuote
             it[Keys.SHOW_COUNTDOWN_CARD] = showCountdown
             it[Keys.SHOW_QUICK_ACCESS] = showQuickAccess
@@ -199,14 +239,14 @@ class UserPreferencesRepository internal constructor(
     }
 
     suspend fun nextQuote(totalQuotes: Int) {
-        dataStore.edit {
+        prefsEdit {
             val current = it[Keys.QUOTE_INDEX] ?: 0
             it[Keys.QUOTE_INDEX] = (current + 1) % totalQuotes.coerceAtLeast(1)
         }
     }
 
     suspend fun recordStudyActivityDate(todayIso: String, yesterdayIso: String) {
-        dataStore.edit {
+        prefsEdit {
             val last = it[Keys.LAST_STUDY_DATE] ?: ""
             val streak = it[Keys.STUDY_STREAK] ?: 0
             when (last) {
@@ -224,58 +264,58 @@ class UserPreferencesRepository internal constructor(
     }
 
     suspend fun updateFatal5Criteria(csv: String) {
-        dataStore.edit { it[Keys.FATAL5_CRITERIA] = csv }
+        prefsEdit { it[Keys.FATAL5_CRITERIA] = csv }
     }
 
     suspend fun updatePyqSeedVersion(version: Int) {
-        dataStore.edit { it[Keys.PYQ_SEED_VERSION] = version }
+        prefsEdit { it[Keys.PYQ_SEED_VERSION] = version }
     }
 
     suspend fun updateDysoBankVersion(version: Int) {
-        dataStore.edit { it[Keys.DYSO_BANK_VERSION] = version }
+        prefsEdit { it[Keys.DYSO_BANK_VERSION] = version }
     }
 
     suspend fun updateStiBankVersion(version: Int) {
-        dataStore.edit { it[Keys.STI_BANK_VERSION] = version }
+        prefsEdit { it[Keys.STI_BANK_VERSION] = version }
     }
 
     suspend fun updateSti2026BankVersion(version: Int) {
-        dataStore.edit { it[Keys.STI_2026_BANK_VERSION] = version }
+        prefsEdit { it[Keys.STI_2026_BANK_VERSION] = version }
     }
 
     suspend fun updateGpsc2026BankVersion(version: Int) {
-        dataStore.edit { it[Keys.GPSC_2026_BANK_VERSION] = version }
+        prefsEdit { it[Keys.GPSC_2026_BANK_VERSION] = version }
     }
 
     suspend fun updateGpsc2025BankVersion(version: Int) {
-        dataStore.edit { it[Keys.GPSC_2025_BANK_VERSION] = version }
+        prefsEdit { it[Keys.GPSC_2025_BANK_VERSION] = version }
     }
 
     suspend fun updateUpscCsatBankVersion(version: Int) {
-        dataStore.edit { it[Keys.UPSC_CSAT_BANK_VERSION] = version }
+        prefsEdit { it[Keys.UPSC_CSAT_BANK_VERSION] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {
-        dataStore.edit { it[Keys.INITIAL_CATALOG_SEEDED] = seeded }
+        prefsEdit { it[Keys.INITIAL_CATALOG_SEEDED] = seeded }
     }
 
     suspend fun updateMicrothemeLinkRebuildDone(done: Boolean) {
-        dataStore.edit { it[Keys.MICROTHEME_LINK_REBUILD_DONE] = done }
+        prefsEdit { it[Keys.MICROTHEME_LINK_REBUILD_DONE] = done }
     }
 
     suspend fun updateCsatCatalogVersion(version: Int) {
-        dataStore.edit { it[Keys.CSAT_CATALOG_VERSION] = version }
+        prefsEdit { it[Keys.CSAT_CATALOG_VERSION] = version }
     }
 
     suspend fun updatePracticeLinkRecoveryDone(done: Boolean) {
-        dataStore.edit { it[Keys.PRACTICE_LINK_RECOVERY_DONE] = done }
+        prefsEdit { it[Keys.PRACTICE_LINK_RECOVERY_DONE] = done }
     }
 
     suspend fun updatePyqAutoRepairVersion(versionCode: Int) {
-        dataStore.edit { it[Keys.PYQ_AUTO_REPAIR_VERSION] = versionCode }
+        prefsEdit { it[Keys.PYQ_AUTO_REPAIR_VERSION] = versionCode }
     }
 
     suspend fun resetSettingsOnly() {
-        dataStore.edit { it.clear() }
+        prefsEdit { it.clear() }
     }
 }

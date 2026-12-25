@@ -50,6 +50,7 @@ import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
+import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -120,47 +121,48 @@ class AppRepository(
     private val omrDao = db.omrDao()
     private val importJobDao = db.importJobDao()
 
-    val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow
+    val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow.resilient(tag = "preferencesFlow")
 
     // Flows
-    val examsFlow: Flow<List<ExamEntity>> = syllabusDao.observeExams()
-    val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects()
-    val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeAllTopics()
-    val subtopicsFlow: Flow<List<SubtopicEntity>> = syllabusDao.observeAllSubtopics()
-    val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes()
-    val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress()
+    val examsFlow: Flow<List<ExamEntity>> = syllabusDao.observeExams().resilient(tag = "examsFlow")
+    val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects().resilient(tag = "subjectsFlow")
+    val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeAllTopics().resilient(tag = "topicsFlow")
+    val subtopicsFlow: Flow<List<SubtopicEntity>> = syllabusDao.observeAllSubtopics().resilient(tag = "subtopicsFlow")
+    val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes().resilient(tag = "microthemesFlow")
+    val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress().resilient(tag = "subjectProgressFlow")
 
     val pyqQuestionsFlow: Flow<List<PyqQuestionEntity>> = db.invalidationTracker
         .createFlow("pyq_questions")
         .mapLatest { getAllQuestionsSync() }
         .flowOn(Dispatchers.IO)
-    val questionMicrothemeLinksFlow: Flow<List<QuestionMicrothemeCrossRef>> = pyqDao.observeAllQuestionMicrothemeLinks()
-    val pyqLinksFlow: Flow<List<PyqLinkEntity>> = pyqDao.observeAllPyqLinks()
-    val pyqImportReportsFlow: Flow<List<PyqImportReportEntity>> = pyqDao.observeImportReports()
-    val microthemeStatsFlow: Flow<List<MicrothemeStatsRow>> = pyqDao.observeMicrothemeStats()
-    val latestAttemptStatusFlow: Flow<List<LatestQuestionAttemptRow>> = pyqDao.observeLatestAttemptStatus()
+        .resilient(tag = "pyqQuestionsFlow")
+    val questionMicrothemeLinksFlow: Flow<List<QuestionMicrothemeCrossRef>> = pyqDao.observeAllQuestionMicrothemeLinks().resilient(tag = "questionMicrothemeLinksFlow")
+    val pyqLinksFlow: Flow<List<PyqLinkEntity>> = pyqDao.observeAllPyqLinks().resilient(tag = "pyqLinksFlow")
+    val pyqImportReportsFlow: Flow<List<PyqImportReportEntity>> = pyqDao.observeImportReports().resilient(tag = "pyqImportReportsFlow")
+    val microthemeStatsFlow: Flow<List<MicrothemeStatsRow>> = pyqDao.observeMicrothemeStats().resilient(tag = "microthemeStatsFlow")
+    val latestAttemptStatusFlow: Flow<List<LatestQuestionAttemptRow>> = pyqDao.observeLatestAttemptStatus().resilient(tag = "latestAttemptStatusFlow")
 
-    val decksFlow: Flow<List<FlashcardDeckEntity>> = flashcardDao.observeDecks()
-    val cardsFlow: Flow<List<FlashcardEntity>> = flashcardDao.observeAllCards()
-    val reviewHistoryFlow: Flow<List<FlashcardReviewHistoryEntity>> = flashcardDao.observeReviewHistory()
+    val decksFlow: Flow<List<FlashcardDeckEntity>> = flashcardDao.observeDecks().resilient(tag = "decksFlow")
+    val cardsFlow: Flow<List<FlashcardEntity>> = flashcardDao.observeAllCards().resilient(tag = "cardsFlow")
+    val reviewHistoryFlow: Flow<List<FlashcardReviewHistoryEntity>> = flashcardDao.observeReviewHistory().resilient(tag = "reviewHistoryFlow")
 
-    val tasksFlow: Flow<List<StudyTaskEntity>> = plannerDao.observeAllTasks()
-    val targetExamsFlow: Flow<List<TargetExamEntity>> = plannerDao.observeTargetExams()
+    val tasksFlow: Flow<List<StudyTaskEntity>> = plannerDao.observeAllTasks().resilient(tag = "tasksFlow")
+    val targetExamsFlow: Flow<List<TargetExamEntity>> = plannerDao.observeTargetExams().resilient(tag = "targetExamsFlow")
 
-    val practiceSessionsFlow: Flow<List<PracticeSessionEntity>> = practiceDao.observeSessions()
-    val allResponsesFlow: Flow<List<UserQuestionResponseEntity>> = practiceDao.observeAllResponses()
+    val practiceSessionsFlow: Flow<List<PracticeSessionEntity>> = practiceDao.observeSessions().resilient(tag = "practiceSessionsFlow")
+    val allResponsesFlow: Flow<List<UserQuestionResponseEntity>> = practiceDao.observeAllResponses().resilient(tag = "allResponsesFlow")
 
-    val mainsAnswersFlow: Flow<List<MainsAnswerEntity>> = mainsAndCaDao.observeMainsAnswers()
-    val currentAffairsFlow: Flow<List<CurrentAffairsEntity>> = mainsAndCaDao.observeCurrentAffairs()
+    val mainsAnswersFlow: Flow<List<MainsAnswerEntity>> = mainsAndCaDao.observeMainsAnswers().resilient(tag = "mainsAnswersFlow")
+    val currentAffairsFlow: Flow<List<CurrentAffairsEntity>> = mainsAndCaDao.observeCurrentAffairs().resilient(tag = "currentAffairsFlow")
 
-    val libraryFoldersFlow: Flow<List<LibraryFolderEntity>> = libraryDao.observeFolders()
-    val libraryFilesFlow: Flow<List<LibraryFileEntity>> = libraryDao.observeAllFiles()
+    val libraryFoldersFlow: Flow<List<LibraryFolderEntity>> = libraryDao.observeFolders().resilient(tag = "libraryFoldersFlow")
+    val libraryFilesFlow: Flow<List<LibraryFileEntity>> = libraryDao.observeAllFiles().resilient(tag = "libraryFilesFlow")
 
-    val studyTimeLogsFlow: Flow<List<StudyTimeLogEntity>> = analyticsDao.observeStudyTimeLogs()
-    val capsulesFlow: Flow<List<CapsuleEntity>> = analyticsDao.observeCapsules()
-    val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles()
-    val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets()
-    val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs()
+    val studyTimeLogsFlow: Flow<List<StudyTimeLogEntity>> = analyticsDao.observeStudyTimeLogs().resilient(tag = "studyTimeLogsFlow")
+    val capsulesFlow: Flow<List<CapsuleEntity>> = analyticsDao.observeCapsules().resilient(tag = "capsulesFlow")
+    val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles().resilient(tag = "dashboardTilesFlow")
+    val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets().resilient(tag = "omrSheetsFlow")
+    val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs().resilient(tag = "importJobsFlow")
 
     private val seedMutex = Mutex()
 
@@ -1619,7 +1621,7 @@ class AppRepository(
         )
     }
 
-    val questionAnnotationsFlow: Flow<List<QuestionAnnotationEntity>> = questionAnnotationDao.observeAll()
+    val questionAnnotationsFlow: Flow<List<QuestionAnnotationEntity>> = questionAnnotationDao.observeAll().resilient(tag = "questionAnnotationsFlow")
 
     suspend fun upsertQuestionAnnotation(annotation: QuestionAnnotationEntity) =
         questionAnnotationDao.upsert(annotation)
