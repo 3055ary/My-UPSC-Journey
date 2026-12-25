@@ -3602,6 +3602,9 @@ class AppRepository(
     internal suspend fun computeSurvivalFingerprint(): String {
         val questions = getAllQuestionsSync()
         val micros = syllabusDao.getAllMicrothemesSync()
+        val subjects = syllabusDao.getAllSubjectsSync()
+        val cards = flashcardDao.getAllCardsSync()
+        val tasks = plannerDao.getAllTasksSync()
         var fileCount = 0L
         var fileBytes = 0L
         context.filesDir.walkTopDown()
@@ -3611,18 +3614,39 @@ class AppRepository(
                 fileCount++
                 fileBytes += file.length()
             }
+        // Content hashes catch same-length edits (text corrections, renames,
+        // answer-key changes) that leave every row count identical; Room DB/WAL
+        // file stats catch any remaining mutation (toggles, link changes).
+        // Together, every add/edit/delete flips the fingerprint, so the
+        // Downloads backup always mirrors the current state — deletions included.
+        val dbFile = context.getDatabasePath("my_upsc_journey.db")
+        val walFile = File(dbFile.path + "-wal")
         return listOf(
             questions.size.toLong(),
             questions.sumOf { (it.questionText.length + it.explanation.length).toLong() },
+            questions.sumOf {
+                it.questionText.hashCode().toLong() +
+                    it.explanation.hashCode().toLong() +
+                    it.correctOption.hashCode().toLong() +
+                    it.topicName.hashCode().toLong()
+            },
             micros.size.toLong(),
             micros.count { it.isCustom }.toLong(),
-            syllabusDao.getAllSubjectsSync().count { it.isCustom }.toLong(),
-            flashcardDao.getAllCardsSync().size.toLong(),
-            plannerDao.getAllTasksSync().size.toLong(),
+            micros.sumOf { it.name.hashCode().toLong() },
+            subjects.count { it.isCustom }.toLong(),
+            subjects.sumOf { it.name.hashCode().toLong() },
+            cards.size.toLong(),
+            cards.sumOf { (it.frontText.hashCode() + it.backText.hashCode()).toLong() },
+            tasks.size.toLong(),
+            tasks.sumOf { it.title.hashCode().toLong() },
             libraryDao.getAllFilesSync().size.toLong(),
             notebookDao.getAllSync().size.toLong(),
             fileCount,
-            fileBytes
+            fileBytes,
+            dbFile.length(),
+            dbFile.lastModified(),
+            walFile.length(),
+            walFile.lastModified()
         ).joinToString("|")
     }
 

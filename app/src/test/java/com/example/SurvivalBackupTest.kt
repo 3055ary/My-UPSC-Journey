@@ -246,4 +246,44 @@ class SurvivalBackupTest {
         }
         Unit
     }
+
+    @Test
+    fun sameLengthEditAndDeletionChangeFingerprint() = runBlocking {
+        repository.ensureInitialSeedData()
+        val subjects = repository.subjectsFlow.first()
+        val micros = repository.microthemesFlow.first()
+        val s1 = subjects.first()
+        val m1 = micros.first { it.subjectId == s1.id }
+        repository.addManualPyq(
+            PyqQuestionEntity(
+                questionText = "Edit/FingerprintAAAA",
+                optionA = "A",
+                optionB = "B",
+                optionC = "C",
+                optionD = "D",
+                correctOption = "A",
+                examYear = 2024,
+                subjectId = s1.id,
+                contentHash = repository.computeQuestionHash("Edit/FingerprintAAAA", "A", "B")
+            ),
+            listOf(m1.id)
+        )
+        val added = repository.pyqQuestionsFlow.first()
+            .first { it.questionText == "Edit/FingerprintAAAA" }
+        val afterAdd = repository.computeSurvivalFingerprint()
+
+        // Same-length edit: row count and text lengths stay identical, only content changes.
+        db.pyqDao().updateQuestion(added.copy(questionText = "Edit/FingerprintAAAB"))
+        val afterEdit = repository.computeSurvivalFingerprint()
+        assertNotEquals(
+            "A same-length text edit must flip the fingerprint so the backup refreshes",
+            afterAdd, afterEdit
+        )
+
+        // Deletion must flip it too, so a restore mirrors current state (no resurrected rows).
+        db.pyqDao().deleteQuestion(added.copy(questionText = "Edit/FingerprintAAAB"))
+        val afterDelete = repository.computeSurvivalFingerprint()
+        assertNotEquals(afterEdit, afterDelete)
+        assertFalse(repository.pyqQuestionsFlow.first().any { it.id == added.id })
+    }
 }
