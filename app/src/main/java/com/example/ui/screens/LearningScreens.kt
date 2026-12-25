@@ -134,55 +134,37 @@ fun DashboardMissionCard(
             verticalAlignment = Alignment.Top
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "તમારી UPSC તૈયારી",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.EmojiEvents,
+                        contentDescription = null,
+                        tint = ext.gold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "UPSC • GPSC મિશન",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (quote != null) {
                     Spacer(Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            DateTimeUtils.gujaratiDateBanner(today),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = ext.gold.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.65f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = ext.gold,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    "UPSC • GPSC મિશન",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFFE599)
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        DateTimeUtils.gujaratiDateBanner(today),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "\u201C${quote.first}\u201D",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(3.dp))
@@ -193,7 +175,7 @@ fun DashboardMissionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
             }
             if (quote != null) {
@@ -223,7 +205,7 @@ fun DashboardMissionCard(
         }
 
         // 5 × 2 stat grid: ten key figures, five per row, each in its own box.
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         MissionStatGrid(
             rows = listOf(
                 listOf(
@@ -242,22 +224,16 @@ fun DashboardMissionCard(
                 )
             )
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             MissionAction("વિષયવાર ક્વિઝ", onOpenSubjectQuizzes)
             MissionAction("ગત વર્ષના પેપર", onOpenPreviousPapers)
             MissionAction("કૅપ્સ્યૂલ", onOpenCapsules)
             MissionAction("ફોકસ ટાઇમર", onOpenFocusTimer)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             TextButton(onClick = onOpenAnalytics) { Text("વિગતવાર એનાલિટિક્સ", color = Color.White) }
             if (quote != null) {
                 TextButton(onClick = onLogTime) {
@@ -279,11 +255,11 @@ private data class MissionStat(val label: String, val value: String, val color: 
  */
 @Composable
 private fun MissionStatGrid(rows: List<List<MissionStat>>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         rows.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 row.forEach { stat ->
                     Surface(
@@ -293,7 +269,7 @@ private fun MissionStatGrid(rows: List<List<MissionStat>>) {
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
