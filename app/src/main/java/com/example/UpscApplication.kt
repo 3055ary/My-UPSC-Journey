@@ -24,7 +24,10 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 /**
@@ -218,6 +221,26 @@ class UpscApplication : Application() {
             // Refresh the Downloads survival backup when this session's data changed.
             runCatching { repository.writeSurvivalBackupIfNeeded() }.onFailure { error ->
                 Log.w(TAG, "Survival backup (startup) failed: ${error.message}", error)
+            }
+            // Foreground safety net: any add/edit/delete in the watched tables
+            // refreshes the Downloads backup ~30s later, even if the process is
+            // killed before the background trigger can run.
+            applicationScope.launch {
+                runCatching {
+                    merge(
+                        repository.pyqQuestionsFlow,
+                        repository.microthemesFlow,
+                        repository.subjectsFlow,
+                        repository.cardsFlow,
+                        repository.tasksFlow,
+                        repository.libraryFilesFlow
+                    ).collectLatest {
+                        delay(30_000)
+                        repository.writeSurvivalBackupIfNeeded()
+                    }
+                }.onFailure { error ->
+                    Log.w(TAG, "Survival backup watcher failed: ${error.message}", error)
+                }
             }
             runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
                 .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }
