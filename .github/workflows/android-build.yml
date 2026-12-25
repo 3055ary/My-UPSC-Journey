@@ -132,18 +132,7 @@ jobs:
               continue
             fi
             grep -E '(^e: |error:|FAILED|FAILURE|Exception|Error|failed|Could not|Compilation|Assertion|expected|but was|at com.example|AppStartup|MavenArtifactFetcher)' test-output.log | head -n 100 | sed 's/^/::error::/'
-            python3 -c '
-import glob, xml.etree.ElementTree as ET
-for p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
-    try: r = ET.parse(p).getroot()
-    except Exception: continue
-    for tc in r.findall("testcase"):
-        for f in list(tc.findall("failure")) + list(tc.findall("error")):
-            msg = (f.attrib.get("message") or "").strip().replace("\n", " | ")[:400]
-            print("::error::JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)
-            for ln in (f.text or "").strip().splitlines()[:8]:
-                print("::error::  " + ln[:300])
-' || true
+            python3 -c $'import glob, xml.etree.ElementTree as ET\nfor p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):\n    try: r = ET.parse(p).getroot()\n    except Exception: continue\n    for tc in r.findall("testcase"):\n        for f in list(tc.findall("failure")) + list(tc.findall("error")):\n            msg = (f.attrib.get("message") or "").strip().replace("\\n", " | ")[:400]\n            print("::error::JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)\n            for ln in (f.text or "").strip().splitlines()[:8]:\n                print("::error::  " + ln[:300])' || true
             echo "::endgroup::"
             exit "$TEST_STATUS"
           done
