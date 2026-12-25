@@ -217,11 +217,11 @@ class UpscCsatPyqBankTest {
         // Simulate a user who already has CSAT as a custom subject (id = 99L) and ID 15 occupied by Polity.
         db.syllabusDao().insertSubjectsIgnore(
             listOf(
-                SubjectEntity(id = 15L, name = "રાજવ્યવસ્થા", gujaratiName = "રાજવ્યવસ્થા", englishAlias = "Polity", sortOrder = 1, isCustom = true),
-                SubjectEntity(id = 99L, name = "CSAT મારો", gujaratiName = "સીસેટ", englishAlias = "CSAT", sortOrder = 2, isCustom = true)
+                SubjectEntity(id = 15L, name = "રાજવ્યવસ્થા", gujaratiName = "રાજવ્યવસ્થા", paperTag = "GS • Prelims", colorHex = "#3B82F6", englishAlias = "Polity", sortOrder = 1, isCustom = true),
+                SubjectEntity(id = 99L, name = "CSAT મારો", gujaratiName = "સીસેટ", paperTag = "CSAT • Prelims", colorHex = "#EC4899", englishAlias = "CSAT", sortOrder = 2, isCustom = true)
             )
         )
-        db.syllabusDao().upsertExam(ExamEntity(name = "UPSC", shortCode = "UPSC", colorHex = "#0EA5E9", sortOrder = 1, isSystemDefault = true))
+        db.syllabusDao().upsertExam(ExamEntity(name = "UPSC", shortCode = "UPSC", colorHex = "#0EA5E9", sortOrder = 1, isDefault = true))
         repository.ensureCsatCatalogIfNeeded()
         repository.ensureUpscCsatPyqBank()
 

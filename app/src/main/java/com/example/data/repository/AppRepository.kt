@@ -538,7 +538,7 @@ class AppRepository(
                         shortCode = bank.exam.ifBlank { "UPSC" },
                         colorHex = "#0EA5E9",
                         sortOrder = exams.size + 1,
-                        isSystemDefault = true
+                        isDefault = true
                     )
                 )
 
