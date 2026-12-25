@@ -198,6 +198,9 @@ interface PyqDao {
     @Query("SELECT contentHash FROM pyq_questions")
     suspend fun getAllContentHashes(): List<String>
 
+    @Query("SELECT * FROM pyq_questions WHERE sourcePdfName != '' OR sourceBook != ''")
+    suspend fun getQuestionsWithSourceSync(): List<PyqQuestionEntity>
+
     @Query("SELECT id, contentHash FROM pyq_questions WHERE contentHash IN (:hashes)")
     suspend fun getQuestionIdsByContentHashes(hashes: List<String>): List<QuestionIdHashRow>
 

@@ -35,6 +35,8 @@ import com.example.data.db.TargetExamEntity
 import com.example.data.db.TopicEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.UserQuestionResponseEntity
+import com.example.data.db.isCsatSourceLabel
+import com.example.data.db.mergeSourceLabelIntoPaper
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -180,6 +182,71 @@ class AppRepository(
         bundledSourceLabels.forEach { pyqDao.moveSourceLabelToPaper(it) }
     }
 
+    /**
+     * Moves bundled CSAT source labels ("UPSC CSAT 2024 | ... | Q. N") out of સોર્સ / PDF
+     * (`sourcePdfName` and bundled `sourceBook`) and into the `પેપર` (`paper`) box for every
+     * question under the CSAT subject or linked to any CSAT microtheme. Idempotent: once
+     * cleared, subsequent startups match nothing, and user-entered custom PDF names are untouched.
+     */
+    suspend fun moveCsatSourceLabelsToPaper(): Int = db.withTransaction {
+        moveCsatSourceLabelsToPaperInTx()
+    }
+
+    private suspend fun moveCsatSourceLabelsToPaperInTx(): Int {
+        val withSource = pyqDao.getQuestionsWithSourceSync()
+        if (withSource.isEmpty()) return 0
+        val candidates = withSource.filter { q ->
+            isCsatSourceLabel(q.sourcePdfName) || isCsatSourceLabel(q.sourceBook)
+        }
+        if (candidates.isEmpty()) return 0
+
+        val csatSubjectIds = syllabusDao.getAllSubjectsSync()
+            .filter { isCsatSubject(it) }
+            .mapTo(hashSetOf()) { it.id }
+        val csatMicroIds = syllabusDao.getAllMicrothemesSync()
+            .filter { it.subjectId in csatSubjectIds }
+            .mapTo(hashSetOf()) { it.id }
+        val csatLinkedQIds = if (csatMicroIds.isEmpty()) {
+            emptySet()
+        } else {
+            pyqDao.getAllQuestionMicrothemeLinksSync()
+                .asSequence()
+                .filter { it.microthemeId in csatMicroIds }
+                .mapTo(hashSetOf()) { it.questionId }
+        }
+
+        var moved = 0
+        candidates.forEach { q ->
+            val inCsatScope = (q.subjectId != null && q.subjectId in csatSubjectIds) ||
+                (q.id in csatLinkedQIds) ||
+                q.sourcePdfName.contains("UPSC CSAT 11 YEARS", ignoreCase = true) ||
+                q.sourceBook.contains("UPSC CSAT 11 YEARS", ignoreCase = true)
+            if (!inCsatScope) return@forEach
+
+            val src = q.sourcePdfName.trim()
+            val book = q.sourceBook.trim()
+            val labelToMove = when {
+                isCsatSourceLabel(src) -> src
+                isCsatSourceLabel(book) -> book
+                else -> return@forEach
+            }
+            val updatedPaper = mergeSourceLabelIntoPaper(q.paper, labelToMove)
+            val updatedSource = if (isCsatSourceLabel(src)) "" else q.sourcePdfName
+            val updatedBook = if (isCsatSourceLabel(book)) "" else q.sourceBook
+            if (updatedPaper != q.paper || updatedSource != q.sourcePdfName || updatedBook != q.sourceBook) {
+                pyqDao.updateQuestion(
+                    q.copy(
+                        paper = updatedPaper,
+                        sourcePdfName = updatedSource,
+                        sourceBook = updatedBook
+                    )
+                )
+                moved++
+            }
+        }
+        return moved
+    }
+
     suspend fun ensureInitialSeedData() {
         seedMutex.withLock {
             val prefs = preferencesRepository.preferencesFlow.first()
@@ -266,7 +333,12 @@ class AppRepository(
             // name now ("STI Prelims • STI ADV 28/2024-25"). Idempotent and cheap: after
             // the first pass no row matches, so later startups change nothing — and
             // installs that already took the banks get fixed without any bank re-run.
-            db.withTransaction { moveBundledSourceLabelsToPaper() }
+            // Same for CSAT questions carrying "UPSC CSAT 202..." in સોર્સ / PDF: move the
+            // label into the question's પેપર box and clear સોર્સ / PDF (and bundled sourceBook).
+            db.withTransaction {
+                moveBundledSourceLabelsToPaper()
+                moveCsatSourceLabelsToPaperInTx()
+            }
         }
     }
 
@@ -583,8 +655,14 @@ class AppRepository(
                 bank.questions.forEachIndexed { idx, q ->
                     val hash = hashes[idx]
                     if (hash in existingIdsByHash) return@forEachIndexed
-                    val resolvedPaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
-                    val resolvedSource = q.sourcePdfName
+                    val basePaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
+                    val rawSource = q.sourcePdfName.trim().ifBlank { q.sourceBook.trim() }
+                    val resolvedPaper = if (rawSource.isNotBlank()) {
+                        mergeSourceLabelIntoPaper(basePaper, rawSource)
+                    } else {
+                        basePaper.trim()
+                    }
+                    val resolvedSource = ""
                     val hasVisuals = q.richMediaJson.isNotBlank() && q.richMediaJson != "{}"
                     entitiesToInsert.add(
                         PyqQuestionEntity(
@@ -697,6 +775,7 @@ class AppRepository(
                 linksToInsert.chunked(200).forEach { chunk ->
                     pyqDao.insertQuestionMicrothemeLinks(chunk)
                 }
+                moveCsatSourceLabelsToPaperInTx()
             }
             preferencesRepository.updateUpscCsatBankVersion(UpscCsatPyqBank.VERSION)
         }

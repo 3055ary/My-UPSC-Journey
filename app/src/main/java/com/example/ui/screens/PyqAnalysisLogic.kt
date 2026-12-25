@@ -75,10 +75,10 @@ object PyqAnalysisLogic {
      * "A, B" in sourcePdfName, and every source it came from should count.
      */
     fun sourcesOf(question: PyqQuestionEntity): List<String> {
-        val raw = question.sourcePdfName
-            .ifBlank { question.paper.substringAfter(" • ", "").trim() }
-            .ifBlank { "અન્ય" }
-        return raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        if (question.sourcePdfName.isNotBlank()) {
+            return question.sourcePdfName.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        }
+        return listOf(com.example.data.db.paperSourceBucket(question))
     }
 
     /**

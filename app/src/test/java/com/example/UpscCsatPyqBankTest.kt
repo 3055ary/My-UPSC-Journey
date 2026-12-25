@@ -5,13 +5,16 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.ExamEntity
 import com.example.data.db.MediaSlot
+import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.SubjectEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isCsatSourceLabel
 import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.isDualAnswerKey
+import com.example.data.db.mergeSourceLabelIntoPaper
 import com.example.data.db.resolvePyqImageModel
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
@@ -79,17 +82,19 @@ class UpscCsatPyqBankTest {
         assertEquals(expectedYears, byYear)
 
         // Zero watermark strings, zero broken Devanagari double halants, zero (a) option prefixes.
+        // Bundled UPSC CSAT label lives in paper ("Prelims CSAT • UPSC CSAT ... | Q. N"), while sourcePdfName/sourceBook are blank.
         bank.questions.forEach { q ->
-            val combined = listOf(q.questionText, q.optionA, q.optionB, q.optionC, q.optionD, q.explanation, q.sourcePdfName)
+            val combined = listOf(q.questionText, q.optionA, q.optionB, q.optionC, q.optionD, q.explanation, q.paper, q.sourcePdfName)
                 .joinToString("\n")
             assertFalse("Watermark leaked in ${q.year} Q${q.questionNumber}", combined.contains("Study IAS"))
             assertFalse("Watermark leaked in ${q.year} Q${q.questionNumber}", combined.contains("with DJ"))
             assertFalse("Broken halant in ${q.year} Q${q.questionNumber}", combined.contains("््"))
-            assertEquals("Prelims CSAT", q.paper)
+            assertEquals("", q.sourcePdfName)
+            assertEquals("", q.sourceBook)
+            assertTrue("Paper must start with Prelims CSAT", q.paper.startsWith("Prelims CSAT • UPSC CSAT ${q.year}"))
+            assertTrue("Paper label must end with Q. ${q.questionNumber}", q.paper.endsWith("Q. ${q.questionNumber}"))
             assertEquals("HI", q.originalLanguage)
             assertTrue("Invalid page on ${q.year} Q${q.questionNumber}", q.page in 7..312)
-            assertTrue("Source label mismatch", q.sourcePdfName.contains("UPSC CSAT ${q.year}"))
-            assertTrue("Source label missing Q", q.sourcePdfName.endsWith("Q. ${q.questionNumber}"))
             listOf(q.optionA, q.optionB, q.optionC, q.optionD).forEach { opt ->
                 assertFalse("Option prefix leaked: $opt", Regex("^\\s*\\([a-dA-D]\\)\\s*").containsMatchIn(opt))
             }
@@ -161,10 +166,11 @@ class UpscCsatPyqBankTest {
         assertEquals(874, stored.size)
         assertEquals(UpscCsatPyqBank.VERSION, prefs.preferencesFlow.first().upscCsatBankVersion)
 
-        // Every question is under CSAT (15L), exam UPSC, paper Prelims CSAT, language HI, sourcePdfName populated.
+        // Every question is under CSAT (15L), exam UPSC, paper carries "Prelims CSAT • UPSC CSAT ...",
+        // and સોર્સ / PDF (sourcePdfName & sourceBook) is blank.
         assertTrue(stored.all { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID })
         assertTrue(stored.all { it.examName == "UPSC" && it.examCategory == "UPSC" && it.examYear in 2014..2024 })
-        assertTrue(stored.all { it.paper == "Prelims CSAT" && it.sourcePdfName.isNotBlank() && it.sourceBook.isBlank() })
+        assertTrue(stored.all { it.paper.startsWith("Prelims CSAT • UPSC CSAT ${it.examYear} ") && it.sourcePdfName.isBlank() && it.sourceBook.isBlank() })
         assertTrue(stored.all { it.originalLanguage == "HI" && it.originalText == it.questionText })
         assertTrue(stored.all { it.verificationStatus == "NOT_VERIFIED" && it.needsReview })
         assertTrue(stored.all { it.sourcePageNumber in 7..312 })
@@ -179,13 +185,15 @@ class UpscCsatPyqBankTest {
         assertEquals(4, stored.count { isDualAnswerKey(it.correctOption) })
         assertEquals(2, stored.count { it.correctOption.isBlank() })
 
-        // Spot-check diagram-option question (2018 Q66) and Screenshot-2 metadata format (2024 Q26).
-        val q2024_26 = stored.first { it.examYear == 2024 && it.sourcePdfName.endsWith("Q. 26") }
+        // Spot-check diagram-option question (2018 Q66) and 2024 Q26 metadata format.
+        val q2024_26 = stored.first { it.examYear == 2024 && it.paper.endsWith("Q. 26") }
         assertEquals("B", q2024_26.correctOption)
         assertEquals("ટકાવારી", q2024_26.topicName)
-        assertTrue(q2024_26.sourcePdfName.startsWith("UPSC CSAT 2024 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 26"))
+        assertEquals("Prelims CSAT • UPSC CSAT 2024 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 26", q2024_26.paper)
+        assertEquals("", q2024_26.sourcePdfName)
+        assertEquals("", q2024_26.sourceBook)
 
-        val q2018_66 = stored.first { it.examYear == 2018 && it.sourcePdfName.endsWith("Q. 66") }
+        val q2018_66 = stored.first { it.examYear == 2018 && it.paper.endsWith("Q. 66") }
         val rm66 = PyqRichMediaCodec.parse(q2018_66.richMediaJson)
         assertTrue(rm66.questionMedia.imagePath.startsWith("asset://pyq/csat_diagrams/"))
         assertEquals(setOf("A", "B", "C", "D"), rm66.optionMedia.keys)
@@ -253,5 +261,119 @@ class UpscCsatPyqBankTest {
         val slot = MediaSlot(imagePath = "asset://a.png|asset://b.png", heightDp = 160)
         assertTrue(slot.hasImage)
         assertEquals(listOf("asset://a.png", "asset://b.png"), slot.imagePathsList)
+        assertTrue(isCsatSourceLabel("UPSC CSAT 2024 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 4"))
+        assertFalse(isCsatSourceLabel("my-csat-notes.pdf"))
+        assertEquals(
+            "Prelims CSAT • UPSC CSAT 2024 | Q. 4",
+            mergeSourceLabelIntoPaper("Prelims CSAT", "UPSC CSAT 2024 | Q. 4")
+        )
+        assertEquals(
+            "Prelims CSAT • UPSC CSAT 2024 | Q. 4",
+            mergeSourceLabelIntoPaper("Prelims CSAT • UPSC CSAT 2024 | Q. 4", "UPSC CSAT 2024 | Q. 4")
+        )
+    }
+
+    @Test
+    fun legacyCsatRowsWithUpscCsatLabelInSourceAreMigratedIntoPaperOnStartup() = runBlocking {
+        repository.ensureInitialSeedData()
+        repository.ensureUpscCsatPyqBank()
+        val csatRows = repository.getAllPyqQuestionsSync()
+        assertEquals(874, csatRows.size)
+
+        // Simulate a v1.0.150 install: put legacy "UPSC CSAT 202..." back into સોર્સ / PDF
+        // (both sourcePdfName and sourceBook) on bundled CSAT rows, preserving user edits.
+        val sampleLegacy = csatRows.take(5)
+        sampleLegacy.forEachIndexed { idx, row ->
+            val label = "UPSC CSAT ${row.examYear} | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. ${idx + 1}"
+            val customPaper = if (idx == 1) "મારું CSAT પેપર" else "Prelims CSAT"
+            val customSource = if (idx == 2) "my-personal-csat.pdf" else label
+            db.pyqDao().updateQuestion(
+                row.copy(
+                    paper = customPaper,
+                    sourcePdfName = customSource,
+                    sourceBook = if (idx == 2) "" else label,
+                    isBookmarked = (idx == 0),
+                    personalNotes = if (idx == 0) "મારી ખાસ નોંધ" else row.personalNotes
+                )
+            )
+        }
+
+        // Also add a custom question inside a CSAT microtheme carrying "UPSC CSAT 2023..." in sourcePdfName,
+        // and a Polity question carrying an unrelated source that must never be touched.
+        val customCsatMicroQId = db.pyqDao().insertQuestionIgnore(
+            PyqQuestionEntity(
+                questionText = "Custom CSAT microtheme question",
+                optionA = "1",
+                optionB = "2",
+                optionC = "3",
+                optionD = "4",
+                correctOption = "A",
+                examYear = 2023,
+                subjectId = MicrothemeSeedData.CSAT_SUBJECT_ID,
+                topicName = "હોડી અને પ્રવાહ",
+                paper = "Prelims CSAT",
+                sourcePdfName = "UPSC CSAT 2023 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 15",
+                sourceBook = "UPSC CSAT 2023 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 15",
+                contentHash = repository.computeQuestionHash("Custom CSAT microtheme question", "1", "2")
+            )
+        )
+        db.pyqDao().insertQuestionMicrothemeLink(
+            com.example.data.db.QuestionMicrothemeCrossRef(customCsatMicroQId, 1513L)
+        )
+        val polityQId = db.pyqDao().insertQuestionIgnore(
+            PyqQuestionEntity(
+                questionText = "Polity question untouched",
+                optionA = "A",
+                optionB = "B",
+                optionC = "C",
+                optionD = "D",
+                correctOption = "A",
+                examYear = 2024,
+                subjectId = 1L,
+                paper = "GS Paper-1",
+                sourcePdfName = "laxmikanth.pdf",
+                sourceBook = "laxmikanth.pdf",
+                contentHash = repository.computeQuestionHash("Polity question untouched", "A", "B")
+            )
+        )
+
+        // Run startup seed pass (exactly what runs on app launch for existing installs).
+        repository.ensureInitialSeedData()
+
+        // 1) Standard bundled CSAT rows moved to paper, cleared sourcePdfName & sourceBook, user edits preserved.
+        val m0 = db.pyqDao().getQuestionById(sampleLegacy[0].id)!!
+        assertEquals("Prelims CSAT • UPSC CSAT ${sampleLegacy[0].examYear} | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 1", m0.paper)
+        assertEquals("", m0.sourcePdfName)
+        assertEquals("", m0.sourceBook)
+        assertTrue(m0.isBookmarked)
+        assertEquals("મારી ખાસ નોંધ", m0.personalNotes)
+
+        // 2) User-customized paper preserved and label appended cleanly.
+        val m1 = db.pyqDao().getQuestionById(sampleLegacy[1].id)!!
+        assertEquals("મારું CSAT પેપર • UPSC CSAT ${sampleLegacy[1].examYear} | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 2", m1.paper)
+        assertEquals("", m1.sourcePdfName)
+        assertEquals("", m1.sourceBook)
+
+        // 3) User's personal PDF filename untouched.
+        val m2 = db.pyqDao().getQuestionById(sampleLegacy[2].id)!!
+        assertEquals("Prelims CSAT", m2.paper)
+        assertEquals("my-personal-csat.pdf", m2.sourcePdfName)
+        assertEquals("", m2.sourceBook)
+
+        // 4) Custom question in CSAT microtheme 1513 migrated cleanly.
+        val customMigrated = db.pyqDao().getQuestionById(customCsatMicroQId)!!
+        assertEquals("Prelims CSAT • UPSC CSAT 2023 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 15", customMigrated.paper)
+        assertEquals("", customMigrated.sourcePdfName)
+        assertEquals("", customMigrated.sourceBook)
+
+        // 5) Polity question untouched.
+        val polityUntouched = db.pyqDao().getQuestionById(polityQId)!!
+        assertEquals("GS Paper-1", polityUntouched.paper)
+        assertEquals("laxmikanth.pdf", polityUntouched.sourcePdfName)
+
+        // 6) Second startup pass is idempotent and never duplicates the label in paper.
+        repository.ensureInitialSeedData()
+        val m0Again = db.pyqDao().getQuestionById(sampleLegacy[0].id)!!
+        assertEquals(m0.paper, m0Again.paper)
     }
 }
