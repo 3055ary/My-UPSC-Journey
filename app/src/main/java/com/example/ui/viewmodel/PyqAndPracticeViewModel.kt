@@ -1092,7 +1092,10 @@ class PyqAndPracticeViewModel(
                 explanation = d.explanation.trim(),
                 examYear = d.examYear,
                 subjectId = d.subjectId,
-                sourcePdfName = d.sourceLabel.ifBlank { d.importMode },
+                // The source box is only filled when the user actually wrote a
+                // source — never fall back to the import mode (PDF/photo upload
+                // mode string) so an empty source stays empty.
+                sourcePdfName = d.sourceLabel,
                 sourcePageNumber = d.pageNumber,
                 verificationStatus = verification,
                 needsReview = verification != "VERIFIED",
