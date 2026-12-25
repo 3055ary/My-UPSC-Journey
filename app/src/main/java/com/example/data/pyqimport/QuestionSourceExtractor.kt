@@ -24,8 +24,14 @@ object QuestionSourceExtractor {
     )
 
     // Bare citation mentions: "NCERT 11th Class …", "ncert books", "BOOK …".
+    // IUCN is deliberately excluded: it is an organisation name that commonly
+    // appears inside environment/biodiversity questions as the question's own
+    // topic (e.g. "IUCN ગ્રીન પ્રજાતિના દરજ્જામાં …"), not a source citation.
+    // A genuine IUCN source is written with a marker ("સ્રોત: IUCN …") and is
+    // caught by the marker patterns above — keeping it here would stamp a
+    // source label on any question that merely mentions IUCN.
     private val citationPattern = Regex(
-        "(?:NCERT|Ncert|ncert|BOOK|Book|Encyclopedia\\s+Britannica|IUCN)\\b[^\\n\\r]{0,120}"
+        "(?:NCERT|Ncert|ncert|BOOK|Book|Encyclopedia\\s+Britannica)\\b[^\\n\\r]{0,120}"
     )
 
     // Leading bullet/list characters that mark a captured run as a list, not a source.
