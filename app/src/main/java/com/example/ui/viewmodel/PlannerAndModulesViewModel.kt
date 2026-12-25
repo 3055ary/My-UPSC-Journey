@@ -24,7 +24,7 @@ import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
-import com.example.data.repository.SurvivalBackupOutcome
+import com.example.data.backup.DrivePermissionRequiredException
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
 import com.example.worker.RevisionNotificationScheduler
@@ -79,13 +79,10 @@ class PlannerAndModulesViewModel(
     private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
     private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
 
-    init {
-        // Surface the one-time "survival backup restored" message (reinstall after
-        // uninstall) through the same status channel as other backup messages.
-        viewModelScope.launch {
-            repository.survivalRestoreEvent.collect { msg -> statusMsg.value = msg }
-        }
-    }
+    private val _driveSyncInProgress = MutableStateFlow(false)
+
+    /** True while a manual Drive backup/restore from Home is running. */
+    val driveSyncInProgress: StateFlow<Boolean> = _driveSyncInProgress
 
     private val partA = combine(
         repository.preferencesFlow,
@@ -437,49 +434,80 @@ class PlannerAndModulesViewModel(
 
     suspend fun exportBackupJson(): String = repository.exportBackupJson()
 
-    /** Writes the uninstall-proof survival ZIP to Downloads/MyUPSC-Journey now. */
-    fun survivalBackupNow() {
-        val taskId = "survival_backup_now"
+    /** Manual Google Drive backup (Home button): uploads the full app clone ZIP now. */
+    fun driveBackupNow(accountEmail: String) {
+        if (_driveSyncInProgress.value) return
+        val taskId = "drive_backup_now"
         taskManager?.startTask(
             id = taskId,
             type = AppBackgroundTaskType.BACKUP_RESTORE,
-            title = "સુરક્ષા બેકઅપ",
-            detail = "Downloads માં બેકઅપ સેવ થઈ રહ્યું છે...",
-            routeKey = "settings"
+            title = "Drive બેકઅપ",
+            detail = "Google Drive પર બેકઅપ અપલોડ થઈ રહ્યું છે...",
+            routeKey = "home"
         )
+        _driveSyncInProgress.value = true
         appScope.launch {
-            repository.writeSurvivalBackupIfNeeded(force = true)
-                .onSuccess { outcome ->
-                    val msg = when (outcome) {
-                        is SurvivalBackupOutcome.Written -> {
-                            val mb = outcome.bytes / 1024.0 / 1024.0
-                            "સુરક્ષા બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — Downloads/MyUPSC-Journey માં! " +
-                                "એપ અનઇન્સ્ટોલ કરી ફરી ઇન્સ્ટોલ કરો તો પણ ડેટા પાછો મળશે."
-                        }
-                        SurvivalBackupOutcome.SkippedOptOut -> "ઓટો-બેકઅપ બંધ છે — પહેલા તે ચાલુ કરો."
-                        SurvivalBackupOutcome.SkippedUnchanged -> "ડેટા પહેલેથી જ સેવાયેલો છે."
-                        SurvivalBackupOutcome.Unsupported -> "આ Android વર્ઝનમાં ઓટો-બેકઅપ ઉપલભ્ય નથી — JSON/Clone બેકઅપ વાપરો."
+            try {
+                repository.driveBackupNow(accountEmail)
+                    .onSuccess { bytes ->
+                        val mb = bytes / 1024.0 / 1024.0
+                        val msg = "✅ Drive માં સંપૂર્ણ બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — MyUPSC_Backup.zip"
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "બેકઅપ પૂર્ણ", msg)
                     }
-                    statusMsg.value = msg
-                    taskManager?.finishTask(taskId, "બેકઅપ પૂર્ણ", msg)
-                }
-                .onFailure { error ->
-                    val msg = "સુરક્ષા બેકઅપ નિષ્ફળ: ${error.message}"
-                    statusMsg.value = msg
-                    taskManager?.finishTask(taskId, "બેકઅપ ભૂલ", msg, isError = true)
-                }
+                    .onFailure { error ->
+                        val msg = driveErrorMessage(error, isBackup = true)
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "બેકઅપ ભૂલ", msg, isError = true)
+                    }
+            } finally {
+                _driveSyncInProgress.value = false
+            }
         }
     }
 
-    /** Toggles the automatic uninstall-proof backup (off = opt-out preference). */
-    fun setSurvivalAutoBackup(enabled: Boolean) {
+    /** Manual Google Drive restore (Home button): brings the backup-time data back. */
+    fun driveRestoreNow(accountEmail: String) {
+        if (_driveSyncInProgress.value) return
+        val taskId = "drive_restore_now"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "Drive રિસ્ટોર",
+            detail = "Google Drive માંથી બેકઅપ ડાઉનલોડ થઈ રહ્યું છે...",
+            routeKey = "home"
+        )
+        _driveSyncInProgress.value = true
         appScope.launch {
-            repository.preferencesRepository.updateSurvivalBackupOptOut(!enabled)
-            if (enabled) {
-                survivalBackupNow()
-            } else {
-                statusMsg.value = "ઓટો-બેકઅપ બંધ કર્યું. (Downloads માં પડેલી જૂની ફાઇલ રહેશે — જોઈએ તો કાઢી નાખો.)"
+            try {
+                repository.driveRestoreNow(accountEmail)
+                    .onSuccess { count ->
+                        val msg = if (count > 0) {
+                            "✅ Drive માંથી બેકઅપ પાછું મેળવાયું ($count રેકોર્ડ) — તમારો ડેટા પાછો આવી ગયો છે!"
+                        } else {
+                            "Drive માં કોઈ બેકઅપ ફાઇલ મળી નથી — પહેલાં Drive બેકઅપ બટન દબાવો."
+                        }
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "રિસ્ટોર પૂર્ણ", msg, isError = count <= 0)
+                    }
+                    .onFailure { error ->
+                        val msg = driveErrorMessage(error, isBackup = false)
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "રિસ્ટોર ભૂલ", msg, isError = true)
+                    }
+            } finally {
+                _driveSyncInProgress.value = false
             }
+        }
+    }
+
+    private fun driveErrorMessage(error: Throwable, isBackup: Boolean): String {
+        val action = if (isBackup) "બેકઅપ" else "રિસ્ટોર"
+        val button = if (isBackup) "Drive બેકઅપ" else "Drive રિસ્ટોર"
+        return if (error is DrivePermissionRequiredException) {
+            "Drive પરવાનગી મળી નથી — Home પર ફરી $button દબાવો અને Google એકાઉન્ટથી Drive permission આપો."
+        } else {
+            "Drive $action નિષ્ફળ: ${error.message ?: "અજ્ઞાત ભૂલ"} (ઇન્ટરનેટ ચાલુ છે કે તપાસો)"
         }
     }
 

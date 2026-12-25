@@ -64,16 +64,14 @@ data class UserPreferences(
     /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
     val pyqAutoRepairVersion: Int = 0,
     val fontScale: Float = 1.0f,
-    /** Fingerprint of the userdata snapshot kept in the Downloads survival backup. */
-    val survivalBackupFingerprint: String = "",
-    /** Epoch millis of the last successful survival-backup write (0 = never). */
-    val survivalBackupAtMillis: Long = 0L,
-    /** Size in bytes of the last survival-backup ZIP (0 = never). */
-    val survivalBackupBytes: Long = 0L,
-    /** User turned the uninstall-proof auto backup off (also set by factory reset). */
-    val survivalBackupOptOut: Boolean = false,
-    /** Epoch millis when a survival backup was auto-restored on this install (0 = never). */
-    val survivalRestoredAtMillis: Long = 0L
+    /** Epoch millis of the last manual Google Drive backup from Home (0 = never). */
+    val driveLastBackupAtMillis: Long = 0L,
+    /** Size in bytes of the last Drive backup ZIP (0 = never). */
+    val driveLastBackupBytes: Long = 0L,
+    /** Epoch millis of the last Drive restore on this install (0 = never). */
+    val driveLastRestoreAtMillis: Long = 0L,
+    /** Google account email used for the last Drive backup/restore. */
+    val driveAccountEmail: String = ""
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -139,11 +137,10 @@ class UserPreferencesRepository internal constructor(
         val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
         val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
-        val SURVIVAL_BACKUP_FINGERPRINT = stringPreferencesKey("survival_backup_fingerprint")
-        val SURVIVAL_BACKUP_AT = longPreferencesKey("survival_backup_at")
-        val SURVIVAL_BACKUP_BYTES = longPreferencesKey("survival_backup_bytes")
-        val SURVIVAL_BACKUP_OPT_OUT = booleanPreferencesKey("survival_backup_opt_out")
-        val SURVIVAL_RESTORED_AT = longPreferencesKey("survival_restored_at")
+        val DRIVE_LAST_BACKUP_AT = longPreferencesKey("drive_last_backup_at")
+        val DRIVE_LAST_BACKUP_BYTES = longPreferencesKey("drive_last_backup_bytes")
+        val DRIVE_LAST_RESTORE_AT = longPreferencesKey("drive_last_restore_at")
+        val DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
     }
 
     /**
@@ -198,11 +195,10 @@ class UserPreferencesRepository internal constructor(
             questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
             pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
-            survivalBackupFingerprint = prefs[Keys.SURVIVAL_BACKUP_FINGERPRINT] ?: "",
-            survivalBackupAtMillis = prefs[Keys.SURVIVAL_BACKUP_AT] ?: 0L,
-            survivalBackupBytes = prefs[Keys.SURVIVAL_BACKUP_BYTES] ?: 0L,
-            survivalBackupOptOut = prefs[Keys.SURVIVAL_BACKUP_OPT_OUT] ?: false,
-            survivalRestoredAtMillis = prefs[Keys.SURVIVAL_RESTORED_AT] ?: 0L
+            driveLastBackupAtMillis = prefs[Keys.DRIVE_LAST_BACKUP_AT] ?: 0L,
+            driveLastBackupBytes = prefs[Keys.DRIVE_LAST_BACKUP_BYTES] ?: 0L,
+            driveLastRestoreAtMillis = prefs[Keys.DRIVE_LAST_RESTORE_AT] ?: 0L,
+            driveAccountEmail = prefs[Keys.DRIVE_ACCOUNT_EMAIL] ?: ""
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -345,20 +341,16 @@ class UserPreferencesRepository internal constructor(
         prefsEdit { it[Keys.CSAT_CATALOG_VERSION] = version }
     }
 
-    suspend fun updateSurvivalBackupRecord(fingerprint: String, atMillis: Long, bytes: Long) {
+    suspend fun updateDriveBackupRecord(atMillis: Long, bytes: Long, accountEmail: String) {
         prefsEdit {
-            it[Keys.SURVIVAL_BACKUP_FINGERPRINT] = fingerprint
-            it[Keys.SURVIVAL_BACKUP_AT] = atMillis
-            it[Keys.SURVIVAL_BACKUP_BYTES] = bytes
+            it[Keys.DRIVE_LAST_BACKUP_AT] = atMillis
+            it[Keys.DRIVE_LAST_BACKUP_BYTES] = bytes
+            it[Keys.DRIVE_ACCOUNT_EMAIL] = accountEmail
         }
     }
 
-    suspend fun updateSurvivalBackupOptOut(optOut: Boolean) {
-        prefsEdit { it[Keys.SURVIVAL_BACKUP_OPT_OUT] = optOut }
-    }
-
-    suspend fun updateSurvivalRestoredAt(atMillis: Long) {
-        prefsEdit { it[Keys.SURVIVAL_RESTORED_AT] = atMillis }
+    suspend fun updateDriveRestoreRecord(atMillis: Long) {
+        prefsEdit { it[Keys.DRIVE_LAST_RESTORE_AT] = atMillis }
     }
 
     suspend fun updateReasoningToCsatMoveVersion(version: Int) {
