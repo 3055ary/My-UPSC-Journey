@@ -281,6 +281,7 @@ fun UpscAppShell(app: UpscApplication) {
     } else {
         remember { mutableStateOf(com.example.ui.viewmodel.ModulesUiState()) }
     }
+    val modulesDriveSyncInProgress by modulesVm.driveSyncInProgress.collectAsStateWithLifecycle()
     val translatorState by if (warmUpStage >= 2) {
         translatorVm.uiState.collectAsStateWithLifecycle()
     } else {
@@ -785,7 +786,10 @@ private fun UpscNavGraph(
                 onDeleteOrHideTile = homeVm::deleteOrHideDashboardTile,
                 onAddCustomTile = homeVm::addCustomDashboardTile,
                 onRestoreTiles = homeVm::restoreAllDefaultTiles,
-                capsules = modulesState.capsules
+                capsules = modulesState.capsules,
+                driveSyncInProgress = modulesDriveSyncInProgress,
+                onDriveBackup = modulesVm::driveBackupNow,
+                onDriveRestore = modulesVm::driveRestoreNow
             )
         }
 
@@ -1573,9 +1577,7 @@ private fun UpscNavGraph(
                 onSignInSuccess = onRefreshAuthUser,
                 onSignOut = onSignOut,
                 onDeleteAllCloudAiData = { cloudVm?.deleteAllCloudAiData() },
-                onDeleteAllPyqs = modulesVm::deleteAllPyqs,
-                onSurvivalBackupNow = modulesVm::survivalBackupNow,
-                onSurvivalAutoBackupChange = modulesVm::setSurvivalAutoBackup
+                onDeleteAllPyqs = modulesVm::deleteAllPyqs
             )
         }
 

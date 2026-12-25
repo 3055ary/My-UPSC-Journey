@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -33,6 +37,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -59,6 +65,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -79,10 +86,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.backup.DriveBackupPolicy
 import com.example.data.db.CapsuleEntity
 import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.StudyTaskEntity
@@ -105,6 +114,14 @@ import com.example.ui.theme.PastelGreenIcon
 import com.example.ui.theme.PastelRoseBg
 import com.example.ui.theme.PastelRoseIcon
 import com.example.ui.viewmodel.HomeSyllabusUiState
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.Scope
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class DriveButtonAction { BACKUP, RESTORE }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -123,10 +140,66 @@ fun HomeDashboardScreen(
     onDeleteOrHideTile: (DashboardTileConfigEntity) -> Unit,
     onAddCustomTile: (String, String, String) -> Unit,
     onRestoreTiles: () -> Unit,
-    capsules: List<CapsuleEntity> = emptyList()
+    capsules: List<CapsuleEntity> = emptyList(),
+    driveSyncInProgress: Boolean = false,
+    onDriveBackup: (String) -> Unit = {},
+    onDriveRestore: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
+
+    // Manual Google Drive backup/restore (two small Home buttons; no auto backup).
+    // First press runs Google Sign-In with the Drive scope; later presses go
+    // straight to the ViewModel, which uploads/downloads the full clone ZIP.
+    val driveContext = LocalContext.current
+    val driveDateFormat = remember {
+        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("gu", "IN"))
+    }
+    var pendingDriveAction by remember { mutableStateOf<DriveButtonAction?>(null) }
+    val driveSignInOptions = remember {
+        GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(Scope(DriveBackupPolicy.DRIVE_FILE_SCOPE))
+            .build()
+    }
+    val driveSignInClient = remember(driveContext) {
+        GoogleSignIn.getClient(driveContext, driveSignInOptions)
+    }
+    fun invokeDriveAction(action: DriveButtonAction, email: String) {
+        if (action == DriveButtonAction.BACKUP) onDriveBackup(email) else onDriveRestore(email)
+    }
+    val driveSignInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val action = pendingDriveAction
+        pendingDriveAction = null
+        if (action != null) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                val email = runCatching {
+                    val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).result
+                    account?.email ?: account?.account?.name
+                }.getOrNull()
+                if (!email.isNullOrBlank()) {
+                    invokeDriveAction(action, email)
+                } else {
+                    Toast.makeText(driveContext, "Google એકાઉન્ટ મળ્યું નથી.", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(driveContext, "Drive માટે Google Sign-In જરૂરી છે.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun startDriveAction(action: DriveButtonAction) {
+        if (driveSyncInProgress) return
+        val account = GoogleSignIn.getLastSignedInAccount(driveContext)
+        val email = account?.email ?: account?.account?.name
+        if (!email.isNullOrBlank()) {
+            invokeDriveAction(action, email)
+        } else {
+            pendingDriveAction = action
+            driveSignInLauncher.launch(driveSignInClient.signInIntent)
+        }
+    }
 
     var taskFilter by remember { mutableStateOf("TODAY") }
     var showEditNameDialog by remember { mutableStateOf(false) }
@@ -257,6 +330,52 @@ fun HomeDashboardScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .combinedClickable(onClick = { showLogTimeDialog = true })
+                    )
+                }
+            }
+        }
+
+        // Manual Google Drive backup / restore (press = action; nothing automatic).
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { startDriveAction(DriveButtonAction.BACKUP) },
+                        enabled = !driveSyncInProgress,
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("drive_backup_btn")
+                    ) {
+                        if (driveSyncInProgress) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Drive બેકઅપ", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = { startDriveAction(DriveButtonAction.RESTORE) },
+                        enabled = !driveSyncInProgress,
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("drive_restore_btn")
+                    ) {
+                        if (driveSyncInProgress) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Drive રિસ્ટોર", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                val lastDriveBackupAt = state.preferences.driveLastBackupAtMillis
+                if (lastDriveBackupAt > 0L) {
+                    val lastMb = state.preferences.driveLastBackupBytes / 1024.0 / 1024.0
+                    Text(
+                        text = "છેલ્લું Drive બેકઅપ: ${driveDateFormat.format(Date(lastDriveBackupAt))} • ${"%.1f".format(lastMb)} MB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted
                     )
                 }
             }
