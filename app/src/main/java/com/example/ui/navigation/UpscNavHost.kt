@@ -962,6 +962,7 @@ private fun UpscNavGraph(
                 onAddPdfUris = pyqVm::addPdfUris,
                 onRemovePdfSource = pyqVm::removePdfSource,
                 onUpdatePdfConfig = pyqVm::updatePdfConfig,
+                onUpdatePdfDefaults = pyqVm::updatePdfDefaults,
                 onExtractPdfs = pyqVm::extractSelectedPdfsOffline,
                 onUpdateBulkInputs = pyqVm::updateBulkInputs,
                 onCleanBulkText = pyqVm::cleanBulkTextInEditor,
