@@ -24,7 +24,7 @@ import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
-import com.example.data.backup.DrivePermissionRequiredException
+import com.example.data.backup.FolderPermissionLostException
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
 import com.example.worker.RevisionNotificationScheduler
@@ -435,7 +435,7 @@ class PlannerAndModulesViewModel(
     suspend fun exportBackupJson(): String = repository.exportBackupJson()
 
     /** Manual Google Drive backup (Home button): uploads the full app clone ZIP now. */
-    fun driveBackupNow(accountEmail: String) {
+    fun driveBackupNow(folderUri: String) {
         if (_driveSyncInProgress.value) return
         val taskId = "drive_backup_now"
         taskManager?.startTask(
@@ -448,7 +448,7 @@ class PlannerAndModulesViewModel(
         _driveSyncInProgress.value = true
         appScope.launch {
             try {
-                repository.driveBackupNow(accountEmail)
+                repository.driveBackupNow(folderUri)
                     .onSuccess { bytes ->
                         val mb = bytes / 1024.0 / 1024.0
                         val msg = "✅ Drive માં સંપૂર્ણ બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — MyUPSC_Backup.zip"
@@ -467,7 +467,7 @@ class PlannerAndModulesViewModel(
     }
 
     /** Manual Google Drive restore (Home button): brings the backup-time data back. */
-    fun driveRestoreNow(accountEmail: String) {
+    fun driveRestoreNow(folderUri: String) {
         if (_driveSyncInProgress.value) return
         val taskId = "drive_restore_now"
         taskManager?.startTask(
@@ -480,7 +480,7 @@ class PlannerAndModulesViewModel(
         _driveSyncInProgress.value = true
         appScope.launch {
             try {
-                repository.driveRestoreNow(accountEmail)
+                repository.driveRestoreNow(folderUri)
                     .onSuccess { count ->
                         val msg = if (count > 0) {
                             "✅ Drive માંથી બેકઅપ પાછું મેળવાયું ($count રેકોર્ડ) — તમારો ડેટા પાછો આવી ગયો છે!"
@@ -503,9 +503,8 @@ class PlannerAndModulesViewModel(
 
     private fun driveErrorMessage(error: Throwable, isBackup: Boolean): String {
         val action = if (isBackup) "બેકઅપ" else "રિસ્ટોર"
-        val button = if (isBackup) "Drive બેકઅપ" else "Drive રિસ્ટોર"
-        return if (error is DrivePermissionRequiredException) {
-            "Drive પરવાનગી મળી નથી — Home પર ફરી $button દબાવો અને Google એકાઉન્ટથી Drive permission આપો."
+        return if (error is FolderPermissionLostException) {
+            "Drive ફોલ્ડરની પરવાનગી નથી મળી — ફરી ${if (isBackup) "Drive બેકઅપ" else "Drive રિસ્ટોર"} દબાવીને Drive ફોલ્ડર પસંદ કરો."
         } else {
             "Drive $action નિષ્ફળ: ${error.message ?: "અજ્ઞાત ભૂલ"} (ઇન્ટરનેટ ચાલુ છે કે તપાસો)"
         }
