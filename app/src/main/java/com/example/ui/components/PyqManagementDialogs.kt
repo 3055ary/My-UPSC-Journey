@@ -90,7 +90,6 @@ private fun encodeExtraOptionE(optEText: String): String {
     return arr.toString()
 }
 
-@Composable
 /**
  * Known options for the editor's pickers (sources / question types / solution
  * methods) collected from the questions already in the app, so the dialog can
@@ -116,6 +115,7 @@ data class PyqEditorKnownOptions(
     }
 }
 
+@Composable
 fun PyqEditorDialog(
     initial: PyqQuestionEntity?,
     exams: List<ExamEntity>,
