@@ -211,6 +211,21 @@ interface PyqDao {
     @Query("SELECT * FROM pyq_questions WHERE sourcePdfName != '' OR sourceBook != ''")
     suspend fun getQuestionsWithSourceSync(): List<PyqQuestionEntity>
 
+    /**
+     * Cheap probe: how many rows still carry one of these exact સોર્સ / PDF values?
+     * Lets the one-time label migrations decide whether to run at all without
+     * materialising every sourced question first.
+     */
+    @Query("SELECT COUNT(*) FROM pyq_questions WHERE sourcePdfName IN (:labels)")
+    suspend fun countQuestionsWithSourceLabels(labels: List<String>): Int
+
+    /** Cheap probe for "any row whose સોર્સ / PDF still looks like a CSAT label". */
+    @Query(
+        "SELECT COUNT(*) FROM pyq_questions " +
+            "WHERE sourcePdfName LIKE '%UPSC CSAT%' OR sourceBook LIKE '%UPSC CSAT%'"
+    )
+    suspend fun countQuestionsWithCsatSourceLabel(): Int
+
     @Query("SELECT id, contentHash FROM pyq_questions WHERE contentHash IN (:hashes)")
     suspend fun getQuestionIdsByContentHashes(hashes: List<String>): List<QuestionIdHashRow>
 

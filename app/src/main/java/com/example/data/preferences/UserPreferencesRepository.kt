@@ -61,8 +61,6 @@ data class UserPreferences(
     val reasoningToCsatMoveVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
     val questionTypeBackfillVersion: Int = 0,
-    /** Version of the one-time "move bundled source labels into પેપર" pass (0 = never). */
-    val sourceLabelMoveVersion: Int = 0,
     /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
     val pyqAutoRepairVersion: Int = 0,
     val fontScale: Float = 1.0f,
@@ -139,7 +137,6 @@ class UserPreferencesRepository internal constructor(
         val REASONING_TO_CSAT_MOVE_VERSION = intPreferencesKey("reasoning_to_csat_move_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
         val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
-        val SOURCE_LABEL_MOVE_VERSION = intPreferencesKey("source_label_move_version")
         val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val SURVIVAL_BACKUP_FINGERPRINT = stringPreferencesKey("survival_backup_fingerprint")
@@ -199,7 +196,6 @@ class UserPreferencesRepository internal constructor(
             reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
             questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
-            sourceLabelMoveVersion = prefs[Keys.SOURCE_LABEL_MOVE_VERSION] ?: 0,
             pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
             survivalBackupFingerprint = prefs[Keys.SURVIVAL_BACKUP_FINGERPRINT] ?: "",
@@ -327,10 +323,6 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateQuestionTypeBackfillVersion(version: Int) {
         prefsEdit { it[Keys.QUESTION_TYPE_BACKFILL_VERSION] = version }
-    }
-
-    suspend fun updateSourceLabelMoveVersion(version: Int) {
-        prefsEdit { it[Keys.SOURCE_LABEL_MOVE_VERSION] = version }
     }
 
     suspend fun updateUpscCsatBankVersion(version: Int) {

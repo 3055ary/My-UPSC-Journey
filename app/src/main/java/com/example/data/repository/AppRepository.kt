@@ -151,14 +151,6 @@ class AppRepository(
 ) {
     companion object {
         const val REASONING_TO_CSAT_MOVE_VERSION = 1
-
-        /**
-         * Version of the one-time "move bundled source labels from સોર્સ / PDF into પેપર"
-         * fixups. They are migrations, not per-launch behaviour: running them every start
-         * meant five unindexed UPDATE scans plus a full read of every sourced question
-         * before the user could reach the home screen.
-         */
-        const val SOURCE_LABEL_MOVE_VERSION = 1
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -463,16 +455,19 @@ class AppRepository(
             // installs that already took the banks get fixed without any bank re-run.
             // Same for CSAT questions carrying "UPSC CSAT 202..." in સોર્સ / PDF: move the
             // label into the question's પેપર box and clear સોર્સ / PDF (and bundled sourceBook).
-            // Both passes are one-time fixups for rows written by older versions, but they
-            // used to run on *every* launch inside a write transaction: five unindexed
-            // UPDATE scans plus a full read of every question that has a સોર્સ / PDF value.
-            // A version marker makes them run once per install like every other migration.
-            if (prefs.sourceLabelMoveVersion < SOURCE_LABEL_MOVE_VERSION) {
-                db.withTransaction {
+            // Both passes stay idempotent and run on every start, but they now ask a
+            // single-column COUNT whether any row still needs the fix before doing the work:
+            // previously every launch paid five unindexed UPDATE scans plus a full read of
+            // every question carrying a સોર્સ / PDF value (i.e. most of an imported bank).
+            db.withTransaction {
+                if (bundledSourceLabels.isNotEmpty() &&
+                    pyqDao.countQuestionsWithSourceLabels(bundledSourceLabels) > 0
+                ) {
                     moveBundledSourceLabelsToPaper()
+                }
+                if (pyqDao.countQuestionsWithCsatSourceLabel() > 0) {
                     moveCsatSourceLabelsToPaperInTx()
                 }
-                preferencesRepository.updateSourceLabelMoveVersion(SOURCE_LABEL_MOVE_VERSION)
             }
             // Existing install upgrade path: if PYQs are already stored on this device,
             // move all compatible `તર્ક` questions into `CSAT` microthemes immediately on
