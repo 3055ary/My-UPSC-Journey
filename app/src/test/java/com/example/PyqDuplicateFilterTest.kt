@@ -3,14 +3,15 @@ package com.example
 import com.example.data.db.PyqQuestionEntity
 import com.example.ui.screens.pyqDuplicateIds
 import com.example.ui.screens.pyqDuplicateKey
+import com.example.ui.screens.pyqDuplicateOnly
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * PYQ bank duplicate detection backing the "🔁 ડુપ્લિકેટ" separate-view toggle —
- * duplicates are grouped by normalized question text (case/punct/whitespace
- * insensitive) so imports saved with SAVE_SEPARATE can be shown apart.
+ * PYQ bank duplicate detection backing the "🔁 ફક્ત ડુપ્લિકેટ" filter — duplicates are grouped by
+ * normalized question text (case/punct/whitespace insensitive) so imports saved with
+ * SAVE_SEPARATE can be extracted and shown on their own (all other questions hidden).
  */
 class PyqDuplicateFilterTest {
 
@@ -69,5 +70,29 @@ class PyqDuplicateFilterTest {
         val text = "Consider the following statements about the Election Commission."
         val ids = pyqDuplicateIds(listOf(q(7, text), q(8, text), q(9, text)))
         assertEquals(setOf(7L, 8L, 9L), ids)
+    }
+
+    @Test
+    fun duplicateOnlyViewKeepsJustTheDuplicateRows() {
+        val list = listOf(
+            q(1, "Which river is the longest in India?"),
+            q(2, "The Constitution of India was adopted on 26 November 1949."),
+            q(3, "the constitution of india was adopted on 26 november 1949!"),
+            q(4, "Who wrote the Indian Constitution?")
+        )
+        val only = pyqDuplicateOnly(list, pyqDuplicateIds(list), enabled = true)
+        assertEquals(listOf(2L, 3L), only.map { it.id })
+    }
+
+    @Test
+    fun duplicateOnlyViewOffReturnsTheListUnchanged() {
+        val list = listOf(q(1, "Same text"), q(2, "Same text"), q(3, "Different text"))
+        assertEquals(list, pyqDuplicateOnly(list, pyqDuplicateIds(list), enabled = false))
+    }
+
+    @Test
+    fun duplicateOnlyViewWithNoDuplicatesShowsNothing() {
+        val list = listOf(q(1, "First question"), q(2, "Second question"))
+        assertTrue(pyqDuplicateOnly(list, pyqDuplicateIds(list), enabled = true).isEmpty())
     }
 }

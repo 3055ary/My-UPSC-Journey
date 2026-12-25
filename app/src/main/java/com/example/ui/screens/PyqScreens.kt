@@ -119,6 +119,17 @@ internal fun pyqDuplicateIds(questions: List<PyqQuestionEntity>): Set<Long> {
     return byKey.filterValues { it.size > 1 }.values.flatten().toSet()
 }
 
+/**
+ * "ફક્ત ડુપ્લિકેટ" view: when [enabled] the list keeps ONLY the questions whose id is in
+ * [duplicateIds] (the duplicates of the current filtered list) so they are shown on their
+ * own, immediately visible at the top instead of being appended after every other question.
+ */
+internal fun pyqDuplicateOnly(
+    questions: List<PyqQuestionEntity>,
+    duplicateIds: Set<Long>,
+    enabled: Boolean
+): List<PyqQuestionEntity> = if (enabled) questions.filter { it.id in duplicateIds } else questions
+
 internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson: String): List<String> {
     if (statementsJson.isBlank() || statementsJson == "[]") return emptyList()
     return runCatching {
@@ -437,7 +448,8 @@ fun PyqBankScreen(
     val microNameMap = remember(state.microthemes) { state.microthemes.associateBy { it.id } }
     val topicOptions = remember(state.questions) { pyqTopicOptions(state.questions) }
 
-    val filtered = remember(
+    // Everything except the duplicate view: search + exam/subject/microtheme/topic/year + status + sort.
+    val baseFiltered = remember(
         state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
         selectedTopicId, selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap
     ) {
@@ -469,10 +481,11 @@ fun PyqBankScreen(
         }
         if (sortAscending) list.sortedBy { it.examYear } else list.sortedByDescending { it.examYear }
     }
-    val duplicateIds = remember(filtered) { pyqDuplicateIds(filtered) }
+    // Duplicates are detected inside the current filtered list, then the "🔁 ફક્ત ડુપ્લિકેટ"
+    // toggle keeps only those rows — so pressing the button always shows the duplicates.
+    val duplicateIds = remember(baseFiltered) { pyqDuplicateIds(baseFiltered) }
     val showDupSection = showDuplicatesSeparately && duplicateIds.isNotEmpty()
-    val displayMain = if (showDupSection) filtered.filterNot { it.id in duplicateIds } else filtered
-    val displayDup = if (showDupSection) filtered.filter { it.id in duplicateIds } else emptyList()
+    val filtered = pyqDuplicateOnly(baseFiltered, duplicateIds, showDuplicatesSeparately)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -559,9 +572,10 @@ fun PyqBankScreen(
                 ).forEach { (key, label) ->
                     FilterPill(label, statusFilter == key, { statusFilter = key })
                 }
-                if (duplicateIds.isNotEmpty()) {
+                // Stays visible while the duplicate-only view is on so it can always be switched off again.
+                if (duplicateIds.isNotEmpty() || showDuplicatesSeparately) {
                     FilterPill(
-                        "🔁 ડુપ્લિકેટ (${duplicateIds.size})",
+                        "🔁 ફક્ત ડુપ્લિકેટ (${duplicateIds.size})",
                         showDuplicatesSeparately,
                         { showDuplicatesSeparately = !showDuplicatesSeparately },
                         Modifier.testTag("dup_separate_toggle")
@@ -642,21 +656,28 @@ fun PyqBankScreen(
                 )
             }
 
-            Button(
-                onClick = { onStartFilteredPractice(selectedSubjectId, selectedMicrothemeId, selectedYear, statusFilter) },
-                enabled = filtered.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().testTag("practice_filtered_pyqs_btn")
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("ફિલ્ટર કરેલ ${filtered.size} PYQs ની પ્રેક્ટિસ કરો")
+            // While the duplicate-only view is on, the list on screen is not the set the practice
+            // route would rebuild from these filters, so the practice entry is hidden instead of
+            // promising a run that would include the hidden questions.
+            if (!showDuplicatesSeparately) {
+                Button(
+                    onClick = { onStartFilteredPractice(selectedSubjectId, selectedMicrothemeId, selectedYear, statusFilter) },
+                    enabled = filtered.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().testTag("practice_filtered_pyqs_btn")
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ફિલ્ટર કરેલ ${filtered.size} PYQs ની પ્રેક્ટિસ કરો")
+                }
             }
 
             if (filtered.isEmpty()) {
                 EmptyStateCard(
                     icon = Icons.Default.Quiz,
-                    title = "આ ફિલ્ટરમાં કોઈ PYQ નથી",
-                    subtitle = "ફિલ્ટર બદલો, PDF ઇમ્પોર્ટ કરો અથવા નવો PYQ ઉમેરો.",
+                    title = if (showDuplicatesSeparately) "આ ફિલ્ટરમાં કોઈ ડુપ્લિકેટ PYQ નથી"
+                            else "આ ફિલ્ટરમાં કોઈ PYQ નથી",
+                    subtitle = if (showDuplicatesSeparately) "ડુપ્લિકેટ એ ટેકાયેલા પ્રશ્નોમાં નથી — ફિલ્ટર બદલો અથવા 🔁 ફક્ત ડુપ્લિકેટ બંધ કરો."
+                              else "ફિલ્ટર બદલો, PDF ઇમ્પોર્ટ કરો અથવા નવો PYQ ઉમેરો.",
                     actionLabel = "+ નવો PYQ ઉમેરો",
                     onAction = { editingPyq = null; showPyqEditor = true }
                 )
@@ -666,137 +687,25 @@ fun PyqBankScreen(
                     contentPadding = PaddingValues(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(displayMain, key = { it.id }) { q ->
-                        val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
-                        val attempt = state.latestAttemptMap[q.id]
-                        val isSelectedRow = q.id in selectedIds
-                        val linkedMicroNames = qMicroMap[q.id].orEmpty()
-                            .mapNotNull { mId -> microNameMap[mId]?.name }
-                            .take(2)
-                            .joinToString(", ")
-                        val topicLabel = q.topicName.takeIf { it.isNotBlank() }
-                        val metaExtras = listOfNotNull(topicLabel, linkedMicroNames.takeIf { it.isNotBlank() })
-                            .joinToString(" • ")
-                        DarkCard(
-                            onClick = {
-                                if (selectionMode) {
-                                    selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
-                                } else {
-                                    onOpenQuestionDetail(q.id)
-                                }
-                            },
-                            accentBorder = if (isSelectedRow) ext.cyan.copy(alpha = 0.7f) else null,
-                            modifier = Modifier.testTag("pyq_item_${q.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (selectionMode) {
-                                    Checkbox(
-                                        checked = isSelectedRow,
-                                        onCheckedChange = {
-                                            selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
-                                        }
-                                    )
-                                }
-                                Text(
-                                    text = "${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else "N/A"} • $subjName • પૃ. ${q.sourcePageNumber}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.gold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (!selectionMode) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (attempt != null) {
-                                            Text(
-                                                text = if (attempt.isCorrect) "સાચો ✓" else "ખોટો ✗",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (attempt.isCorrect) ext.emerald else ext.coral
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                val newStatus = if (q.verificationStatus == "VERIFIED") "NOT_VERIFIED" else "VERIFIED"
-                                                onToggleVerify(q.copy(verificationStatus = newStatus, needsReview = newStatus != "VERIFIED"))
-                                            },
-                                            modifier = Modifier.size(28.dp).testTag("verify_toggle_${q.id}")
-                                        ) {
-                                            Icon(
-                                                if (q.verificationStatus == "VERIFIED") Icons.Default.Verified else Icons.Default.GppMaybe,
-                                                contentDescription = "વેરિફાઇડ/અનવેરિફાઇડ બદલો",
-                                                tint = if (q.verificationStatus == "VERIFIED") ext.emerald else ext.textMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        IconButton(onClick = { editingPyq = q; showPyqEditor = true }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.Default.Edit, contentDescription = "સંપાદિત", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(onClick = { movingPyq = q }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(onClick = { deletingPyq = q }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral, modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(onClick = { onToggleBookmark(q.copy(isBookmarked = !q.isBookmarked)) }, modifier = Modifier.size(28.dp)) {
-                                            Icon(
-                                                if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                                contentDescription = "બુકમાર્ક",
-                                                tint = if (q.isBookmarked) ext.gold else ext.textMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Text(
-                                q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            com.example.ui.components.VerificationBadge(q.verificationStatus)
-                            if (showDupSection && q.id in duplicateIds) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી અલગ બતાવેલી છે",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.pink
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            val qWrittenSource = QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
-                            Text(
-                                text = buildString {
-                                    if (metaExtras.isNotBlank()) append("$metaExtras • ")
-                                    if (qWrittenSource.isNotBlank()) append("સોર્સ: $qWrittenSource")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.textMuted
-                            )
-                        }
-                    }
                     if (showDupSection) {
                         item(key = "pyq_dup_section_header") {
                             DarkCard(accentBorder = ext.pink) {
                                 Text(
-                                    "🔁 ડુપ્લિકેટ પ્રશ્નો (${duplicateIds.size}) — અલગ બતાવેલા",
+                                    "🔁 ફક્ત ડુપ્લિકેટ પ્રશ્નો (${duplicateIds.size}) — બીજા પ્રશ્નો છુપાવેલા",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = ext.pink
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "એક જ પ્રશ્નની બે કોપી મળી આવી. જૂની કોપી દૂર કરવા સિલેક્ટ મોડમાંથી પસંદ કરી ડિલીટ કરો.",
+                                    "આ ફિલ્ટરમાં ફક્ત ડુપ્લિકેટ (બે કોપી) પ્રશ્નો જ બતાવ્યા છે. બીજી કોપી દૂર કરવા સિલેક્ટ મોડમાંથી પસંદ કરી ડિલીટ કરો.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.textMuted
                                 )
                             }
                         }
-                        items(displayDup, key = { "dup_${it.id}" }) { q ->
+                    }
+                    items(filtered, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds
@@ -889,7 +798,7 @@ fun PyqBankScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             com.example.ui.components.VerificationBadge(q.verificationStatus)
-                            if (showDupSection && q.id in duplicateIds) {
+                            if (showDupSection) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     "🔁 ડુપ્લિકેટ — આ પ્રશ્નની બીજી કોપી અલગ બતાવેલી છે",
@@ -908,7 +817,6 @@ fun PyqBankScreen(
                                 color = ext.textMuted
                             )
                         }
-                    }
                     }
                 }
             }
