@@ -135,8 +135,10 @@ class ReasoningToCsatMoveTest {
         // Every single CSAT question (874 original + 142 moved) has valid CSAT links & paper metadata.
         // Bank-seeded questions keep the bare Gujarati topicName from the bank JSON while moved
         // questions carry the DB display name ("<Gujarati> (<English>)"), so validate bare names.
+        // Pre-v3 legacy bare names from the bank JSON (જુઓ for 1525) are accepted too.
         val bareSuffix = Regex("\\s*\\([^()]*\\)$")
-        val bareCsatNames = csatMicroById.values.map { it.name.replace(bareSuffix, "").trim() }.toSet()
+        val bareCsatNames = csatMicroById.values.map { it.name.replace(bareSuffix, "").trim() }.toSet() +
+            MicrothemeSeedData.csatLegacyBareNames.values.flatten()
         val linksByQ = links.groupBy { it.questionId }
         csatAfter.forEach { q ->
             assertTrue("CSAT question ${q.id} missing CSAT microtheme link", linksByQ[q.id].orEmpty().any { it.microthemeId in csatMicroById })
