@@ -232,4 +232,53 @@ class PyqDetailViewLogicTest {
         assertTrue("subject label", fields.matchesSearch(q, "પોલિટી", "GPSC", "પોલિટી"))
         assertFalse(fields.matchesSearch(q, "કૃષિ", "GPSC", "પોલિટી"))
     }
+
+    // ---------- selection-driven information view ----------
+
+    @Test
+    fun pickingOneOrMoreQuestionsShowsExactlyThose() {
+        val rows = listOf(question(id = 1), question(id = 2), question(id = 3), question(id = 4))
+
+        // One question ticked
+        assertEquals(
+            listOf(3L),
+            PyqDetailViewLogic.selectedQuestions(rows, setOf(3L), enabled = true).map { it.id }
+        )
+        // Several ticked — bank order is kept
+        assertEquals(
+            listOf(1L, 2L, 4L),
+            PyqDetailViewLogic.selectedQuestions(rows, setOf(4L, 2L, 1L), enabled = true).map { it.id }
+        )
+        // All ticked
+        assertEquals(4, PyqDetailViewLogic.selectedQuestions(rows, setOf(1L, 2L, 3L, 4L), true).size)
+        // View off or nothing ticked -> caller falls back to the filtered list
+        assertTrue(PyqDetailViewLogic.selectedQuestions(rows, setOf(2L), enabled = false).isEmpty())
+        assertTrue(PyqDetailViewLogic.selectedQuestions(rows, emptySet(), enabled = true).isEmpty())
+        // A ticked question that no longer matches the filters is still shown
+        assertEquals(
+            listOf(2L),
+            PyqDetailViewLogic.selectedQuestions(
+                rows.filter { it.id != 2 } + rows.first { it.id == 2 },
+                setOf(2L),
+                true
+            ).map { it.id }
+        )
+    }
+
+    @Test
+    fun selectionViewShowsEverythingWhenNoFieldIsTicked() {
+        assertEquals(
+            PyqDetailViewLogic.DEFAULT_SELECTION,
+            PyqDetailViewLogic.effectiveFields(emptySet(), selectionInfoActive = true)
+        )
+        // Outside the selection view an empty picker keeps the compact fallback
+        assertTrue(
+            PyqDetailViewLogic.effectiveFields(emptySet(), selectionInfoActive = false).isEmpty()
+        )
+        // An explicit tick is always respected
+        assertEquals(
+            setOf(PyqDetailField.ANSWER),
+            PyqDetailViewLogic.effectiveFields(setOf(PyqDetailField.ANSWER), selectionInfoActive = true)
+        )
+    }
 }

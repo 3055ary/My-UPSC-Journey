@@ -168,6 +168,8 @@ fun CatalogManagerScreen(
     // Multi-select bulk mode for local PYQ rows (tab3 + tab4 share it)
     var pyqSelectMode by remember { mutableStateOf(false) }
     var selectedPyqIds by remember { mutableStateOf(setOf<Long>()) }
+    // "Show me the information of exactly the questions I ticked" — one, two or fifty.
+    var pyqSelectionInfoOnly by rememberSaveable { mutableStateOf(false) }
     var showBulkPyqDelete by remember { mutableStateOf(false) }
     var showBulkPyqMove by remember { mutableStateOf(false) }
     var showBulkPyqEdit by remember { mutableStateOf(false) }
@@ -478,7 +480,10 @@ fun CatalogManagerScreen(
                             selected = pyqSelectMode,
                             onClick = {
                                 pyqSelectMode = !pyqSelectMode
-                                if (!pyqSelectMode) selectedPyqIds = emptySet()
+                                if (!pyqSelectMode) {
+                                    selectedPyqIds = emptySet()
+                                    pyqSelectionInfoOnly = false
+                                }
                             }
                         )
                         if (pyqSelectMode && selectableQuestions.isNotEmpty()) {
@@ -494,6 +499,20 @@ fun CatalogManagerScreen(
                                 onClick = {
                                     selectedPyqIds = if (allSelected) emptySet() else visibleIds
                                 }
+                            )
+                        }
+                        // Selection-driven information view: tick any one or more questions
+                        // and their complete details are shown (tab 4 jumps here for it).
+                        if (selectedPyqIds.isNotEmpty()) {
+                            FilterPill(
+                                label = "👁 પસંદ કરેલા (${selectedPyqIds.size}) ની માહિતી",
+                                selected = pyqSelectionInfoOnly,
+                                onClick = {
+                                    pyqSelectionInfoOnly = !pyqSelectionInfoOnly
+                                    if (pyqSelectionInfoOnly) activeTab = 3
+                                },
+                                accentColor = ext.cyan,
+                                modifier = Modifier.testTag("pyq_selection_info_pill")
                             )
                         }
                     }
@@ -681,8 +700,21 @@ fun CatalogManagerScreen(
                     }
 
                     3 -> {
-                        // Exam + year + subject + search, computed once at the top of the screen.
-                        val filteredQuestions = pyqFilteredQuestions
+                        // Exam + year + subject + search (computed once at the top of the
+                        // screen) — unless the user asked to see exactly the questions they
+                        // ticked, in which case only those are listed, whatever the filters say.
+                        val selectionInfoActive = pyqSelectionInfoOnly && selectedPyqIds.isNotEmpty()
+                        val filteredQuestions = if (selectionInfoActive) {
+                            PyqDetailViewLogic.selectedQuestions(state.questions, selectedPyqIds, true)
+                        } else {
+                            pyqFilteredQuestions
+                        }
+                        // In the selection view an empty field picker still means "show it all":
+                        // the whole point of ticking a question is to read its record.
+                        val detailFields = PyqDetailViewLogic.effectiveFields(
+                            selected = pyqDetailFields,
+                            selectionInfoActive = selectionInfoActive
+                        )
                         if (filteredQuestions.isEmpty()) {
                             item {
                                 EmptyStateCard(
@@ -694,32 +726,58 @@ fun CatalogManagerScreen(
                                 )
                             }
                         } else {
-                            // Summary of what the filters + detail selection produced.
+                            // Summary of what the filters / selection + detail picker produced.
                             item {
                                 DarkCard(elevated = true, accentBorder = ext.cyan.copy(alpha = 0.5f)) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            "${filteredQuestions.size} પ્રશ્નો • ${pyqDetailFields.size} વિગતો દેખાય છે",
+                                            if (selectionInfoActive) {
+                                                "પસંદ કરેલા ${filteredQuestions.size} પ્રશ્નોની પૂરી માહિતી"
+                                            } else {
+                                                "${filteredQuestions.size} પ્રશ્નો • ${detailFields.size} વિગતો દેખાય છે"
+                                            },
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = ext.cyan
                                         )
                                         Text(
-                                            if (pyqDetailFields.isEmpty()) {
-                                                "કોઈ વિગત પસંદ કરેલી નથી — ઉપર 'કઈ કઈ વિગતો દેખાય?' માંથી પસંદ કરો."
-                                            } else {
-                                                "પસંદ કરેલી વિગતો: " +
-                                                    PyqDetailViewLogic.fieldsToRender(pyqDetailFields)
-                                                        .joinToString(" • ") { it.label }
-                                            },
+                                            "પસંદ કરેલી વિગતો: " +
+                                                PyqDetailViewLogic.fieldsToRender(detailFields)
+                                                    .joinToString(" • ") { it.label },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ext.textMuted
                                         )
                                         Text(
-                                            "પરીક્ષા + વર્ષ + વિષય ફિલ્ટર બદલો તો આ યાદી તરત બદલાય છે.",
+                                            if (selectionInfoActive) {
+                                                "આ યાદીમાં ફક્ત તમે ☑ થી પસંદ કરેલા પ્રશ્નો છે — ફિલ્ટર બદલો તો પણ."
+                                            } else {
+                                                "પરીક્ષા + વર્ષ + વિષય ફિલ્ટર બદલો તો આ યાદી તરત બદલાય છે."
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ext.textMuted
                                         )
+                                        if (selectionInfoActive) {
+                                            Row(
+                                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                FilterPill(
+                                                    label = "✕ માહિતી વ્યૂ બંધ કરો",
+                                                    selected = false,
+                                                    onClick = { pyqSelectionInfoOnly = false },
+                                                    accentColor = ext.cyan
+                                                )
+                                                FilterPill(
+                                                    label = "બધાની માહિતી (${pyqFilteredQuestions.size})",
+                                                    selected = false,
+                                                    onClick = {
+                                                        pyqSelectionInfoOnly = false
+                                                        selectedPyqIds = emptySet()
+                                                    },
+                                                    accentColor = ext.cyan
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -736,15 +794,15 @@ fun CatalogManagerScreen(
                                 val onRowClick: () -> Unit = {
                                     if (pyqSelectMode) onToggleRow() else onOpenPyqDetail(q.id)
                                 }
-                                if (pyqDetailFields.isNotEmpty()) {
+                                if (detailFields.isNotEmpty()) {
                                     // Detail view: every ticked field is printed in full for
-                                    // every question that passed the exam + year + subject filter.
+                                    // every question in this list (filtered, or the ticked set).
                                     PyqDetailCard(
                                         question = q,
                                         examLabel = exLabel,
                                         subjectLabel = subjName,
                                         microthemeNames = microNames,
-                                        fields = pyqDetailFields,
+                                        fields = detailFields,
                                         isSelected = isSelectedRow,
                                         selectMode = pyqSelectMode,
                                         onToggleSelect = onToggleRow,

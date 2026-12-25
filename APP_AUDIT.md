@@ -532,3 +532,11 @@ Static inspection found analysis/index content in the 14-page PDF and empty/garb
 - **Pure + tested:** new `pyqDuplicateOnly(questions, duplicateIds, enabled)` next to `pyqDuplicateIds` — returns the duplicate rows only when enabled, otherwise the list untouched.
 - **Tests:** `PyqDuplicateFilterTest` +3 — duplicate-only keeps exactly the cluster members in order, OFF returns the list unchanged, ON with no duplicates yields an empty list (5 → 8 tests). No existing test referenced the old pill label or the removed `displayMain`/`displayDup` split.
 
+
+## 2026-12-25 — PYQs tab: tick any one (or several) question and see that question's complete information
+- **User request (Gujarati):** "અહીં કોઈપણ એક અથવા એકથી વધારે સિલેક્ટ કરી તેની માહિતી બતાવે તેવું બનાવવાનું છે" — selecting one or many questions must show *their* information.
+- **New selection-driven information view:** once the ☑ multi-select mode has at least one ticked question, a new pill **"👁 પસંદ કરેલા (N) ની માહિતી"** appears next to "બધા પસંદ". Turning it on lists **only the ticked questions**, each as the full detail card (all the fields chosen in "કઈ કઈ વિગતો દેખાય?"), regardless of the exam / year / subject / search filters — the ticked set is the query. Ticking one shows one; ticking five shows five; the header says "પસંદ કરેલા N પ્રશ્નોની પૂરી માહિતી" and offers **"✕ માહિતી વ્યૂ બંધ કરો"** and "બધાની માહિતી (n)".
+- **Reachable from the "બધું" tab too:** the pill sits in the shared multi-select row, so ticking questions in that tab's local PYQ list and pressing it jumps to the PYQs tab with the selection view already on.
+- **Empty field picker still shows everything here:** [PyqDetailViewLogic.effectiveFields] falls back to all 14 details while the selection view is on (ticking a question is a request to read its record), and keeps the compact-row fallback everywhere else.
+- **Pure + tested:** [PyqDetailViewLogic.selectedQuestions] (one / several / all / view-off / nothing-ticked / a ticked row that the filters would hide) and `effectiveFields` — 2 new tests in `PyqDetailViewLogicTest` (7 → 9).
+- **Unchanged:** the ticked rows keep working with bulk edit / move / delete / bookmark; leaving multi-select mode clears both the selection and this view.
