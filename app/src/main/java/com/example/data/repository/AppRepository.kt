@@ -1272,11 +1272,15 @@ class AppRepository(
         if (csatMicrothemes.isEmpty()) return ReasoningToCsatMoveReport()
 
         val csatMicroIdsSet = csatMicrothemes.mapTo(hashSetOf()) { it.id }
+        // The classifier vocabulary is the bare Gujarati names; seed display names append
+        // the English title in parentheses, so key these maps by the bare base name.
+        fun bareCsatCanonicalName(name: String): String =
+            name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
         val seedIdToCanonical = MicrothemeSeedData.csatMicrothemes.associate {
-            it.id to it.name.trim().lowercase()
+            it.id to bareCsatCanonicalName(it.name)
         }
         val seedAliasesByCanonical = MicrothemeSeedData.csatMicrothemes.associate { seed ->
-            seed.name.trim().lowercase() to seed.englishAlias.split(",")
+            bareCsatCanonicalName(seed.name) to seed.englishAlias.split(",")
                 .map { it.trim().lowercase() }
                 .filter { it.isNotBlank() }
         }
