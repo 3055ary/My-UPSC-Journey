@@ -133,10 +133,14 @@ class ReasoningToCsatMoveTest {
         assertTrue("Original 874 CSAT questions must remain intact", csatIdsAfter.containsAll(csatIdsBefore))
 
         // Every single CSAT question (874 original + 142 moved) has valid CSAT links & paper metadata.
+        // Bank-seeded questions keep the bare Gujarati topicName from the bank JSON while moved
+        // questions carry the DB display name ("<Gujarati> (<English>)"), so validate bare names.
+        val bareSuffix = Regex("\\s*\\([^()]*\\)$")
+        val bareCsatNames = csatMicroById.values.map { it.name.replace(bareSuffix, "").trim() }.toSet()
         val linksByQ = links.groupBy { it.questionId }
         csatAfter.forEach { q ->
             assertTrue("CSAT question ${q.id} missing CSAT microtheme link", linksByQ[q.id].orEmpty().any { it.microthemeId in csatMicroById })
-            assertTrue("Invalid CSAT topicName '${q.topicName}'", q.topicName in csatMicroById.values.map { it.name })
+            assertTrue("Invalid CSAT topicName '${q.topicName}'", q.topicName.replace(bareSuffix, "").trim() in bareCsatNames)
         }
 
         // 3) Idempotent: calling ensureReasoningQuestionsMovedToCsat() again is a no-op.
@@ -282,7 +286,7 @@ class ReasoningToCsatMoveTest {
         // 2) User-imported reasoning question moved to CSAT -> દિશા પરીક્ષણ and unlinked from તર્ક microtheme.
         val movedUserQ = db.pyqDao().getQuestionById(userReasoningId)!!
         assertEquals(csatId, movedUserQ.subjectId)
-        assertEquals("દિશા પરીક્ષણ", movedUserQ.topicName)
+        assertEquals("દિશા પરીક્ષણ (Direction Test)", movedUserQ.topicName)
         assertTrue(movedUserQ.isBookmarked)
         assertEquals("બાકુલ પટેલનો પ્રશ્ન", movedUserQ.personalNotes)
         val userQLinks = db.pyqDao().getAllQuestionMicrothemeLinksSync().filter { it.questionId == userReasoningId }
@@ -374,7 +378,7 @@ class ReasoningToCsatMoveTest {
         assertEquals(99L, db.pyqDao().getQuestionById(qPctId)!!.subjectId)
         assertEquals("My Percent", db.pyqDao().getQuestionById(qPctId)!!.topicName)
         assertEquals(99L, db.pyqDao().getQuestionById(qSubjectLessId)!!.subjectId)
-        assertEquals("વર્ગીકરણ", db.pyqDao().getQuestionById(qSubjectLessId)!!.topicName)
+        assertEquals("વર્ગીકરણ (Classification)", db.pyqDao().getQuestionById(qSubjectLessId)!!.topicName)
         assertFalse("Must never pollute Polity subject 15L", repository.getAllPyqQuestionsSync().any { it.subjectId == 15L })
     }
 
@@ -411,7 +415,7 @@ class ReasoningToCsatMoveTest {
         val restored = db.pyqDao().getQuestionById(qId)
         assertNotNull("Expected restored question id=$qId in DB", restored)
         assertEquals("Expected restored subjectId=CSAT, got topicName=${restored!!.topicName}", MicrothemeSeedData.CSAT_SUBJECT_ID, restored.subjectId)
-        assertEquals("Expected restored topicName=કોયડો", "કોયડો", restored.topicName)
+        assertEquals("Expected restored topicName=કોયડો (Puzzle)", "કોયડો (Puzzle)", restored.topicName)
         assertTrue("Expected restored isBookmarked=true", restored.isBookmarked)
     }
 }
