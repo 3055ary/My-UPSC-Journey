@@ -266,7 +266,6 @@ class UserPreferencesRepository internal constructor(
     suspend fun updatePracticeLinkRecoveryDone(done: Boolean) {
         dataStore.edit { it[Keys.PRACTICE_LINK_RECOVERY_DONE] = done }
     }
-    }
 
     suspend fun resetSettingsOnly() {
         dataStore.edit { it.clear() }
