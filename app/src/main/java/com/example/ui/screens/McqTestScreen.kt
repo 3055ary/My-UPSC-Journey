@@ -1137,6 +1137,7 @@ fun McqTestScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = state.questionMicrothemeLinks.filter { it.questionId == editQ.id }.map { it.microthemeId },
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { editingQuestion = null },
             onSave = onSaveFullPyq
         )

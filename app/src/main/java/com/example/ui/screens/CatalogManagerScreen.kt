@@ -1115,6 +1115,7 @@ fun CatalogManagerScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = editingPyq?.let { linksByQuestion[it.id].orEmpty() }.orEmpty(),
+            known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             defaultSubjectId = filterSubjectId,
             defaultExamId = filterExamId,
             onDismiss = { showPyqEditor = false },

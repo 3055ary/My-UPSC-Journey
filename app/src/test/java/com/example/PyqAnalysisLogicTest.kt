@@ -481,4 +481,68 @@ class PyqAnalysisLogicTest {
         assertEquals(listOf("K થીમ" to 1, "M થીમ" to 1), rows) // tie -> name asc
         assertTrue(PyqAnalysisLogic.themeCounts(emptySet(), emptyList(), emptyMap()).isEmpty())
     }
+
+    @Test
+    fun questionTypeLabelTranslatesKnownCodesAndPassesCustomOnes() {
+        // Current enum codes + legacy bank aliases -> Gujarati labels.
+        assertEquals("સામાન્ય MCQ", PyqAnalysisLogic.questionTypeLabel("STANDARD_MCQ"))
+        assertEquals("સામાન્ય MCQ", PyqAnalysisLogic.questionTypeLabel("MCQ"))
+        assertEquals("નિવેદન આધારિત", PyqAnalysisLogic.questionTypeLabel("STATEMENT_BASED"))
+        assertEquals("અનેક નિવેદનો", PyqAnalysisLogic.questionTypeLabel("MULTIPLE_STATEMENTS"))
+        assertEquals("જોડાણ (Match)", PyqAnalysisLogic.questionTypeLabel("MATCH_FOLLOWING"))
+        assertEquals("ગદ્યાંશ આધારિત", PyqAnalysisLogic.questionTypeLabel("PASSAGE_BASED"))
+        assertEquals("નકશો/આકૃતિ", PyqAnalysisLogic.questionTypeLabel("MAP_DIAGRAM_BASED"))
+        assertEquals("નકશા આધારિત", PyqAnalysisLogic.questionTypeLabel("MAP_BASED"))
+        assertEquals("આકૃતિ આધારિત", PyqAnalysisLogic.questionTypeLabel("DIAGRAM_BASED"))
+        // A type the user added themselves must display exactly as typed.
+        assertEquals("મારો નવો પ્રકાર", PyqAnalysisLogic.questionTypeLabel("મારો નવો પ્રકાર"))
+    }
+
+    @Test
+    fun multiSourceQuestionsCountUnderEverySource() {
+        val themes = listOf(micro(1, historical = 500))
+        val links = listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 1))
+        val questions = listOf(q(1, year = 2020, source = "A.pdf, B.pdf"))
+        val stat = PyqAnalysisLogic.buildStats(
+            themes, listOf(subject), exams, links, questions, emptyMap()
+        ).first()
+        // One question imported from two PDFs credits BOTH sources.
+        assertEquals(listOf("A.pdf" to 1, "B.pdf" to 1), stat.sourceCounts)
+        // Single-source rows behave exactly as before.
+        val single = PyqAnalysisLogic.buildStats(
+            themes, listOf(subject), exams, links,
+            listOf(q(2, year = 2020, source = "Solo.pdf")), emptyMap()
+        ).first()
+        assertEquals(listOf("Solo.pdf" to 1), single.sourceCounts)
+    }
+
+    @Test
+    fun examYearCountsGroupPerExamNewestYearFirst() {
+        val themes = listOf(micro(1, historical = 500))
+        val links = (1L..4L).map { QuestionMicrothemeCrossRef(microthemeId = 1, questionId = it) }
+        val questions = listOf(
+            q(1, year = 2021, examId = 1L),
+            q(2, year = 2019, examId = 1L),
+            q(3, year = 2020, examId = 1L),
+            q(4, year = 2022, examId = 2L, examName = "GPSC", examCategory = "GPSC")
+        )
+        val stat = PyqAnalysisLogic.buildStats(
+            themes, listOf(subject), exams, links, questions, emptyMap()
+        ).first()
+        // Exams ordered by their question total (desc); each exam's years newest first.
+        assertEquals(
+            listOf(
+                "UPSC CSE" to listOf(2021 to 1, 2020 to 1, 2019 to 1),
+                "GPSC" to listOf(2022 to 1)
+            ),
+            stat.examYearCounts
+        )
+        // Undated questions never create a year row.
+        val undated = PyqAnalysisLogic.buildStats(
+            themes, listOf(subject), exams,
+            listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 9)),
+            listOf(q(9, year = 0)), emptyMap()
+        ).first()
+        assertTrue(undated.examYearCounts.isEmpty())
+    }
 }
