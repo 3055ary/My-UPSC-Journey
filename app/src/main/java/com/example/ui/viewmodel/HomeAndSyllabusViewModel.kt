@@ -24,9 +24,11 @@ import com.example.data.db.TopicEntity
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
 import com.example.data.seed.MicrothemeSeedData
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -107,11 +109,15 @@ class HomeAndSyllabusViewModel(
             studyTimeLogs = a.fourth,
             dashboardTiles = a.fifth
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = HomeSyllabusUiState()
-    )
+    }
+        // The whole database snapshot (questions, links, sessions) is mapped here; keep it
+        // off the main thread so the first frame is not blocked by tens of thousands of rows.
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = HomeSyllabusUiState()
+        )
 
     // Exam + year scope for the syllabus/microtheme screens (empty = all).
     // Lives here so the Syllabus card, subject detail, microtheme list and

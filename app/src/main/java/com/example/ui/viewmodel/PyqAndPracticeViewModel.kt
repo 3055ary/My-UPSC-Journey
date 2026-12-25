@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.UpscApplication
 import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.ExamEntity
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,10 +148,14 @@ class PyqAndPracticeViewModel(
                 offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
             }
         }
-        // Automatically & idempotently repair legacy merged 2-option questions and watermark noise on startup
+        // Automatically & idempotently repair legacy merged 2-option questions and watermark
+        // noise — once per installed app version instead of on every launch (the full-table
+        // regex scan used to run at startup on every open and made loading feel slow).
         appScope.launch(Dispatchers.IO) {
             runCatching {
-                val report = repository.repairExistingPyqs()
+                val report = repository.repairExistingPyqsOncePerVersion(
+                    appVersionCode = BuildConfig.VERSION_CODE
+                ) ?: return@runCatching
                 if (report.repairedCount > 0) {
                     statusMsg.value =
                         "${report.repairedCount} પ્રશ્નો ઓટો-રિપેર થયા (${report.optionsSplitCount} માં 4 ઓપ્શન અલગ, ${report.watermarkCleanedCount} માંથી વોટરમાર્ક/નંબર સાફ)"
@@ -206,11 +212,15 @@ class PyqAndPracticeViewModel(
             statusMessage = l.d,
             offlineImport = off
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = PyqModuleUiState()
-    )
+    }
+        // The whole database snapshot (questions, links, sessions) is mapped here; keep it
+        // off the main thread so the first frame is not blocked by tens of thousands of rows.
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PyqModuleUiState()
+        )
 
     fun clearStatus() { statusMsg.value = null }
 

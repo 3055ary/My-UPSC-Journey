@@ -61,12 +61,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.UpscApplication
+import com.example.data.update.ApkInstallCoordinator
+import com.example.data.update.ApkInstallOutcome
+import com.example.data.update.ApkInstallStage
+import com.example.data.update.ApkInstallUpdate
 import com.example.data.update.ApkInstallerUtils
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.ReleaseCheckResult
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,8 +87,23 @@ private enum class UpdateModalPhase {
     DOWNLOADING,
     DOWNLOAD_COMPLETE,
     READY_TO_INSTALL,
+    INSTALL_PREPARING,
+    AWAITING_CONFIRM,
+    INSTALLING,
+    INSTALL_SUCCESS,
     INSTALLATION_CANCELLED,
     CHECK_FAILED
+}
+
+/** Short Gujarati + English label for each install step, shown under the progress bar. */
+private fun installStageText(stage: ApkInstallStage): String = when (stage) {
+    ApkInstallStage.VERIFYING -> "પગલું 1/4: APK ચકાસણી"
+    ApkInstallStage.STAGING -> "પગલું 2/4: ઇન્સ્ટોલર તૈયારી"
+    ApkInstallStage.AWAITING_CONFIRM -> "પગલું 3/4: Android પુષ્ટિ"
+    ApkInstallStage.INSTALLING -> "પગલું 4/4: ઇન્સ્ટોલેશન"
+    ApkInstallStage.DONE -> "પગલું 4/4: પૂર્ણ"
+    ApkInstallStage.FAILED -> "ઇન્સ્ટોલેશન નિષ્ફળ"
+    ApkInstallStage.CANCELLED -> "ઇન્સ્ટોલેશન રદ"
 }
 
 @Composable
@@ -104,23 +126,40 @@ fun UpdateNotificationModal(
     var verifiedApkPath by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var needsInstallPermission by remember { mutableStateOf(false) }
+    var installStage by remember { mutableStateOf(ApkInstallStage.VERIFYING) }
+    var installPercent by remember { mutableIntStateOf(0) }
+    var installLabel by remember { mutableStateOf("") }
+    // Bumped on every new install attempt so a late coroutine result can never
+    // overwrite the state of a newer attempt.
+    var installAttempt by remember { mutableIntStateOf(0) }
 
     val installApkLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val file = downloadedApkFile
-        val currentCode = ApkInstallerUtils.getCurrentVersionCode(context)
         val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+        val currentCode = ApkInstallerUtils.getCurrentVersionCode(context)
         if (avail != null && currentCode >= avail.latestVersionCode) {
-            phase = UpdateModalPhase.UP_TO_DATE
+            installAttempt++
+            installStage = ApkInstallStage.DONE
+            installPercent = 100
+            phase = UpdateModalPhase.INSTALL_SUCCESS
+            downloadedApkFile = null
+            verifiedApkPath = null
+            runCatching { ApkInstallerUtils.cleanupStaleCachedApks(context) }
         } else if (result.resultCode == Activity.RESULT_CANCELED) {
-            phase = UpdateModalPhase.INSTALLATION_CANCELLED
-        } else if (file != null) {
-            // Installer returned without updating versionCode (user dismissed or cancelled)
+            installAttempt++
             phase = UpdateModalPhase.INSTALLATION_CANCELLED
         }
+        // Otherwise the system installer is still finishing; the PackageInstaller
+        // callback (see ApkInstallCoordinator.awaitInstallResult) reports the result.
     }
 
+    /**
+     * Full install pipeline with visible progress:
+     * 1/4 verify APK → 2/4 stage into PackageInstaller session (real %) →
+     * 3/4 show Android's confirmation dialog from THIS Activity →
+     * 4/4 report the real result (installed / cancelled / failed).
+     */
     fun launchSystemInstaller(apkFile: File, expectedVersionCode: Int?) {
         if (!ApkInstallerUtils.canRequestPackageInstalls(context)) {
             needsInstallPermission = true
@@ -128,34 +167,163 @@ fun UpdateNotificationModal(
             return
         }
         needsInstallPermission = false
+        val attempt = ++installAttempt
+        phase = UpdateModalPhase.INSTALL_PREPARING
+        installStage = ApkInstallStage.VERIFYING
+        installPercent = 0
+        installLabel = "APK ફાઇલ ચકાસાઈ રહી છે…"
+        errorMessage = null
         scope.launch {
-            val sessionRes = ApkInstallerUtils.installWithPackageInstallerSession(
+            val outcome = ApkInstallCoordinator.stageAndCommit(
                 context = context,
                 apkFile = apkFile,
-                expectedMinVersionCode = expectedVersionCode
+                expectedMinVersionCode = expectedVersionCode,
+                onUpdate = { update: ApkInstallUpdate ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (attempt != installAttempt) return@launch
+                        installStage = update.stage
+                        installPercent = update.percent
+                        installLabel = update.label
+                    }
+                }
             )
-            if (sessionRes.isSuccess) {
-                verifiedApkPath = apkFile.absolutePath
-                phase = UpdateModalPhase.READY_TO_INSTALL
-                return@launch
-            }
-            // Fallback to legacy ACTION_VIEW intent if PackageInstaller session fails on this device.
-            val verification = withContext(Dispatchers.IO) {
-                ApkInstallerUtils.verifyDownloadedApk(context, apkFile, expectedVersionCode)
-            }
-            if (verification.isFailure) {
-                verifiedApkPath = null
-                errorMessage = verification.exceptionOrNull()?.localizedMessage ?: "APK ચકાસણી નિષ્ફળ."
-                phase = UpdateModalPhase.CHECK_FAILED
-                return@launch
-            }
-            verifiedApkPath = apkFile.absolutePath
-            runCatching {
-                val intent = ApkInstallerUtils.buildInstallIntent(context, apkFile, forActivityResult = true)
-                installApkLauncher.launch(intent)
-            }.onFailure { err ->
-                errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: ${err.localizedMessage ?: "Unknown error"}"
-                phase = UpdateModalPhase.CHECK_FAILED
+            if (attempt != installAttempt) return@launch
+
+            when (outcome) {
+                is ApkInstallOutcome.ConfirmationRequired -> {
+                    verifiedApkPath = apkFile.absolutePath
+                    phase = UpdateModalPhase.AWAITING_CONFIRM
+                    installStage = ApkInstallStage.AWAITING_CONFIRM
+                    installPercent = 100
+                    installLabel = "Android ઇન્સ્ટોલર ખૂલી રહ્યું છે… તેમાં 'Install' પર પુષ્ટિ કરો."
+                    // Start listening BEFORE the confirmation dialog opens so an immediate
+                    // cancel/confirm callback can never be missed.
+                    val resultDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+                        ApkInstallCoordinator.awaitInstallResult()
+                    }
+                    val launched = runCatching {
+                        installApkLauncher.launch(outcome.confirmIntent)
+                    }
+                    if (launched.isFailure) {
+                        // Some OEM builds refuse the confirmation activity; fall back to the
+                        // standard package-archive installer so the user always sees a dialog.
+                        val fallback = runCatching {
+                            installApkLauncher.launch(
+                                ApkInstallerUtils.buildInstallIntent(
+                                    context = context,
+                                    apkFile = apkFile,
+                                    forActivityResult = true
+                                )
+                            )
+                        }
+                        if (fallback.isFailure) {
+                            errorMessage = "Android ઇન્સ્ટોલર ખોલી શકાયું નથી: " +
+                                "${fallback.exceptionOrNull()?.localizedMessage ?: "Unknown error"}"
+                            phase = UpdateModalPhase.CHECK_FAILED
+                            return@launch
+                        }
+                    }
+                    phase = UpdateModalPhase.INSTALLING
+                    installStage = ApkInstallStage.INSTALLING
+                    installLabel = "Android ઇન્સ્ટોલરમાં ઇન્સ્ટોલ થઈ રહ્યું છે… (Installing…)"
+                    val finalOutcome = resultDeferred.await()
+                    if (attempt != installAttempt) return@launch
+                    when (finalOutcome) {
+                        ApkInstallOutcome.Installed -> {
+                            installStage = ApkInstallStage.DONE
+                            installPercent = 100
+                            phase = UpdateModalPhase.INSTALL_SUCCESS
+                            downloadedApkFile = null
+                            verifiedApkPath = null
+                            runCatching { ApkInstallerUtils.cleanupStaleCachedApks(context) }
+                        }
+
+                        ApkInstallOutcome.Cancelled -> {
+                            phase = UpdateModalPhase.INSTALLATION_CANCELLED
+                        }
+
+                        is ApkInstallOutcome.Failed -> {
+                            errorMessage = finalOutcome.message
+                            phase = UpdateModalPhase.INSTALLATION_CANCELLED
+                        }
+
+                        ApkInstallOutcome.NoResponse -> {
+                            errorMessage = "ઇન્સ્ટોલેશનનું પરિણામ મળ્યું નથી. એપ ખોલીને ફરી ચકાસો."
+                            phase = UpdateModalPhase.INSTALLATION_CANCELLED
+                        }
+
+                        is ApkInstallOutcome.ConfirmationRequired -> Unit
+                    }
+                }
+
+                ApkInstallOutcome.Installed -> {
+                    installStage = ApkInstallStage.DONE
+                    installPercent = 100
+                    phase = UpdateModalPhase.INSTALL_SUCCESS
+                    downloadedApkFile = null
+                    verifiedApkPath = null
+                    runCatching { ApkInstallerUtils.cleanupStaleCachedApks(context) }
+                }
+
+                ApkInstallOutcome.Cancelled -> phase = UpdateModalPhase.INSTALLATION_CANCELLED
+
+                is ApkInstallOutcome.Failed, ApkInstallOutcome.NoResponse -> {
+                    // Fast session path unavailable on this device: fall back to the classic
+                    // package-archive installer instead of stopping silently.
+                    val reason = (outcome as? ApkInstallOutcome.Failed)?.message
+                    needsInstallPermission = !ApkInstallerUtils.canRequestPackageInstalls(context)
+                    if (needsInstallPermission) {
+                        phase = UpdateModalPhase.READY_TO_INSTALL
+                        return@launch
+                    }
+                    installLabel = "ઝડપી ઇન્સ્ટોલર ઉપલબ્ધ નથી — Android સ્ટાન્ડર્ડ ઇન્સ્ટોલર ખૂલી રહ્યું છે…"
+                    val fallback = runCatching {
+                        installApkLauncher.launch(
+                            ApkInstallerUtils.buildInstallIntent(
+                                context = context,
+                                apkFile = apkFile,
+                                forActivityResult = true
+                            )
+                        )
+                    }
+                    if (fallback.isFailure) {
+                        errorMessage = reason ?: "Android ઇન્સ્ટોલર ખોલી શકાયું નથી."
+                        phase = UpdateModalPhase.CHECK_FAILED
+                    } else {
+                        phase = UpdateModalPhase.INSTALLING
+                        installStage = ApkInstallStage.INSTALLING
+                        installPercent = 100
+                        // The classic package-archive installer never answers the
+                        // PackageInstaller callback, so poll the installed version code
+                        // and report the real outcome as soon as it changes.
+                        val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+                        var installed = false
+                        var waitedSeconds = 0
+                        while (waitedSeconds < 90) {
+                            delay(1_000)
+                            waitedSeconds++
+                            if (attempt != installAttempt) return@launch
+                            val code = ApkInstallerUtils.getCurrentVersionCode(context)
+                            if (avail != null && code >= avail.latestVersionCode) {
+                                installed = true
+                                break
+                            }
+                            if (phase == UpdateModalPhase.INSTALLATION_CANCELLED) return@launch
+                        }
+                        if (attempt != installAttempt) return@launch
+                        if (installed) {
+                            installStage = ApkInstallStage.DONE
+                            installPercent = 100
+                            phase = UpdateModalPhase.INSTALL_SUCCESS
+                            downloadedApkFile = null
+                            verifiedApkPath = null
+                            runCatching { ApkInstallerUtils.cleanupStaleCachedApks(context) }
+                        } else if (phase == UpdateModalPhase.INSTALLING) {
+                            errorMessage = "ઇન્સ્ટોલેશન પૂર્ણ થયું નથી. ફરી 'Install Update' દબાવો."
+                            phase = UpdateModalPhase.INSTALLATION_CANCELLED
+                        }
+                    }
+                }
             }
         }
     }
@@ -176,13 +344,30 @@ fun UpdateNotificationModal(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             val file = downloadedApkFile
-            if (event == Lifecycle.Event.ON_RESUME && needsInstallPermission && file != null) {
-                val granted = ApkInstallerUtils.canRequestPackageInstalls(context)
-                if (granted) {
-                    needsInstallPermission = false
-                    phase = UpdateModalPhase.READY_TO_INSTALL
-                    val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
-                    launchSystemInstaller(file, avail?.latestVersionCode)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val avail = checkResult as? ReleaseCheckResult.UpdateAvailable
+                val installedCode = ApkInstallerUtils.getCurrentVersionCode(context)
+                if (avail != null &&
+                    installedCode >= avail.latestVersionCode &&
+                    (phase == UpdateModalPhase.INSTALLING ||
+                        phase == UpdateModalPhase.AWAITING_CONFIRM ||
+                        phase == UpdateModalPhase.INSTALL_PREPARING)
+                ) {
+                    // Returned from the system installer with the new version installed.
+                    installAttempt++
+                    installStage = ApkInstallStage.DONE
+                    installPercent = 100
+                    phase = UpdateModalPhase.INSTALL_SUCCESS
+                    downloadedApkFile = null
+                    verifiedApkPath = null
+                    runCatching { ApkInstallerUtils.cleanupStaleCachedApks(context) }
+                } else if (needsInstallPermission && file != null) {
+                    val granted = ApkInstallerUtils.canRequestPackageInstalls(context)
+                    if (granted) {
+                        needsInstallPermission = false
+                        phase = UpdateModalPhase.READY_TO_INSTALL
+                        launchSystemInstaller(file, avail?.latestVersionCode)
+                    }
                 }
             }
         }
@@ -191,7 +376,15 @@ fun UpdateNotificationModal(
     }
 
     fun performCheck() {
-        if (phase == UpdateModalPhase.DOWNLOADING) return
+        if (phase == UpdateModalPhase.DOWNLOADING ||
+            phase == UpdateModalPhase.INSTALL_PREPARING ||
+            phase == UpdateModalPhase.AWAITING_CONFIRM ||
+            phase == UpdateModalPhase.INSTALLING
+        ) {
+            return
+        }
+        // Any in-flight install coroutine from a previous attempt is now stale.
+        installAttempt++
         val ongoing = downloadManager?.state?.value
         if (ongoing != null && ongoing.isDownloading) {
             phase = UpdateModalPhase.DOWNLOADING
@@ -300,7 +493,11 @@ fun UpdateNotificationModal(
         performCheck()
     }
 
-    val isBusy = phase == UpdateModalPhase.CHECKING || phase == UpdateModalPhase.DOWNLOADING
+    val isBusy = phase == UpdateModalPhase.CHECKING ||
+        phase == UpdateModalPhase.DOWNLOADING ||
+        phase == UpdateModalPhase.INSTALL_PREPARING ||
+        phase == UpdateModalPhase.AWAITING_CONFIRM ||
+        phase == UpdateModalPhase.INSTALLING
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -353,6 +550,10 @@ fun UpdateNotificationModal(
                     UpdateModalPhase.DOWNLOADING,
                     UpdateModalPhase.DOWNLOAD_COMPLETE,
                     UpdateModalPhase.READY_TO_INSTALL,
+                    UpdateModalPhase.INSTALL_PREPARING,
+                    UpdateModalPhase.AWAITING_CONFIRM,
+                    UpdateModalPhase.INSTALLING,
+                    UpdateModalPhase.INSTALL_SUCCESS,
                     UpdateModalPhase.INSTALLATION_CANCELLED -> {
                         val res = checkResult as? ReleaseCheckResult.UpdateAvailable
                         if (res != null) {
@@ -453,6 +654,93 @@ fun UpdateNotificationModal(
                                 }
                             }
 
+                            UpdateModalPhase.INSTALL_PREPARING,
+                            UpdateModalPhase.AWAITING_CONFIRM,
+                            UpdateModalPhase.INSTALLING -> {
+                                DarkCard(accentBorder = ext.cyan) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Default.InstallMobile,
+                                            contentDescription = null,
+                                            tint = ext.cyan
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            installStageText(installStage),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ext.cyan,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        if (installLabel.isBlank()) {
+                                            "ઇન્સ્ટોલેશન ચાલુ છે… (Installing update…)"
+                                        } else {
+                                            installLabel
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.testTag("install_stage_label")
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    LinearProgressIndicator(
+                                        progress = { (installPercent.coerceIn(0, 100)) / 100f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .testTag("install_progress_bar"),
+                                        color = ext.emerald,
+                                        trackColor = ext.cardBorder
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "પ્રગતિ: $installPercent% • પગલું ${installStage.step}/${ApkInstallStage.TOTAL_STEPS}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.emerald,
+                                        modifier = Modifier.testTag("install_progress_text")
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "Android ઇન્સ્ટોલર સ્ક્રીન ખૂલે ત્યારે 'Install' પર પુષ્ટિ કરવી. ઇન્સ્ટોલ થતાં એપ જાતે બંધ થઈને નવી આવૃત્તિમાં ખૂલશે.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                    if (!errorMessage.isNullOrBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            errorMessage.orEmpty(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.coral
+                                        )
+                                    }
+                                }
+                            }
+
+                            UpdateModalPhase.INSTALL_SUCCESS -> {
+                                DarkCard(accentBorder = ext.emerald) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = ext.emerald
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "અપડેટ ઇન્સ્ટોલ થઈ ગયું (Update Installed)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ext.emerald,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        "હાલની આવૃત્તિ: v${ApkInstallerUtils.getCurrentVersionName(context)} (Code ${ApkInstallerUtils.getCurrentVersionCode(context)}). એપ ફરીથી ખોલો.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+
                             UpdateModalPhase.INSTALLATION_CANCELLED -> {
                                 DarkCard(accentBorder = ext.gold) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -467,7 +755,7 @@ fun UpdateNotificationModal(
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "ડાઉનલોડ કરેલ APK તૈયાર છે. તમે ફરીથી 'Install Update' દબાવીને ઇન્સ્ટોલ કરી શકો છો.",
+                                        errorMessage ?: "ડાઉનલોડ કરેલ APK તૈયાર છે. તમે ફરીથી 'Install Update' દબાવીને ઇન્સ્ટોલ કરી શકો છો.",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
@@ -596,6 +884,43 @@ fun UpdateNotificationModal(
                     }
                 }
 
+                UpdateModalPhase.INSTALL_PREPARING,
+                UpdateModalPhase.AWAITING_CONFIRM,
+                UpdateModalPhase.INSTALLING -> {
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.cyan),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("install_in_progress_btn")
+                    ) {
+                        Icon(Icons.Default.InstallMobile, contentDescription = null, tint = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (phase == UpdateModalPhase.AWAITING_CONFIRM) {
+                                "Android પુષ્ટિની રાહ… ($installPercent%)"
+                            } else {
+                                "ઇન્સ્ટોલ ચાલુ છે… ($installPercent%)"
+                            },
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                UpdateModalPhase.INSTALL_SUCCESS -> {
+                    Button(
+                        onClick = { ApkInstallerUtils.relaunchApp(context) },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                        modifier = Modifier.testTag("reopen_app_after_install_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reopen App (એપ ખોલો)", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 UpdateModalPhase.READY_TO_INSTALL, UpdateModalPhase.INSTALLATION_CANCELLED -> {
                     val file = downloadedApkFile
                     if (needsInstallPermission) {
@@ -653,7 +978,13 @@ fun UpdateNotificationModal(
         dismissButton = {
             val res = checkResult
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (res is ReleaseCheckResult.UpdateAvailable && phase != UpdateModalPhase.DOWNLOADING) {
+                val installInFlight = phase == UpdateModalPhase.INSTALL_PREPARING ||
+                    phase == UpdateModalPhase.AWAITING_CONFIRM ||
+                    phase == UpdateModalPhase.INSTALLING
+                if (res is ReleaseCheckResult.UpdateAvailable &&
+                    phase != UpdateModalPhase.DOWNLOADING &&
+                    !installInFlight
+                ) {
                     TextButton(
                         onClick = {
                             runCatching {
@@ -669,7 +1000,10 @@ fun UpdateNotificationModal(
                         Text("Release")
                     }
                 }
-                if (phase == UpdateModalPhase.UP_TO_DATE || phase == UpdateModalPhase.READY_TO_INSTALL) {
+                if (phase == UpdateModalPhase.UP_TO_DATE ||
+                    phase == UpdateModalPhase.READY_TO_INSTALL ||
+                    phase == UpdateModalPhase.INSTALL_SUCCESS
+                ) {
                     TextButton(onClick = { ApkInstallerUtils.relaunchApp(context) }) {
                         Text("Reopen App")
                     }
