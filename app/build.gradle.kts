@@ -152,7 +152,6 @@ dependencies {
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
-  implementation("com.google.android.gms:play-services-auth:21.3.0")
 
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
