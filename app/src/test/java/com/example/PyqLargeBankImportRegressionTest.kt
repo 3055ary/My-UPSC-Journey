@@ -282,7 +282,7 @@ class PyqLargeBankImportRegressionTest {
                 explanation = draft.explanation.trim(),
                 examYear = draft.examYear,
                 subjectId = draft.subjectId,
-                sourcePdfName = draft.sourceLabel.ifBlank { draft.importMode },
+                sourcePdfName = draft.sourceLabel,
                 sourcePageNumber = draft.pageNumber,
                 verificationStatus = verification,
                 needsReview = verification != "VERIFIED",
