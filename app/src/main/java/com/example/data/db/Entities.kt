@@ -128,6 +128,22 @@ data class MicrothemeEntity(
     }
 }
 
+/**
+ * Manual override values stored in [PyqQuestionEntity.duplicateOverride] for the
+ * PYQ bank's "🔁 ફક્ત ડુપ્લિકેટ" view — the user can force a question into or out of
+ * the duplicate set, independent of the automatic text matching.
+ */
+object PyqDuplicateOverride {
+    /** Decide from the normalized question text only (the default). */
+    const val AUTO = 0
+
+    /** Always show in the duplicate-only view. */
+    const val FORCE_IN = 1
+
+    /** Never show in the duplicate-only view. */
+    const val FORCE_OUT = 2
+}
+
 @Serializable
 @Entity(
     tableName = "pyq_questions",
@@ -146,22 +162,6 @@ data class MicrothemeEntity(
         Index(value = ["contentHash"], unique = true)
     ]
 )
-/**
- * Manual override values stored in [PyqQuestionEntity.duplicateOverride] for the
- * PYQ bank's "🔁 ફક્ત ડુપ્લિકેટ" view — the user can force a question into or out of
- * the duplicate set, independent of the automatic text matching.
- */
-object PyqDuplicateOverride {
-    /** Decide from the normalized question text only (the default). */
-    const val AUTO = 0
-
-    /** Always show in the duplicate-only view. */
-    const val FORCE_IN = 1
-
-    /** Never show in the duplicate-only view. */
-    const val FORCE_OUT = 2
-}
-
 data class PyqQuestionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val questionText: String,
