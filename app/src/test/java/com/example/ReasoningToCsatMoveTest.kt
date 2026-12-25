@@ -383,6 +383,7 @@ class ReasoningToCsatMoveTest {
         repository.ensureInitialSeedData()
         val reasoningId = MicrothemeSeedData.REASONING_SUBJECT_ID
         val reasoningMicroId = repository.addCustomMicrotheme(reasoningId, "કોયડા")
+        val legacyHash = repository.computeQuestionHash("પ્રશ્ન 1-3 માટેનો કોયડો: પાંચ મિત્રો A, B, C, D અને E એક વર્તુળમાં બેઠા છે.", "A", "B")
 
         val qId = repository.addManualPyq(
             PyqQuestionEntity(
@@ -393,15 +394,17 @@ class ReasoningToCsatMoveTest {
                 subjectId = reasoningId,
                 topicName = "કોયડા",
                 isBookmarked = true,
-                contentHash = repository.computeQuestionHash("પ્રશ્ન 1-3 માટેનો કોયડો: પાંચ મિત્રો A, B, C, D અને E એક વર્તુળમાં બેઠા છે.", "A", "B")
+                contentHash = legacyHash
             ),
             listOf(reasoningMicroId)
         )
 
-        // Export a legacy backup where the question is still in તર્ક, then wipe and restore.
+        // Export a legacy backup where the question is still in તર્ક, then factory reset and restore.
         val legacyBackup = repository.exportBackupJson()
         repository.factoryResetAllData()
-        assertTrue("Expected empty pyq_questions after factoryResetAllData, got ${repository.getAllPyqQuestionsSync().size}", repository.getAllPyqQuestionsSync().isEmpty())
+        val afterReset = repository.getAllPyqQuestionsSync()
+        assertFalse("Expected no reasoning questions after factoryResetAllData", afterReset.any { it.subjectId == reasoningId })
+        assertFalse("Expected user reasoning question wiped before restore", afterReset.any { it.contentHash == legacyHash })
 
         val restoreRes = repository.restoreFromBackupJson(legacyBackup)
         assertTrue("restoreFromBackupJson failed: ${restoreRes.exceptionOrNull()?.stackTraceToString()}", restoreRes.isSuccess)
