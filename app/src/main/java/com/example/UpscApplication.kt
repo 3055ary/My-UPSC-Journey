@@ -187,6 +187,11 @@ class UpscApplication : Application() {
                 guarded("the GPSC 2025 question paper") { repository.ensureGpsc2025PyqBank() }
                 guarded("the UPSC CSAT (2014-2024) question bank") { repository.ensureUpscCsatPyqBank() }
                 guarded("the UPSC subject-wise question bank (2008-2026)") { repository.ensureUpscSubjectsPyqBank() }
+                // After every bank above is loaded, so fresh installs classify bundled questions too.
+                guarded("question types for stored PYQs") {
+                    val typed = repository.backfillQuestionTypesIfNeeded()
+                    if (typed > 0) Log.i(TAG, "Assigned a question type to $typed PYQ(s)")
+                }
                 guarded("moving compatible reasoning questions to CSAT") {
                     val report = repository.ensureReasoningQuestionsMovedToCsat()
                     if (report.movedCount > 0) {
