@@ -28,11 +28,15 @@ object QuestionSourceExtractor {
         "(?:NCERT|Ncert|ncert|BOOK|Book|Encyclopedia\\s+Britannica|IUCN)\\b[^\\n\\r]{0,120}"
     )
 
+    // Leading bullet/list characters that mark a captured run as a list, not a source.
+    private val bulletStartPattern = Regex("^(?:[•◦•▪▫●○‣⁃*\\-–—]|\\d+[.)])")
+
     // Words that usually start a sentence after a bare citation in prose; the
     // citation itself ends before them ("ncert से पूछा गया है" -> "NCERT").
     private val citationStopWords = listOf(
         " से ", " में ", " उपयोग", " जरूर", " पूछा", " hai", " h ",
-        " is ", " are ", " poocha", " pucha", " pada", " adalah", " itu"
+        " is ", " are ", " poocha", " pucha", " pada", " है", " के ", " की ",
+        " अनुसार", " जैसे"
     )
 
     /**
@@ -51,6 +55,9 @@ object QuestionSourceExtractor {
 
     private fun clean(raw: String): String {
         var s = raw.replace(Regex("\\s+"), " ").trim()
+        // A bullet/list starting right after the marker is a list of items, not a
+        // source citation ("मुख्य स्रोत : • item1 • item2") — reject it.
+        if (bulletStartPattern.matches(s)) return ""
         // A citation usually ends at a separator/punctuation boundary.
         s = s.substringBefore(" - ").substringBefore("–").substringBefore("—")
             .substringBefore("।").substringBefore(")").trim()
