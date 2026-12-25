@@ -184,8 +184,12 @@ object OfflineSubjectMapper {
             if (cleanedTopic.isBlank()) return "" to emptyList()
             val exactMatches = scoped.filter { m ->
                 val cleanName = m.name.replace("\"", "").trim()
+                // CSAT names end with the English title in parentheses ("ટકાવારી (Percentage)");
+                // also accept the bare Gujarati base name used by bank/import topic strings.
+                val cleanBaseName = cleanName.replace(Regex("\\s*\\([^()]*\\)$"), "").trim()
                 val cleanAliases = m.englishAlias.split(",").map { it.trim() }.filter { it.isNotBlank() }
                 cleanName.equals(cleanedTopic, ignoreCase = true) ||
+                    cleanBaseName.equals(cleanedTopic, ignoreCase = true) ||
                     cleanAliases.any { it.equals(cleanedTopic, ignoreCase = true) }
             }.take(3).map { it.id }
             return cleanedTopic to exactMatches
