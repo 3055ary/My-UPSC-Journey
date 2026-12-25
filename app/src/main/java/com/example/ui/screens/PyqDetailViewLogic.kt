@@ -62,6 +62,30 @@ object PyqDetailViewLogic {
     fun fieldsToRender(selected: Set<PyqDetailField>): List<PyqDetailField> =
         ALL_FIELDS.filter { it in selected }
 
+    /**
+     * The questions whose complete information must be listed because the user ticked them.
+     *
+     * Returns an empty list when the view is off or nothing is ticked, so the caller can fall
+     * back to the normal filtered list; otherwise the result keeps the bank's order and
+     * ignores exam/year/subject/search entirely — the ticked set *is* the query.
+     */
+    fun selectedQuestions(
+        all: List<PyqQuestionEntity>,
+        selectedIds: Set<Long>,
+        enabled: Boolean
+    ): List<PyqQuestionEntity> =
+        if (!enabled || selectedIds.isEmpty()) emptyList() else all.filter { it.id in selectedIds }
+
+    /**
+     * In the selection-info view an empty field picker still means "show everything": ticking a
+     * question is a request to read its whole record, not to see a two-line preview.
+     */
+    fun effectiveFields(
+        selected: Set<PyqDetailField>,
+        selectionInfoActive: Boolean
+    ): Set<PyqDetailField> =
+        if (selectionInfoActive && selected.isEmpty()) DEFAULT_SELECTION else selected
+
     /** The label + full value pair printed for one ticked field. */
     fun valueOf(
         field: PyqDetailField,
