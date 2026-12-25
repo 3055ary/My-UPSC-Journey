@@ -8,10 +8,15 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
 
 /**
- * Authoritative seed data for all 14 Subjects and all 225 Microthemes
+ * Authoritative seed data for all 15 Subjects and all 277 Microthemes
  * localized into exam-accurate Gujarati while preserving English search aliases & exact IDs.
  */
 object MicrothemeSeedData {
+
+    const val REASONING_SUBJECT_ID = 13L
+    const val CURRENT_AFFAIRS_SUBJECT_ID = 14L
+    const val CSAT_SUBJECT_ID = 15L
+    const val CSAT_CATALOG_VERSION = 1
 
     val defaultExams: List<ExamEntity> = listOf(
         ExamEntity(1L, "UPSC", "UPSC", "Union Public Service Commission", "", "#9255F5", 1, true),
@@ -32,7 +37,19 @@ object MicrothemeSeedData {
         SubjectEntity(11L, "અન્ય વિષયો", "અન્ય વિષયો", "Prelims", "#94A3B8", 11, false, 8, 61, englishAlias = "Off Topics"),
         SubjectEntity(12L, "નૈતિકતા", "નૈતિકતા", "GS-IV • Prelims", "#64748B", 12, false, 3, 3, englishAlias = "Ethics"),
         SubjectEntity(13L, "તર્ક", "તર્ક", "GPSC • Prelims", "#14B8A6", 13, false, 7, 1086, englishAlias = "Reasoning, Logical Reasoning, રિઝનિંગ"),
-        SubjectEntity(14L, "કરંટ અફેર્સ", "કરંટ અફેર્સ", "Prelims", "#0891B2", 14, false, 0, 0, englishAlias = "Current Affairs")
+        SubjectEntity(14L, "કરંટ અફેર્સ", "કરંટ અફેર્સ", "Prelims", "#0891B2", 14, false, 0, 0, englishAlias = "Current Affairs"),
+        SubjectEntity(
+            id = CSAT_SUBJECT_ID,
+            name = "CSAT",
+            gujaratiName = "CSAT",
+            paperTag = "CSAT • Prelims",
+            colorHex = "#EC4899",
+            sortOrder = 15,
+            isCustom = false,
+            expectedMicrothemesCount = 52,
+            expectedHistoricalQsCount = 0,
+            englishAlias = "CSAT, Civil Services Aptitude Test, Paper-II, સીસેટ, સિસેટ"
+        )
     )
 
     /**
@@ -308,8 +325,65 @@ object MicrothemeSeedData {
         // 12. નૈતિકતા (3 Microthemes | 3 Qs)
         m(1201, 12, 1, "જવાબદારી અને નૈતિક શાસન", 1, "Accountability and Ethical Governance"),
         m(1202, 12, 2, "હિતોનો સંઘર્ષ (Conflict of Interest)", 1, "Conflict of Interest"),
-        m(1203, 12, 3, "નૈતિક દ્વિધાનું નિરાકરણ", 1, "Ethical Dilemma Resolution")
+        m(1203, 12, 3, "નૈતિક દ્વિધાનું નિરાકરણ", 1, "Ethical Dilemma Resolution"),
+
+        // 15. CSAT (52 Microthemes | 0 historical Qs)
+        m(1501, CSAT_SUBJECT_ID, 1, "સંખ્યા પ્રણાલી", 0, "Number System, Numbers"),
+        m(1502, CSAT_SUBJECT_ID, 2, "ઉંમર સંબંધિત", 0, "Problems on Ages, Age"),
+        m(1503, CSAT_SUBJECT_ID, 3, "લઘુત્તમ અને મહાનતમ ગુણાંક", 0, "LCM and HCF, LCM, HCF"),
+        m(1504, CSAT_SUBJECT_ID, 4, "ટકાવારી", 0, "Percentage"),
+        m(1505, CSAT_SUBJECT_ID, 5, "સરેરાશ", 0, "Average, Averages"),
+        m(1506, CSAT_SUBJECT_ID, 6, "નફો અને નુકસાન", 0, "Profit and Loss, Profit & Loss"),
+        m(1507, CSAT_SUBJECT_ID, 7, "સમય અને કાર્ય", 0, "Time and Work"),
+        m(1508, CSAT_SUBJECT_ID, 8, "પાઇપ અને ટાંકી", 0, "Pipe and Cistern, Pipes and Cisterns"),
+        m(1509, CSAT_SUBJECT_ID, 9, "ગુણોત્તર અને પ્રમાણ", 0, "Ratio and Proportion"),
+        m(1510, CSAT_SUBJECT_ID, 10, "મિશ્રણ સંબંધિત", 0, "Mixture and Alligation, Mixture"),
+        m(1511, CSAT_SUBJECT_ID, 11, "સમય અને અંતર", 0, "Time and Distance"),
+        m(1512, CSAT_SUBJECT_ID, 12, "ટ્રેન સંબંધિત", 0, "Problems on Trains, Trains"),
+        m(1513, CSAT_SUBJECT_ID, 13, "હોડી અને પ્રવાહ", 0, "Boat and Stream, Boats and Streams"),
+        m(1514, CSAT_SUBJECT_ID, 14, "રેસ", 0, "Races, Race"),
+        m(1515, CSAT_SUBJECT_ID, 15, "સાદું વ્યાજ", 0, "Simple Interest, SI"),
+        m(1516, CSAT_SUBJECT_ID, 16, "ચક્રવૃદ્ધિ વ્યાજ", 0, "Compound Interest, CI"),
+        m(1517, CSAT_SUBJECT_ID, 17, "ક્રમચયો અને સંયોજનો", 0, "Permutation and Combination"),
+        m(1518, CSAT_SUBJECT_ID, 18, "સંભાવના", 0, "Probability"),
+        m(1519, CSAT_SUBJECT_ID, 19, "વિસ્તાર", 0, "Area"),
+        m(1520, CSAT_SUBJECT_ID, 20, "વોલ્યુમ", 0, "Volume"),
+        m(1521, CSAT_SUBJECT_ID, 21, "ડેટા અર્થઘટન", 0, "Data Interpretation, DI"),
+        m(1522, CSAT_SUBJECT_ID, 22, "ડેટા પર્યાપ્તતા", 0, "Data Sufficiency, DS"),
+        m(1523, CSAT_SUBJECT_ID, 23, "ગદ્યાંશ", 0, "Reading Comprehension, Comprehension"),
+        m(1524, CSAT_SUBJECT_ID, 24, "કેલેન્ડર", 0, "Calendar"),
+        m(1525, CSAT_SUBJECT_ID, 25, "જુઓ", 0, "Look, Observation, Visual Inspection"),
+        m(1526, CSAT_SUBJECT_ID, 26, "દિશા પરીક્ષણ", 0, "Direction Test, Direction Sense"),
+        m(1527, CSAT_SUBJECT_ID, 27, "કોડિંગ-ડીકોડિંગ", 0, "Coding-Decoding, Coding Decoding"),
+        m(1528, CSAT_SUBJECT_ID, 28, "શ્રેણી", 0, "Series, Number and Letter Series"),
+        m(1529, CSAT_SUBJECT_ID, 29, "કોયડો", 0, "Puzzle, Puzzles"),
+        m(1530, CSAT_SUBJECT_ID, 30, "મીટીંગની વ્યવસ્થા", 0, "Meeting Arrangement"),
+        m(1531, CSAT_SUBJECT_ID, 31, "આલ્ફાબેટ ટેસ્ટ", 0, "Alphabet Test"),
+        m(1532, CSAT_SUBJECT_ID, 32, "સામ્યતા", 0, "Analogy"),
+        m(1533, CSAT_SUBJECT_ID, 33, "વર્ગીકરણ", 0, "Classification"),
+        m(1534, CSAT_SUBJECT_ID, 34, "લોહીના સંબંધો", 0, "Blood Relations"),
+        m(1535, CSAT_SUBJECT_ID, 35, "ક્રમ અને ક્રમાંકન", 0, "Order and Ranking"),
+        m(1536, CSAT_SUBJECT_ID, 36, "અંકગણિત તર્ક", 0, "Arithmetic Reasoning"),
+        m(1537, CSAT_SUBJECT_ID, 37, "ગુમ થયેલ શબ્દ", 0, "Missing Word"),
+        m(1538, CSAT_SUBJECT_ID, 38, "શબ્દોની ગોઠવણી", 0, "Word Arrangement, Word Order"),
+        m(1539, CSAT_SUBJECT_ID, 39, "સરળીકરણ", 0, "Simplification"),
+        m(1540, CSAT_SUBJECT_ID, 40, "શબ્દ રચના કસોટી", 0, "Word Formation Test, Word Formation"),
+        m(1541, CSAT_SUBJECT_ID, 41, "ડાઇસ", 0, "Dice, Dices"),
+        m(1542, CSAT_SUBJECT_ID, 42, "ઘન અને ઘનાકાર", 0, "Cube and Cuboid"),
+        m(1543, CSAT_SUBJECT_ID, 43, "લોજિકલ વેન ડાયાગ્રામ", 0, "Logical Venn Diagram"),
+        m(1544, CSAT_SUBJECT_ID, 44, "આકારોની ગણતરી", 0, "Counting Figures, Counting of Figures"),
+        m(1545, CSAT_SUBJECT_ID, 45, "ડાયાગ્રામ શ્રેણી", 0, "Diagram Series, Figure Series"),
+        m(1546, CSAT_SUBJECT_ID, 46, "અરીસો અને પાણીનું પ્રતિબિંબ", 0, "Mirror and Water Image, Mirror and Water Reflection"),
+        m(1547, CSAT_SUBJECT_ID, 47, "કાગળ કાપવા અને ફોલ્ડ કરવા", 0, "Paper Cutting and Folding"),
+        m(1548, CSAT_SUBJECT_ID, 48, "(વાજબી) સિલોજીઝમ", 0, "Syllogism, Logical Syllogism"),
+        m(1549, CSAT_SUBJECT_ID, 49, "વિધાન અને નિષ્કર્ષ", 0, "Statement and Conclusion"),
+        m(1550, CSAT_SUBJECT_ID, 50, "વિધાન અને તર્ક", 0, "Statement and Argument"),
+        m(1551, CSAT_SUBJECT_ID, 51, "વિધાન અને ધારણા", 0, "Statement and Assumption"),
+        m(1552, CSAT_SUBJECT_ID, 52, "નિવેદનો અને ક્રિયાઓ", 0, "Statements and Actions")
     )
+
+    /** Dedicated list of the 52 built-in CSAT (Paper-II) microthemes. */
+    val csatMicrothemes: List<MicrothemeEntity> = microthemes.filter { it.subjectId == CSAT_SUBJECT_ID }
 
     val defaultLibraryFolders: List<LibraryFolderEntity> = listOf(
         LibraryFolderEntity(id = 1L, name = "NCERT", parentFolderId = null, isSystemDefault = true, sortOrder = 1, categoryGroup = "STUDY"),
@@ -322,7 +396,7 @@ object MicrothemeSeedData {
     )
 
     val defaultDashboardTiles: List<DashboardTileConfigEntity> = listOf(
-        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (225)", "14 વિષયો • 2008–26", "microthemes", 1, true, false, "#38BDF8"),
+        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (277)", "15 વિષયો • GS + CSAT", "microthemes", 1, true, false, "#38BDF8"),
         DashboardTileConfigEntity(2L, "flashcards", "ફ્લેશ કાર્ડ્સ", "લાઇટનર • અંતરાલ પુનરાવર્તન", "flashcards", 2, true, false, "#8A6BFF"),
         DashboardTileConfigEntity(3L, "pyq_bank", "PYQ બેંક & પ્રેક્ટિસ", "PDF/bulk ઇમ્પોર્ટ • તમારું પ્રશ્ન બેંક", "pyq_bank", 3, true, false, "#F5A623"),
         DashboardTileConfigEntity(4L, "planner", "સ્ટડી પ્લાનર", "કેલેન્ડર • રિવિઝન શેડ્યૂલ", "planner", 4, true, false, "#10B981"),

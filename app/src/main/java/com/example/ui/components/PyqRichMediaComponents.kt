@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.MediaSlot
+import com.example.data.db.resolvePyqImageModel
 import com.example.data.importengine.MediaStorageAndBitmapUtils
 import com.example.ui.theme.LocalUpscColors
 import kotlinx.coroutines.launch
@@ -66,57 +67,68 @@ fun ScaledMediaSlotImage(
     onImageClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    if (!slot.hasImage) return
+    val paths = slot.imagePathsList
+    if (paths.isEmpty()) return
     val ext = LocalUpscColors.current
     val widthFraction = (slot.widthPercent.coerceIn(30, 100) / 100f)
-    val heightDp = slot.heightDp.coerceIn(60, 420).dp
+    val perImageHeightDp = if (paths.size > 1) {
+        slot.heightDp.coerceIn(60, 260).dp
+    } else {
+        slot.heightDp.coerceIn(60, 420).dp
+    }
     val scaleMode = if (slot.fitMode.equals("CROP", ignoreCase = true)) {
         ContentScale.Crop
     } else {
         ContentScale.Fit
     }
-    val model: Any = remember(slot.imagePath) {
-        if (slot.imagePath.startsWith("content://")) Uri.parse(slot.imagePath) else File(slot.imagePath)
-    }
 
-    Box(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterStart
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(widthFraction)
-                .height(heightDp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ext.cardSurface)
-                .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-                .then(
-                    if (onImageClick != null) Modifier.clickable { onImageClick(slot.imagePath) }
-                    else Modifier
-                )
-        ) {
-            AsyncImage(
-                model = model,
-                contentDescription = contentDescription,
-                contentScale = scaleMode,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (onImageClick != null) {
-                Surface(
+        paths.forEach { singlePath ->
+            val model: Any = remember(singlePath) { resolvePyqImageModel(singlePath) }
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .size(28.dp),
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.65f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.ZoomIn,
-                            contentDescription = "ફોટો ઝૂમ કરો",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                        .fillMaxWidth(widthFraction)
+                        .height(perImageHeightDp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ext.cardSurface)
+                        .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
+                        .then(
+                            if (onImageClick != null) Modifier.clickable { onImageClick(singlePath) }
+                            else Modifier
                         )
+                ) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = contentDescription,
+                        contentScale = scaleMode,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (onImageClick != null) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .size(28.dp),
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.65f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.ZoomIn,
+                                    contentDescription = "ફોટો ઝૂમ કરો",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
