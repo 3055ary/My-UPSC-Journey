@@ -39,6 +39,7 @@ import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
 import com.example.data.pyqimport.PdfExtractionOutcome
 import com.example.data.pyqimport.PdfSourceItem
+import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.pyqimport.VerbatimMainsQuestionDraft
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
@@ -1085,7 +1086,9 @@ class PyqAndPracticeViewModel(
                 originalLanguage = d.detectedLanguage,
                 originalText = d.questionText.trim(),
                 officialKeyReference = if (d.correctOption.isNotBlank() && d.sourceLabel.isNotBlank()) "Source: ${d.sourceLabel}" else "",
-                sourceBook = d.sourceLabel,
+                // A source is stored only when it is actually written inside the question
+                // (NCERT/BOOK/other); questions without a written source get no source.
+                sourceBook = QuestionSourceExtractor.extractSource(d.questionText, d.explanation),
                 imagePathsJson = jsonCodec.encodeToString(d.attachedImagePaths),
                 examCategory = d.examCategory,
                 statementsJson = jsonCodec.encodeToString(d.statements),
@@ -1280,6 +1283,8 @@ class PyqAndPracticeViewModel(
                 subjectId = c.suggestedSubjectId,
                 sourcePdfName = c.sourcePdfName,
                 sourcePageNumber = c.sourcePageNumber,
+                // Store the source only when the question writes one (NCERT/BOOK/other).
+                sourceBook = QuestionSourceExtractor.extractSource(c.questionText, c.explanation),
                 verificationStatus = "NOT_VERIFIED",
                 needsReview = true,
                 topicName = OfflineSubjectMapper.resolveImportTopicName(
