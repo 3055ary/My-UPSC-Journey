@@ -343,11 +343,16 @@ object ApkInstallerUtils {
      * Streams the APK directly into Android's [PackageInstaller.Session] API with exact pre-allocated
      * size, 256 KB buffered writes, and INSTALL_SCENARIO_FAST (API 31+) — eliminating the extra
      * FileProvider IPC + staging copy performed by legacy ACTION_VIEW installs.
+     *
+     * [onProgress] reports the real staging percentage (0..100) so the update screen can show a
+     * determinate progress bar instead of appearing frozen while ~30 MB is copied.
      */
     suspend fun installWithPackageInstallerSession(
         context: Context,
         apkFile: File,
-        expectedMinVersionCode: Int? = null
+        expectedMinVersionCode: Int? = null,
+        onProgress: (Int) -> Unit = {},
+        onSessionCreated: (Int) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             verifyDownloadedApk(context, apkFile, expectedMinVersionCode).getOrThrow()
@@ -379,8 +384,11 @@ object ApkInstallerUtils {
             }
 
             val sessionId = installer.createSession(params)
+            onSessionCreated(sessionId)
             val session = installer.openSession(sessionId)
             try {
+                var writtenBytes = 0L
+                var lastReportedPercent = -1
                 session.openWrite("base.apk", 0L, apkSize).use { outStream ->
                     apkFile.inputStream().buffered(STREAM_BUFFER_BYTES).use { inStream ->
                         val buffer = ByteArray(STREAM_BUFFER_BYTES)
@@ -388,6 +396,14 @@ object ApkInstallerUtils {
                             val read = inStream.read(buffer)
                             if (read == -1) break
                             outStream.write(buffer, 0, read)
+                            writtenBytes += read
+                            if (apkSize > 0L) {
+                                val percent = ((writtenBytes * 100L) / apkSize).toInt().coerceIn(0, 100)
+                                if (percent != lastReportedPercent) {
+                                    lastReportedPercent = percent
+                                    onProgress(percent)
+                                }
+                            }
                         }
                     }
                     session.fsync(outStream)

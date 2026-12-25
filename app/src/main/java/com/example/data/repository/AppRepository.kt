@@ -2040,6 +2040,24 @@ class AppRepository(
      * 3. Repeated option-overflow watermark lines across >= 3 questions (plus optional custom phrases)
      * Preserves question IDs, contentHash (no UNIQUE crash), practice history, links, bookmarks, notes, and correctOption.
      */
+    /**
+     * Startup wrapper around [repairExistingPyqs]: the legacy-PYQ repair pass scans every
+     * stored question with regexes, so running it on EVERY launch competed with the UI for
+     * the database and forced full PYQ table re-reads right after startup. It now runs once
+     * per installed app version (and still repairs anything a newer version needs).
+     * Returns null when the pass was skipped for this version.
+     */
+    suspend fun repairExistingPyqsOncePerVersion(
+        appVersionCode: Int,
+        customNoisePhrases: List<String> = emptyList()
+    ): com.example.data.pyqimport.PyqSanitizeReport? {
+        if (appVersionCode <= 0) return null
+        if (preferencesRepository.preferencesFlow.first().pyqAutoRepairVersion >= appVersionCode) return null
+        val report = repairExistingPyqs(customNoisePhrases)
+        preferencesRepository.updatePyqAutoRepairVersion(appVersionCode)
+        return report
+    }
+
     suspend fun repairExistingPyqs(
         customNoisePhrases: List<String> = emptyList()
     ): com.example.data.pyqimport.PyqSanitizeReport {
