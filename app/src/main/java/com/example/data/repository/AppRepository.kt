@@ -47,6 +47,7 @@ import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.Gpsc2025PyqBank
 import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
+import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
@@ -102,11 +103,24 @@ data class LibraryPdfImportResult(
     val existingFile: LibraryFileEntity? = null
 )
 
+data class ReasoningToCsatMoveReport(
+    val scannedCount: Int = 0,
+    val movedCount: Int = 0,
+    val skippedIncompatibleCount: Int = 0,
+    val linksRemovedCount: Int = 0,
+    val linksAddedCount: Int = 0,
+    val targetCountsByMicrotheme: Map<String, Int> = emptyMap()
+)
+
 class AppRepository(
     private val context: Context,
     private val db: UpscDatabase,
     val preferencesRepository: UserPreferencesRepository
 ) {
+    companion object {
+        const val REASONING_TO_CSAT_MOVE_VERSION = 1
+    }
+
     private val syllabusDao = db.syllabusDao()
     private val pyqDao = db.pyqDao()
     private val flashcardDao = db.flashcardDao()
@@ -340,6 +354,20 @@ class AppRepository(
             db.withTransaction {
                 moveBundledSourceLabelsToPaper()
                 moveCsatSourceLabelsToPaperInTx()
+            }
+            // Existing install upgrade path: if PYQs are already stored on this device,
+            // move all compatible `તર્ક` questions into `CSAT` microthemes immediately on
+            // startup. Fresh installs have 0 PYQs during ensureInitialSeedData() and run
+            // ensureReasoningQuestionsMovedToCsat() in UpscApplication right after the
+            // bundled PYQ banks load.
+            if (getAllQuestionsSync().isNotEmpty() &&
+                prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION
+            ) {
+                ensureCsatCatalogIfNeeded()
+                db.withTransaction {
+                    moveReasoningQuestionsToCsatInTx()
+                }
+                preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
             }
         }
     }
@@ -1183,6 +1211,257 @@ class AppRepository(
         }
         preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
         return csatSubjectId
+    }
+
+    internal fun isReasoningSubject(subject: SubjectEntity): Boolean {
+        if (isCsatSubject(subject)) return false
+        if (!subject.isCustom && subject.id == MicrothemeSeedData.REASONING_SUBJECT_ID) {
+            return true
+        }
+        return ReasoningToCsatClassifier.isReasoningSubjectLabel(
+            name = subject.name,
+            gujaratiName = subject.gujaratiName,
+            englishAlias = subject.englishAlias
+        )
+    }
+
+    /**
+     * Version-gated startup migration that moves all compatible questions from microthemes
+     * of the Reasoning (`તર્ક`) subject into compatible microthemes of the `CSAT` subject.
+     */
+    suspend fun ensureReasoningQuestionsMovedToCsat(): ReasoningToCsatMoveReport = seedMutex.withLock {
+        val currentVersion = preferencesRepository.preferencesFlow.first().reasoningToCsatMoveVersion
+        if (currentVersion >= REASONING_TO_CSAT_MOVE_VERSION) {
+            return@withLock ReasoningToCsatMoveReport()
+        }
+        ensureCsatCatalogIfNeeded()
+        val report = db.withTransaction { moveReasoningQuestionsToCsatInTx() }
+        preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
+        report
+    }
+
+    /**
+     * Idempotent migration that moves every compatible question under `તર્ક` microthemes
+     * (or directly under the `તર્ક` subject) into its matching `CSAT` microtheme(s).
+     * Preserves question IDs, contentHash, exam/year/paper/source, bookmarks, notes,
+     * practice responses, answers, and verification status. Leaves genuinely incompatible
+     * GS/GK questions in `તર્ક`, leaves `તર્ક` subject & microthemes intact, and never alters
+     * existing CSAT or unrelated-subject questions.
+     */
+    suspend fun moveReasoningQuestionsToCsat(): ReasoningToCsatMoveReport = seedMutex.withLock {
+        ensureCsatCatalogIfNeeded()
+        val report = db.withTransaction { moveReasoningQuestionsToCsatInTx() }
+        preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
+        report
+    }
+
+    private suspend fun moveReasoningQuestionsToCsatInTx(): ReasoningToCsatMoveReport {
+        val allSubjects = syllabusDao.getAllSubjectsSync()
+        val allMicrothemes = syllabusDao.getAllMicrothemesSync()
+        val csatSubjects = allSubjects.filter { isCsatSubject(it) }
+        if (csatSubjects.isEmpty()) return ReasoningToCsatMoveReport()
+
+        val targetCsatSubject = csatSubjects.firstOrNull {
+            it.id == MicrothemeSeedData.CSAT_SUBJECT_ID && !it.isCustom && isCsatSubject(it)
+        } ?: csatSubjects
+            .sortedWith(compareBy<SubjectEntity>({ if (it.isCustom) 1 else 0 }, { it.sortOrder }, { it.id }))
+            .first()
+
+        val csatSubjectIds = csatSubjects.mapTo(hashSetOf()) { it.id }
+        val csatMicrothemes = allMicrothemes.filter { it.subjectId in csatSubjectIds }
+        if (csatMicrothemes.isEmpty()) return ReasoningToCsatMoveReport()
+
+        val csatMicroIdsSet = csatMicrothemes.mapTo(hashSetOf()) { it.id }
+        val seedIdToCanonical = MicrothemeSeedData.csatMicrothemes.associate {
+            it.id to it.name.trim().lowercase()
+        }
+        val seedAliasesByCanonical = MicrothemeSeedData.csatMicrothemes.associate { seed ->
+            seed.name.trim().lowercase() to seed.englishAlias.split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+        }
+        val canonicalCsatNamesLower = ReasoningToCsatClassifier.CSAT_MICROTHEME_NAMES
+            .mapTo(hashSetOf()) { it.lowercase() }
+
+        val csatMicroByExactName = HashMap<String, MicrothemeEntity>()
+        val csatMicroByAlternateKey = HashMap<String, MicrothemeEntity>()
+
+        // Pass 1: exact canonical Gujarati name inside CSAT subject
+        csatMicrothemes.forEach { m ->
+            val normName = m.name.trim().lowercase()
+            if (normName in canonicalCsatNamesLower && normName !in csatMicroByExactName) {
+                csatMicroByExactName[normName] = m
+            }
+        }
+        // Pass 2: match user-renamed built-in CSAT microtheme by its seed ID
+        csatMicrothemes.forEach { m ->
+            val canonFromId = seedIdToCanonical[m.id] ?: return@forEach
+            if (canonFromId !in csatMicroByExactName && canonFromId !in csatMicroByAlternateKey) {
+                csatMicroByAlternateKey[canonFromId] = m
+            }
+        }
+        // Pass 3: match by English alias (e.g. user renamed Gujarati label to English)
+        csatMicrothemes.forEach { m ->
+            val exAliases = m.englishAlias.split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+            if (exAliases.isEmpty()) return@forEach
+            seedAliasesByCanonical.forEach { (canon, seedAliases) ->
+                if (canon !in csatMicroByExactName && canon !in csatMicroByAlternateKey &&
+                    exAliases.any { it in seedAliases }
+                ) {
+                    csatMicroByAlternateKey[canon] = m
+                }
+            }
+        }
+        // Pass 4: match user-suffixed/prefixed custom rename (e.g. "સંખ્યા પ્રણાલી (મારી નોંધ)")
+        csatMicrothemes.forEach { m ->
+            val normName = m.name.trim().lowercase()
+            if (normName.isBlank()) return@forEach
+            canonicalCsatNamesLower.forEach { canon ->
+                if (canon !in csatMicroByExactName && canon !in csatMicroByAlternateKey &&
+                    normName.startsWith(canon)
+                ) {
+                    csatMicroByAlternateKey[canon] = m
+                }
+            }
+        }
+
+        fun resolveCsatMicrotheme(canonicalName: String): MicrothemeEntity? {
+            val key = canonicalName.trim().lowercase()
+            return csatMicroByExactName[key] ?: csatMicroByAlternateKey[key]
+        }
+
+        val reasoningSubjectIds = allSubjects
+            .filter { isReasoningSubject(it) }
+            .mapTo(hashSetOf()) { it.id }
+        reasoningSubjectIds.removeAll(csatSubjectIds)
+
+        val reasoningMicroIds = hashSetOf<Long>()
+        allMicrothemes.forEach { m ->
+            if (m.subjectId in csatSubjectIds) return@forEach
+            if (m.subjectId in reasoningSubjectIds ||
+                ReasoningToCsatClassifier.isUnambiguousReasoningMicrothemeLabel(m.name, m.englishAlias)
+            ) {
+                reasoningMicroIds.add(m.id)
+            }
+        }
+        val reasoningMicroById = allMicrothemes
+            .filter { it.id in reasoningMicroIds }
+            .associateBy { it.id }
+
+        val allQuestions = pyqDao.getAllQuestionsSync()
+        if (allQuestions.isEmpty()) return ReasoningToCsatMoveReport()
+
+        val allLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
+        val linksByQuestionId = allLinks.groupBy { it.questionId }
+        val existingLinkPairs = allLinks.mapTo(hashSetOf()) { it.questionId to it.microthemeId }
+        val targetCountsByMicrotheme = LinkedHashMap<String, Int>()
+
+        var scannedCount = 0
+        var movedCount = 0
+        var skippedIncompatibleCount = 0
+        var linksRemovedCount = 0
+        var linksAddedCount = 0
+
+        for (q in allQuestions) {
+            val qLinks = linksByQuestionId[q.id].orEmpty()
+            val hasCsatLink = qLinks.any { it.microthemeId in csatMicroIdsSet }
+            if ((q.subjectId != null && q.subjectId in csatSubjectIds) || hasCsatLink) {
+                continue
+            }
+
+            val oldReasoningLinkIds = qLinks
+                .map { it.microthemeId }
+                .filter { it in reasoningMicroIds }
+            val inReasoningSubject = q.subjectId != null && q.subjectId in reasoningSubjectIds
+            val subjectLessReasoningTopic = q.subjectId == null && (
+                ReasoningToCsatClassifier.isUnambiguousReasoningMicrothemeLabel(q.topicName) ||
+                    ReasoningToCsatClassifier.isReasoningSubjectLabel(q.topicName)
+                )
+            if (!inReasoningSubject && oldReasoningLinkIds.isEmpty() && !subjectLessReasoningTopic) {
+                continue
+            }
+
+            scannedCount++
+            val linkedReasoningNames = oldReasoningLinkIds.mapNotNull { reasoningMicroById[it]?.name }
+            val match = ReasoningToCsatClassifier.classify(
+                questionText = q.questionText,
+                options = listOf(q.optionA, q.optionB, q.optionC, q.optionD),
+                explanation = q.explanation,
+                topicName = q.topicName,
+                linkedMicrothemeNames = linkedReasoningNames
+            )
+            if (match == null) {
+                skippedIncompatibleCount++
+                continue
+            }
+
+            val primaryMicro = resolveCsatMicrotheme(match.primaryName)
+                ?: match.secondaryNames.firstNotNullOfOrNull { resolveCsatMicrotheme(it) }
+            if (primaryMicro == null) {
+                skippedIncompatibleCount++
+                continue
+            }
+            val secondaryMicros = match.secondaryNames
+                .mapNotNull { resolveCsatMicrotheme(it) }
+                .filter { it.id != primaryMicro.id }
+
+            var questionChanged = false
+            val newSubjectId = targetCsatSubject.id
+            val newTopicName = primaryMicro.name
+            if (q.subjectId != newSubjectId || q.topicName != newTopicName || q.topicId != null) {
+                pyqDao.updateQuestion(
+                    q.copy(
+                        subjectId = newSubjectId,
+                        topicId = null,
+                        topicName = newTopicName
+                    )
+                )
+                questionChanged = true
+            }
+
+            val addedForQuestion = LinkedHashSet<Long>()
+            val targetMicros = buildList {
+                add(primaryMicro)
+                secondaryMicros.forEach { sm ->
+                    if (none { it.id == sm.id }) add(sm)
+                }
+            }
+            for (targetMicro in targetMicros) {
+                val pair = q.id to targetMicro.id
+                if (pair !in existingLinkPairs) {
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(q.id, targetMicro.id))
+                    existingLinkPairs.add(pair)
+                    addedForQuestion.add(targetMicro.id)
+                    linksAddedCount++
+                    questionChanged = true
+                }
+            }
+            for (oldMicroId in oldReasoningLinkIds) {
+                if (oldMicroId !in addedForQuestion) {
+                    pyqDao.deleteQuestionMicrothemeLink(q.id, oldMicroId)
+                    existingLinkPairs.remove(q.id to oldMicroId)
+                    linksRemovedCount++
+                    questionChanged = true
+                }
+            }
+
+            if (questionChanged) {
+                movedCount++
+                targetCountsByMicrotheme[primaryMicro.name] =
+                    (targetCountsByMicrotheme[primaryMicro.name] ?: 0) + 1
+            }
+        }
+
+        return ReasoningToCsatMoveReport(
+            scannedCount = scannedCount,
+            movedCount = movedCount,
+            skippedIncompatibleCount = skippedIncompatibleCount,
+            linksRemovedCount = linksRemovedCount,
+            linksAddedCount = linksAddedCount,
+            targetCountsByMicrotheme = targetCountsByMicrotheme
+        )
     }
 
     private suspend fun seedReasoningTopicsIfMissing(reasoningSubjectId: Long) {
@@ -2350,6 +2629,10 @@ class AppRepository(
         var created = 0
         db.withTransaction {
             val questions = getAllQuestionsSync().associateBy { it.id }.toMutableMap()
+            val subjects = syllabusDao.getAllSubjectsSync()
+            val csatSubjectIds = subjects.filter { isCsatSubject(it) }.mapTo(hashSetOf()) { it.id }
+            val reasoningSubjectIds = subjects.filter { isReasoningSubject(it) }.mapTo(hashSetOf()) { it.id }
+            reasoningSubjectIds.removeAll(csatSubjectIds)
             val microthemes = syllabusDao.getAllMicrothemesSync().associateBy { it.id }
             val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
                 .map { it.questionId to it.microthemeId }.toMutableSet()
@@ -2358,6 +2641,14 @@ class AppRepository(
                 if (hint.questionId !in questions || hint.microthemeId !in microthemes) continue
                 val key = hint.questionId to hint.microthemeId
                 if (key in existingLinks) continue
+                val hintedMicro = microthemes.getValue(hint.microthemeId)
+                val hintedQuestion = questions.getValue(hint.questionId)
+                val alreadyInCsat = (hintedQuestion.subjectId != null && hintedQuestion.subjectId in csatSubjectIds) ||
+                    existingLinks.any { link ->
+                        val linkedSubjId = microthemes[link.second]?.subjectId
+                        link.first == hint.questionId && linkedSubjId != null && linkedSubjId in csatSubjectIds
+                    }
+                if (hintedMicro.subjectId in reasoningSubjectIds && alreadyInCsat) continue
                 pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(hint.questionId, hint.microthemeId))
                 existingLinks.add(key)
                 touchedMicros.add(hint.microthemeId)
@@ -3040,6 +3331,15 @@ class AppRepository(
         }
         preferencesRepository.updateInitialCatalogSeeded(true)
         preferencesRepository.updateCsatCatalogVersion(csatVersionAfterRestore)
+        if (backup.pyqQuestions.isNotEmpty()) {
+            if (csatVersionAfterRestore == 0) {
+                ensureCsatCatalogIfNeeded()
+            }
+            db.withTransaction {
+                moveReasoningQuestionsToCsatInTx()
+            }
+        }
+        preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
         restoredRecords
     }
 
