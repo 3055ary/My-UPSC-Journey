@@ -216,11 +216,9 @@ class AppRepository(
                         it.subtitle == "2013–24 પ્રશ્નો • PDF ઇમ્પોર્ટ"
                 }
                 if (legacyPyqTile != null) {
-                    val defaultPyqTile = MicrothemeSeedData.defaultDashboardTiles
-                        .first { it.tileKey == "pyq_bank" }
-                    analyticsDao.upsertDashboardTile(
-                        legacyPyqTile.copy(title = defaultPyqTile.title, subtitle = defaultPyqTile.subtitle)
-                    )
+                    val currentSubtitle = MicrothemeSeedData.defaultDashboardTiles
+                        .first { it.tileKey == "pyq_bank" }.subtitle
+                    analyticsDao.upsertDashboardTile(legacyPyqTile.copy(subtitle = currentSubtitle))
                 }
                 // Upgrade untouched built-in microthemes tile across catalog growth
                 // (12 -> 14 -> 15 subjects including CSAT), never overwriting user edits.

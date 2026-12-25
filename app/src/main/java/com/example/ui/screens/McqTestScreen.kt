@@ -56,6 +56,7 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.resolvePyqImageModel
 import com.example.ui.components.DarkCard
 import com.example.ui.components.FilterPill
@@ -832,7 +833,7 @@ fun McqTestScreen(
                         item {
                             DarkCard(accentBorder = ext.cyan) {
                                 Text(
-                                    "સાચો જવાબ: ${if (q.correctOption.isBlank() && q.explanation.contains("Question Delete", ignoreCase = true)) "વિલોપિત" else q.correctOption.ifBlank { "Unverified" }.let { if (it.length > 1) formatPyqCorrectAnswerDisplay(it) else it }}",
+                                    "સાચો જવાબ: ${if (isDeletedPyqQuestion(q.correctOption, q.explanation)) "વિલોપિત" else q.correctOption.ifBlank { "Unverified" }.let { if (it.length > 1) formatPyqCorrectAnswerDisplay(it) else it }}",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = if (isCorrectPyqOption(q.correctOption, chosen)) ext.emerald else ext.gold
                                 )

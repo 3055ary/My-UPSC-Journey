@@ -10,6 +10,7 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.isDualAnswerKey
 import com.example.data.db.resolvePyqImageModel
 import com.example.data.preferences.UserPreferencesRepository
@@ -103,7 +104,7 @@ class UpscCsatPyqBankTest {
         )
         val deletedQs = bank.questions.filter { it.correctOption.isBlank() }
         assertEquals(2, deletedQs.size)
-        assertTrue(deletedQs.all { it.explanation.contains("Question Delete", ignoreCase = true) })
+        assertTrue(deletedQs.all { isDeletedPyqQuestion(it.correctOption, it.explanation) })
 
         // Content hashes must be unique and disjoint from BundledSeedHashes.ALL.
         val hashes = bank.questions.map {

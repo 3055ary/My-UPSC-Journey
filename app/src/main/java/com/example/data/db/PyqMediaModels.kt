@@ -92,6 +92,14 @@ fun isDualAnswerKey(correctOption: String?): Boolean {
     return tokens.size > 1
 }
 
+/** True when a question has no official answer because it was deleted/cancelled by UPSC/exam body. */
+fun isDeletedPyqQuestion(correctOption: String?, explanation: String): Boolean {
+    if (!correctOption.isNullOrBlank()) return false
+    return explanation.contains("delete", ignoreCase = true) ||
+        explanation.contains("રદ") ||
+        explanation.contains("विलोपित")
+}
+
 /** Formats an official answer key for UI display, including UPSC dual-answer notices. */
 fun formatPyqCorrectAnswerDisplay(correctOption: String): String {
     val trimmed = correctOption.trim()

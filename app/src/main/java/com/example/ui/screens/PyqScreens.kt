@@ -70,6 +70,7 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.resolvePyqImageModel
 import com.example.ui.components.BulkPyqEditDialog
 import com.example.ui.components.BulkPyqMoveDialog
@@ -1365,7 +1366,7 @@ fun PyqDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     if (question.correctOption.isNotBlank()) {
                         Text("સત્તાવાર જવાબ: ${formatPyqCorrectAnswerDisplay(question.correctOption)}", style = MaterialTheme.typography.titleSmall, color = ext.emerald)
-                    } else if (question.explanation.contains("Question Delete", ignoreCase = true)) {
+                    } else if (isDeletedPyqQuestion(question.correctOption, question.explanation)) {
                         Text("પ્રશ્ન વિલોપિત (UPSC દ્વારા રદ — Question Deleted)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
                     } else {
                         Text("સત્તાવાર જવાબ ઉપલબ્ધ નથી (Not Verified)", style = MaterialTheme.typography.labelMedium, color = ext.gold)
