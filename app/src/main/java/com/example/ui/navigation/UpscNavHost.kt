@@ -281,6 +281,7 @@ fun UpscAppShell(app: UpscApplication) {
     } else {
         remember { mutableStateOf(com.example.ui.viewmodel.ModulesUiState()) }
     }
+    val modulesDriveSyncInProgress by modulesVm.driveSyncInProgress.collectAsStateWithLifecycle()
     val translatorState by if (warmUpStage >= 2) {
         translatorVm.uiState.collectAsStateWithLifecycle()
     } else {
@@ -649,6 +650,7 @@ fun UpscAppShell(app: UpscApplication) {
                                 flashState = flashState,
                                 pyqState = pyqState,
                                 modulesState = modulesState,
+                                modulesDriveSyncInProgress = modulesDriveSyncInProgress,
                                 translatorState = translatorState,
                                 evalState = evalState,
                                 studyPlanVm = studyPlanVm,
@@ -704,6 +706,7 @@ private fun UpscNavGraph(
     flashState: com.example.ui.viewmodel.FlashcardsUiState,
     pyqState: com.example.ui.viewmodel.PyqModuleUiState,
     modulesState: com.example.ui.viewmodel.ModulesUiState,
+    modulesDriveSyncInProgress: Boolean,
     translatorState: com.example.ui.viewmodel.DocumentTranslatorUiState,
     evalState: com.example.ui.viewmodel.MainsEvaluatorUiState,
     studyPlanVm: StudyPlanViewModel,
@@ -785,7 +788,10 @@ private fun UpscNavGraph(
                 onDeleteOrHideTile = homeVm::deleteOrHideDashboardTile,
                 onAddCustomTile = homeVm::addCustomDashboardTile,
                 onRestoreTiles = homeVm::restoreAllDefaultTiles,
-                capsules = modulesState.capsules
+                capsules = modulesState.capsules,
+                driveSyncInProgress = modulesDriveSyncInProgress,
+                onDriveBackup = modulesVm::driveBackupNow,
+                onDriveRestore = modulesVm::driveRestoreNow
             )
         }
 
@@ -1573,9 +1579,7 @@ private fun UpscNavGraph(
                 onSignInSuccess = onRefreshAuthUser,
                 onSignOut = onSignOut,
                 onDeleteAllCloudAiData = { cloudVm?.deleteAllCloudAiData() },
-                onDeleteAllPyqs = modulesVm::deleteAllPyqs,
-                onSurvivalBackupNow = modulesVm::survivalBackupNow,
-                onSurvivalAutoBackupChange = modulesVm::setSurvivalAutoBackup
+                onDeleteAllPyqs = modulesVm::deleteAllPyqs
             )
         }
 

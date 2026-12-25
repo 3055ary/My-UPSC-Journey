@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.backup.BackupJsonCodec
+import com.example.data.backup.DriveBackupManager
 import com.example.data.backup.UpscFullBackup
 import com.example.data.db.CapsuleEntity
 import com.example.data.db.CurrentAffairsEntity
@@ -61,9 +62,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import android.util.Log
-import com.example.data.backup.SurvivalBackupPolicy
-import com.example.data.backup.SurvivalBackupStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -84,14 +84,6 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 enum class DuplicatePdfPolicy { KEEP_BOTH, REPLACE, SKIP }
-
-/** Outcome of a survival-backup write attempt (see [AppRepository.writeSurvivalBackupIfNeeded]). */
-sealed interface SurvivalBackupOutcome {
-    data class Written(val bytes: Long) : SurvivalBackupOutcome
-    data object SkippedOptOut : SurvivalBackupOutcome
-    data object SkippedUnchanged : SurvivalBackupOutcome
-    data object Unsupported : SurvivalBackupOutcome
-}
 
 private const val TAG = "AppRepository"
 
@@ -2341,7 +2333,6 @@ class AppRepository(
             extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
-        refreshSurvivalBackupSoon()
         return report.copy(id = reportId)
     }
 
@@ -2511,7 +2502,6 @@ class AppRepository(
             extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
-        refreshSurvivalBackupSoon()
         return report.copy(id = reportId)
     }
 
@@ -2583,7 +2573,6 @@ class AppRepository(
             extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
-        refreshSurvivalBackupSoon()
         return report.copy(id = reportId)
     }
 
@@ -2617,8 +2606,6 @@ class AppRepository(
                 }
             }
             newId
-        }.also { newId ->
-            if (newId > 0L) refreshSurvivalBackupSoon()
         }
     }
 
@@ -2650,13 +2637,11 @@ class AppRepository(
 
     suspend fun deletePyq(question: PyqQuestionEntity) {
         pyqDao.deleteQuestion(question)
-        refreshSurvivalBackupSoon()
     }
 
     suspend fun deletePyqsByIds(ids: List<Long>) {
         if (ids.isNotEmpty()) {
             pyqDao.deleteQuestionsByIds(ids)
-            refreshSurvivalBackupSoon()
         }
     }
 
@@ -2665,20 +2650,17 @@ class AppRepository(
             pyqDao.deleteAllQuestions()
             pyqDao.deleteAllImportReports()
         }
-        refreshSurvivalBackupSoon()
     }
 
     /** Bulk year management for the Everything tab (links cascade automatically). */
     suspend fun deletePyqsByExamYear(year: Int) {
         pyqDao.deleteQuestionsByExamYear(year)
-        refreshSurvivalBackupSoon()
     }
 
     suspend fun movePyqsExamYear(fromYear: Int, toYear: Int) = pyqDao.moveQuestionsExamYear(fromYear, toYear)
 
     suspend fun updateQuestion(question: PyqQuestionEntity) {
         pyqDao.updateQuestion(question)
-        refreshSurvivalBackupSoon()
     }
 
     /**
@@ -2795,7 +2777,6 @@ class AppRepository(
                 pyqDao.deleteQuestionMicrothemeLink(questionId, fromMicrothemeId)
             }
         }
-        refreshSurvivalBackupSoon()
     }
 
     suspend fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) {
@@ -3667,199 +3648,52 @@ class AppRepository(
     }
 
     // ------------------------------------------------------------------
-    // Uninstall-proof survival backup (Downloads/MyUPSC-Journey ZIP).
-    // The clone ZIP is periodically copied to shared Downloads storage via
-    // MediaStore, where it survives uninstall. On a fresh install with no
-    // user data yet, startup restores it automatically before bank seeding.
+    // Manual Google Drive backup/restore (Home buttons; no auto backup).
+    // Backup uploads the full clone ZIP to the user's Drive file
+    // MyUPSC_Backup.zip; restore downloads it back and merges it into the
+    // current install (the right behaviour right after a reinstall, when
+    // only the seeded banks exist locally).
     // ------------------------------------------------------------------
 
-    private val survivalMutex = Mutex()
-    private val survivalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val driveBackupManager = DriveBackupManager(context)
 
-    /**
-     * Fire-and-forget survival refresh right after a mutation commit (PDF import,
-     * manual add, edit, delete), so the Downloads backup is rewritten immediately
-     * instead of waiting for the debounced watcher or the next backgrounding.
-     * The fingerprint gate inside makes this a no-op when nothing changed.
-     */
-    internal fun refreshSurvivalBackupSoon() {
-        survivalScope.launch {
-            runCatching { writeSurvivalBackupIfNeeded() }
-                .onFailure { error ->
-                    Log.w(TAG, "Survival backup refresh failed: ${error.message}", error)
-                }
-        }
-    }
-
-    private val _survivalRestoreEvent =
-        MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
-
-    /** One-shot Gujarati message emitted after an automatic survival restore. */
-    val survivalRestoreEvent: SharedFlow<String> = _survivalRestoreEvent.asSharedFlow()
-
-    /** Cheap change detector: row counts/text lengths + filesDir totals (excl. datastore). */
-    internal suspend fun computeSurvivalFingerprint(): String {
-        val questions = getAllQuestionsSync()
-        val micros = syllabusDao.getAllMicrothemesSync()
-        val subjects = syllabusDao.getAllSubjectsSync()
-        val cards = flashcardDao.getAllCardsSync()
-        val tasks = plannerDao.getAllTasksSync()
-        var fileCount = 0L
-        var fileBytes = 0L
-        context.filesDir.walkTopDown()
-            .onEnter { dir -> dir.name != "datastore" }
-            .filter { it.isFile }
-            .forEach { file ->
-                fileCount++
-                fileBytes += file.length()
-            }
-        // Content hashes catch same-length edits (text corrections, renames,
-        // answer-key changes) that leave every row count identical; Room DB/WAL
-        // file stats catch any remaining mutation (toggles, link changes).
-        // Together, every add/edit/delete flips the fingerprint, so the
-        // Downloads backup always mirrors the current state — deletions included.
-        val dbFile = context.getDatabasePath("my_upsc_journey.db")
-        val walFile = File(dbFile.path + "-wal")
-        return listOf(
-            questions.size.toLong(),
-            questions.sumOf { (it.questionText.length + it.explanation.length).toLong() },
-            questions.sumOf {
-                it.questionText.hashCode().toLong() +
-                    it.explanation.hashCode().toLong() +
-                    it.correctOption.hashCode().toLong() +
-                    it.topicName.hashCode().toLong()
-            },
-            micros.size.toLong(),
-            micros.count { it.isCustom }.toLong(),
-            micros.sumOf { it.name.hashCode().toLong() },
-            subjects.count { it.isCustom }.toLong(),
-            subjects.sumOf { it.name.hashCode().toLong() },
-            cards.size.toLong(),
-            cards.sumOf { (it.frontText.hashCode() + it.backText.hashCode()).toLong() },
-            tasks.size.toLong(),
-            tasks.sumOf { it.title.hashCode().toLong() },
-            libraryDao.getAllFilesSync().size.toLong(),
-            notebookDao.getAllSync().size.toLong(),
-            fileCount,
-            fileBytes,
-            dbFile.length(),
-            dbFile.lastModified(),
-            walFile.length(),
-            walFile.lastModified()
-        ).joinToString("|")
-    }
-
-    /** True once the user has added any of their own content beyond the seeded catalog. */
-    internal suspend fun hasSurvivalUserData(): Boolean =
-        getAllQuestionsSync().isNotEmpty() ||
-            flashcardDao.getAllCardsSync().isNotEmpty() ||
-            plannerDao.getAllTasksSync().isNotEmpty() ||
-            libraryDao.getAllFilesSync().isNotEmpty() ||
-            syllabusDao.getAllSubjectsSync().any { it.isCustom } ||
-            syllabusDao.getAllMicrothemesSync().any { it.isCustom }
-
-    /**
-     * Writes a fresh clone ZIP to Downloads when the data fingerprint changed
-     * (or daily / when forced, unless the user opted out). Returns what happened
-     * so callers can show a Gujarati status message.
-     */
-    suspend fun writeSurvivalBackupIfNeeded(force: Boolean = false): Result<SurvivalBackupOutcome> =
-        survivalMutex.withLock {
-            runCatching {
-                val prefs = preferencesRepository.preferencesFlow.first()
-                val fingerprint = computeSurvivalFingerprint()
-                val shouldWrite = SurvivalBackupPolicy.shouldWrite(
-                    fingerprintChanged = fingerprint != prefs.survivalBackupFingerprint,
-                    lastWriteAtMillis = prefs.survivalBackupAtMillis,
-                    nowMillis = System.currentTimeMillis(),
-                    optOut = prefs.survivalBackupOptOut,
-                    force = force
+    /** Uploads a fresh full clone ZIP of the current app state to Google Drive. */
+    suspend fun driveBackupNow(accountEmail: String): Result<Long> = runCatching {
+        withContext(Dispatchers.IO) {
+            val tmp = File(context.cacheDir, "drive_backup_tmp.zip")
+            try {
+                tmp.outputStream().use { out -> exportCloneZip(out) }
+                val bytes = tmp.length()
+                driveBackupManager.uploadBackup(accountEmail, tmp)
+                preferencesRepository.updateDriveBackupRecord(
+                    atMillis = System.currentTimeMillis(),
+                    bytes = bytes,
+                    accountEmail = accountEmail
                 )
-                if (!shouldWrite) {
-                    return@runCatching if (prefs.survivalBackupOptOut && !force) {
-                        SurvivalBackupOutcome.SkippedOptOut
-                    } else {
-                        SurvivalBackupOutcome.SkippedUnchanged
-                    }
-                }
-                if (!SurvivalBackupStore.isSupported) {
-                    return@runCatching SurvivalBackupOutcome.Unsupported
-                }
-                val tmp = File(context.cacheDir, "survival_backup_tmp.zip")
-                try {
-                    tmp.outputStream().use { out -> exportCloneZip(out) }
-                    val bytes = SurvivalBackupStore.write(context, tmp)
-                    preferencesRepository.updateSurvivalBackupRecord(
-                        fingerprint = fingerprint,
-                        atMillis = System.currentTimeMillis(),
-                        bytes = bytes
-                    )
-                    SurvivalBackupOutcome.Written(bytes)
-                } finally {
-                    tmp.delete()
-                }
+                bytes
+            } finally {
+                tmp.delete()
             }
-        }
-
-    /**
-     * On a fresh install (seeded catalog only, no user content yet), restores the
-     * Downloads survival ZIP left behind by a previous install. Returns true when
-     * a restore actually happened.
-     */
-    suspend fun restoreSurvivalBackupIfFreshInstall(): Boolean = survivalMutex.withLock {
-        runCatching {
-            val prefs = preferencesRepository.preferencesFlow.first()
-            if (prefs.survivalBackupOptOut) return@runCatching false
-            if (hasSurvivalUserData()) return@runCatching false
-            val candidates = SurvivalBackupStore.listBackupsNewestFirst(context)
-            if (candidates.isEmpty()) return@runCatching false
-            var restoredRecords = 0
-            var restoreError: Throwable? = null
-            for (candidateUri in candidates) {
-                val stream = context.contentResolver.openInputStream(candidateUri) ?: continue
-                try {
-                    restoredRecords = stream.use { restoreCloneZip(it).getOrThrow() }
-                    break
-                } catch (error: Throwable) {
-                    restoreError = error
-                    Log.w(
-                        TAG,
-                        "Survival backup candidate failed, trying older copy: ${error.message}",
-                        error
-                    )
-                }
-            }
-            if (restoredRecords <= 0) {
-                restoreError?.let { error ->
-                    Log.w(TAG, "Survival backup restore failed: ${error.message}", error)
-                }
-                return@runCatching false
-            }
-            val now = System.currentTimeMillis()
-            preferencesRepository.updateSurvivalRestoredAt(now)
-            preferencesRepository.updateSurvivalBackupRecord(
-                fingerprint = computeSurvivalFingerprint(),
-                atMillis = now,
-                bytes = SurvivalBackupStore.latestInfo(context)?.sizeBytes ?: 0L
-            )
-            _survivalRestoreEvent.tryEmit(
-                "તમારો પહેલાંનો ડેટા (પેપરો, પ્રશ્નો અને બીજું બધું) આ નવા ઇન્સ્ટોલમાં પાછો મેળવાયો છે!"
-            )
-            restoredRecords > 0
-        }.getOrElse { error ->
-            Log.w(TAG, "Survival backup restore skipped: ${error.message}", error)
-            false
         }
     }
 
-    /** Deletes the Downloads survival ZIP and its bookkeeping (factory reset). */
-    suspend fun deleteSurvivalBackup() = survivalMutex.withLock {
-        runCatching { SurvivalBackupStore.delete(context) }
-        preferencesRepository.updateSurvivalBackupRecord(
-            fingerprint = "",
-            atMillis = 0L,
-            bytes = 0L
-        )
+    /**
+     * Downloads the Drive backup (if any) and merges it into this install.
+     * Returns the restored record count (0 = no backup file in Drive yet).
+     */
+    suspend fun driveRestoreNow(accountEmail: String): Result<Int> = runCatching {
+        withContext(Dispatchers.IO) {
+            val opened = driveBackupManager.openLatestBackup(accountEmail)
+            if (opened == null) {
+                0
+            } else {
+                val restored = opened.second.use { stream ->
+                    restoreCloneZip(stream).getOrThrow()
+                }
+                preferencesRepository.updateDriveRestoreRecord(System.currentTimeMillis())
+                restored
+            }
+        }
     }
 
     suspend fun factoryResetAllData() {
@@ -3867,10 +3701,6 @@ class AppRepository(
             db.clearAllTables()
         }
         preferencesRepository.resetSettingsOnly()
-        // Forget the Downloads survival backup too, so a deliberate factory reset
-        // is not undone by the fresh-install auto-restore on a later launch.
-        deleteSurvivalBackup()
-        preferencesRepository.updateSurvivalBackupOptOut(true)
         ensureInitialSeedData()
         ensureUpscCsatPyqBank()
         ensureUpscSubjectsPyqBank()

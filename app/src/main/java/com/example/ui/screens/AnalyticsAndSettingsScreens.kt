@@ -366,18 +366,12 @@ fun SettingsScreen(
     onSignInSuccess: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onDeleteAllCloudAiData: () -> Unit = {},
-    onDeleteAllPyqs: () -> Unit = {},
-    onSurvivalBackupNow: () -> Unit = {},
-    onSurvivalAutoBackupChange: (Boolean) -> Unit = {}
+    onDeleteAllPyqs: () -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val survivalDateFormat = remember {
-        java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale("gu", "IN"))
-    }
-
     var studyTargetText by remember(state.preferences.dailyStudyTargetMinutes) {
         mutableStateOf(state.preferences.dailyStudyTargetMinutes.toString())
     }
@@ -872,63 +866,6 @@ fun SettingsScreen(
                         Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Clone ZIP રિસ્ટોર કરો")
-                    }
-                }
-            }
-
-            item {
-                val survivalPrefs = state.preferences
-                DarkCard(elevated = true, accentBorder = ext.emerald.copy(alpha = 0.5f)) {
-                    Text(
-                        "🔒 સુરક્ષા બેકઅપ (અનઇન્સ્ટોલ-પ્રૂફ)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ext.emerald
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "તમારા ઉમેરેલા પેપરો, પ્રશ્નો અને બીજો બધો ડેટા આપમેળે " +
-                            "Downloads/MyUPSC-Journey/MyUPSC_Backup.zip માં સેવાય છે. એપ અનઇન્સ્ટોલ કરી " +
-                            "નવું વર્ઝન ઇન્સ્ટોલ કરો તો પણ આ ફાઇલ રહે છે અને ડેટા આપમેળે પાછો મળી જશે.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.textMuted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "ઓટો-બેકઅપ ચાલુ",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Switch(
-                            checked = !survivalPrefs.survivalBackupOptOut,
-                            onCheckedChange = onSurvivalAutoBackupChange,
-                            modifier = Modifier.testTag("survival_backup_switch")
-                        )
-                    }
-                    Text(
-                        if (survivalPrefs.survivalBackupAtMillis > 0L) {
-                            val whenText = survivalDateFormat.format(
-                                java.util.Date(survivalPrefs.survivalBackupAtMillis)
-                            )
-                            val mb = survivalPrefs.survivalBackupBytes / 1024.0 / 1024.0
-                            "છેલ્લું સેવ બેકઅપ: $whenText • ${"%.1f".format(mb)} MB"
-                        } else {
-                            "હજુ સુરક્ષા બેકઅપ બન્યું નથી — નીચેનું બટન દબાવો, અથવા એપ વાપરતા રહો; આપમેળે બનશે."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.textMuted,
-                        modifier = Modifier.testTag("survival_backup_status")
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onSurvivalBackupNow,
-                        colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
-                        modifier = Modifier.fillMaxWidth().testTag("survival_backup_now_btn")
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("હમણાં સુરક્ષિત બેકઅપ લો", color = Color.Black)
                     }
                 }
             }
