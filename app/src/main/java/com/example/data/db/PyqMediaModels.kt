@@ -124,3 +124,42 @@ fun resolvePyqImageModel(imagePath: String): Any {
         else -> File(clean)
     }
 }
+
+/**
+ * True when a question's source/PDF field carries a bundled CSAT label such as
+ * "UPSC CSAT 2024 | UPSC CSAT 11 YEARS(2014-2024) SOLVED Hindi | Q. 4".
+ */
+fun isCsatSourceLabel(text: String): Boolean {
+    val trimmed = text.trim()
+    return trimmed.startsWith("UPSC CSAT", ignoreCase = true)
+}
+
+/**
+ * Appends [label] onto [currentPaper] using " • " (matching the STI/GPSC/DY.SO. bundled
+ * paper convention) without duplicating the label if it is already present.
+ */
+fun mergeSourceLabelIntoPaper(currentPaper: String, label: String): String {
+    val cleanPaper = currentPaper.trim()
+    val cleanLabel = label.trim()
+    if (cleanLabel.isEmpty()) return cleanPaper
+    return when {
+        cleanPaper.isBlank() -> cleanLabel
+        cleanPaper.contains(cleanLabel) -> cleanPaper
+        else -> "$cleanPaper • $cleanLabel"
+    }
+}
+
+/**
+ * Human-readable source bucket for analysis charts: strips per-question "| Q. N" suffixes
+ * from moved CSAT paper labels so all 80 questions of a year group under "UPSC CSAT 2024"
+ * instead of 80 individual entries.
+ */
+fun paperSourceBucket(question: PyqQuestionEntity): String {
+    if (question.sourcePdfName.isNotBlank()) return question.sourcePdfName.trim()
+    val afterBullet = question.paper.substringAfter(" • ", "").trim()
+    if (afterBullet.isEmpty()) return "અન્ય"
+    if (isCsatSourceLabel(afterBullet)) {
+        return afterBullet.substringBefore(" | ").trim().ifBlank { afterBullet }
+    }
+    return afterBullet
+}

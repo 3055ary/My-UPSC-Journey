@@ -122,7 +122,7 @@ object PyqAnalysisLogic {
                 examCounts = linked.groupingBy { examLabel(it, examNameById) }
                     .eachCount().toList().sortedByDescending { it.second },
                 sourceCounts = linked.groupingBy {
-                    it.sourcePdfName.ifBlank { it.paper.substringAfter(" • ", "").trim().ifBlank { "અન્ય" } }
+                    com.example.data.db.paperSourceBucket(it)
                 }
                     .eachCount().toList().sortedByDescending { it.second },
                 typeCounts = linked.groupingBy { it.questionType.ifBlank { "MCQ" } }
