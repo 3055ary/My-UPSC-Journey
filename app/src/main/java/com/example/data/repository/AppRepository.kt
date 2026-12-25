@@ -58,6 +58,7 @@ import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import android.util.Log
@@ -2340,6 +2341,7 @@ class AppRepository(
             extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
+        refreshSurvivalBackupSoon()
         return report.copy(id = reportId)
     }
 
@@ -2509,6 +2511,7 @@ class AppRepository(
             extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
+        refreshSurvivalBackupSoon()
         return report.copy(id = reportId)
     }
 
@@ -2580,6 +2583,7 @@ class AppRepository(
             extractionMode = extractionMode
         )
         val reportId = pyqDao.insertImportReport(report)
+        refreshSurvivalBackupSoon()
         return report.copy(id = reportId)
     }
 
@@ -2613,6 +2617,8 @@ class AppRepository(
                 }
             }
             newId
+        }.also { newId ->
+            if (newId > 0L) refreshSurvivalBackupSoon()
         }
     }
 
@@ -2642,10 +2648,16 @@ class AppRepository(
         }
     }
 
-    suspend fun deletePyq(question: PyqQuestionEntity) = pyqDao.deleteQuestion(question)
+    suspend fun deletePyq(question: PyqQuestionEntity) {
+        pyqDao.deleteQuestion(question)
+        refreshSurvivalBackupSoon()
+    }
 
     suspend fun deletePyqsByIds(ids: List<Long>) {
-        if (ids.isNotEmpty()) pyqDao.deleteQuestionsByIds(ids)
+        if (ids.isNotEmpty()) {
+            pyqDao.deleteQuestionsByIds(ids)
+            refreshSurvivalBackupSoon()
+        }
     }
 
     suspend fun deleteAllPyqs() {
@@ -2653,14 +2665,21 @@ class AppRepository(
             pyqDao.deleteAllQuestions()
             pyqDao.deleteAllImportReports()
         }
+        refreshSurvivalBackupSoon()
     }
 
     /** Bulk year management for the Everything tab (links cascade automatically). */
-    suspend fun deletePyqsByExamYear(year: Int) = pyqDao.deleteQuestionsByExamYear(year)
+    suspend fun deletePyqsByExamYear(year: Int) {
+        pyqDao.deleteQuestionsByExamYear(year)
+        refreshSurvivalBackupSoon()
+    }
 
     suspend fun movePyqsExamYear(fromYear: Int, toYear: Int) = pyqDao.moveQuestionsExamYear(fromYear, toYear)
 
-    suspend fun updateQuestion(question: PyqQuestionEntity) = pyqDao.updateQuestion(question)
+    suspend fun updateQuestion(question: PyqQuestionEntity) {
+        pyqDao.updateQuestion(question)
+        refreshSurvivalBackupSoon()
+    }
 
     /**
      * Scans all stored PYQ questions and safely repairs:
@@ -2776,6 +2795,7 @@ class AppRepository(
                 pyqDao.deleteQuestionMicrothemeLink(questionId, fromMicrothemeId)
             }
         }
+        refreshSurvivalBackupSoon()
     }
 
     suspend fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) {
@@ -3654,6 +3674,22 @@ class AppRepository(
     // ------------------------------------------------------------------
 
     private val survivalMutex = Mutex()
+    private val survivalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Fire-and-forget survival refresh right after a mutation commit (PDF import,
+     * manual add, edit, delete), so the Downloads backup is rewritten immediately
+     * instead of waiting for the debounced watcher or the next backgrounding.
+     * The fingerprint gate inside makes this a no-op when nothing changed.
+     */
+    internal fun refreshSurvivalBackupSoon() {
+        survivalScope.launch {
+            runCatching { writeSurvivalBackupIfNeeded() }
+                .onFailure { error ->
+                    Log.w(TAG, "Survival backup refresh failed: ${error.message}", error)
+                }
+        }
+    }
 
     private val _survivalRestoreEvent =
         MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
@@ -3775,9 +3811,29 @@ class AppRepository(
             val prefs = preferencesRepository.preferencesFlow.first()
             if (prefs.survivalBackupOptOut) return@runCatching false
             if (hasSurvivalUserData()) return@runCatching false
-            val input = SurvivalBackupStore.openLatest(context) ?: return@runCatching false
-            val restoredRecords = input.use { stream ->
-                restoreCloneZip(stream).getOrThrow()
+            val candidates = SurvivalBackupStore.listBackupsNewestFirst(context)
+            if (candidates.isEmpty()) return@runCatching false
+            var restoredRecords = 0
+            var restoreError: Throwable? = null
+            for (candidateUri in candidates) {
+                val stream = context.contentResolver.openInputStream(candidateUri) ?: continue
+                try {
+                    restoredRecords = stream.use { restoreCloneZip(it).getOrThrow() }
+                    break
+                } catch (error: Throwable) {
+                    restoreError = error
+                    Log.w(
+                        TAG,
+                        "Survival backup candidate failed, trying older copy: ${error.message}",
+                        error
+                    )
+                }
+            }
+            if (restoredRecords <= 0) {
+                restoreError?.let { error ->
+                    Log.w(TAG, "Survival backup restore failed: ${error.message}", error)
+                }
+                return@runCatching false
             }
             val now = System.currentTimeMillis()
             preferencesRepository.updateSurvivalRestoredAt(now)
