@@ -217,12 +217,18 @@ class UpscApplication : Application() {
             backgroundTaskManager.ensureNotificationChannel()
             RevisionNotificationScheduler.createNotificationChannel(this)
         }.onFailure { error -> Log.e(TAG, "Unable to create notification channel", error) }
-        runCatching {
-            RevisionNotificationScheduler.scheduleDailyCheck(this)
-        }.onFailure { error -> Log.e(TAG, "Unable to schedule revision reminders", error) }
-        runCatching {
-            AppUpdateWorker.schedule(this)
-        }.onFailure { error -> Log.e(TAG, "Unable to schedule update checks", error) }
+        // WorkManager initialises its own database on first use; doing that on the main
+        // thread during onCreate adds tens to hundreds of milliseconds to every cold start.
+        // Scheduling is not time-critical, so it happens on the application scope instead —
+        // the first frame no longer waits for it.
+        applicationScope.launch {
+            runCatching {
+                RevisionNotificationScheduler.scheduleDailyCheck(this@UpscApplication)
+            }.onFailure { error -> Log.e(TAG, "Unable to schedule revision reminders", error) }
+            runCatching {
+                AppUpdateWorker.schedule(this@UpscApplication)
+            }.onFailure { error -> Log.e(TAG, "Unable to schedule update checks", error) }
+        }
     }
 
     /**
