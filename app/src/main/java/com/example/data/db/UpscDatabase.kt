@@ -741,7 +741,7 @@ object DatabaseMigrations {
             .replace("`$table`", "`$newTableName`")
             .replace(Regex("\\b${Regex.escape(table)}\\b"), newTableName)
         val body = ddl.substring(openParen + 1, closeParen)
-        val columnDef = Regex("^\\s*[\"`\[]?${Regex.escape(column)}[\"`\]]?(\\s|$)")
+        val columnDef = Regex("^\\s*[\"`\\[]?${Regex.escape(column)}[\"`\\]]?(\\s|$)")
         val clauseStart = Regex(
             "^\\s*(FOREIGN\\s+KEY|CONSTRAINT|UNIQUE|CHECK|PRIMARY\\s+KEY)\\b",
             RegexOption.IGNORE_CASE
