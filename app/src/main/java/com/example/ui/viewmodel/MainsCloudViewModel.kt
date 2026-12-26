@@ -20,7 +20,6 @@ import com.example.data.mains.MainsMockQuestionItem
 import com.example.data.mains.MainsMockSessionRecord
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsPyqRecord
-import com.example.data.mains.MainsPyqSeedBank
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.MainsVisionOcrService
 import com.example.data.mains.PyqModelAnswerRecord
@@ -172,9 +171,7 @@ class MainsCloudViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MainsCloudUiState(
-            userId = currentUserId,
-            // Show the bundled bank immediately while Firestore is loading or offline.
-            mainsPyqs = MainsPyqSeedBank.curatedQuestions
+            userId = currentUserId
         )
     )
 
@@ -530,16 +527,6 @@ class MainsCloudViewModel(
                         else -> "Mains પ્રશ્ન સાચવ્યો • સ્રોત ચકાસણી બાકી"
                     }
                     _busyFlags.value = _busyFlags.value.copy(statusMessage = message)
-                }
-                .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
-        }
-    }
-
-    fun seedCuratedPyqsToCloud() {
-        launchSafe {
-            firestoreRepo.seedCuratedPyqsAsAdmin()
-                .onSuccess { count ->
-                    _busyFlags.value = _busyFlags.value.copy(statusMessage = "$count ક્યુરેટેડ Mains પ્રશ્નો અપલોડ થયા • સ્રોત ચકાસણી બાકી")
                 }
                 .onFailure { _busyFlags.value = _busyFlags.value.copy(errorMessage = it.localizedMessage) }
         }

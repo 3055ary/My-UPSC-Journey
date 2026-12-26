@@ -25,23 +25,27 @@ class DailyQuotaExceededException(val used: Int, val limit: Int) :
     IllegalStateException("દૈનિક AI મર્યાદા પૂરી થઈ ગઈ છે ($used/$limit). આવતીકાલે ફરી પ્રયાસ કરો.")
 
 /**
- * Pure merge of cloud Mains PYQs with the bundled seed bank.
- * Seed questions are added only when they are neither present in the cloud
- * nor tombstoned ([deletedIds] = ids the admin deleted) — this is what keeps a
- * deleted official question from resurrecting on the next snapshot.
+ * Ids of the 20 curated Mains questions that used to ship inside the app. They
+ * were removed everywhere; any copy still stored in the cloud is hidden.
  */
-fun mergeMainsPyqCloudWithSeed(
+val LEGACY_CURATED_MAINS_IDS: Set<String> = setOf(
+    "upsc_2024_gs1_1", "upsc_2024_gs1_2", "upsc_2023_gs1_1", "upsc_2023_gs1_2",
+    "upsc_2024_gs2_1", "upsc_2024_gs2_2", "upsc_2023_gs2_1", "upsc_2022_gs2_1",
+    "upsc_2024_gs3_1", "upsc_2024_gs3_2", "upsc_2023_gs3_1", "upsc_2023_gs3_2",
+    "upsc_2024_gs4_1", "upsc_2023_gs4_case_1", "upsc_2024_essay_1", "upsc_2023_essay_1",
+    "upsc_2021_gs2_1", "upsc_2020_gs3_1", "upsc_2019_gs1_1", "upsc_2019_gs4_1"
+)
+
+/**
+ * Cloud Mains PYQs minus admin-deleted ids and the removed curated legacy ids.
+ * Mains practice questions now come from the PYQ bank (stage = MAINS).
+ */
+fun filterMainsPyqCloud(
     cloud: List<MainsPyqRecord>,
-    seed: List<MainsPyqRecord>,
     deletedIds: Set<String> = emptySet()
-): List<MainsPyqRecord> {
-    if (cloud.isEmpty() && deletedIds.isEmpty()) {
-        return seed.sortedByDescending { it.year }
-    }
-    val cloudIds = cloud.map { it.id }.toSet()
-    val extraSeed = seed.filter { it.id !in cloudIds && it.id !in deletedIds }
-    return (cloud + extraSeed).sortedByDescending { it.year }
-}
+): List<MainsPyqRecord> =
+    cloud.filter { it.id !in deletedIds && it.id !in LEGACY_CURATED_MAINS_IDS }
+        .sortedByDescending { it.year }
 
 class MainsFirestoreRepository(private val db: FirebaseFirestore) {
 
@@ -58,7 +62,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    /** Admin-deleted Mains PYQ ids — blocks seed-bank resurrection. */
+    /** Admin-deleted Mains PYQ ids — blocks resurrection on snapshot refresh. */
     private fun markMainsPyqDeleted(pyqId: String) {
         runCatching { tombstonePrefs?.edit()?.putBoolean(pyqId, true)?.apply() }
     }
@@ -640,13 +644,8 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                         doc.toObject(MainsPyqRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                             ?.let { if (it.id.isBlank()) it.copy(id = doc.id) else it }
                     }
-                    // Cloud records win by id; bundled records are only a fallback and admin
-                    // deletions remain tombstoned so they cannot reappear after a refresh.
-                    mergeMainsPyqCloudWithSeed(
-                        cloud = cloud,
-                        seed = MainsPyqSeedBank.curatedQuestions,
-                        deletedIds = deletedMainsPyqIds()
-                    )
+                    // Admin deletions stay tombstoned so they cannot reappear after a refresh.
+                    filterMainsPyqCloud(cloud = cloud, deletedIds = deletedMainsPyqIds())
                 }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
@@ -654,7 +653,7 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
                     if (auth?.currentUser?.uid == uid) {
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
-                    emit(MainsPyqSeedBank.curatedQuestions)
+                    emit(emptyList())
                 }
         )
     }
@@ -690,55 +689,11 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun seedCuratedPyqsAsAdmin(): Result<Int> {
-        if (!checkAdminRole(requireUserId())) {
-            return Result.failure(SecurityException("માત્ર Admin ક્યુરેટેડ Mains પ્રશ્નો ક્લાઉડમાં ઉમેરી શકે છે."))
-        }
-        return try {
-            // Seeding is additive only: an existing cloud record may be admin-verified.
-            val existingIds = db.collection("mains_pyqs").get().await()
-                .documents.map { it.id }.toSet()
-            val missing = MainsPyqSeedBank.curatedQuestions.filter { it.id !in existingIds }
-            if (missing.isEmpty()) return Result.success(0)
-
-            val batch = db.batch()
-            missing.forEach { seed ->
-                val pyq = seed.normalizedForStorage()
-                val ref = db.collection("mains_pyqs").document(pyq.id)
-                batch.set(
-                    ref,
-                    hashMapOf<String, Any>(
-                        "id" to pyq.id,
-                        "year" to pyq.year,
-                        "paperType" to pyq.paperType,
-                        "topic" to pyq.topic,
-                        "microthemeHint" to pyq.microthemeHint,
-                        "questionText" to pyq.questionText,
-                        "maxMarks" to pyq.maxMarks,
-                        "wordLimit" to pyq.wordLimit,
-                        "source" to pyq.source,
-                        "sourceReviewStatus" to pyq.sourceReviewStatus,
-                        "isOfficial" to pyq.isOfficial,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
-            Result.success(missing.size)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "mains_pyqs")
-            Result.failure(e)
-        }
-    }
-
     suspend fun deleteAdminMainsPyq(pyqId: String): Result<Unit> {
         val docRef = db.collection("mains_pyqs").document(pyqId)
         return try {
             docRef.delete().await()
-            // Tombstone so bundled seed questions with the same id never resurrect.
+            // Tombstone so a deleted cloud question with the same id never resurrects.
             markMainsPyqDeleted(pyqId)
             Result.success(Unit)
         } catch (e: CancellationException) {

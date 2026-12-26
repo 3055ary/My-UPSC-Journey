@@ -451,6 +451,8 @@ fun PyqBankScreen(
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedExamId by remember { mutableStateOf<Long?>(null) }
+    // Prelims is the default bank view; MAINS rows (same bank) show only when picked.
+    var selectedStage by remember { mutableStateOf(PyqStage.PRELIMS) }
     var selectedSubjectId by remember { mutableStateOf(-1L) }
     var selectedMicrothemeId by remember { mutableStateOf(-1L) }
     var selectedTopicId by remember { mutableStateOf<Long?>(null) }
@@ -486,9 +488,11 @@ fun PyqBankScreen(
     // Everything except the duplicate view: search + exam/subject/microtheme/topic/year + status + sort.
     val baseFiltered = remember(
         state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
-        selectedTopicId, selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap
+        selectedTopicId, selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap,
+        selectedStage
     ) {
         val list = state.questions.filter { q ->
+            val matchStage = PyqStage.matches(q.stage, setOf(selectedStage))
             val matchExam = selectedExamId == null || q.examId == selectedExamId ||
                 examMap[selectedExamId]?.let { ex ->
                     q.examName.equals(ex.name, true) || q.examCategory.equals(ex.shortCode, true)
@@ -619,6 +623,10 @@ fun PyqBankScreen(
                 }
             }
 
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterPill("પ્રિલિમ્સ", selectedStage == PyqStage.PRELIMS, { selectedStage = PyqStage.PRELIMS }, Modifier.testTag("pyq_bank_stage_prelims"))
+                FilterPill("મેઇન્સ", selectedStage == PyqStage.MAINS, { selectedStage = PyqStage.MAINS }, Modifier.testTag("pyq_bank_stage_mains"))
+            }
             if (state.exams.isNotEmpty()) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterPill("બધી પરીક્ષા", selectedExamId == null, { selectedExamId = null })
