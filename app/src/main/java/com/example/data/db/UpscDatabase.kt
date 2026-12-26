@@ -566,6 +566,14 @@ object DatabaseMigrations {
             db.execSQL("DROP TABLE IF EXISTS subtopics")
             db.execSQL("DROP TABLE IF EXISTS topics")
 
+            // The entities no longer have topicId, so the columns themselves must
+            // go too — clearing the values (above) is not enough: Room validates
+            // the migrated schema against the entities on open and rejects extra
+            // columns, which crashed every v15/v16 -> v17 upgrade on startup.
+            for (table in TOPIC_ID_TABLES) {
+                dropColumnIfPresent(db, table, "topicId")
+            }
+
             // ---- (2) Mains copies of every Prelims subject/microtheme ----
             db.execSQL(MainsSyllabusCopySql.SUBJECTS)
             db.execSQL(MainsSyllabusCopySql.MICROTHEMES)
@@ -579,6 +587,228 @@ object DatabaseMigrations {
                 "UPDATE pyq_questions SET subjectId = subjectId + ${MainsSyllabusCopySql.BASE} " +
                     "WHERE stage = 'MAINS' AND subjectId IS NOT NULL AND subjectId < ${MainsSyllabusCopySql.BASE}"
             )
+        }
+    }
+
+    /**
+     * Tables that carried the dropped `topicId` column before v17. The v16→v17
+     * migration originally only cleared the values (`topicId = NULL`) and dropped
+     * the topics/subtopics tables — but Room validates the migrated schema
+     * against the entities on open, and the entities no longer have `topicId`,
+     * so the leftover columns made every upgrade from v15/v16 crash on startup
+     * ("Migration didn't properly handle …") while fresh installs (created
+     * directly at the new schema) worked fine. The column itself must go.
+     * `topicId` was a plain nullable column on all eight tables (no foreign
+     * key, no index, never part of a key), which keeps the removal simple.
+     */
+    private val TOPIC_ID_TABLES = listOf(
+        "pyq_questions",
+        "study_tasks",
+        "flashcard_decks",
+        "flashcards",
+        "current_affairs",
+        "library_files",
+        "mains_answers",
+        "library_folders"
+    )
+
+    private fun tableColumnNames(db: SupportSQLiteDatabase, table: String): List<String> {
+        val names = mutableListOf<String>()
+        db.query("PRAGMA table_info(`$table`)", arrayOf<Any?>()).use { cursor ->
+            val nameColumn = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                cursor.getString(nameColumn)?.let { names.add(it) }
+            }
+        }
+        return names
+    }
+
+    /** True when any index on [table] includes [column] (DROP COLUMN would fail). */
+    private fun indexUsesColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
+        db.query("PRAGMA index_list(`$table`)", arrayOf<Any?>()).use { indexes ->
+            val nameColumn = indexes.getColumnIndex("name")
+            while (indexes.moveToNext()) {
+                val indexName = indexes.getString(nameColumn) ?: continue
+                db.query("PRAGMA index_info(`$indexName`)", arrayOf<Any?>()).use { info ->
+                    val columnName = info.getColumnIndex("name")
+                    while (info.moveToNext()) {
+                        if (info.getString(columnName) == column) return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun sqlMentionsWord(sql: String?, word: String): Boolean =
+        sql != null && Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(sql)
+
+    /**
+     * Drops [column] from [table] when present. Fast path is ALTER … DROP COLUMN
+     * (SQLite 3.35+, Android 12+). On older SQLite — or when an index/trigger
+     * references the column — the table is recreated from its own DDL with the
+     * column segment removed, so surviving columns keep their exact types,
+     * defaults and NOT NULL flags (Room's schema check compares all of those).
+     */
+    fun dropColumnIfPresent(db: SupportSQLiteDatabase, table: String, column: String) {
+        val columns = tableColumnNames(db, table)
+        if (columns.isEmpty() || column !in columns) return
+
+        var referenced = indexUsesColumn(db, table, column)
+        if (!referenced) {
+            db.query(
+                "SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('trigger', 'view')",
+                arrayOf<Any?>(table)
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (sqlMentionsWord(cursor.getString(0), column)) {
+                        referenced = true
+                        break
+                    }
+                }
+            }
+        }
+        if (!referenced) {
+            try {
+                db.execSQL("ALTER TABLE `$table` DROP COLUMN `$column`")
+                return
+            } catch (error: Exception) {
+                // Older SQLite without DROP COLUMN — fall through to recreation.
+            }
+        }
+        recreateTableWithoutColumn(db, table, column, columns)
+    }
+
+    private fun recreateTableWithoutColumn(
+        db: SupportSQLiteDatabase,
+        table: String,
+        column: String,
+        existingColumns: List<String>
+    ) {
+        var originalDdl: String? = null
+        db.query(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf<Any?>(table)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) originalDdl = cursor.getString(0)
+        }
+        val ddl = originalDdl ?: return
+
+        val indexDdls = mutableListOf<String>()
+        db.query(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+            arrayOf<Any?>(table)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val sql = cursor.getString(0)
+                if (sql != null && !sqlMentionsWord(sql, column)) indexDdls.add(sql)
+            }
+        }
+
+        val backupTable = "${table}_old_v18"
+        val newTable = "${table}_new_v18"
+        val keptColumns = existingColumns.filter { it != column }
+        val columnList = keptColumns.joinToString(", ") { "`$it`" }
+
+        // legacy_alter_table keeps child foreign-key definitions pointing at the
+        // original table name while it is swapped out, so dropping the backup
+        // copy cannot cascade-delete rows linked to the recreated table.
+        db.execSQL("PRAGMA legacy_alter_table=ON")
+        try {
+            db.execSQL("DROP TABLE IF EXISTS `$backupTable`")
+            db.execSQL("DROP TABLE IF EXISTS `$newTable`")
+            db.execSQL("ALTER TABLE `$table` RENAME TO `$backupTable`")
+            db.execSQL(transformCreateTableDdl(ddl, table, newTable, column))
+            db.execSQL("INSERT INTO `$newTable` ($columnList) SELECT $columnList FROM `$backupTable`")
+            db.execSQL("DROP TABLE `$backupTable`")
+            db.execSQL("ALTER TABLE `$newTable` RENAME TO `$table`")
+            indexDdls.forEach { db.execSQL(it) }
+        } finally {
+            db.execSQL("PRAGMA legacy_alter_table=OFF")
+        }
+    }
+
+    /**
+     * Rewrites a CREATE TABLE statement for [newTableName] with the [column]
+     * definition (and any FK/UNIQUE/CHECK clause mentioning it) removed.
+     * Pure string work so this path is unit-testable off-device.
+     */
+    fun transformCreateTableDdl(ddl: String, table: String, newTableName: String, column: String): String {
+        val openParen = ddl.indexOf('(')
+        val closeParen = ddl.lastIndexOf(')')
+        require(openParen >= 0 && closeParen > openParen) { "Unparsable CREATE TABLE: $ddl" }
+        val head = ddl.substring(0, openParen)
+            .replace("`$table`", "`$newTableName`")
+            .replace(Regex("\\b${Regex.escape(table)}\\b"), newTableName)
+        val body = ddl.substring(openParen + 1, closeParen)
+        val columnDef = Regex("^\\s*[\"`\[]?${Regex.escape(column)}[\"`\]]?(\\s|$)")
+        val clauseStart = Regex(
+            "^\\s*(FOREIGN\\s+KEY|CONSTRAINT|UNIQUE|CHECK|PRIMARY\\s+KEY)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val kept = splitTopLevelSql(body).filter { segment ->
+            val trimmed = segment.trim()
+            if (columnDef.containsMatchIn(trimmed)) {
+                false
+            } else if (clauseStart.containsMatchIn(trimmed) && sqlMentionsWord(trimmed, column)) {
+                false
+            } else {
+                true
+            }
+        }
+        val suffix = ddl.substring(closeParen + 1)
+        return head + "(" + kept.joinToString(", ") { it.trim() } + ")" + suffix
+    }
+
+    /** Splits a CREATE TABLE body on top-level commas (paren/quote aware). */
+    private fun splitTopLevelSql(body: String): List<String> {
+        val parts = mutableListOf<String>()
+        var depth = 0
+        var inSingle = false
+        var inDouble = false
+        var inBacktick = false
+        var start = 0
+        var i = 0
+        while (i < body.length) {
+            val ch = body[i]
+            if (inSingle) {
+                if (ch == '\'') {
+                    if (i + 1 < body.length && body[i + 1] == '\'') i++ else inSingle = false
+                }
+            } else if (inDouble) {
+                if (ch == '"') inDouble = false
+            } else if (inBacktick) {
+                if (ch == '`') inBacktick = false
+            } else {
+                when (ch) {
+                    '\'' -> inSingle = true
+                    '"' -> inDouble = true
+                    '`' -> inBacktick = true
+                    '(' -> depth++
+                    ')' -> depth--
+                    ',' -> if (depth == 0) {
+                        parts.add(body.substring(start, i))
+                        start = i + 1
+                    }
+                }
+            }
+            i++
+        }
+        parts.add(body.substring(start))
+        return parts
+    }
+
+    /**
+     * v18 — schema-only cleanup: drop any leftover `topicId` columns (see
+     * [TOPIC_ID_TABLES]). Idempotent: a no-op on databases that reached v17
+     * cleanly, and the rescue path for any database still carrying the columns
+     * at v17. No entity changes between v17 and v18.
+     */
+    val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            for (table in TOPIC_ID_TABLES) {
+                dropColumnIfPresent(db, table, "topicId")
+            }
         }
     }
 
@@ -598,7 +828,8 @@ object DatabaseMigrations {
         MIGRATION_13_14,
         MIGRATION_14_15,
         MIGRATION_15_16,
-        MIGRATION_16_17
+        MIGRATION_16_17,
+        MIGRATION_17_18
     )
 }
 
@@ -632,7 +863,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
