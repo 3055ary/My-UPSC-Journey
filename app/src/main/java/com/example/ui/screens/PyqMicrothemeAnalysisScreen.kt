@@ -401,7 +401,7 @@ fun PyqMicrothemeAnalysisScreen(
             }
             if (PyqStage.includesMains(selectedStages)) {
                 item {
-                    MainsPracticeSection(PyqAnalysisLogic.mainsRecordsFor(selectedYears))
+                    MainsPracticeSection(PyqStage.mainsRecordsFor(selectedYears))
                 }
             }
 

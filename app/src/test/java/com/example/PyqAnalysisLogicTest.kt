@@ -566,8 +566,8 @@ class PyqAnalysisLogicTest {
         assertFalse(PyqStage.isMainsOnly(setOf(PyqStage.PRELIMS, PyqStage.MAINS)))
         assertFalse(PyqStage.isMainsOnly(emptySet()))
         // Mains records are curated (not Prelims rows) and year-filtered when a year is selected.
-        val all = PyqAnalysisLogic.mainsRecordsFor(emptySet())
+        val all = PyqStage.mainsRecordsFor(emptySet())
         assertTrue(all.isNotEmpty())
-        assertTrue(PyqAnalysisLogic.mainsRecordsFor(setOf(-1)).isEmpty())
+        assertTrue(PyqStage.mainsRecordsFor(setOf(-1)).isEmpty())
     }
 }

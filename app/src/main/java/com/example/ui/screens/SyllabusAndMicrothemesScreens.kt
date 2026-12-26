@@ -456,7 +456,7 @@ fun SyllabusScreen(
                 }
                 if (PyqStage.includesMains(scope.stages)) {
                     Spacer(Modifier.height(8.dp))
-                    MainsPracticeSection(PyqAnalysisLogic.mainsRecordsFor(scope.years))
+                    MainsPracticeSection(PyqStage.mainsRecordsFor(scope.years))
                 }
                 if (PyqStage.isMainsOnly(scope.stages)) {
                     Text(
