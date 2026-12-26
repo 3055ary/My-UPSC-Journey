@@ -445,6 +445,10 @@ object DatabaseMigrations {
      */
     val MIGRATION_16_17: Migration = object : Migration(16, 17) {
         override fun migrate(db: SupportSQLiteDatabase) {
+            data class TopicRow(val id: Long, val subjectId: Long, val name: String, val notes: String)
+            data class SubtopicRow(val topicId: Long, val name: String, val notes: String)
+            data class MicroRow(val id: Long, val subjectId: Long, val srNo: Int, val name: String, val notes: String, val englishAlias: String)
+
             fun readTopics(db: SupportSQLiteDatabase): List<TopicRow> {
                 val rows = mutableListOf<TopicRow>()
                 db.query("SELECT id, subjectId, name, notes FROM topics ORDER BY id ASC", arrayOf<Any?>()).use { c ->
@@ -481,10 +485,6 @@ object DatabaseMigrations {
                 if (micro.name.trim().lowercase() == norm) return true
                 return micro.englishAlias.split(",").map { it.trim().lowercase() }.contains(norm)
             }
-
-            data class TopicRow(val id: Long, val subjectId: Long, val name: String, val notes: String)
-            data class SubtopicRow(val topicId: Long, val name: String, val notes: String)
-            data class MicroRow(val id: Long, val subjectId: Long, val srNo: Int, val name: String, val notes: String, val englishAlias: String)
 
             // Canonical Reasoning microthemes (ids stable with the fresh-install seed).
             // Insert-once so the fold below matches topic names onto these ids instead of
