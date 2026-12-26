@@ -2,8 +2,10 @@ package com.example.data.diagnostics
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.Process
+import android.os.StatFs
 import android.util.Log
 import com.example.BuildConfig
 import java.io.File
@@ -42,7 +44,13 @@ object CrashLogStore {
     private const val DIR = "crash_logs"
     private const val MAX_FILES = 5
     private const val BACKGROUND_FILE = "last_background_error.txt"
+    private const val EVENT_FILE = "event_log.txt"
+    private const val REPAIR_FILE = "last_auto_repair.txt"
+    private const val MAX_EVENT_LINES = 80
+    private const val MAX_REPORT_CHARS = 100_000
     private const val MAX_DETAIL_CHARS = 60_000
+    // Must match the Room builder name in UpscDatabase.
+    private const val DB_NAME = "my_upsc_journey.db"
 
     /** Application context kept only so non-fatal failures can be recorded from anywhere. */
     @Volatile
@@ -99,6 +107,7 @@ object CrashLogStore {
                 appendLine(error.stackTraceToString().take(MAX_DETAIL_CHARS))
             }
             File(dir(context), BACKGROUND_FILE).writeText(text)
+            appendEvent(context, tag, error, now)
         }.onFailure { failure -> Log.e(TAG, "Unable to write background error", failure) }
     }
 
@@ -113,10 +122,39 @@ object CrashLogStore {
         if (file.exists()) file.readText().takeIf { it.isNotBlank() } else null
     }.getOrNull()
 
+    /** Recent non-fatal failures, oldest first (one line each, capped). */
+    fun eventLog(context: Context): String? = runCatching {
+        val file = File(dir(context), EVENT_FILE)
+        if (file.exists()) file.readText().takeIf { it.isNotBlank() } else null
+    }.getOrNull()
+
+    /** When the auto-repair bot last ran (0 = never this install). */
+    fun lastRepairTimestamp(context: Context): Long = runCatching {
+        val file = File(dir(context), REPAIR_FILE)
+        if (file.exists()) file.readText().lineSequence().firstOrNull()?.trim()?.toLongOrNull() ?: 0L else 0L
+    }.getOrDefault(0L)
+
+    /** Human-readable summary of the last auto-repair run, or null if never. */
+    fun lastRepairSummary(context: Context): String? = runCatching {
+        val file = File(dir(context), REPAIR_FILE)
+        if (!file.exists()) return@runCatching null
+        val rest = file.readText().lineSequence().drop(1).joinToString("\n").ifBlank { null }
+        rest
+    }.getOrNull()
+
+    /** Persists the latest auto-repair outcome so the report/UI can show it. */
+    fun recordRepair(context: Context, summary: String, timestampMs: Long = System.currentTimeMillis()) {
+        runCatching {
+            File(dir(context), REPAIR_FILE).writeText("$timestampMs\n$summary")
+            val oneLine = summary.replace("\n", " ").lineSequence().first().take(300)
+            appendEventLine(context, "${stamp(timestampMs)} • AutoRepair • $oneLine")
+        }
+    }
+
     fun entries(context: Context): List<CrashLogEntry> = runCatching {
         dir(context).listFiles()
             .orEmpty()
-            .filter { it.isFile && it.name.endsWith(".txt") && it.name != BACKGROUND_FILE }
+            .filter { it.isFile && it.name.endsWith(".txt") && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE }
             .sortedByDescending { it.lastModified() }
             .mapNotNull { file ->
                 val text = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
@@ -149,6 +187,172 @@ object CrashLogStore {
     fun displayTime(timestampMs: Long): String =
         SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US).format(Date(timestampMs))
 
+    /**
+     * Builds the full shareable diagnostics report from everything currently
+     * known on the device: app/device, startup timings, storage + database
+     * health, caller-supplied app facts, auto-detected problems, the
+     * recent-error event log, the last background error and every recorded
+     * crash. Generated fresh on each call (real-time) — call from an IO
+     * dispatcher. Never throws; contains no API keys, URIs or user content.
+     * Facts starting with "⚠" are also mirrored into the problems section.
+     */
+    fun buildFullReport(
+        context: Context,
+        appFacts: List<String> = emptyList(),
+        now: Long = System.currentTimeMillis()
+    ): String {
+        val problems = mutableListOf<String>()
+        val events = eventLog(context).orEmpty()
+        val eventLines = events.lineSequence().filter { it.isNotBlank() }.toList()
+        if (eventLines.size >= 5) {
+            problems += "તાજેતરમાં ${eventLines.size} background ભૂલો/ચેતવણીઓ નોંધાઈ છે — નીચે [Recent warnings and errors] જુઓ."
+        }
+        val crashEntries = entries(context)
+        crashEntries.firstOrNull()?.let { latest ->
+            problems += "છેલ્લો crash: ${displayTime(latest.timestampMs)} — ${latest.headline.take(160)}"
+        }
+        appFacts.filter { it.startsWith("⚠") }.forEach { problems += it.removePrefix("⚠").trim() }
+        if (StartupTimings.gateOpenDurationMs() > 8_000L) {
+            problems += "સ્પ્લેશ ધીમો હતો (${StartupTimings.gateOpenDurationMs()} ms) — storage/database સ્થિતિ નીચે જુઓ."
+        }
+        val lastRepairAt = lastRepairTimestamp(context)
+        if (lastRepairAt == 0L) {
+            problems += "Auto-repair (સ્વ-સુધારો bot) આ install પર હજુ ચાલ્યું નથી — Settings માંથી એકવાર ચલાવો."
+        } else if (crashEntries.firstOrNull()?.let { it.timestampMs > lastRepairAt } == true) {
+            problems += "છેલ્લા crash પછી auto-repair ચલ્યું નથી — app ફરી ખોલવાથી અથવા Settings માંથી ચલાવો."
+        }
+        if (StartupTimings.homeDataDurationMs() > 20_000L) {
+            problems += "હોમ ડેટા ધીમો હતો (${StartupTimings.homeDataDurationMs()} ms) — storage/database સ્થિતિ નીચે જુઓ."
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine("My UPSC Journey — Diagnostics Report")
+        sb.appendLine("Generated: ${stamp(now)}")
+        sb.appendLine("App: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        sb.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        sb.appendLine("ABI: ${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()} • Heap used/max: ${heapText()}")
+        sb.appendLine()
+        sb.appendLine("[Startup]")
+        sb.appendLine(StartupTimings.summary() ?: "not recorded this launch")
+        sb.appendLine()
+        sb.appendLine("[Storage]")
+        sb.appendLine(storageText(context, problems))
+        sb.appendLine()
+        sb.appendLine("[Database]")
+        sb.appendLine(databaseText(context, problems))
+        sb.appendLine()
+        sb.appendLine("[App facts]")
+        sb.appendLine(appFacts.joinToString("\n").ifBlank { "none supplied" })
+        sb.appendLine()
+        sb.appendLine("[Problems detected]")
+        if (problems.isEmpty()) {
+            sb.appendLine("કોઈ સ્પષ્ટ સમસ્યા દેખાઈ નથી ✓")
+        } else {
+            problems.forEach { sb.appendLine("- $it") }
+        }
+        sb.appendLine()
+        sb.appendLine("[Auto-repair]")
+        if (lastRepairAt == 0L) {
+            sb.appendLine("never run on this install (runs automatically after a crash / daily, or on demand from Settings)")
+        } else {
+            sb.appendLine("last run: ${displayTime(lastRepairAt)}")
+            sb.appendLine(lastRepairSummary(context).orEmpty().ifBlank { "(no detail recorded)" })
+        }
+        sb.appendLine()
+        sb.appendLine("[Recent warnings and errors]")
+        sb.appendLine(events.ifBlank { "none recorded" })
+        sb.appendLine()
+        sb.appendLine("[Last background error]")
+        sb.appendLine(backgroundError(context)?.take(4000) ?: "none recorded")
+        sb.appendLine()
+        sb.appendLine("[Crash reports] (${crashEntries.size})")
+        if (crashEntries.isEmpty()) {
+            sb.appendLine("none recorded")
+        } else {
+            crashEntries.forEach { entry ->
+                sb.appendLine("----- ${displayTime(entry.timestampMs)} -----")
+                sb.appendLine(entry.detail.take(6000))
+            }
+        }
+        sb.appendLine("=== End of report ===")
+        val text = sb.toString()
+        return if (text.length > MAX_REPORT_CHARS) text.take(MAX_REPORT_CHARS) else text
+    }
+
+    private fun heapText(): String = runCatching {
+        val runtime = Runtime.getRuntime()
+        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+        val maxMb = runtime.maxMemory() / (1024 * 1024)
+        "$usedMb/$maxMb MB"
+    }.getOrDefault("unknown")
+
+    private fun storageText(context: Context, problems: MutableList<String>): String {
+        val statFs = runCatching { StatFs(context.filesDir.path) }.getOrNull() ?: return "unavailable"
+        val freeMb = statFs.availableBytes / (1024 * 1024)
+        val totalMb = statFs.totalBytes / (1024 * 1024)
+        if (freeMb < 200) {
+            problems += "Storage ખૂબ ઓછું છે ($freeMb MB ખાલી) — જગ્યા ખાલી કરો, નહિ તો backup/ડેટા જોખમમાં."
+        }
+        return "free: $freeMb MB • total: ${totalMb / 1024} GB"
+    }
+
+    private fun databaseText(context: Context, problems: MutableList<String>): String {
+        val dbFile = context.getDatabasePath(DB_NAME)
+        if (!dbFile.exists()) return "database file not created yet"
+        val lines = mutableListOf<String>()
+        val dbMb = dbFile.length() / (1024 * 1024)
+        val walMb = File(dbFile.path + "-wal").length() / (1024 * 1024)
+        lines += "file: $dbMb MB (WAL $walMb MB)"
+        if (dbMb > 400) {
+            problems += "Database ખૂબ મોટી છે ($dbMb MB) — બિનજરૂરી ફાઇલો સાફ કરી storage ખાલી કરો."
+        }
+        var quickCheck = "skipped"
+        try {
+            SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                lines += "user_version: ${queryLong(sqlite, "PRAGMA user_version")?.toString() ?: "?"}"
+                val quick = queryString(sqlite, "PRAGMA quick_check")
+                if (quick != null) {
+                    quickCheck = quick
+                    if (quick != "ok") {
+                        problems += "Database quick_check failed: $quick — Drive backup લઈ લો."
+                    }
+                }
+                for (table in listOf("subjects", "microthemes", "pyq_questions", "question_microtheme_links")) {
+                    lines += "$table: ${queryLong(sqlite, "SELECT COUNT(*) FROM `$table`")?.toString() ?: "n/a"}"
+                }
+            }
+        } catch (error: Exception) {
+            lines += "check skipped (${error.javaClass.simpleName})"
+        }
+        lines += "quick_check: $quickCheck"
+        return lines.joinToString("\n")
+    }
+
+    private fun queryLong(db: SQLiteDatabase, sql: String): Long? = runCatching {
+        db.rawQuery(sql, null).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
+    }.getOrNull()
+
+    private fun queryString(db: SQLiteDatabase, sql: String): String? = runCatching {
+        db.rawQuery(sql, null).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }.getOrNull()
+
+    private fun appendEvent(context: Context, tag: String, error: Throwable, timestampMs: Long) {
+        val firstLine = error.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(200)
+        appendEventLine(context, "${stamp(timestampMs)} • $tag • ${error.javaClass.name}: $firstLine")
+    }
+
+    private fun appendEventLine(context: Context, line: String) {
+        runCatching {
+            val file = File(dir(context), EVENT_FILE)
+            val existing = if (file.exists()) {
+                file.readText().lineSequence().filter { it.isNotBlank() }.toList()
+            } else {
+                emptyList()
+            }
+            file.writeText((existing + line).takeLast(MAX_EVENT_LINES).joinToString("\n") + "\n")
+        }
+    }
+
     private fun buildReport(timestampMs: Long, thread: Thread, error: Throwable): String = buildString {
         appendLine("CRASH: ${error.javaClass.name}: ${error.message.orEmpty().take(400)}")
         appendLine(stamp(timestampMs))
@@ -174,7 +378,7 @@ object CrashLogStore {
     private fun prune(context: Context) {
         runCatching {
             dir(context).listFiles()
-                ?.filter { it.isFile && it.name != BACKGROUND_FILE }
+                ?.filter { it.isFile && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE }
                 ?.sortedByDescending { it.lastModified() }
                 ?.drop(MAX_FILES)
                 ?.forEach { it.delete() }

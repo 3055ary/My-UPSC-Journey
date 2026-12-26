@@ -10,6 +10,7 @@ import android.widget.Toast
 import com.example.data.background.AppUpdateDownloadManager
 import com.example.data.background.BackgroundTaskManager
 import com.example.data.db.UpscDatabase
+import com.example.data.diagnostics.AppSelfRepair
 import com.example.data.diagnostics.CrashLogStore
 import com.example.data.diagnostics.StartupTimings
 import com.example.data.mains.MainsAiService
@@ -244,6 +245,28 @@ class UpscApplication : Application() {
                 }
                 runCatching { com.example.data.update.ApkInstallerUtils.cleanupStaleCachedApks(this@UpscApplication) }
                     .onFailure { error -> Log.e(TAG, "Unable to clean cached update APKs", error) }
+                // Auto-repair bot: fixes data defects (orphan links, blank stages,
+                // resurrected deleted subjects, stale cache) without user action.
+                // Runs after a crash, or at most once a day; Settings can run it
+                // on demand. Fully guarded — a repair failure must never break launch.
+                runCatching {
+                    val nowMs = System.currentTimeMillis()
+                    val lastRepairAt = CrashLogStore.lastRepairTimestamp(this@UpscApplication)
+                    val crashedSinceRepair =
+                        CrashLogStore.entries(this@UpscApplication).firstOrNull()?.let { it.timestampMs > lastRepairAt } == true
+                    if (lastRepairAt == 0L || crashedSinceRepair || nowMs - lastRepairAt > 24L * 60 * 60 * 1000) {
+                        AppSelfRepair(
+                            context = this@UpscApplication,
+                            db = database,
+                            repository = repository,
+                            deletedBundledIds = {
+                                preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdSet()
+                            }
+                        ).run(nowMs)
+                    }
+                }.onFailure { error ->
+                    CrashLogStore.recordNonFatal("AutoRepair", error)
+                }
             }
         }
         runCatching {
