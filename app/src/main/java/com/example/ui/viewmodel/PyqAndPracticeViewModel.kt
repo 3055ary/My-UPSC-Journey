@@ -317,9 +317,10 @@ class PyqAndPracticeViewModel(
             pdfSources = merged,
             pdfEndPage = if (offlineSlice.value.pdfEndPage > maxPages) maxPages else offlineSlice.value.pdfEndPage
         )
-        refreshVerbatimResume()
+        val resume = readVerbatimResume(offlineSlice.value)
+        offlineSlice.value = offlineSlice.value.copy(verbatimResume = resume)
         items.forEach { added ->
-            val progress = offlineSlice.value.verbatimResume[added.id]
+            val progress = resume[added.id]
             if (progress?.hasProgress == true) {
                 statusMsg.value = "${added.displayName}: અધૂરું સ્કેન મળ્યું — પૃષ્ઠ ${progress.donePages}/${progress.totalPages} પહેલેથી તૈયાર છે. ફરી ચાલુ કરો તો પૃષ્ઠ ${progress.nextPage} થી આગળ વધશે."
             }
@@ -349,23 +350,27 @@ class PyqAndPracticeViewModel(
      */
     fun refreshVerbatimResume() = launchSafe {
         val slice = offlineSlice.value
-        if (slice.pdfSources.isEmpty()) {
-            if (slice.verbatimResume.isNotEmpty()) {
-                offlineSlice.value = offlineSlice.value.copy(verbatimResume = emptyMap())
-            }
-            return@launchSafe
+        val resume = readVerbatimResume(slice)
+        if (resume != slice.verbatimResume) {
+            offlineSlice.value = offlineSlice.value.copy(verbatimResume = resume)
         }
-        val cache = runCatching { VerbatimPageCache.forContext(app) }.getOrNull() ?: return@launchSafe
+    }
+
+    /** Reads the saved page progress of every selected PDF (IO thread). */
+    private suspend fun readVerbatimResume(
+        slice: OfflineImportUiSlice
+    ): Map<String, VerbatimPageCache.PdfScanProgress> {
+        if (slice.pdfSources.isEmpty()) return emptyMap()
+        val cache = runCatching { VerbatimPageCache.forContext(app) }.getOrNull() ?: return emptyMap()
         val first = if (slice.pdfFullMode) 1 else slice.pdfStartPage
         val last = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
-        val progress = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             slice.pdfSources.associate { src ->
                 src.id to runCatching {
                     cache.progress(src.displayName, src.sizeBytes, src.pageCount, first, last)
                 }.getOrDefault(VerbatimPageCache.PdfScanProgress(0, src.pageCount.coerceAtLeast(1)))
             }
         }
-        offlineSlice.value = offlineSlice.value.copy(verbatimResume = progress)
     }
 
     /** "શરૂઆતથી": throws away a half-finished scan of this PDF and starts again at page 1. */
@@ -519,19 +524,8 @@ class PyqAndPracticeViewModel(
             // Read how far every selected PDF got before this cancel, so the screen can show
             // "પૃષ્ઠ 7/40 સુધી થયું" and the next run can continue from page 8.
             val slice = offlineSlice.value
-            val cache = runCatching { VerbatimPageCache.forContext(app) }.getOrNull()
-            if (cache != null && slice.pdfSources.isNotEmpty()) {
-                val first = if (slice.pdfFullMode) 1 else slice.pdfStartPage
-                val last = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
-                val progress = withContext(Dispatchers.IO) {
-                    slice.pdfSources.associate { src ->
-                        src.id to runCatching {
-                            cache.progress(src.displayName, src.sizeBytes, src.pageCount, first, last)
-                        }.getOrDefault(VerbatimPageCache.PdfScanProgress(0, src.pageCount.coerceAtLeast(1)))
-                    }
-                }
-                offlineSlice.value = offlineSlice.value.copy(verbatimResume = progress)
-            }
+            val progress = readVerbatimResume(slice)
+            offlineSlice.value = offlineSlice.value.copy(verbatimResume = progress)
             val stopped = offlineSlice.value.pdfSources
                 .mapNotNull { src ->
                     offlineSlice.value.verbatimResume[src.id]

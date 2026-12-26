@@ -193,10 +193,16 @@ class VerbatimPageCache(
 
         private fun visionSlot(page: Int) = "v$page"
 
+        /**
+         * Bump when the extraction prompt or the page parser changes: stored AI answers from an
+         * older version must not be replayed into a newer parser.
+         */
+        private const val CACHE_VERSION = 1
+
         /** Stable key for one PDF: a renamed copy or an edited file gets its own progress. */
         fun key(sourceName: String, sizeBytes: Long, pageCount: Int): String {
             val sizePart = if (sizeBytes > 0) sizeBytes.toString() else "n"
-            val raw = "$sourceName|$sizePart|$pageCount"
+            val raw = "$CACHE_VERSION|$sourceName|$sizePart|$pageCount"
             val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
             return digest.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }.take(20)
         }
