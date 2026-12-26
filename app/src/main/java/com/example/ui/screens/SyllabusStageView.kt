@@ -19,7 +19,7 @@ internal fun twinIdIn(id: Long, ids: Set<Long>): Boolean =
     id in ids || (id + MAINS_SYLLABUS_ID_BASE) in ids
 
 /** Count for a syllabus item: the Prelims row's count plus its Mains twin's count. */
-internal fun Map<Long, Int>.twinCount(id: Long): Int =
+internal fun Map<Long?, Int>.twinCount(id: Long): Int =
     (this[id] ?: 0) + (this[id + MAINS_SYLLABUS_ID_BASE] ?: 0)
 
 /** Every subject, Prelims rows first, then Mains copies (ids never overlap). */
