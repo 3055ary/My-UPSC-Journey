@@ -161,14 +161,30 @@ class PyqAndPracticeViewModel(
     private var verbatimRestoredJobId: Long = -1L
 
     init {
-        // An AI verbatim batch that finishes while this screen is gone (or was recreated) is kept
-        // as a checkpoint; bring it back into Preview & Save as pending drafts instead of losing it.
+        // An AI verbatim batch that finishes (or is killed) while this screen is gone is kept as a
+        // checkpoint; bring it back into Preview & Save as pending drafts instead of losing it.
+        // The live background-task list is watched too, so a checkpoint is never restored while a
+        // scan is still running (even in a recreated ViewModel) and is picked up the instant the
+        // scan's task disappears.
         viewModelScope.launch {
-            repository.importJobsFlow.collect { jobs -> restoreFinishedVerbatimBatch(jobs) }
+            val importTaskFlow = taskManager?.activeTasks
+            if (importTaskFlow == null) {
+                repository.importJobsFlow.collect { jobs ->
+                    restoreFinishedVerbatimBatch(jobs, importTaskActive = false)
+                }
+            } else {
+                combine(repository.importJobsFlow, importTaskFlow) { jobs, active ->
+                    jobs to active.any { task -> task.type == AppBackgroundTaskType.PYQ_IMPORT }
+                }.collect { (jobs, importTaskActive) ->
+                    restoreFinishedVerbatimBatch(jobs, importTaskActive)
+                }
+            }
         }
         launchSafe {
             val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE")
-            if (job != null) {
+            // Only offer the "અધૂરો ઇમ્પોર્ટ" card when Preview & Save is still empty — an
+            // auto-restored batch already sits there and does not need a second prompt.
+            if (job != null && offlineSlice.value.offlineDrafts.isEmpty()) {
                 offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
             }
         }
@@ -439,6 +455,14 @@ class PyqAndPracticeViewModel(
         taskManager?.finishTask("pyq_import_batch")
         offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
         statusMsg.value = "પ્રોસેસિંગ રદ કરવામાં આવ્યું."
+        // Whatever was already extracted stays recoverable — but only as a card the user can
+        // accept, never silently pushed into Preview & Save after an explicit cancel.
+        viewModelScope.launch {
+            val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE") ?: return@launch
+            verbatimRestoredJobId = job.id
+            offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
+            statusMsg.value = "પ્રોસેસિંગ રદ થયું — અહીં સુધીના પ્રશ્નો સાચવેલા છે, 'પુનઃસ્થાપિત કરો' દબાવો."
+        }
     }
 
     fun extractSelectedPdfsVerbatim() {
@@ -482,7 +506,7 @@ class PyqAndPracticeViewModel(
             )
 
             try {
-                for (pdfItem in slice.pdfSources) {
+                for ((fileIndex, pdfItem) in slice.pdfSources.withIndex()) {
                     val uri = Uri.parse(pdfItem.uriString)
                     val sPage = if (slice.pdfFullMode) 1 else slice.pdfStartPage
                     val ePage = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
@@ -518,6 +542,21 @@ class PyqAndPracticeViewModel(
                         val errMsg = "${pdfItem.displayName}: ${VerbatimPdfPyqService.friendlyImportError(err)}"
                         allWarnings.add(errMsg)
                     }
+
+                    // Durability while the app is in the background: a 40-page AI scan keeps the
+                    // process busy for minutes and Android may stop it at any moment (that used to
+                    // look like "100 % પછી રદ થઈ ગયું"). Check-point after every finished file so
+                    // everything parsed so far always comes back into Preview & Save.
+                    if (allMcqs.isNotEmpty()) {
+                        persistOfflineCheckpoint(
+                            mode = "AI_VERBATIM_PDF",
+                            summary = slice.pdfSources.take(fileIndex + 1)
+                                .joinToString(", ") { it.displayName }
+                                .take(120),
+                            drafts = offlineSlice.value.pdfDefaults.applyToAll(allMcqs),
+                            status = VerbatimBatchHandoff.STATUS_RUNNING
+                        )
+                    }
                 }
 
                 // Auto classification (opt-in) runs before the defaults; defaults only fill blanks.
@@ -531,7 +570,8 @@ class PyqAndPracticeViewModel(
                     persistOfflineCheckpoint(
                         mode = "AI_VERBATIM_PDF",
                         summary = slice.pdfSources.joinToString(", ") { it.displayName }.take(120),
-                        drafts = defaultedMcqs
+                        drafts = defaultedMcqs,
+                        status = VerbatimBatchHandoff.STATUS_FINISHED
                     )
                 }
 
@@ -611,6 +651,18 @@ class PyqAndPracticeViewModel(
                             batchProgress = BatchImportProgress(true, cur, safeTot, phase)
                         )
                         taskManager?.updateTask(taskId, phase, cur, safeTot)
+                    },
+                    // Durability: keep every finished photo's questions on disk, so a scan that
+                    // Android stops in the background still ends up in Preview & Save.
+                    onPartialDrafts = { partial ->
+                        if (partial.isNotEmpty()) {
+                            persistOfflineCheckpoint(
+                                mode = "AI_VERBATIM_PHOTO",
+                                summary = "ફોટો PYQ સ્કેન (${uris.size} ફોટા)",
+                                drafts = offlineSlice.value.pdfDefaults.applyToAll(partial),
+                                status = VerbatimBatchHandoff.STATUS_RUNNING
+                            )
+                        }
                     }
                 )
                 res.onSuccess { out ->
@@ -1200,12 +1252,15 @@ class PyqAndPracticeViewModel(
         }
     }
 
-    private fun restoreFinishedVerbatimBatch(jobs: List<ImportJobEntity>) {
+    private fun restoreFinishedVerbatimBatch(jobs: List<ImportJobEntity>, importTaskActive: Boolean) {
         val slice = offlineSlice.value
         val job = VerbatimBatchHandoff.pendingJob(
             jobs = jobs,
             lastRestoredJobId = verbatimRestoredJobId,
-            batchRunning = activeBatchJob?.isActive == true,
+            // "Running" means THIS ViewModel's job or any live PYQ-import task in this process:
+            // after the app is killed and reopened the job is gone even though its checkpoint is
+            // still marked RUNNING — that is exactly the partial batch we want back.
+            batchRunning = activeBatchJob?.isActive == true || importTaskActive,
             hasPreviewDrafts = slice.offlineDrafts.isNotEmpty()
         ) ?: return
         val restored = runCatching {
@@ -1217,9 +1272,16 @@ class PyqAndPracticeViewModel(
             offlineDrafts = slice.pdfDefaults.applyToAll(restored),
             activeImportTab = OfflineImportTab.PREVIEW_EDIT,
             recoverableOfflineJob = null,
-            batchProgress = BatchImportProgress()
+            batchProgress = BatchImportProgress(),
+            // Keep the source visible in Preview & Save so a batch restored after the app was
+            // stopped in the background is obviously the same scan the user started.
+            verbatimStatusSummary = "પુનઃસ્થાપિત: ${job.sourceSummary} (${job.extractionMode})"
         )
-        statusMsg.value = "AI સચોટ સ્કેન પૂર્ણ: ${restored.size} પ્રશ્નો Preview & Save માં સેવ માટે બાકી છે."
+        statusMsg.value = if (VerbatimBatchHandoff.isPartial(job)) {
+            "અધૂરું સ્કેન (એપ બેકગ્રાઉન્ડમાં અટકી ગયું): અહીં સુધીના ${restored.size} પ્રશ્નો Preview & Save માં સેવ માટે તૈયાર છે."
+        } else {
+            "AI સચોટ સ્કેન પૂર્ણ: ${restored.size} પ્રશ્નો Preview & Save માં સેવ માટે બાકી છે."
+        }
     }
 
     fun discardOfflineDrafts() {
@@ -1260,7 +1322,8 @@ class PyqAndPracticeViewModel(
     private suspend fun persistOfflineCheckpoint(
         mode: String,
         summary: String,
-        drafts: List<OfflinePyqDraft>
+        drafts: List<OfflinePyqDraft>,
+        status: String = VerbatimBatchHandoff.STATUS_FINISHED
     ) {
         if (drafts.isEmpty()) return
         runCatching {
@@ -1274,7 +1337,7 @@ class PyqAndPracticeViewModel(
                 sourceSummary = summary,
                 totalPages = drafts.size,
                 completedPages = drafts.size,
-                status = "PAUSED",
+                status = status,
                 stagedPreviewJson = encoded
             )
             repository.upsertImportJob(job)

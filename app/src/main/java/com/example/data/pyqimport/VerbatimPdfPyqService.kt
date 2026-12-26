@@ -434,7 +434,13 @@ class VerbatimPdfPyqService(
         subjects: List<SubjectEntity> = emptyList(),
         microthemes: List<MicrothemeEntity> = emptyList(),
         existingQuestions: List<PyqQuestionEntity> = emptyList(),
-        onProgress: suspend (cur: Int, total: Int, phase: String) -> Unit = { _, _, _ -> }
+        onProgress: suspend (cur: Int, total: Int, phase: String) -> Unit = { _, _, _ -> },
+        /**
+         * Called after every photo with everything extracted so far, so a long scan that is
+         * stopped in the background (or at the last photo) can still hand its questions over to
+         * Preview & Save instead of losing them.
+         */
+        onPartialDrafts: suspend (List<OfflinePyqDraft>) -> Unit = {}
     ): Result<VerbatimExtractionResult> = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext Result.failure(IllegalStateException("Context missing"))
         if (uris.isEmpty()) return@withContext Result.failure(IllegalArgumentException("કોઈ ફોટો પસંદ કરેલો નથી."))
@@ -484,6 +490,7 @@ class VerbatimPdfPyqService(
                 if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                 mcqDrafts.addAll(parsed.mcqDrafts)
                 mainsDrafts.addAll(parsed.mainsDrafts)
+                if (mcqDrafts.isNotEmpty()) onPartialDrafts(mcqDrafts.toList())
             }
             Result.success(
                 VerbatimExtractionResult(
