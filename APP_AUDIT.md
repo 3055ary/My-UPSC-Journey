@@ -656,3 +656,16 @@ Audit માં 6 clusters મળ્યા; user ની પસંદગી પ�
 - **Profile → Settings**: ProfileScreen દૂર; profile summary card (નામ edit, streak, દૈનિક લક્ષ્યો, કુલ અભ્યાસ/જવાબો/માસ્ટર) Settings ની ટોચે. Home/MoreHub profile keys Settings ખોલે છે.
 
 Slides ગોઠવણી: MoreHub ના 6 groups linked modules ને એક slide માં રાખે છે અને દરેક merged screen pill-tabs (slides) વાપરે છે.
+
+## 2026-12-26 — Crash થાય પણ diagnostics ખાલી: recording bulletproof
+
+User report: એપ crash થાય છે પણ Settings → ક્રેશ લોગ & ડાયગ્નોસ્ટિક્સ ખાલી દેખાય છે. કારણ વિશ્લેષણ: Java uncaught handler માત્ર Java exceptions નોંધે છે — very-early startup crash (ContentProvider init / Application.onCreate પહેલાં), native crash, OOM/system kill વખતે handler ચાલતો જ નથી, અને OOM માં મોટો report બનાવતાં allocation પણ fail થઈ શકે.
+
+Fixes (CrashLogStore + UpscApplication):
+- **Session breadcrumb**: દરેક process `session.txt` (STARTED) લખે છે; gate ખૂલતાં READY. પછીના launch માં আগের STARTED session મળે તો `SessionDiedDuringStartup` crash entry આપમેળે બને છે — diagnostics ક્યારેય ચૂપચાપ ખાલી નહીં. Report માં [Session] વિભાગ + સમસ્યા લાઇન.
+- **Staged write**: પહેલા tiny crash marker (headline+device), પછી full stack — OOM માં પણ ઓછામાં ઓછું કારણ સચવાય. બંને writes fsync સાથે.
+- **Cache mirror**: crash files `filesDir` ઉપરાંત `cacheDir/crash_logs` માં પણ; entries() બંને ભેગા કરી dedupe કરે છે.
+- **Early install**: `attachBaseContext` માં પણ install (ContentProvider init પહેલાંના crash પણ નોંધાય) — install idempotent છે.
+- **Route-restore safety**: બદલાયેલા routes (PyqBank/Planner/Notes/MainsEvaluator) ના `toRoute` runCatching + default fallback — જૂના saved backstack થી restore crash નહીં.
+
+Tests: `CrashLogDiagnosticsTest` માં mirror-listing અને session-death-synthesized-once ઉમેર્યા.

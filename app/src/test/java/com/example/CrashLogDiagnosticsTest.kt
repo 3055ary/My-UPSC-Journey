@@ -78,6 +78,7 @@ class CrashLogDiagnosticsTest {
         assertTrue(report.contains("[Recent warnings and errors]"))
         assertTrue(report.contains("[Last background error]"))
         assertTrue(report.contains("[Auto-repair]"))
+        assertTrue(report.contains("[Session]"))
         assertTrue(report.contains("[Crash reports]"))
         assertTrue(report.contains("offline write failed"))
         assertTrue(report.contains("mlkit unavailable"))
@@ -99,6 +100,42 @@ class CrashLogDiagnosticsTest {
         // The warning fact also appears (without the ⚠ marker) under Problems.
         val problemsSection = report.substringAfter("[Problems detected]")
         assertTrue(problemsSection.contains("backup file ની પરવાનગી મળતી નથી"))
+    }
+
+    @Test
+    fun crashRecordIsMirroredAndListed() {
+        CrashLogStore.clear(context)
+        CrashLogStore.record(context, Thread.currentThread(), IllegalStateException("boom-test"))
+        assertTrue(CrashLogStore.entries(context).any { it.headline.contains("boom-test") })
+
+        // Primary copy deleted -> the cache mirror must still surface the crash.
+        val primary = File(context.filesDir, "crash_logs").listFiles()?.firstOrNull { it.name.startsWith("crash_") }
+        assertTrue("primary crash file written", primary != null)
+        primary!!.delete()
+        assertTrue(CrashLogStore.entries(context).any { it.headline.contains("boom-test") })
+
+        CrashLogStore.clear(context)
+    }
+
+    @Test
+    fun sessionDeathIsSynthesizedExactlyOnce() {
+        CrashLogStore.clear(context)
+        val t0 = 1_700_000_000_000L
+
+        // Session 1 starts but never becomes ready (died during startup).
+        CrashLogStore.beginSession(context, t0)
+        // Next launch finds it still STARTED -> synthesizes a crash entry.
+        CrashLogStore.beginSession(context, t0 + 60_000L)
+        assertTrue(CrashLogStore.entries(context).any { it.headline.startsWith("SessionDiedDuringStartup") })
+
+        // Session 2 becomes ready; the following launch must not synthesize again.
+        CrashLogStore.markSessionReady(context)
+        CrashLogStore.beginSession(context, t0 + 120_000L)
+        val synthesized = CrashLogStore.entries(context).count { it.headline.startsWith("SessionDiedDuringStartup") }
+        assertEquals(1, synthesized)
+        assertTrue(CrashLogStore.lastSessionSummary(context).orEmpty().contains("STARTED"))
+
+        CrashLogStore.clear(context)
     }
 
     private fun deleteRecursively(file: File) {
