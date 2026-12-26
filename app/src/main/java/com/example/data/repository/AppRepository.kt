@@ -3917,9 +3917,17 @@ class AppRepository(
             try {
                 tmp.outputStream().use { out -> exportCloneZip(out) }
                 val bytes = tmp.length()
+                // The picker's grant is temporary; after a restart only the *persisted* grant
+                // counts. Re-take it before writing so the same file is overwritten instead of
+                // the write failing and the remembered location being thrown away.
+                if (!folderBackupManager.hasPersistedGrant(fileUri)) {
+                    folderBackupManager.takePersistedGrant(fileUri)
+                }
                 try {
                     folderBackupManager.writeBackupToFile(fileUri, tmp)
                 } catch (error: FolderPermissionLostException) {
+                    // Only a real permission/document loss clears the location; the next press
+                    // then re-authorises the same file (never creates a second one).
                     preferencesRepository.updateDriveBackupFileUri("")
                     throw error
                 }
@@ -3941,6 +3949,9 @@ class AppRepository(
      */
     suspend fun driveRestoreFromFileNow(fileUri: String): Result<Int> = runCatching {
         withContext(Dispatchers.IO) {
+            if (!folderBackupManager.hasPersistedGrant(fileUri)) {
+                folderBackupManager.takePersistedGrant(fileUri)
+            }
             val stream = try {
                 folderBackupManager.openBackupFromFile(fileUri)
             } catch (error: FolderPermissionLostException) {
