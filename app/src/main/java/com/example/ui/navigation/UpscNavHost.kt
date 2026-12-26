@@ -276,12 +276,6 @@ fun UpscAppShell(app: UpscApplication) {
     } else {
         remember { mutableStateOf(com.example.ui.viewmodel.PyqModuleUiState()) }
     }
-    // Mains practice questions are the PYQ bank's MAINS-stage rows (no bundled seed).
-    val bankMainsPyqs = remember(pyqState.questions) { pyqState.questions.mainsBankRecords() }
-    // MCQ practice is Prelims-only: MAINS rows are descriptive and stay out of Prelims lists.
-    val prelimsPyqState = remember(pyqState) {
-        pyqState.copy(questions = com.example.ui.screens.PyqStage.questionsFor(setOf(com.example.ui.screens.PyqStage.PRELIMS), pyqState.questions))
-    }
     val modulesState by if (warmUpStage >= 3) {
         modulesVm.uiState.collectAsStateWithLifecycle()
     } else {
@@ -724,6 +718,12 @@ private fun UpscNavGraph(
     snackbarHostState: SnackbarHostState,
     onNavigateKey: (String) -> Unit
 ) {
+    // Mains practice questions are the PYQ bank's MAINS-stage rows (no bundled seed).
+    val bankMainsPyqs = remember(pyqState.questions) { pyqState.questions.mainsBankRecords() }
+    // MCQ practice is Prelims-only: MAINS rows are descriptive and stay out of Prelims lists.
+    val prelimsPyqState = remember(pyqState) {
+        pyqState.copy(questions = com.example.ui.screens.PyqStage.questionsFor(setOf(com.example.ui.screens.PyqStage.PRELIMS), pyqState.questions))
+    }
     val scope = rememberCoroutineScope()
     // Shared exam + year scope for the syllabus card and the screens it opens.
     val syllabusScopeUi = SyllabusScopeUi(
