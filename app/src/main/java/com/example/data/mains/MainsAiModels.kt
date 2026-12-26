@@ -10,7 +10,12 @@ import kotlinx.serialization.Serializable
 const val MAINS_EVAL_PROMPT_VERSION = "v3.2-aspect-review-2026"
 const val UNLIMITED_AI_EVALUATIONS = true
 const val DEFAULT_DAILY_AI_LIMIT = 30
-const val ADMIN_PRIMARY_EMAIL = "vairuajaykumar@gmail.com"
+const val ADMIN_PRIMARY_EMAIL = "3055ary@gmail.com"
+
+// Temporary during the account migration to 3055ary@gmail.com: the old admin
+// sign-in keeps working until Firebase ownership transfer is complete and
+// verified, then this line (and its check below) can be removed.
+const val ADMIN_LEGACY_EMAIL = "vairuajaykumar@gmail.com"
 const val MAX_EVAL_PDF_BYTES = 50L * 1024L * 1024L // 50 MB PDF limit
 
 enum class EvaluationExamType(val code: String, val label: String) {

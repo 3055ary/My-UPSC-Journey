@@ -82,7 +82,10 @@ class MainsFirestoreRepository(private val db: FirebaseFirestore) {
 
     fun isSignedInAsAdmin(): Boolean {
         val user = auth?.currentUser ?: return false
-        return user.email.equals(ADMIN_PRIMARY_EMAIL, ignoreCase = true) && user.isEmailVerified
+        val email = user.email ?: return false
+        return user.isEmailVerified &&
+            (email.equals(ADMIN_PRIMARY_EMAIL, ignoreCase = true) ||
+                email.equals(ADMIN_LEGACY_EMAIL, ignoreCase = true))
     }
 
     suspend fun checkAdminRole(uid: String): Boolean {
