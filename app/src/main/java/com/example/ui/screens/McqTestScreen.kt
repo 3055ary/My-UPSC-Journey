@@ -610,8 +610,14 @@ fun McqTestScreen(
                 fun persistAnnotation(
                     highlights: List<com.example.ui.components.AnnotationHighlight> = annoHighlights,
                     strokes: List<com.example.ui.components.AnnotationStroke> = annoStrokes,
-                    photos: List<String> = annoPhotos
+                    photos: List<String> = annoPhotos,
+                    record: Boolean = true
                 ) {
+                    if (record && (highlights != annoHighlights || strokes != annoStrokes)) {
+                        com.example.ui.components.AnnotationUndo.push(
+                            q.id, annotation?.highlightsJson ?: "[]", annotation?.strokesJson ?: "[]"
+                        )
+                    }
                     val base = annotation ?: com.example.data.db.QuestionAnnotationEntity(questionId = q.id)
                     onSaveAnnotation(
                         base.copy(
@@ -637,6 +643,28 @@ fun McqTestScreen(
                 }
                 fun removeAnnotationStroke(st: com.example.ui.components.AnnotationStroke) {
                     persistAnnotation(strokes = annoStrokes - st)
+                }
+                fun removeAnnotationStrokes(list: List<com.example.ui.components.AnnotationStroke>) {
+                    val drop = list.toSet()
+                    persistAnnotation(strokes = annoStrokes.filterNot { it in drop })
+                }
+                fun removeAnnotationHighlights(list: List<com.example.ui.components.AnnotationHighlight>) {
+                    val drop = list.toSet()
+                    persistAnnotation(highlights = annoHighlights.filterNot { it in drop })
+                }
+                fun undoAnno() {
+                    val snap = com.example.ui.components.AnnotationUndo.pop(q.id) ?: return
+                    persistAnnotation(
+                        highlights = com.example.ui.components.QuestionAnnotationCodec.decodeHighlights(snap.first),
+                        strokes = com.example.ui.components.QuestionAnnotationCodec.decodeStrokes(snap.second),
+                        record = false
+                    )
+                }
+                fun clearAnno() {
+                    com.example.ui.components.AnnotationUndo.push(
+                        q.id, annotation?.highlightsJson ?: "[]", annotation?.strokesJson ?: "[]"
+                    )
+                    onDeleteAnnotation(q.id)
                 }
                 val richMedia = remember(q.id, q.richMediaJson) { PyqRichMediaCodec.parse(q.richMediaJson) }
                 val mcqOptions = remember(q.id, q.optionA, q.optionB, q.optionC, q.optionD, q.extraOptionsJson, richMedia) {
@@ -740,7 +768,8 @@ fun McqTestScreen(
                                     activeColor = annoPenColor,
                                     activeAlpha = annoPenAlpha,
                                     onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
-                                    onRemoveStroke = { removeAnnotationStroke(it) }
+                                    onRemoveStroke = { removeAnnotationStroke(it) },
+                                    onRemoveStrokes = { list -> removeAnnotationStrokes(list) }
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                         com.example.ui.components.AnnotatableText(
@@ -752,6 +781,7 @@ fun McqTestScreen(
                                             activeAlpha = annoHiAlpha,
                                             onHighlightRange = { st, en -> addAnnotationHighlight("Q", st, en) },
                                             onRemoveHighlight = { removeAnnotationHighlight(it) },
+                                            onRemoveHighlights = { list -> removeAnnotationHighlights(list) },
                                             style = MaterialTheme.typography.titleMedium,
                                             modifier = Modifier.weight(1f),
                                             onTapWord = { sentenceIndex, offsetInSentence ->
@@ -822,6 +852,7 @@ fun McqTestScreen(
                                         activeAlpha = annoPenAlpha,
                                         onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
                                         onRemoveStroke = { removeAnnotationStroke(it) },
+                                        onRemoveStrokes = { list -> removeAnnotationStrokes(list) },
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         com.example.ui.components.AnnotatableText(
@@ -833,6 +864,7 @@ fun McqTestScreen(
                                             activeAlpha = annoHiAlpha,
                                             onHighlightRange = { st, en -> addAnnotationHighlight("OPT_$key", st, en) },
                                             onRemoveHighlight = { removeAnnotationHighlight(it) },
+                                            onRemoveHighlights = { list -> removeAnnotationHighlights(list) },
                                             style = MaterialTheme.typography.bodyLarge
                                         )
                                     }
@@ -877,7 +909,10 @@ fun McqTestScreen(
                                             persistAnnotation(photos = annoPhotos + path)
                                         }
                                     },
-                                    onClear = { onDeleteAnnotation(q.id) }
+                                    onClear = { clearAnno() },
+                                    canUndo = com.example.ui.components.AnnotationUndo.canUndo(q.id),
+                                    onUndo = { undoAnno() },
+                                    onSave = { persistAnnotation(record = false) }
                                 )
                                 if (annoPhotos.isNotEmpty()) {
                                     Spacer(Modifier.height(6.dp))
@@ -915,7 +950,8 @@ fun McqTestScreen(
                                         activeColor = annoPenColor,
                                         activeAlpha = annoPenAlpha,
                                         onAddStroke = { persistAnnotation(strokes = annoStrokes + it) },
-                                        onRemoveStroke = { removeAnnotationStroke(it) }
+                                        onRemoveStroke = { removeAnnotationStroke(it) },
+                                        onRemoveStrokes = { list -> removeAnnotationStrokes(list) }
                                     ) {
                                         com.example.ui.components.AnnotatableText(
                                             block = "EXP",
@@ -926,6 +962,7 @@ fun McqTestScreen(
                                             activeAlpha = annoHiAlpha,
                                             onHighlightRange = { st, en -> addAnnotationHighlight("EXP", st, en) },
                                             onRemoveHighlight = { removeAnnotationHighlight(it) },
+                                            onRemoveHighlights = { list -> removeAnnotationHighlights(list) },
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
@@ -1033,8 +1070,14 @@ fun McqTestScreen(
                         fun persistRes(
                             highlights: List<com.example.ui.components.AnnotationHighlight> = aHi,
                             strokes: List<com.example.ui.components.AnnotationStroke> = aSt,
-                            photos: List<String> = aPh
+                            photos: List<String> = aPh,
+                            record: Boolean = true
                         ) {
+                            if (record && (highlights != aHi || strokes != aSt)) {
+                                com.example.ui.components.AnnotationUndo.push(
+                                    q.id, ann?.highlightsJson ?: "[]", ann?.strokesJson ?: "[]"
+                                )
+                            }
                             val base = ann ?: com.example.data.db.QuestionAnnotationEntity(questionId = q.id)
                             onSaveAnnotation(
                                 base.copy(
@@ -1055,6 +1098,7 @@ fun McqTestScreen(
                                     activeAlpha = resPenAlpha,
                                     onAddStroke = { persistRes(strokes = aSt + it) },
                                     onRemoveStroke = { persistRes(strokes = aSt - it) },
+                                    onRemoveStrokes = { list -> persistRes(strokes = aSt.filterNot { it in list.toSet() }) },
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     com.example.ui.components.AnnotatableText(
@@ -1075,6 +1119,7 @@ fun McqTestScreen(
                                             )
                                         },
                                         onRemoveHighlight = { persistRes(highlights = aHi - it) },
+                                        onRemoveHighlights = { list -> persistRes(highlights = aHi.filterNot { it in list.toSet() }) },
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                 }
@@ -1082,6 +1127,20 @@ fun McqTestScreen(
                             }
                             Text("તમારો જવાબ: ${sel.ifBlank { "-" }} • સાચો: ${q.correctOption.ifBlank { "Unverified" }}", color = ext.gold)
                             Spacer(Modifier.height(4.dp))
+                            fun undoRes() {
+                                val snap = com.example.ui.components.AnnotationUndo.pop(q.id) ?: return
+                                persistRes(
+                                    highlights = com.example.ui.components.QuestionAnnotationCodec.decodeHighlights(snap.first),
+                                    strokes = com.example.ui.components.QuestionAnnotationCodec.decodeStrokes(snap.second),
+                                    record = false
+                                )
+                            }
+                            fun clearRes() {
+                                com.example.ui.components.AnnotationUndo.push(
+                                    q.id, ann?.highlightsJson ?: "[]", ann?.strokesJson ?: "[]"
+                                )
+                                onDeleteAnnotation(q.id)
+                            }
                             com.example.ui.components.AnnotationToolbar(
                                 tool = resTool,
                                 onToolChange = { resTool = it },
@@ -1099,7 +1158,10 @@ fun McqTestScreen(
                                         persistRes(photos = aPh + path)
                                     }
                                 },
-                                onClear = { onDeleteAnnotation(q.id) }
+                                onClear = { clearRes() },
+                                canUndo = com.example.ui.components.AnnotationUndo.canUndo(q.id),
+                                onUndo = { undoRes() },
+                                onSave = { persistRes(record = false) }
                             )
                             if (q.explanation.isNotBlank()) {
                                 com.example.ui.components.AnnotationPenBox(
@@ -1109,7 +1171,8 @@ fun McqTestScreen(
                                     activeColor = resPenColor,
                                     activeAlpha = resPenAlpha,
                                     onAddStroke = { persistRes(strokes = aSt + it) },
-                                    onRemoveStroke = { persistRes(strokes = aSt - it) }
+                                    onRemoveStroke = { persistRes(strokes = aSt - it) },
+                                    onRemoveStrokes = { list -> persistRes(strokes = aSt.filterNot { it in list.toSet() }) }
                                 ) {
                                     com.example.ui.components.AnnotatableText(
                                         block = "EXP",
@@ -1129,6 +1192,7 @@ fun McqTestScreen(
                                             )
                                         },
                                         onRemoveHighlight = { persistRes(highlights = aHi - it) },
+                                        onRemoveHighlights = { list -> persistRes(highlights = aHi.filterNot { it in list.toSet() }) },
                                         style = MaterialTheme.typography.bodySmall.copy(color = ext.textMuted)
                                     )
                                 }

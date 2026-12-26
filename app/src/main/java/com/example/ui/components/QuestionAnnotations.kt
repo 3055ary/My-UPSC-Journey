@@ -28,8 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -151,6 +153,26 @@ object QuestionAnnotationCodec {
     }.getOrDefault(emptyList())
 }
 
+/**
+ * Per-question undo history. Each entry is the JSON pair (highlights, strokes)
+ * as it was before a change. Shared by the review and practice annotation
+ * sections so one 🔙 press reverts the last change on that question.
+ */
+object AnnotationUndo {
+    private const val MAX_STEPS = 60
+    private val stacks = HashMap<Long, ArrayDeque<Pair<String, String>>>()
+
+    fun push(questionId: Long, highlightsJson: String, strokesJson: String) {
+        val stack = stacks.getOrPut(questionId) { ArrayDeque() }
+        stack.addLast(highlightsJson to strokesJson)
+        while (stack.size > MAX_STEPS) stack.removeFirst()
+    }
+
+    fun pop(questionId: Long): Pair<String, String>? = stacks[questionId]?.removeLastOrNull()
+
+    fun canUndo(questionId: Long): Boolean = stacks[questionId]?.isNotEmpty() == true
+}
+
 /** Copies an attached photo into app-private storage; returns the file path. */
 fun copyAnnotationPhoto(context: Context, uri: Uri, questionId: Long): String? = runCatching {
     val dir = File(context.filesDir, "q_annotations").apply { mkdirs() }
@@ -195,12 +217,15 @@ internal fun resolveRange(
 }
 
 /**
- * Text whose words/sentences/lines can be highlighted by selecting them.
+ * Text whose words/sentences can be highlighted or erased by dragging.
  *
- * With [tool] == "highlight": drag across text to highlight exactly the selected
- * range; tap removes the highlight under the finger, or adds a whole-sentence
- * highlight when tapping plain text. [highlights] should be empty unless the
- * answer is revealed — callers gate that.
+ * - "highlight": a drag highlights exactly the dragged range (boundary to
+ *   boundary). A tap removes the highlight under the finger, or highlights the
+ *   sentence under a tap on plain text.
+ * - "select": a drag erases every highlight overlapping the dragged range.
+ *   A tap removes the highlight under the finger.
+ *
+ * [highlights] should be empty unless the answer is revealed — callers gate that.
  */
 @Composable
 fun AnnotatableText(
@@ -212,6 +237,7 @@ fun AnnotatableText(
     activeAlpha: Float,
     onHighlightRange: (start: Int, end: Int) -> Unit,
     onRemoveHighlight: (AnnotationHighlight) -> Unit,
+    onRemoveHighlights: (List<AnnotationHighlight>) -> Unit = { list -> list.forEach(onRemoveHighlight) },
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     fontWeight: FontWeight? = null,
@@ -246,6 +272,7 @@ fun AnnotatableText(
         }
     }
     var layoutResult by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val gestureOn = (tool == "highlight" || tool == "select") && plain.isNotEmpty()
     Text(
         annotated,
         style = style,
@@ -254,12 +281,12 @@ fun AnnotatableText(
         overflow = overflow,
         onTextLayout = { layoutResult = it },
         modifier = modifier.then(
-            if (tool == "highlight" && plain.isNotEmpty()) {
-                Modifier.pointerInput(plain, highlights, ranges) {
+            if (gestureOn) {
+                Modifier.pointerInput(tool, plain, highlights, ranges) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        // Annotation mode: taps/drags belong to highlighting, never
-                        // to the option's select-clickable underneath.
+                        // Annotation mode owns the touch: the option's click and any
+                        // enclosing scroll must not take the drag.
                         down.consume()
                         val downPos = down.position
                         var lastPos = downPos
@@ -267,21 +294,30 @@ fun AnnotatableText(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val ch = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) {
-                                lastPos = ch.position
-                                break
-                            }
+                            ch.consume()
+                            lastPos = ch.position
+                            if (!ch.pressed) break
                             if ((ch.position - downPos).getDistance() > viewConfiguration.touchSlop) {
                                 dragged = true
-                                ch.consume()
                             }
-                            lastPos = ch.position
                         }
                         val lr = layoutResult ?: return@awaitEachGesture
                         val c1 = lr.getOffsetForPosition(downPos).coerceIn(0, plain.length)
                         val c2 = lr.getOffsetForPosition(lastPos).coerceIn(0, plain.length)
+                        val lo = min(c1, c2)
+                        val hi = max(c1, c2)
                         if (dragged) {
-                            if (c1 != c2) onHighlightRange(min(c1, c2), max(c1, c2))
+                            if (lo >= hi) return@awaitEachGesture
+                            if (tool == "select") {
+                                // Erase every highlight whose range overlaps the dragged range.
+                                val hits = highlights.filter { h ->
+                                    h.block == block && resolveRange(h, ranges, plain.length)
+                                        ?.let { r -> lo <= r.last && r.first < hi } == true
+                                }
+                                if (hits.isNotEmpty()) onRemoveHighlights(hits)
+                            } else {
+                                onHighlightRange(lo, hi)
+                            }
                         } else {
                             val hit = highlights.find { h ->
                                 h.block == block && resolveRange(h, ranges, plain.length)
@@ -289,7 +325,7 @@ fun AnnotatableText(
                             }
                             if (hit != null) {
                                 onRemoveHighlight(hit)
-                            } else {
+                            } else if (tool != "select") {
                                 val idx = ranges.indexOfFirst { c1 in it }
                                 if (idx >= 0) {
                                     val r = ranges[idx]
@@ -316,11 +352,29 @@ fun AnnotatableText(
     )
 }
 
+/** Drag rectangle between two points, normalized so left<=right and top<=bottom. */
+private fun selectionRect(a: Offset, b: Offset): Rect =
+    Rect(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y))
+
+/** True when any vertex of [st] lies inside [rect] (pixel space). */
+private fun strokeInRect(st: AnnotationStroke, rect: Rect, w: Float, h: Float): Boolean {
+    var i = 0
+    while (i + 1 < st.points.size) {
+        if (rect.contains(Offset(st.points[i] * w, st.points[i + 1] * h))) return true
+        i += 2
+    }
+    return false
+}
+
 /**
  * Wraps review content with a freehand pen overlay. Strokes are always drawn
- * (once revealed — callers gate [strokes]); with [tool] == "pen": dragging
- * draws a stroke in [activeColor]/[activeAlpha], tapping an existing stroke
- * removes it.
+ * (once revealed — callers gate [strokes]). With [tool] == "pen": dragging draws
+ * a stroke in [activeColor]/[activeAlpha]; tapping an existing stroke removes it.
+ * With [tool] == "select": dragging a rectangle erases every stroke with a
+ * point inside it.
+ *
+ * Every touch on the overlay is consumed in these modes, so an enclosing scroll
+ * container or option click cannot steal the pen drag.
  */
 @Composable
 fun AnnotationPenBox(
@@ -331,55 +385,64 @@ fun AnnotationPenBox(
     activeAlpha: Float,
     onAddStroke: (AnnotationStroke) -> Unit,
     onRemoveStroke: (AnnotationStroke) -> Unit,
+    onRemoveStrokes: (List<AnnotationStroke>) -> Unit = { list -> list.forEach(onRemoveStroke) },
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val active = tool == "pen" || tool == "select"
+    var selection by remember { mutableStateOf<Rect?>(null) }
     Box(modifier) {
         content()
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (tool == "pen") {
-                        Modifier.pointerInput(block, strokes) {
+                    if (active) {
+                        Modifier.pointerInput(block, strokes, tool, activeColor, activeAlpha) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val h = size.height.toFloat().coerceAtLeast(1f)
                                 val downPos = down.position
-                                val w0 = size.width.toFloat().coerceAtLeast(1f)
-                                val h0 = size.height.toFloat().coerceAtLeast(1f)
-                                val threshold0 = 16.dp.toPx()
-                                // Tapping an existing stroke removes it (and blocks the
-                                // underlying click); misses fall through to normal taps.
-                                val downHit = hitTestStroke(strokes, downPos, w0, h0, threshold0)
-                                if (downHit != null) down.consume()
+                                val threshold = 16.dp.toPx()
+                                val downHit = hitTestStroke(strokes, downPos, w, h, threshold)
                                 val pts = mutableListOf(downPos.x, downPos.y)
-                                var dragged = false
                                 var lastPos = downPos
+                                var dragged = false
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Main)
                                     val ch = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!ch.pressed) {
-                                        lastPos = ch.position
-                                        break
-                                    }
+                                    ch.consume()
+                                    lastPos = ch.position
+                                    if (!ch.pressed) break
                                     if ((ch.position - downPos).getDistance() > viewConfiguration.touchSlop) {
                                         dragged = true
-                                        ch.consume()
+                                    }
+                                    if (tool == "pen") {
                                         pts += ch.position.x
                                         pts += ch.position.y
+                                    } else {
+                                        selection = selectionRect(downPos, ch.position)
                                     }
-                                    lastPos = ch.position
                                 }
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val h = size.height.toFloat().coerceAtLeast(1f)
+                                if (tool == "select") {
+                                    selection = null
+                                    if (dragged) {
+                                        val rect = selectionRect(downPos, lastPos)
+                                        val hits = strokes.filter { st -> strokeInRect(st, rect, w, h) }
+                                        if (hits.isNotEmpty()) onRemoveStrokes(hits)
+                                    } else if (downHit != null) {
+                                        onRemoveStroke(downHit)
+                                    }
+                                    return@awaitEachGesture
+                                }
                                 if (dragged) {
                                     if (pts.size >= 4) {
                                         val normalized = pts.chunked(2).flatMap { (x, y) ->
                                             listOf(x / w, y / h)
                                         }
-                                        onAddStroke(
-                                            AnnotationStroke(block, activeColor, normalized, activeAlpha)
-                                        )
+                                        onAddStroke(AnnotationStroke(block, activeColor, normalized, activeAlpha))
                                     }
                                 } else if (downHit != null) {
                                     onRemoveStroke(downHit)
@@ -407,6 +470,18 @@ fun AnnotationPenBox(
                         style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
+            }
+            selection?.let { r ->
+                drawRect(color = Color(0x332196F3), topLeft = r.topLeft, size = r.size)
+                drawRect(
+                    color = Color(0xFF2196F3),
+                    topLeft = r.topLeft,
+                    size = r.size,
+                    style = Stroke(
+                        width = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                    )
+                )
             }
         }
     }
@@ -449,9 +524,13 @@ private fun pointSegmentDistance(p: Offset, a: Offset, b: Offset): Float {
 }
 
 /**
- * Review-only annotation toolbar: highlight/pen tools with a 6-color palette
- * (blue, કેસરી, yellow, red, green, black), light/dark (alpha) slider, photo
- * attach and clear-all. Rendered only after the answer is revealed.
+ * Review-only annotation toolbar: ✎ highlight, ✎ pen and 🔳 select-to-erase
+ * tools, 6-color palette (blue, કેસરી, yellow, red, green, black) with a
+ * light/dark slider, 📷 photo, 🔙 undo, ✅ save, and 🗑️ clear-all.
+ * Rendered only after the answer is revealed.
+ *
+ * Edits are saved as they are made; ✅ persists the current state and leaves
+ * the drawing tool.
  */
 @Composable
 fun AnnotationToolbar(
@@ -468,7 +547,10 @@ fun AnnotationToolbar(
     hasAnnotations: Boolean,
     onAddPhoto: (Uri) -> Unit,
     onClear: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canUndo: Boolean = false,
+    onUndo: () -> Unit = {},
+    onSave: () -> Unit = {}
 ) {
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAddPhoto(uri)
@@ -490,6 +572,11 @@ fun AnnotationToolbar(
                 { onToolChange(if (tool == "pen") "none" else "pen") }
             )
             FilterPill(
+                if (tool == "select") "🔳 પસંદ કરી ભૂંસો ✓" else "🔳 પસંદ કરી ભૂંસો",
+                tool == "select",
+                { onToolChange(if (tool == "select") "none" else "select") }
+            )
+            FilterPill(
                 "📷 ફોટો",
                 false,
                 {
@@ -498,8 +585,22 @@ fun AnnotationToolbar(
                     )
                 }
             )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterPill("🔙 પાછું", false, { if (canUndo) onUndo() })
+            FilterPill(
+                "✅ સાચવો",
+                false,
+                {
+                    onToolChange("none")
+                    onSave()
+                }
+            )
             if (hasAnnotations) {
-                FilterPill("✕ કાઢો", false, onClear)
+                FilterPill("🗑️ બધું કાઢો", false, onClear)
             }
         }
         if (tool == "highlight" || tool == "pen") {
