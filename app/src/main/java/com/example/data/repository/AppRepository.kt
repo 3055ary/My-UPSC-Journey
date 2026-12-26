@@ -110,7 +110,7 @@ My UPSC Journey — પૂર્ણ Clone Pack
 
 શું restore થાય: બધા PYQ + PDF/ફાઇલો + નોટબુક + annotations + ફ્લેશકાર્ડ્સ +
 પ્લાનર + મેઇન્સ જવાબો + ડેશબોર્ડ + લાઇબ્રેરી — એટલે કે આખી એપનો clone.
-નોંધ: UI સેટિંગ્સ (થીમ/ફોન્ટ/ટાર્ગેટ/રિમાઇન્ડર) ફરી સેટ કરવાના રહેશે.
+નોંધ: UI સેટિંગ્સ (થીમ/ફોન્ટ/ટાર્ગેટ/રિમાઇન્ડર) ફરી સેટ કરવાના રહેશે; તમારી Gemini API key backup સમયે સેવ હોય તો restore સાથે પાછી આવશે.
 """.trimIndent()
 
 // Keep each Room result cursor small. PYQ rows contain complete Gujarati text, options and
@@ -3561,7 +3561,8 @@ class AppRepository(
             importJobs = importJobDao.getAllJobsSync(),
             questionAnnotations = questionAnnotationDao.getAllSync(),
             notebooks = notebookDao.getAllSync(),
-            notebookPages = notebookPageDao.getAllSync()
+            notebookPages = notebookPageDao.getAllSync(),
+            geminiApiKey = com.example.data.firebase.GeminiDirectFallbackClient.getUserApiKey(context)
         )
         return BackupJsonCodec.encode(backup)
     }
@@ -3621,6 +3622,12 @@ class AppRepository(
             }
         }
         preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
+        // Bring back the user's saved Gemini API key when this backup carries
+        // one (Drive/clone restore after a reinstall). Older backups with an
+        // empty key leave the currently saved key untouched.
+        if (backup.geminiApiKey.isNotBlank()) {
+            com.example.data.firebase.GeminiDirectFallbackClient.setUserApiKey(context, backup.geminiApiKey)
+        }
         restoredRecords
     }
 
