@@ -1608,7 +1608,6 @@ private fun UpscNavGraph(
                 onOpenSubjectDetail = { sId -> navController.navigate(SubjectDetailRoute(sId)) },
                 onOpenMicrothemeDetail = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
-                onOpenPyqBank = { navController.navigate(PyqBankRoute()) },
                 onSaveExam = pyqVm::saveExam,
                 onMoveExamOrder = pyqVm::moveExamOrder,
                 onDeleteExam = pyqVm::deleteExam,
