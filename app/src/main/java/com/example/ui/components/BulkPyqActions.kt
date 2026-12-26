@@ -234,6 +234,7 @@ fun BulkPyqEditDialog(
             paper = if (clearPaper) "" else paper.trim().takeIf { it.isNotBlank() },
             topicName = if (clearTopic) "" else topic.trim().takeIf { it.isNotBlank() },
             sourcePdfName = if (clearSource) "" else source.trim().takeIf { it.isNotBlank() },
+            clearAllSource = clearSource,
             explanation = if (clearExplanation) "" else explanation.trim().takeIf { it.isNotBlank() },
             correctOption = correctOption,
             questionType = customType.trim().takeIf { it.isNotBlank() } ?: questionType,
@@ -336,6 +337,13 @@ fun BulkPyqEditDialog(
                 BulkClearPill(clearSource) {
                     clearSource = !clearSource
                     if (clearSource) source = ""
+                }
+                if (clearSource) {
+                    Text(
+                        "બધા પસંદ કરેલા પ્રશ્નોનો સોર્સ સાવ ખાલી થશે — પુસ્તક, પ્રકરણ, પાનું અને સોર્સ સંદર્ભ પણ ભૂંસાશે.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.cyan
+                    )
                 }
 
                 BulkFieldLabel("જવાબ (સાચો વિકલ્પ)")

@@ -260,4 +260,63 @@ class BulkPyqEditLogicTest {
         assertEquals(0, updated.examYear)
     }
 
+
+    // ---------- "સોર્સ સાવ ખાલી કરો" (user report) ----------
+
+    @Test
+    fun clearSourceWipesEverySourceColumn() {
+        // A question imported from a PDF keeps its source in five different columns; the card
+        // prints them together, so clearing only sourcePdfName looked like it did nothing.
+        val row = question(id = 5).copy(
+            sourcePdfName = "gpsc-2023.pdf",
+            sourceBook = "NCERT ભારતીય રાજવ્યવસ્થા",
+            sourceChapter = "પ્રકરણ 5",
+            sourcePageNumber = 42,
+            officialKeyReference = "Source: gpsc-2023.pdf"
+        )
+
+        val cleared = BulkPyqEditLogic.apply(row, BulkPyqPatch(clearAllSource = true))
+
+        assertEquals("", cleared.sourcePdfName)
+        assertEquals("", cleared.sourceBook)
+        assertEquals("", cleared.sourceChapter)
+        assertEquals(0, cleared.sourcePageNumber)
+        assertEquals("", cleared.officialKeyReference)
+        // Everything else is untouched.
+        assertEquals(row.questionText, cleared.questionText)
+        assertEquals(row.topicName, cleared.topicName)
+        assertEquals(row.paper, cleared.paper)
+        assertEquals(row.contentHash, cleared.contentHash)
+        assertEquals(row.personalNotes, cleared.personalNotes)
+        assertEquals(row.imagePathsJson, cleared.imagePathsJson)
+        assertEquals(row.id, cleared.id)
+    }
+
+    @Test
+    fun clearSourceKeepsARealAnswerKeyReference() {
+        val row = question(id = 6).copy(officialKeyReference = "અધિકૃત જવાબ કી: GPSC 2023 પ્રશ્ન 14")
+        val cleared = BulkPyqEditLogic.apply(row, BulkPyqPatch(clearAllSource = true))
+        assertEquals("અધિકૃત જવાબ કી: GPSC 2023 પ્રશ્ન 14", cleared.officialKeyReference)
+        assertEquals("", cleared.sourcePdfName)
+    }
+
+    @Test
+    fun clearSourceCanBeCombinedWithANewSourceText() {
+        val cleared = BulkPyqEditLogic.apply(
+            question(id = 7),
+            BulkPyqPatch(sourcePdfName = "new-import.pdf", clearAllSource = true)
+        )
+        assertEquals("new-import.pdf", cleared.sourcePdfName)
+        assertEquals("", cleared.sourceBook)
+        assertEquals(0, cleared.sourcePageNumber)
+    }
+
+    @Test
+    fun clearSourceIsAnnouncedAndNeverANoOp() {
+        assertFalse(BulkPyqEditLogic.isNoOp(BulkPyqPatch(clearAllSource = true)))
+        val labels = BulkPyqEditLogic.changedFieldLabels(BulkPyqPatch(clearAllSource = true))
+        assertTrue(labels.any { it.contains("સોર્સ સાવ ખાલી") })
+        // A clear-only patch must still be announced as one changed field.
+        assertEquals(1, labels.size)
+    }
 }

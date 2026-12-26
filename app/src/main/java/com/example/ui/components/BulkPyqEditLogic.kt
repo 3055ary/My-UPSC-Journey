@@ -31,6 +31,13 @@ data class BulkPyqPatch(
     val paper: String? = null,
     val topicName: String? = null,
     val sourcePdfName: String? = null,
+    /**
+     * Wipe the whole source block, not just the visible "સોર્સ / PDF" box: the printed source
+     * book, chapter and page number and a "Source: …" answer-key reference are stored in their
+     * own columns, so clearing only [sourcePdfName] left text behind in the question card and
+     * made the clear look broken.
+     */
+    val clearAllSource: Boolean = false,
     val questionType: String? = null,
     val solutionMethod: String? = null,
     val explanation: String? = null,
@@ -62,6 +69,7 @@ object BulkPyqEditLogic {
             patch.paper == null &&
             patch.topicName == null &&
             patch.sourcePdfName == null &&
+            !patch.clearAllSource &&
             patch.questionType == null &&
             patch.solutionMethod == null &&
             patch.explanation == null &&
@@ -81,7 +89,9 @@ object BulkPyqEditLogic {
         if (patch.subjectId != null) add("વિષય")
         if (patch.paper != null) add(if (patch.paper.isEmpty()) "પેપર ખાલી થશે" else "પેપર")
         if (patch.topicName != null) add(if (patch.topicName.isEmpty()) "ટોપિક ખાલી થશે" else "ટોપિક")
-        if (patch.sourcePdfName != null) {
+        if (patch.clearAllSource) {
+            add("સોર્સ સાવ ખાલી થશે (પુસ્તક • પાનું • સંદર્ભ સહિત)")
+        } else if (patch.sourcePdfName != null) {
             add(if (patch.sourcePdfName.isEmpty()) "સોર્સ / PDF ખાલી થશે" else "સોર્સ / PDF")
         }
         if (patch.questionType != null) add("પ્રશ્નનો પ્રકાર")
@@ -110,6 +120,19 @@ object BulkPyqEditLogic {
         if (patch.subjectId != null) updated = updated.copy(subjectId = patch.subjectId)
         if (patch.paper != null) updated = updated.copy(paper = patch.paper)
         if (patch.topicName != null) updated = updated.copy(topicName = patch.topicName)
+        if (patch.clearAllSource) {
+            // Every column that can make the "સોર્સ" row non-empty. A real answer-key
+            // reference (not just "Source: <label>") is left untouched.
+            val keyRef = updated.officialKeyReference.trim()
+            val keyRefIsJustSource = keyRef.startsWith("Source:", ignoreCase = true)
+            updated = updated.copy(
+                sourcePdfName = "",
+                sourceBook = "",
+                sourceChapter = "",
+                sourcePageNumber = 0,
+                officialKeyReference = if (keyRefIsJustSource) "" else updated.officialKeyReference
+            )
+        }
         if (patch.sourcePdfName != null) updated = updated.copy(sourcePdfName = patch.sourcePdfName)
         if (patch.questionType != null) updated = updated.copy(questionType = patch.questionType)
         if (patch.solutionMethod != null) updated = updated.copy(solutionMethod = patch.solutionMethod)
