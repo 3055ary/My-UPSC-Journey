@@ -36,7 +36,7 @@ class MainsSyllabusCopyTest {
 
     @Test
     fun twinCountSumsBothStages() {
-        val counts = mapOf(5L to 2, (MAINS_SYLLABUS_ID_BASE + 5L) to 3)
+        val counts = mapOf<Long?, Int>(5L to 2, (MAINS_SYLLABUS_ID_BASE + 5L) to 3)
         assertEquals(5, counts.twinCount(5L))
         assertEquals(3, counts.twinCount(MAINS_SYLLABUS_ID_BASE + 5L))
         assertEquals(0, counts.twinCount(9L))
