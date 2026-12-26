@@ -1357,8 +1357,10 @@ fun PyqDetailScreen(
                                 modifier = Modifier.padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
+                                com.example.ui.components.TtsReadableText(
+                                    contentKey = "pyq_opt_${question.id}_$key",
                                     text = if (!hideOptText && opt.isNotBlank()) "($key) $opt" else "($key)",
+                                    tts = com.example.ui.components.rememberGlobalTts(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (isAns) FontWeight.Bold else FontWeight.Normal
                                 )

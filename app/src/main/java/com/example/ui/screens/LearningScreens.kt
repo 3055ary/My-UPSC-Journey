@@ -460,7 +460,18 @@ fun CapsulesScreen(
                                 Text(capsule.summary, style = MaterialTheme.typography.bodySmall, color = ext.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text(capsule.content, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            com.example.ui.components.TtsReadableText(
+                                contentKey = "capsule_${capsule.id}",
+                                text = capsule.content,
+                                speechText = buildString {
+                                    append(capsule.title)
+                                    if (capsule.summary.isNotBlank()) { append("\n"); append(capsule.summary) }
+                                    if (capsule.content.isNotBlank()) { append("\n"); append(capsule.content) }
+                                },
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 4
+                            )
                             if (subject != null) {
                                 Spacer(Modifier.height(5.dp))
                                 Text(subject.name, style = MaterialTheme.typography.labelSmall, color = ext.primaryPurple)
@@ -1070,11 +1081,14 @@ fun MistakeNotebookScreen(
                 items(mistakes, key = { it.id }) { question ->
                     DarkCard(onClick = { onOpenQuestion(question.id) }, modifier = Modifier.testTag("mistake_${question.id}")) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                            com.example.ui.components.TtsReadableText(
+                                contentKey = "mistake_${question.id}",
+                                text = question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
+                                speechText = question.questionText +
+                                    (if (question.correctOption.isBlank()) "" else "\nસાચો જવાબ: ${question.correctOption}"),
+                                tts = com.example.ui.components.rememberGlobalTts(),
                                 style = MaterialTheme.typography.titleSmall,
                                 maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             com.example.ui.components.CompactSpeakerButton(

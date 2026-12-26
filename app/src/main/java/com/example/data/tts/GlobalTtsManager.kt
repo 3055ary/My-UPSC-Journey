@@ -103,6 +103,32 @@ class GlobalTtsManager(context: Context) {
     private val indexByUtterance = HashMap<String, Int>()
     private var lastFinishedIndex = -1
 
+    /**
+     * The exact text the current session was built from. A speaker button and the tappable text
+     * of the same card share one content key but not always the same text (the button reads the
+     * whole card, a tap reads the block that was touched), so the session must be identified by
+     * key **and** text — otherwise pressing the button resumed the wrong reading.
+     */
+    private var sessionText: String = ""
+
+    /** Set when a tap started reading from inside a sentence: spoken once instead of that sentence. */
+    private var firstUtteranceIndex = -1
+    private var firstUtteranceText: String? = null
+
+    /** Where each content key was left off, so stopping and pressing play again continues there. */
+    private data class ResumePoint(val textHash: Int, val index: Int, val text: String = "")
+    private val resumePoints = LinkedHashMap<String, ResumePoint>()
+
+    init {
+        // Survive a relaunch: continue the last reading where the user stopped it.
+        runCatching {
+            val key = prefs.getString(KEY_RESUME_KEY, null)
+            val hash = prefs.getInt(KEY_RESUME_HASH, 0)
+            val index = prefs.getInt(KEY_RESUME_INDEX, 0)
+            if (key != null && hash != 0) resumePoints[key] = ResumePoint(hash, index)
+        }
+    }
+
     init {
         initialize()
     }
@@ -145,6 +171,7 @@ class GlobalTtsManager(context: Context) {
                         _currentSentenceIndex.value = index
                         _speaking.value = true
                         _paused.value = false
+                        rememberPositionLocked()
                         updateNotificationLocked()
                     }
                 }
@@ -156,6 +183,8 @@ class GlobalTtsManager(context: Context) {
                         lastFinishedIndex = index
                         enqueueUpTo(index + 1)
                         if (lastFinishedIndex >= sentences.lastIndex && nextIndex >= sentences.size) {
+                            // Finished: the next play starts a fresh reading from the top.
+                            _sessionKey.value?.let { forgetPositionLocked(it) }
                             _speaking.value = false
                             _paused.value = false
                             _currentSentenceIndex.value = -1
@@ -201,13 +230,15 @@ class GlobalTtsManager(context: Context) {
      */
     fun toggle(key: String, text: String) {
         synchronized(lock) {
-            if (_sessionKey.value == key) {
+            if (_sessionKey.value == key && sessionText == text) {
                 when {
                     _speaking.value && !_paused.value -> pauseLocked()
                     else -> resumeLocked()
                 }
                 return
             }
+            // New content, or the same card with a different text (button vs tapped block):
+            // start it, continuing from where this exact text was last stopped.
             startSessionLocked(key, text)
         }
     }
@@ -229,6 +260,7 @@ class GlobalTtsManager(context: Context) {
         synchronized(lock) {
             tts?.stop()
             val hadSession = _sessionKey.value != null
+            rememberPositionLocked()
             clearSessionLocked()
             if (hadSession) TtsReadingService.requestStop(appContext)
         }
@@ -241,6 +273,7 @@ class GlobalTtsManager(context: Context) {
     fun stopFromNotification() {
         synchronized(lock) {
             tts?.stop()
+            rememberPositionLocked()
             clearSessionLocked()
         }
     }
@@ -250,7 +283,11 @@ class GlobalTtsManager(context: Context) {
         synchronized(lock) {
             if (_sessionKey.value == null || sentences.isEmpty()) return
             tts?.stop()
+            // The one control that deliberately starts over.
+            _sessionKey.value?.let { forgetPositionLocked(it) }
             indexByUtterance.clear()
+            firstUtteranceIndex = -1
+            firstUtteranceText = null
             nextIndex = 0
             lastFinishedIndex = -1
             _paused.value = false
@@ -316,6 +353,7 @@ class GlobalTtsManager(context: Context) {
         synchronized(lock) {
             if (_sessionKey.value == key) {
                 tts?.stop()
+                rememberPositionLocked()
                 clearSessionLocked()
             }
         }
@@ -333,27 +371,58 @@ class GlobalTtsManager(context: Context) {
 
     // -------------------------------------------------------------- internals
 
-    private fun startSessionLocked(key: String, text: String, startIndex: Int = 0) {
+    private fun startSessionLocked(
+        key: String,
+        text: String,
+        startIndex: Int = -1,
+        wordOffsetInSentence: Int = -1
+    ) {
         if (_status.value != TtsStatus.READY) {
-            pendingRead = Triple(key, text, startIndex)
+            pendingRead = Triple(key, text, if (startIndex >= 0) startIndex else 0)
             initialize() // retry init if it failed earlier
             return
         }
         tts?.stop()
         indexByUtterance.clear()
+        firstUtteranceIndex = -1
+        firstUtteranceText = null
         // Split the RAW text first (same split the UI taps/highlights use), then
         // sanitize each sentence for speech — sanitizing the whole text first
         // collapses newlines and shifts sentence indices, so taps/highlights
         // landed on the wrong sentence.
-        sentences = splitSentences(text).map { TtsTextSanitizer.sanitize(it) }
+        val rawSentences = splitSentences(text)
+        sentences = rawSentences.map { TtsTextSanitizer.sanitize(it) }
         if (sentences.isEmpty()) return
-        val from = startIndex.coerceIn(0, sentences.lastIndex)
+        val from = if (startIndex >= 0) {
+            startIndex.coerceIn(0, sentences.lastIndex)
+        } else {
+            // No explicit point (speaker button): continue where this exact text was left off.
+            val remembered = resumePoints[key]
+            TtsPlaybackRules.resumeIndex(
+                text = text,
+                rememberedHash = remembered?.textHash,
+                rememberedText = remembered?.text,
+                rememberedIndex = remembered?.index ?: 0,
+                sentenceCount = sentences.size
+            )
+        }
+        if (wordOffsetInSentence > 0 && from in rawSentences.indices) {
+            // A tap inside a sentence starts at that exact word, not at the sentence start.
+            val tail = TtsPlaybackRules.fromWord(rawSentences[from], wordOffsetInSentence)
+            val spokenTail = TtsTextSanitizer.sanitize(tail)
+            if (spokenTail.isNotBlank()) {
+                firstUtteranceIndex = from
+                firstUtteranceText = spokenTail
+            }
+        }
+        sessionText = text
         nextIndex = from
         lastFinishedIndex = from - 1
         _sessionKey.value = key
         _currentSentenceIndex.value = from
         _paused.value = false
         _speaking.value = true
+        rememberPositionLocked()
         scheduleEnqueue(from)
         updateNotificationLocked()
     }
@@ -364,6 +433,14 @@ class GlobalTtsManager(context: Context) {
      */
     fun readFrom(key: String, text: String, sentenceIndex: Int) {
         synchronized(lock) { startSessionLocked(key, text, sentenceIndex) }
+    }
+
+    /**
+     * Tap-to-read: starts speaking at the **word** the finger landed on.
+     * [offsetInSentence] is the tapped character offset inside sentence [sentenceIndex].
+     */
+    fun readFromWord(key: String, text: String, sentenceIndex: Int, offsetInSentence: Int) {
+        synchronized(lock) { startSessionLocked(key, text, sentenceIndex, offsetInSentence) }
     }
 
     /** Shows/refreshes the outside-app reading notification (settings-gated). */
@@ -379,6 +456,7 @@ class GlobalTtsManager(context: Context) {
     private fun pauseLocked() {
         if (!_speaking.value || _paused.value) return
         tts?.stop()
+        rememberPositionLocked()
         _paused.value = true
         _speaking.value = false
         // Keep _currentSentenceIndex so resume continues from the same sentence.
@@ -386,16 +464,22 @@ class GlobalTtsManager(context: Context) {
     }
 
     private fun resumeLocked() {
-        if (!_paused.value || _sessionKey.value == null || sentences.isEmpty()) return
+        if (_sessionKey.value == null || sentences.isEmpty()) return
+        // Nothing to do while it is actively speaking; otherwise (paused, or stopped mid-way)
+        // continue from the sentence where it stopped.
+        if (_speaking.value && !_paused.value) return
         // Flush anything the engine still holds, then continue from the exact
         // sentence where reading was paused.
         tts?.stop()
         val from = _currentSentenceIndex.value.coerceAtLeast(0)
         indexByUtterance.clear()
+        firstUtteranceIndex = -1
+        firstUtteranceText = null
         nextIndex = from
         lastFinishedIndex = from - 1
         _paused.value = false
         _speaking.value = true
+        rememberPositionLocked()
         scheduleEnqueue(from)
         updateNotificationLocked()
     }
@@ -434,8 +518,17 @@ class GlobalTtsManager(context: Context) {
             val id = "utt_${utteranceSeq++}"
             indexByUtterance[id] = index
             engine.setSpeechRate(_speed.value)
+            val spoken = if (index == firstUtteranceIndex) {
+                val tail = firstUtteranceText
+                // Only the first utterance of a tap-started session is trimmed to the word.
+                firstUtteranceIndex = -1
+                firstUtteranceText = null
+                tail?.takeIf { it.isNotBlank() } ?: sentences[index]
+            } else {
+                sentences[index]
+            }
             engine.speak(
-                sentences[index],
+                spoken,
                 TextToSpeech.QUEUE_ADD,
                 null,
                 id
@@ -445,8 +538,53 @@ class GlobalTtsManager(context: Context) {
         nextIndex = index
     }
 
+    /**
+     * Remembers "this text was stopped at sentence N" so the next press of the speaker button
+     * continues there. Persisted (one entry) so even a relaunch resumes.
+     */
+    private fun rememberPositionLocked() {
+        val key = _sessionKey.value ?: return
+        if (sessionText.isEmpty() || sentences.isEmpty()) return
+        val index = _currentSentenceIndex.value.takeIf { it >= 0 } ?: lastFinishedIndex
+        if (index < 0) return
+        val point = ResumePoint(
+            textHash = sessionText.hashCode(),
+            index = index.coerceAtMost(sentences.lastIndex),
+            text = sessionText
+        )
+        resumePoints.remove(key)
+        resumePoints[key] = point
+        while (resumePoints.size > MAX_RESUME_POINTS) {
+            val oldest = resumePoints.keys.firstOrNull() ?: break
+            resumePoints.remove(oldest)
+        }
+        runCatching {
+            prefs.edit()
+                .putString(KEY_RESUME_KEY, key)
+                .putInt(KEY_RESUME_HASH, point.textHash)
+                .putInt(KEY_RESUME_INDEX, point.index)
+                .apply()
+        }
+    }
+
+    private fun forgetPositionLocked(key: String) {
+        resumePoints.remove(key)
+        runCatching {
+            if (prefs.getString(KEY_RESUME_KEY, null) == key) {
+                prefs.edit()
+                    .remove(KEY_RESUME_KEY)
+                    .remove(KEY_RESUME_HASH)
+                    .remove(KEY_RESUME_INDEX)
+                    .apply()
+            }
+        }
+    }
+
     private fun clearSessionLocked() {
         requeueSeq++
+        firstUtteranceIndex = -1
+        firstUtteranceText = null
+        sessionText = ""
         sentences = emptyList()
         nextIndex = 0
         lastFinishedIndex = -1
@@ -518,6 +656,10 @@ class GlobalTtsManager(context: Context) {
         private const val KEY_SPEED = "speed"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_NOTIFICATION = "notification_enabled"
+        private const val KEY_RESUME_KEY = "resume_key"
+        private const val KEY_RESUME_HASH = "resume_text_hash"
+        private const val KEY_RESUME_INDEX = "resume_index"
+        private const val MAX_RESUME_POINTS = 24
         private const val BATCH_SIZE = 40
 
         /**

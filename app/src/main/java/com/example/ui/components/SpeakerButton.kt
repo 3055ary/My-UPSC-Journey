@@ -32,11 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -249,7 +252,15 @@ fun TtsReadableText(
     text: String,
     tts: GlobalTtsManager,
     modifier: Modifier = Modifier,
-    style: TextStyle = LocalTextStyle.current
+    style: TextStyle = LocalTextStyle.current,
+    maxLines: Int = Int.MAX_VALUE,
+    fontWeight: FontWeight? = null,
+    color: Color = Color.Unspecified,
+    /**
+     * What the speaker actually reads when it differs from [text] — e.g. a card shows a 4-line
+     * preview while the speaker button reads the whole note. Defaults to [text].
+     */
+    speechText: String = text
 ) {
     // Layout keeps the stored line structure (statements / ask-line on their
     // own lines) instead of flattening every sentence into one paragraph.
@@ -286,7 +297,10 @@ fun TtsReadableText(
     val requestNotif = rememberReadingNotificationGate()
     Text(
         annotated,
-        style = style,
+        style = if (fontWeight != null) style.copy(fontWeight = fontWeight) else style,
+        color = color,
+        maxLines = maxLines,
+        overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         onTextLayout = { layoutResult = it },
         // Tap any sentence: reading starts exactly there (pause keeps its place).
         modifier = modifier.pointerInput(sentences) {
@@ -304,7 +318,15 @@ fun TtsReadableText(
                 requestNotif()
                 // Play the rendered layout so playback's sentence split matches
                 // the on-screen sentence indices exactly.
-                tts.readFrom(contentKey, layout.display, index)
+                val range = layout.ranges.getOrNull(index)
+                val offsetInSentence = if (range != null && speechText == layout.display) {
+                    (charOffset - range.first).coerceAtLeast(0)
+                } else {
+                    0
+                }
+                // Start exactly at the word the finger landed on (sentence start when the
+                // screen shows a shorter preview than the text the speaker reads).
+                tts.readFromWord(contentKey, speechText, index, offsetInSentence)
             }
         }
     )

@@ -1324,7 +1324,13 @@ fun MicrothemeDetailScreen(
 
             item {
                 DarkCard(elevated = true) {
-                    Text(micro.name, style = MaterialTheme.typography.titleLarge)
+                    com.example.ui.components.TtsReadableText(
+                        contentKey = "microtheme_${micro.id}",
+                        text = micro.name,
+                        speechText = micro.name + (if (micro.notes.isNotBlank()) "\n" + micro.notes else ""),
+                        tts = com.example.ui.components.rememberGlobalTts(),
+                        style = MaterialTheme.typography.titleLarge
+                    )
                     Spacer(Modifier.height(8.dp))
                     val subjCount = state.pyqQuestions.count { it.subjectId == micro.subjectId }
                     val canPractice = linkedQuestions.isNotEmpty() || subjCount > 0 || state.pyqQuestions.isNotEmpty()
