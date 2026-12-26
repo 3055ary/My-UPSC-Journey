@@ -76,7 +76,10 @@ data class UserPreferences(
      *  Legacy/local-folder path; Drive locations use [driveBackupFileUri]. */
     val driveFolderUri: String = "",
     /** Single backup file URI granted by the system picker (Drive path). */
-    val driveBackupFileUri: String = ""
+    val driveBackupFileUri: String = "",
+    /** Seed (bundled) subject ids the user deliberately deleted; startup seeding
+     *  must never resurrect them. CSV of longs, "" = none. */
+    val deletedBundledSubjectIdsCsv: String = ""
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -88,6 +91,9 @@ data class UserPreferences(
     fun parsedFatal5Criteria(): List<String> {
         return fatal5CriteriaCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     }
+
+    fun deletedBundledSubjectIdSet(): Set<Long> =
+        deletedBundledSubjectIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
 }
 
 private const val TAG = "UserPreferencesRepo"
@@ -148,6 +154,7 @@ class UserPreferencesRepository internal constructor(
         val DRIVE_LAST_RESTORE_AT = longPreferencesKey("drive_last_restore_at")
         val DRIVE_FOLDER_URI = stringPreferencesKey("drive_folder_uri")
         val DRIVE_BACKUP_FILE_URI = stringPreferencesKey("drive_backup_file_uri")
+        val DELETED_BUNDLED_SUBJECT_IDS = stringPreferencesKey("deleted_bundled_subject_ids")
     }
 
     /**
@@ -207,7 +214,8 @@ class UserPreferencesRepository internal constructor(
             driveLastBackupBytes = prefs[Keys.DRIVE_LAST_BACKUP_BYTES] ?: 0L,
             driveLastRestoreAtMillis = prefs[Keys.DRIVE_LAST_RESTORE_AT] ?: 0L,
             driveFolderUri = prefs[Keys.DRIVE_FOLDER_URI] ?: "",
-            driveBackupFileUri = prefs[Keys.DRIVE_BACKUP_FILE_URI] ?: ""
+            driveBackupFileUri = prefs[Keys.DRIVE_BACKUP_FILE_URI] ?: "",
+            deletedBundledSubjectIdsCsv = prefs[Keys.DELETED_BUNDLED_SUBJECT_IDS] ?: ""
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -362,6 +370,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateDriveBackupFileUri(fileUri: String) {
         prefsEdit { it[Keys.DRIVE_BACKUP_FILE_URI] = fileUri }
+    }
+
+    suspend fun updateDeletedBundledSubjectIds(ids: Set<Long>) {
+        prefsEdit { it[Keys.DELETED_BUNDLED_SUBJECT_IDS] = ids.sorted().joinToString(",") }
     }
 
     suspend fun updateDriveFolderUri(folderUri: String) {
