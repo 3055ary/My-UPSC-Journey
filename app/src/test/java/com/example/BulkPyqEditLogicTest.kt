@@ -319,3 +319,4 @@ class BulkPyqEditLogicTest {
         // A clear-only patch must still be announced as one changed field.
         assertEquals(1, labels.size)
     }
+}
