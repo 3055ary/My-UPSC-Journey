@@ -188,7 +188,7 @@ internal object DraftAutoClassification {
                 subjectId = subjectId,
                 subjectName = subjectName,
                 topicName = aiTopic.ifBlank { local.topicName },
-                suggestedMicrothemeIds = aiMicroIds.ifEmpty { local.suggestedMicrothemeIds },
+                suggestedMicrothemeIds = aiMicroIds.map { it.id }.ifEmpty { local.suggestedMicrothemeIds },
                 questionType = aiType.ifBlank { local.questionType }
             )
         }
