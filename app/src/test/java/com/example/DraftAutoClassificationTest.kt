@@ -11,11 +11,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * "AI ઓટો વિષય અને પ્રશ્ન પ્રકાર" must actually fill subject / microtheme / question type per
  * question, and the imported file's name must never become a question's સોર્સ.
  */
+// org.json is mocked in plain JVM tests, so the JSON reading needs a Robolectric runtime.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class DraftAutoClassificationTest {
 
     private val subjects = listOf(
