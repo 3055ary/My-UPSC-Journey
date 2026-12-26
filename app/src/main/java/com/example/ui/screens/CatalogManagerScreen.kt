@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +109,7 @@ fun CatalogManagerScreen(
     onOpenSubjectDetail: (Long) -> Unit,
     onOpenMicrothemeDetail: (Long) -> Unit,
     onOpenPyqDetail: (Long) -> Unit,
+    onOpenPyqBank: () -> Unit = {},
     onSaveExam: (ExamEntity) -> Unit,
     onMoveExamOrder: (ExamEntity, Int) -> Unit,
     onDeleteExam: (ExamEntity, Long?) -> Unit,
@@ -288,7 +291,7 @@ fun CatalogManagerScreen(
         )
     }
 
-    val tabTitles = listOf("પરીક્ષા", "વિષયો", "માઇક્રોથીમ", "PYQs", "બધું")
+    val tabTitles = listOf("પરીક્ષા", "વિષયો", "માઇક્રોથીમ", "પ્રશ્નો", "બધું") // "પ્રશ્નો" tab is a PyqBank shortcut (PYQ CRUD lives only in PyqBank)
 
     // One scroll state for every tab, reset on a tab switch so the filter block (which now
     // lives inside the list) is always visible right after switching tabs.
@@ -312,14 +315,13 @@ fun CatalogManagerScreen(
             )
         },
         floatingActionButton = {
-            if (activeTab in 0..3) {
+            if (activeTab in 0..2) {
                 FloatingActionButton(
                     onClick = {
                         when (activeTab) {
                             0 -> { editingExam = null; showExamEditor = true }
                             1 -> { editingSubject = null; showSubjectEditor = true }
                             2 -> { editingMicro = null; showMicroEditor = true }
-                            3 -> { editingPyq = null; showPyqEditor = true }
                         }
                     },
                     containerColor = ext.primaryPurple,
@@ -353,29 +355,6 @@ fun CatalogManagerScreen(
 
             // Bulk actions stay pinned while the list scrolls: they are the reason multi-select
             // exists, so they must never slide away with the filter block.
-            if ((activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) &&
-                pyqSelectMode && selectedPyqIds.isNotEmpty()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    BulkSelectionBar(
-                        count = selectedPyqIds.size,
-                        onClear = { selectedPyqIds = emptySet() },
-                        onDelete = { showBulkPyqDelete = true },
-                        onMove = { showBulkPyqMove = true },
-                        onEdit = { showBulkPyqEdit = true },
-                        onBookmark = {
-                            state.questions
-                                .filter { it.id in selectedPyqIds && !it.isBookmarked }
-                                .forEach { q -> onToggleBookmarkPyq(q.copy(isBookmarked = true)) }
-                        }
-                    )
-                }
-            }
-
             // Search + exam/subject/year pills + "કઈ કઈ વિગતો દેખાય?" are the FIRST row of the
             // list, not a fixed header: dragging the list slides them up and out of the way
             // instead of leaving them pinned on half the screen.
@@ -401,7 +380,7 @@ fun CatalogManagerScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        if (activeTab == 1 || activeTab == 3) {
+                        if (activeTab == 1) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -422,7 +401,7 @@ fun CatalogManagerScreen(
                                 }
                             }
                         }
-                        if (activeTab == 2 || activeTab == 3) {
+                        if (activeTab == 2) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -443,7 +422,7 @@ fun CatalogManagerScreen(
                                 }
                             }
                         }
-                        if (activeTab == 3) {
+                        if (activeTab == 99) {
                             // Year pills: only the years that exist under the current exam + subject
                             // filter, newest first, so a wrong combination can never be picked.
                             Row(
@@ -466,7 +445,7 @@ fun CatalogManagerScreen(
                                 }
                             }
                         }
-                        if (activeTab == 3) {
+                        if (activeTab == 99) {
                             // Which details to print for every filtered question.
                             Surface(
                                 modifier = Modifier
@@ -510,7 +489,7 @@ fun CatalogManagerScreen(
                             }
                         }
                         // Multi-select bulk controls (tab3 PYQ list + tab4 local source)
-                        if (activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) {
+                        if (activeTab == 4 && pyqSource == "LOCAL") {
                             // "બધા પસંદ" selects exactly what is visible under the current filters.
                             val selectableQuestions = if (activeTab == 3) pyqFilteredQuestions else state.questions
                             Row(
@@ -723,190 +702,38 @@ fun CatalogManagerScreen(
                     }
 
                     3 -> {
-                        // Exam + year + subject + search (computed once at the top of the
-                        // screen) — unless the user asked to see exactly the questions they
-                        // ticked, in which case only those are listed, whatever the filters say.
-                        val selectionInfoActive = pyqSelectionInfoOnly && selectedPyqIds.isNotEmpty()
-                        val filteredQuestions = if (selectionInfoActive) {
-                            PyqDetailViewLogic.selectedQuestions(state.questions, selectedPyqIds, true)
-                        } else {
-                            pyqFilteredQuestions
+                        item {
+                            DarkCard(accentBorder = ext.cyan.copy(alpha = 0.45f)) {
+                                Column {
+                                    Text("પ્રશ્નોનું સંચાલન PyqBank માં જ છે", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("ઉમેરો • સુધારો • ડિલીટ • બલ્ક એડિટ — બધું એક જ જગ્યાએ: PyqBank. અહીં માત્ર જોવા માટે છે; પ્રશ્ન પર ટેપ કરો વિગત માટે.", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                    Spacer(Modifier.height(10.dp))
+                                    Button(onClick = onOpenPyqBank, modifier = Modifier.fillMaxWidth()) { Text("PyqBank ખોલો") }
+                                }
+                            }
                         }
-                        // In the selection view an empty field picker still means "show it all":
-                        // the whole point of ticking a question is to read its record.
-                        val detailFields = PyqDetailViewLogic.effectiveFields(
-                            selected = pyqDetailFields,
-                            selectionInfoActive = selectionInfoActive
-                        )
-                        if (filteredQuestions.isEmpty()) {
+                        val visibleQuestions = if (pyqSelectionInfoOnly && selectedPyqIds.isNotEmpty()) {
+                            state.questions.filter { it.id in selectedPyqIds }
+                        } else {
+                            state.questions.sortedByDescending { it.id }.take(30)
+                        }
+                        if (visibleQuestions.isEmpty()) {
                             item {
-                                EmptyStateCard(
-                                    icon = Icons.Default.Quiz,
-                                    title = "કોઈ PYQ પ્રશ્ન મળ્યો નથી",
-                                    subtitle = "'+' બટનથી નવો PYQ ઉમેરો અથવા ફિલ્ટર બદલો.",
-                                    actionLabel = "નવો PYQ ઉમેરો",
-                                    onAction = { editingPyq = null; showPyqEditor = true }
-                                )
+                                EmptyStateCard(icon = Icons.Default.Inbox, title = "હજુ કોઈ પ્રશ્નો નથી", subtitle = "PyqBank માંથી પ્રશ્ન ઉમેરો.")
                             }
                         } else {
-                            // Summary of what the filters / selection + detail picker produced.
-                            item {
-                                DarkCard(elevated = true, accentBorder = ext.cyan.copy(alpha = 0.5f)) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            if (selectionInfoActive) {
-                                                "પસંદ કરેલા ${filteredQuestions.size} પ્રશ્નોની પૂરી માહિતી"
-                                            } else {
-                                                "${filteredQuestions.size} પ્રશ્નો • ${detailFields.size} વિગતો દેખાય છે"
-                                            },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ext.cyan
-                                        )
-                                        Text(
-                                            "પસંદ કરેલી વિગતો: " +
-                                                PyqDetailViewLogic.fieldsToRender(detailFields)
-                                                    .joinToString(" • ") { it.label },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ext.textMuted
-                                        )
-                                        Text(
-                                            if (selectionInfoActive) {
-                                                "આ યાદીમાં ફક્ત તમે ☑ થી પસંદ કરેલા પ્રશ્નો છે — ફિલ્ટર બદલો તો પણ."
-                                            } else {
-                                                "પરીક્ષા + વર્ષ + વિષય ફિલ્ટર બદલો તો આ યાદી તરત બદલાય છે."
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ext.textMuted
-                                        )
-                                        if (selectionInfoActive) {
-                                            Row(
-                                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                FilterPill(
-                                                    label = "✕ માહિતી વ્યૂ બંધ કરો",
-                                                    selected = false,
-                                                    onClick = { pyqSelectionInfoOnly = false },
-                                                    accentColor = ext.cyan
-                                                )
-                                                FilterPill(
-                                                    label = "બધાની માહિતી (${pyqFilteredQuestions.size})",
-                                                    selected = false,
-                                                    onClick = {
-                                                        pyqSelectionInfoOnly = false
-                                                        selectedPyqIds = emptySet()
-                                                    },
-                                                    accentColor = ext.cyan
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            items(filteredQuestions, key = { it.id }) { q ->
-                                val subjName = q.subjectId?.let { subjectMap[it]?.gujaratiName } ?: "સામાન્ય"
-                                val exLabel = q.examName.ifBlank { q.examCategory }
-                                val isSelectedRow = q.id in selectedPyqIds
-                                val microNames = linksByQuestion[q.id].orEmpty()
-                                    .mapNotNull { mId -> microMap[mId]?.name }
-                                val onToggleRow: () -> Unit = {
-                                    selectedPyqIds =
-                                        if (isSelectedRow) selectedPyqIds - q.id else selectedPyqIds + q.id
-                                }
-                                val onRowClick: () -> Unit = {
-                                    if (pyqSelectMode) onToggleRow() else onOpenPyqDetail(q.id)
-                                }
-                                if (detailFields.isNotEmpty()) {
-                                    // Detail view: every ticked field is printed in full for
-                                    // every question in this list (filtered, or the ticked set).
-                                    PyqDetailCard(
-                                        question = q,
-                                        examLabel = exLabel,
-                                        subjectLabel = subjName,
-                                        microthemeNames = microNames,
-                                        fields = detailFields,
-                                        isSelected = isSelectedRow,
-                                        selectMode = pyqSelectMode,
-                                        onToggleSelect = onToggleRow,
-                                        onClick = onRowClick,
-                                        onEdit = { editingPyq = q; showPyqEditor = true },
-                                        onMove = { movingPyq = q },
-                                        onDelete = { deletingPyq = q }
-                                    )
-                                } else {
-                                    // Nothing ticked: fall back to the compact two-line row.
-                                    val metaExtras = listOfNotNull(
-                                        q.topicName.takeIf { it.isNotBlank() },
-                                        linksByQuestion[q.id].orEmpty()
-                                            .mapNotNull { mId -> microMap[mId]?.name }
-                                            .take(2)
-                                            .joinToString(", ")
-                                            .takeIf { it.isNotBlank() }
-                                    ).joinToString(" • ")
-                                    DarkCard(
-                                        onClick = {
-                                            if (pyqSelectMode) {
-                                                selectedPyqIds =
-                                                    if (isSelectedRow) selectedPyqIds - q.id else selectedPyqIds + q.id
-                                            } else {
-                                                onOpenPyqDetail(q.id)
-                                            }
-                                        },
-                                        accentBorder = if (isSelectedRow) ext.cyan.copy(alpha = 0.7f) else null
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (pyqSelectMode) {
-                                                Checkbox(
-                                                    checked = isSelectedRow,
-                                                    onCheckedChange = {
-                                                        selectedPyqIds =
-                                                            if (isSelectedRow) selectedPyqIds - q.id else selectedPyqIds + q.id
-                                                    }
-                                                )
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    "$exLabel ${if (q.examYear > 0) q.examYear else ""} • $subjName",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = ext.lavenderAccent,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Spacer(Modifier.height(2.dp))
-                                                Text(
-                                                    q.questionText.ifBlank { "[ફોટો પ્રશ્ન]" },
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (metaExtras.isNotBlank()) {
-                                                    Text(
-                                                        metaExtras,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = ext.textMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                            if (!pyqSelectMode) {
-                                                IconButton(onClick = { editingPyq = q; showPyqEditor = true }) {
-                                                    Icon(Icons.Default.Edit, contentDescription = "સંપાદિત કરો", tint = ext.lavenderAccent)
-                                                }
-                                                IconButton(onClick = { movingPyq = q }) {
-                                                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો/લિંક બદલો", tint = ext.cyan)
-                                                }
-                                                IconButton(onClick = { deletingPyq = q }) {
-                                                    Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", tint = ext.coral)
-                                                }
-                                            }
-                                        }
+                            items(visibleQuestions, key = { "bankq_${it.id}" }) { q ->
+                                DarkCard(onClick = { onOpenPyqDetail(q.id) }) {
+                                    Column {
+                                        Text(q.questionText.ifBlank { "[ફોટોપ્રશ્ન]" }, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else ""}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                                     }
                                 }
                             }
                         }
                     }
-
                     4 -> {
                         val matchesQ: (String) -> Boolean = { s ->
                             searchQuery.isBlank() || s.contains(searchQuery, true)
@@ -1603,17 +1430,6 @@ private fun EverythingLocalPyqRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-            if (!selectionMode) {
-                IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "એડિટ", modifier = Modifier.size(16.dp), tint = ext.lavenderAccent)
-                }
-                IconButton(onClick = onMove, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", modifier = Modifier.size(16.dp), tint = ext.cyan)
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", modifier = Modifier.size(16.dp), tint = ext.coral)
                 }
             }
         }

@@ -657,3 +657,15 @@ Settings → "ક્રેશ લોગ & ડાયગ્નોસ્ટિક�
 - **Unchanged:** the whole ZIP export/restore/merge, the local-folder (tree) path for older installs, the Drive-provider routing (`isDriveUri`), the "no OAuth/sign-in" design, and every other backup surface (JSON backup, clone ZIP, auto-restore).
 - **Note for the user:** files created by the old behaviour (`MyUPSC_Backup (1).zip`, `(2)`, …) are ordinary Drive files — delete them once in Drive; from this version on only `MyUPSC_Backup.zip` is written.
 - **Tests:** new `DriveBackupRoutingTest` (6) — a saved file is used with no picker (backup and restore), the first backup creates the file, a later backup with a lost grant opens the existing-file picker instead of creating a copy, restore never creates, the explicit "change location" link opens the create picker, and "a backup exists" is true from either the saved URI or the last-backup timestamp.
+## 2026-12-26 — એક કામ એક જગ્યાએ: duplicate consolidation (user પસંદગી પ્રમાણે)
+
+Audit માં 6 clusters મળ્યા; user ની પસંદગી પ્રમાણે merge કર્યા — **કોઈ feature/option/પદ્ધતિ દૂર કે બદલી નથી**, બધું એક જ જગ્યાએ ચાલુ છે:
+
+- **Practice + Test**: McqTestRoute દૂર; McqTestScreen હવે Practice નો "ટેસ્ટ મોડ" (Practice screen માં pill; PyqHub/Home/MoreHub ના mcq_test keys Practice TEST mode ખોલે છે). SubjectQuizzes launcher દૂર — Practice નો Subject tab જ. OMR અલગ રહ્યું.
+- **PyqBank એકમાત્ર**: PreviousPapersScreen + MistakeNotebookScreen દૂર — Bank માં "ગત પેપર્સ" view (year/paper groups, પ્રેક્ટિસ શરૂ, PDF import card) અને "ભૂલો" view (INCORRECT filter) તરીકે. CatalogManager નો PYQs tab હવે Bank shortcut + read-only list; Manager માંથી PYQ add/edit/move/delete/bulk દૂર (Bank માં એ જ BulkPyqEditDialog/engine થી બધું છે). Everything tab ની local-PYQ row માંથી પણ edit/move/delete દૂર.
+- **Planner એક screen, 3 slides**: કેલેન્ડર • બોક્સ પ્લાનિંગ • રિવિઝન — PlannerRoute(tab) એક destination; StudyPlanning/RevisionSchedule routes દૂર (screens tab content તરીકે ચાલુ).
+- **મારી નોટ્સ**: CurrentAffairs + Capsules એક NotesRoute માં 2 slides; SmartNotes/NotebookHub અલગ રહ્યા. MoreHub માં capsules item CA વાળા group-3 slide માં ખસેડ્યો.
+- **Mains Evaluator + History એક screen**: 2 tabs (મૂલ્યાંકન • ઇતિહાસ); History માંથી new evaluation tab પર જાય છે. Mock/Offline Log અલગ.
+- **Profile → Settings**: ProfileScreen દૂર; profile summary card (નામ edit, streak, દૈનિક લક્ષ્યો, કુલ અભ્યાસ/જવાબો/માસ્ટર) Settings ની ટોચે. Home/MoreHub profile keys Settings ખોલે છે.
+
+Slides ગોઠવણી: MoreHub ના 6 groups linked modules ને એક slide માં રાખે છે અને દરેક merged screen pill-tabs (slides) વાપરે છે.
