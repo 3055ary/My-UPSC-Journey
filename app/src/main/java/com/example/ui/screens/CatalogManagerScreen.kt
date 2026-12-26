@@ -15,14 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +49,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -283,6 +283,11 @@ fun CatalogManagerScreen(
 
     val tabTitles = listOf("પરીક્ષા", "વિષયો", "માઇક્રોથીમ", "PYQs", "બધું")
 
+    // One scroll state for every tab, reset on a tab switch so the filter block (which now
+    // lives inside the list) is always visible right after switching tabs.
+    val catalogListState = rememberLazyListState()
+    LaunchedEffect(activeTab) { catalogListState.scrollToItem(0) }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -339,205 +344,216 @@ fun CatalogManagerScreen(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            // Bulk actions stay pinned while the list scrolls: they are the reason multi-select
+            // exists, so they must never slide away with the filter block.
+            if ((activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) &&
+                pyqSelectMode && selectedPyqIds.isNotEmpty()
             ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    label = { Text("${tabTitles[activeTab]} શોધો...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (activeTab == 1 || activeTab == 3) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill(
-                            label = "બધી પરીક્ષા",
-                            selected = filterExamId == null,
-                            onClick = { filterExamId = null }
-                        )
-                        state.exams.forEach { ex ->
-                            FilterPill(
-                                label = ex.name,
-                                selected = filterExamId == ex.id,
-                                onClick = { filterExamId = if (filterExamId == ex.id) null else ex.id }
-                            )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    BulkSelectionBar(
+                        count = selectedPyqIds.size,
+                        onClear = { selectedPyqIds = emptySet() },
+                        onDelete = { showBulkPyqDelete = true },
+                        onMove = { showBulkPyqMove = true },
+                        onEdit = { showBulkPyqEdit = true },
+                        onBookmark = {
+                            state.questions
+                                .filter { it.id in selectedPyqIds && !it.isBookmarked }
+                                .forEach { q -> onToggleBookmarkPyq(q.copy(isBookmarked = true)) }
                         }
-                    }
-                }
-                if (activeTab == 2 || activeTab == 3) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill(
-                            label = "બધા વિષયો",
-                            selected = filterSubjectId == null,
-                            onClick = { filterSubjectId = null }
-                        )
-                        state.subjects.forEach { subj ->
-                            FilterPill(
-                                label = subj.gujaratiName,
-                                selected = filterSubjectId == subj.id,
-                                onClick = { filterSubjectId = if (filterSubjectId == subj.id) null else subj.id }
-                            )
-                        }
-                    }
-                }
-                if (activeTab == 3) {
-                    // Year pills: only the years that exist under the current exam + subject
-                    // filter, newest first, so a wrong combination can never be picked.
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill(
-                            label = "બધા વર્ષ",
-                            selected = filterYear == null,
-                            onClick = { filterYear = null }
-                        )
-                        pyqYearsForFilter.forEach { year ->
-                            FilterPill(
-                                label = "$year",
-                                selected = filterYear == year,
-                                onClick = { filterYear = if (filterYear == year) null else year }
-                            )
-                        }
-                    }
-                }
-                if (activeTab == 3) {
-                    // Which details to print for every filtered question.
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { pyqFieldPickerOpen = !pyqFieldPickerOpen },
-                        color = ext.cardElevated,
-                        border = BorderStroke(1.dp, ext.cardBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "${if (pyqFieldPickerOpen) "▾" else "▸"} કઈ કઈ વિગતો દેખાય?",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = ext.cyan,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                "${pyqDetailFields.size}/${PyqDetailField.entries.size} પસંદ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.textMuted
-                            )
-                        }
-                    }
-                    if (pyqFieldPickerOpen) {
-                        // 14 fields wrap onto several lines on a phone; keep them in a bounded,
-                        // scrollable box so the question list always keeps visible height.
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 150.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            PyqDetailFieldPicker(
-                                selected = pyqDetailFields,
-                                onToggle = ::togglePyqDetailField,
-                                onSelectAll = {
-                                    pyqDetailFieldCsv =
-                                        PyqDetailViewLogic.encode(PyqDetailViewLogic.ALL_FIELDS)
-                                },
-                                onClearAll = { pyqDetailFieldCsv = "" }
-                            )
-                        }
-                    }
-                }
-                // Multi-select bulk controls (tab3 PYQ list + tab4 local source)
-                if (activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) {
-                    // "બધા પસંદ" selects exactly what is visible under the current filters.
-                    val selectableQuestions = if (activeTab == 3) pyqFilteredQuestions else state.questions
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterPill(
-                            label = "☑ મલ્ટિ-સિલેક્ટ",
-                            selected = pyqSelectMode,
-                            onClick = {
-                                pyqSelectMode = !pyqSelectMode
-                                if (!pyqSelectMode) {
-                                    selectedPyqIds = emptySet()
-                                    pyqSelectionInfoOnly = false
-                                }
-                            }
-                        )
-                        if (pyqSelectMode && selectableQuestions.isNotEmpty()) {
-                            val visibleIds = BulkPyqEditLogic.idsOf(selectableQuestions)
-                            val allSelected = selectedPyqIds.containsAll(visibleIds)
-                            FilterPill(
-                                label = if (allSelected) {
-                                    "કોઈ નહીં"
-                                } else {
-                                    "બધા પસંદ (${visibleIds.size})"
-                                },
-                                selected = allSelected,
-                                onClick = {
-                                    selectedPyqIds = if (allSelected) emptySet() else visibleIds
-                                }
-                            )
-                        }
-                        // Selection-driven information view: tick any one or more questions
-                        // and their complete details are shown (tab 4 jumps here for it).
-                        if (selectedPyqIds.isNotEmpty()) {
-                            FilterPill(
-                                label = "👁 પસંદ કરેલા (${selectedPyqIds.size}) ની માહિતી",
-                                selected = pyqSelectionInfoOnly,
-                                onClick = {
-                                    pyqSelectionInfoOnly = !pyqSelectionInfoOnly
-                                    if (pyqSelectionInfoOnly) activeTab = 3
-                                },
-                                accentColor = ext.cyan,
-                                modifier = Modifier.testTag("pyq_selection_info_pill")
-                            )
-                        }
-                    }
-                    if (pyqSelectMode && selectedPyqIds.isNotEmpty()) {
-                        BulkSelectionBar(
-                            count = selectedPyqIds.size,
-                            onClear = { selectedPyqIds = emptySet() },
-                            onDelete = { showBulkPyqDelete = true },
-                            onMove = { showBulkPyqMove = true },
-                            onEdit = { showBulkPyqEdit = true },
-                            onBookmark = {
-                                state.questions
-                                    .filter { it.id in selectedPyqIds && !it.isBookmarked }
-                                    .forEach { q -> onToggleBookmarkPyq(q.copy(isBookmarked = true)) }
-                            }
-                        )
-                    }
+                    )
                 }
             }
 
+            // Search + exam/subject/year pills + "કઈ કઈ વિગતો દેખાય?" are the FIRST row of the
+            // list, not a fixed header: dragging the list slides them up and out of the way
+            // instead of leaving them pinned on half the screen.
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = catalogListState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                item(key = "catalog_filters") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 2.dp)
+                            .testTag("catalog_filters_block"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            label = { Text("${tabTitles[activeTab]} શોધો...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (activeTab == 1 || activeTab == 3) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterPill(
+                                    label = "બધી પરીક્ષા",
+                                    selected = filterExamId == null,
+                                    onClick = { filterExamId = null }
+                                )
+                                state.exams.forEach { ex ->
+                                    FilterPill(
+                                        label = ex.name,
+                                        selected = filterExamId == ex.id,
+                                        onClick = { filterExamId = if (filterExamId == ex.id) null else ex.id }
+                                    )
+                                }
+                            }
+                        }
+                        if (activeTab == 2 || activeTab == 3) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterPill(
+                                    label = "બધા વિષયો",
+                                    selected = filterSubjectId == null,
+                                    onClick = { filterSubjectId = null }
+                                )
+                                state.subjects.forEach { subj ->
+                                    FilterPill(
+                                        label = subj.gujaratiName,
+                                        selected = filterSubjectId == subj.id,
+                                        onClick = { filterSubjectId = if (filterSubjectId == subj.id) null else subj.id }
+                                    )
+                                }
+                            }
+                        }
+                        if (activeTab == 3) {
+                            // Year pills: only the years that exist under the current exam + subject
+                            // filter, newest first, so a wrong combination can never be picked.
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterPill(
+                                    label = "બધા વર્ષ",
+                                    selected = filterYear == null,
+                                    onClick = { filterYear = null }
+                                )
+                                pyqYearsForFilter.forEach { year ->
+                                    FilterPill(
+                                        label = "$year",
+                                        selected = filterYear == year,
+                                        onClick = { filterYear = if (filterYear == year) null else year }
+                                    )
+                                }
+                            }
+                        }
+                        if (activeTab == 3) {
+                            // Which details to print for every filtered question.
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { pyqFieldPickerOpen = !pyqFieldPickerOpen },
+                                color = ext.cardElevated,
+                                border = BorderStroke(1.dp, ext.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${if (pyqFieldPickerOpen) "▾" else "▸"} કઈ કઈ વિગતો દેખાય?",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ext.cyan,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "${pyqDetailFields.size}/${PyqDetailField.entries.size} પસંદ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
+                            }
+                            if (pyqFieldPickerOpen) {
+                                // 14 chips wrap onto several lines; the whole filter block scrolls
+                                // with the list now, so they can simply flow instead of sitting in a
+                                // nested scroll box that swallowed the drag gesture.
+                                PyqDetailFieldPicker(
+                                    selected = pyqDetailFields,
+                                    onToggle = ::togglePyqDetailField,
+                                    onSelectAll = {
+                                        pyqDetailFieldCsv =
+                                            PyqDetailViewLogic.encode(PyqDetailViewLogic.ALL_FIELDS)
+                                    },
+                                    onClearAll = { pyqDetailFieldCsv = "" }
+                                )
+                            }
+                        }
+                        // Multi-select bulk controls (tab3 PYQ list + tab4 local source)
+                        if (activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) {
+                            // "બધા પસંદ" selects exactly what is visible under the current filters.
+                            val selectableQuestions = if (activeTab == 3) pyqFilteredQuestions else state.questions
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterPill(
+                                    label = "☑ મલ્ટિ-સિલેક્ટ",
+                                    selected = pyqSelectMode,
+                                    onClick = {
+                                        pyqSelectMode = !pyqSelectMode
+                                        if (!pyqSelectMode) {
+                                            selectedPyqIds = emptySet()
+                                            pyqSelectionInfoOnly = false
+                                        }
+                                    }
+                                )
+                                if (pyqSelectMode && selectableQuestions.isNotEmpty()) {
+                                    val visibleIds = BulkPyqEditLogic.idsOf(selectableQuestions)
+                                    val allSelected = selectedPyqIds.containsAll(visibleIds)
+                                    FilterPill(
+                                        label = if (allSelected) {
+                                            "કોઈ નહીં"
+                                        } else {
+                                            "બધા પસંદ (${visibleIds.size})"
+                                        },
+                                        selected = allSelected,
+                                        onClick = {
+                                            selectedPyqIds = if (allSelected) emptySet() else visibleIds
+                                        }
+                                    )
+                                }
+                                // Selection-driven information view: tick any one or more questions
+                                // and their complete details are shown (tab 4 jumps here for it).
+                                if (selectedPyqIds.isNotEmpty()) {
+                                    FilterPill(
+                                        label = "👁 પસંદ કરેલા (${selectedPyqIds.size}) ની માહિતી",
+                                        selected = pyqSelectionInfoOnly,
+                                        onClick = {
+                                            pyqSelectionInfoOnly = !pyqSelectionInfoOnly
+                                            if (pyqSelectionInfoOnly) activeTab = 3
+                                        },
+                                        accentColor = ext.cyan,
+                                        modifier = Modifier.testTag("pyq_selection_info_pill")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 when (activeTab) {
                     0 -> {
                         val filteredExams = state.exams.filter {
