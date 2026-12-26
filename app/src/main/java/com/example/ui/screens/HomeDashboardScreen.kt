@@ -4,10 +4,10 @@ import android.content.Intent
 import android.widget.Toast
 import com.example.data.backup.FolderBackupManager
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -120,6 +120,48 @@ import java.util.Locale
 
 private enum class DriveButtonAction { BACKUP, RESTORE }
 
+/**
+ * "Create document" picker that asks for a **persistable** grant, so the picked Drive file can be
+ * written again next time without any picker (the stock contract never requests the persistable
+ * flag).
+ */
+private class CreatePersistableDocument(
+    private val mimeType: String
+) : androidx.activity.result.contract.ActivityResultContract<String, android.net.Uri?>() {
+    override fun createIntent(context: android.content.Context, input: String): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mimeType)
+            .putExtra(Intent.EXTRA_TITLE, input)
+            .addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+
+    override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? =
+        if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
+/** Same for the "open document" picker used to re-authorise an existing backup file. */
+private class OpenPersistableDocument(
+    private val mimeTypes: Array<String>
+) : androidx.activity.result.contract.ActivityResultContract<Array<String>, android.net.Uri?>() {
+    override fun createIntent(context: android.content.Context, input: Array<String>): Intent =
+        Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, input)
+            .addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+
+    override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? =
+        if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeDashboardScreen(
@@ -166,19 +208,17 @@ fun HomeDashboardScreen(
     fun invokeDriveFileAction(action: DriveButtonAction, fileUri: String) {
         if (action == DriveButtonAction.BACKUP) onDriveBackupToFile(fileUri) else onDriveRestoreToFile(fileUri)
     }
+    val driveBackupFiles = remember { FolderBackupManager(driveContext) }
     fun takeDrivePersistablePermission(uri: android.net.Uri) {
-        runCatching {
-            driveContext.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }
+        // Read/write first, read-only as a fallback, and remember it for good: the grant is what
+        // makes later presses write the same file without showing the picker again.
+        driveBackupFiles.takePersistedGrant(uri.toString())
     }
     // Backup: system "create file" picker — the user chooses the Drive
     // location (or a local folder) and confirms the MyUPSC_Backup.zip name;
     // DocumentsUI/Drive create the file and grant us its URI.
     val driveCreateDocLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(FolderBackupManager.MIME_TYPE)
+        CreatePersistableDocument(FolderBackupManager.MIME_TYPE)
     ) { uri ->
         val action = pendingDriveAction
         pendingDriveAction = null
@@ -194,7 +234,9 @@ fun HomeDashboardScreen(
     // Restore: system "open file" picker — the user selects MyUPSC_Backup.zip
     // in Drive (or locally); we keep the grant for later presses/restores.
     val driveOpenDocLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        OpenPersistableDocument(
+            arrayOf(FolderBackupManager.MIME_TYPE, "application/octet-stream", "*/*")
+        )
     ) { uri ->
         val action = pendingDriveAction
         pendingDriveAction = null
@@ -207,24 +249,59 @@ fun HomeDashboardScreen(
             }
         }
     }
-    fun startDriveAction(action: DriveButtonAction) {
+    fun startDriveAction(action: DriveButtonAction, forceNewFile: Boolean = false) {
         if (driveSyncInProgress) return
         val savedFileUri = state.preferences.driveBackupFileUri
         val savedFolderUri = state.preferences.driveFolderUri
-        when {
-            savedFileUri.isNotBlank() -> invokeDriveFileAction(action, savedFileUri)
-            // Tree folders only work for local providers; a saved Google
-            // Drive tree URI is exactly the path that used to fail with
-            // "Unknown authority …docs.storage", so Drive goes file-first.
-            savedFolderUri.isNotBlank() && !FolderBackupManager.isDriveUri(savedFolderUri) ->
-                invokeDriveAction(action, savedFolderUri)
-            action == DriveButtonAction.BACKUP -> {
+        val routing = com.example.data.backup.DriveBackupRouting.Action
+            .valueOf(action.name)
+        // A local tree folder (older installs) keeps using the tree flow; Drive goes file-first,
+        // because Drive's provider cannot be written into as a tree from app code.
+        if (savedFileUri.isBlank() &&
+            savedFolderUri.isNotBlank() &&
+            !FolderBackupManager.isDriveUri(savedFolderUri)
+        ) {
+            invokeDriveAction(action, savedFolderUri)
+            return
+        }
+        // Only write the remembered file when its grant is really held (or can be re-taken):
+        // otherwise go straight to re-authorising that same file instead of failing once.
+        val savedGrantHeld = savedFileUri.isNotBlank() && (
+            driveBackupFiles.hasPersistedGrant(savedFileUri) ||
+                driveBackupFiles.takePersistedGrant(savedFileUri)
+            )
+        val usableFileUri = if (savedGrantHeld) savedFileUri else ""
+        val step = com.example.data.backup.DriveBackupRouting.step(
+            action = routing,
+            savedFileUri = usableFileUri,
+            backupExists = com.example.data.backup.DriveBackupRouting.backupExists(
+                savedFileUri = savedFileUri,
+                lastBackupAtMillis = state.preferences.driveLastBackupAtMillis
+            ),
+            forceNewFile = forceNewFile
+        )
+        when (step) {
+            // The file was picked once: every later press writes that same file, no picker.
+            com.example.data.backup.DriveBackupRouting.Step.USE_SAVED_FILE ->
+                invokeDriveFileAction(action, usableFileUri)
+            // Re-authorise the file that already exists — creating a second
+            // MyUPSC_Backup (1).zip is exactly what the user reported.
+            com.example.data.backup.DriveBackupRouting.Step.PICK_EXISTING_FILE -> {
+                pendingDriveAction = action
+                val pickHint = if (action == DriveButtonAction.BACKUP) {
+                    "Drive માં પહેલેથી સેવ કરેલી ${FolderBackupManager.FILE_NAME} પસંદ કરો — એ જ ફાઇલ ઉપર લખાશે, નવી નહીં બને."
+                } else {
+                    "Drive માં સેવ કરેલી ${FolderBackupManager.FILE_NAME} પસંદ કરો — એ જ ફાઇલમાંથી ડેટા પાછો આવશે."
+                }
+                Toast.makeText(driveContext, pickHint, Toast.LENGTH_LONG).show()
+                driveOpenDocLauncher.launch(
+                    arrayOf(FolderBackupManager.MIME_TYPE, "application/octet-stream", "*/*")
+                )
+            }
+            // First backup ever, or the user explicitly asked for another location.
+            com.example.data.backup.DriveBackupRouting.Step.CREATE_NEW_FILE -> {
                 pendingDriveAction = action
                 driveCreateDocLauncher.launch(FolderBackupManager.FILE_NAME)
-            }
-            else -> {
-                pendingDriveAction = action
-                driveOpenDocLauncher.launch(arrayOf(FolderBackupManager.MIME_TYPE, "application/octet-stream", "*/*"))
             }
         }
     }
@@ -395,6 +472,34 @@ fun HomeDashboardScreen(
                         }
                         Spacer(Modifier.width(6.dp))
                         Text("Drive રિસ્ટોર", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                val savedDriveFile = state.preferences.driveBackupFileUri
+                if (savedDriveFile.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "બેકઅપ ફાઇલ: ${FolderBackupManager.FILE_NAME} — દર વખતે એ જ ફાઇલ ઉપર લખાય છે",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.emerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "સ્થાન બદલો",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.cyan,
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .clickable {
+                                    if (!driveSyncInProgress) {
+                                        startDriveAction(DriveButtonAction.BACKUP, forceNewFile = true)
+                                    }
+                                }
+                                .testTag("drive_change_file_btn")
+                        )
                     }
                 }
                 val lastDriveBackupAt = state.preferences.driveLastBackupAtMillis

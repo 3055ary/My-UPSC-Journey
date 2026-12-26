@@ -514,7 +514,8 @@ class PlannerAndModulesViewModel(
                 repository.driveBackupToFileNow(fileUri)
                     .onSuccess { bytes ->
                         val mb = bytes / 1024.0 / 1024.0
-                        val msg = "✅ Drive માં સંપૂર્ણ બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — MyUPSC_Backup.zip"
+                        val msg = "✅ Drive માં સંપૂર્ણ બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — " +
+                            "એ જ MyUPSC_Backup.zip ફાઇલ ઉપર લખાયો (નવી ફાઇલ બની નથી)"
                         statusMsg.value = msg
                         taskManager?.finishTask(taskId, "બેકઅપ પૂર્ણ", msg)
                     }
@@ -570,7 +571,8 @@ class PlannerAndModulesViewModel(
         val rawMessage = error.message ?: ""
         return when {
             error is FolderPermissionLostException ->
-                "Drive ફાઇલની પરવાનગી નથી મળી — ફરી Drive $action દબાવીને MyUPSC_Backup.zip નું સ્થાન પસંદ કરો. " +
+                "Drive ફાઇલની પરવાનગી નથી મળી. ફરી Drive $action દબાવો અને પહેલેથી સેવ કરેલી " +
+                    "MyUPSC_Backup.zip જ પસંદ કરો — એ જ ફાઇલ ઉપર લખાશે, નવી ફાઇલ નહીં બને. " +
                     "(Google Drive એપ બંધ હોય તો ચાલુ કરો.)"
             rawMessage.contains("Unknown authority") ->
                 "Drive સ્ટોરેજ મળતું નથી — Google Drive એપ ચાલુ છે અને અપડેટ છે કે તપાસો, પછી ફરી Drive $action દબાવો."

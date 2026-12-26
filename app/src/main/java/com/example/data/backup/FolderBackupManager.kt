@@ -1,6 +1,7 @@
 package com.example.data.backup
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
@@ -69,21 +70,75 @@ class FolderBackupManager(context: Context) {
     }
 
     /**
-     * Writes [zipFile] over the single backup file already granted at
-     * [fileUriString] (the Google Drive path). The stream is closed on every
-     * path — Drive only uploads/commits the file when the stream closes.
+     * Overwrites the single granted backup file at [fileUriString] with [zipFile] (Google Drive
+     * path) — the **same** file every time, never a copy.
+     *
+     * Truncating modes are tried in order (`rwt`, `wt`, `w`) and the whole open+copy is retried a
+     * few times: right after the picker returns, Google Drive has only just created the document
+     * and rejects a write for a moment ("Failed to open file"), which previously surfaced as
+     * "permission lost", wiped the remembered location and forced the user to pick again — which
+     * in turn created `MyUPSC_Backup (1).zip`. A stream that does get opened is always closed, so
+     * Drive commits the upload.
      */
     fun writeBackupToFile(fileUriString: String, zipFile: File) {
         val docUri = Uri.parse(fileUriString)
-        val out = try {
-            appContext.contentResolver.openOutputStream(docUri)
-        } catch (error: Exception) {
-            if (isAccessDenied(error)) throw FolderPermissionLostException()
-            throw error
-        } ?: throw FolderPermissionLostException()
-        out.use { output ->
-            FileInputStream(zipFile).use { input -> input.copyTo(output) }
+        val modes = listOf("rwt", "wt", "w")
+        var lastError: Exception? = null
+        for (attempt in 0 until WRITE_ATTEMPTS) {
+            for (mode in modes) {
+                try {
+                    val out = appContext.contentResolver.openOutputStream(docUri, mode)
+                    if (out == null) {
+                        lastError = IOException("બેકઅપ ફાઇલ ખોલી શકાઈ નહીં ($mode)")
+                        continue
+                    }
+                    out.use { output ->
+                        FileInputStream(zipFile).use { input -> input.copyTo(output) }
+                    }
+                    return
+                } catch (error: SecurityException) {
+                    // The persisted grant is really gone: the caller must re-authorise the file.
+                    throw FolderPermissionLostException()
+                } catch (error: Exception) {
+                    lastError = error
+                }
+            }
+            if (attempt < WRITE_ATTEMPTS - 1) {
+                runCatching { Thread.sleep(WRITE_RETRY_DELAY_MS * (attempt + 1)) }
+            }
         }
+        val error = lastError
+        // Every mode failed: a missing/forbidden document means the grant or the file is gone
+        // (re-authorise), while anything else (quota, network, disk) keeps the location intact.
+        if (error == null || isAccessDenied(error)) throw FolderPermissionLostException()
+        throw error
+    }
+
+    /** True when this app still holds a persisted read/write grant for [fileUriString]. */
+    fun hasPersistedGrant(fileUriString: String): Boolean {
+        if (fileUriString.isBlank()) return false
+        val uri = Uri.parse(fileUriString)
+        return runCatching {
+            appContext.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * (Re)takes the persisted grant for [fileUriString] — read/write first, read-only as a
+     * fallback. Returns true when a grant is held afterwards.
+     */
+    fun takePersistedGrant(fileUriString: String): Boolean {
+        if (fileUriString.isBlank()) return false
+        val uri = Uri.parse(fileUriString)
+        val flags = listOf(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        for (flag in flags) {
+            runCatching { appContext.contentResolver.takePersistableUriPermission(uri, flag) }
+            if (hasPersistedGrant(fileUriString)) return true
+        }
+        return false
     }
 
     /**
@@ -162,6 +217,10 @@ class FolderBackupManager(context: Context) {
     companion object {
         const val FILE_NAME = "MyUPSC_Backup.zip"
         const val MIME_TYPE = "application/zip"
+
+        /** Open+copy attempts (Drive rejects the first write after the create picker). */
+        private const val WRITE_ATTEMPTS = 3
+        private const val WRITE_RETRY_DELAY_MS = 300L
 
         /**
          * Authorities of Google Drive's DocumentsProvider across Drive app
