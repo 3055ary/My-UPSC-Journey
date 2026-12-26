@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.PyqDuplicateOverride
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.pyqimport.QuestionSourceExtractor
@@ -486,8 +487,9 @@ fun PyqBankScreen(
             val matchQuery = searchQuery.isBlank() ||
                 q.questionText.contains(searchQuery, true) ||
                 q.explanation.contains(searchQuery, true)
-            val matchSubject = selectedSubjectId == -1L || q.subjectId == selectedSubjectId
-            val matchMicro = selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
+            val matchSubject = selectedSubjectId == -1L || sameSyllabusItem(q.subjectId, selectedSubjectId)
+            val matchMicro = selectedMicrothemeId == -1L ||
+                (qMicroMap[q.id]?.any { sameSyllabusItem(it, selectedMicrothemeId) } == true)
             val matchYear = selectedYear == -1 || q.examYear == selectedYear
             val attempt = state.latestAttemptMap[q.id]
             val matchStatus = when (statusFilter) {
@@ -564,13 +566,14 @@ fun PyqBankScreen(
             )
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
+        // One scrolling list: the search/filter header scrolls away with the questions.
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+        item {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             state.statusMessage?.takeIf {
                 it.contains("રિપેર") || it.contains("4-ઓપ્શન") || it.contains("વોટરમાર્ક") ||
                     it.contains("ડુપ્લિકેટ")
@@ -623,13 +626,14 @@ fun PyqBankScreen(
 
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterPill("બધા વિષયો", selectedSubjectId == -1L, { selectedSubjectId = -1L; selectedMicrothemeId = -1L })
-                state.subjects.forEach { s ->
+                // Prelims rows only: a Mains copy has the same name and is matched via sameSyllabusItem.
+                state.subjects.filter { !isMainsSyllabusId(it.id) }.forEach { s ->
                     FilterPill(s.name, selectedSubjectId == s.id, { selectedSubjectId = s.id; selectedMicrothemeId = -1L })
                 }
             }
 
             if (selectedSubjectId != -1L) {
-                val subjMicros = state.microthemes.filter { it.subjectId == selectedSubjectId }
+                val subjMicros = state.microthemes.filter { !isMainsSyllabusId(it.id) && it.subjectId == selectedSubjectId }
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterPill("બધી માઇક્રોથીમ", selectedMicrothemeId == -1L, { selectedMicrothemeId = -1L })
                     subjMicros.forEach { m ->
@@ -684,7 +688,15 @@ fun PyqBankScreen(
             // promising a run that would include the hidden questions.
             if (!showDuplicatesSeparately) {
                 Button(
-                    onClick = { onStartFilteredPractice(selectedSubjectId, selectedMicrothemeId, selectedYear, statusFilter) },
+                    onClick = {
+                        val mains = selectedStage == PyqStage.MAINS
+                        onStartFilteredPractice(
+                            syllabusIdForStage(selectedSubjectId, mains),
+                            syllabusIdForStage(selectedMicrothemeId, mains),
+                            selectedYear,
+                            statusFilter
+                        )
+                    },
                     enabled = filtered.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().testTag("practice_filtered_pyqs_btn")
                 ) {
@@ -694,8 +706,10 @@ fun PyqBankScreen(
                 }
             }
 
+            }
+        }
             if (filtered.isEmpty()) {
-                EmptyStateCard(
+                item { EmptyStateCard(
                     icon = Icons.Default.Quiz,
                     title = if (showDuplicatesSeparately) "આ ફિલ્ટરમાં કોઈ ડુપ્લિકેટ PYQ નથી"
                             else "આ ફિલ્ટરમાં કોઈ PYQ નથી",
@@ -703,14 +717,9 @@ fun PyqBankScreen(
                               else "ફિલ્ટર બદલો, PDF ઇમ્પોર્ટ કરો અથવા નવો PYQ ઉમેરો.",
                     actionLabel = "+ નવો PYQ ઉમેરો",
                     onAction = { editingPyq = null; showPyqEditor = true }
-                )
+                ) }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filtered, key = { it.id }) { q ->
+                items(filtered, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds
@@ -880,7 +889,6 @@ fun PyqBankScreen(
                             )
                         }
                     }
-                }
             }
         }
     }
@@ -893,7 +901,9 @@ fun PyqBankScreen(
             microthemes = state.microthemes,
             initialLinkedMicroIds = editingPyq?.let { qMicroMap[it.id].orEmpty() }.orEmpty(),
             known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
-            defaultSubjectId = selectedSubjectId.takeIf { it != -1L },
+            defaultSubjectId = selectedSubjectId.takeIf { it != -1L }?.let {
+                syllabusIdForStage(it, selectedStage == PyqStage.MAINS)
+            },
             defaultExamId = selectedExamId,
             onDismiss = { showPyqEditor = false },
             onSave = onSaveFullPyq

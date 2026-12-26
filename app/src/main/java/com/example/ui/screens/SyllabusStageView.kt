@@ -35,3 +35,11 @@ internal fun HomeSyllabusUiState.subjectsLike(id: Long): List<SubjectEntity> =
 /** The microtheme list of the same stage as [id] (Mains copies for Mains ids). */
 internal fun HomeSyllabusUiState.microthemesLike(id: Long): List<MicrothemeEntity> =
     if (isMainsSyllabusId(id)) mainsMicrothemes else microthemes
+
+/** True when a question's subject/microtheme id is the canonical (Prelims) item or its Mains copy. */
+internal fun sameSyllabusItem(id: Long?, canonicalId: Long): Boolean =
+    id != null && (id == canonicalId || id == canonicalId + MAINS_SYLLABUS_ID_BASE)
+
+/** Maps a canonical (Prelims) id to the copy used by [mains] questions. -1 (= all) stays as is. */
+internal fun syllabusIdForStage(canonicalId: Long, mains: Boolean): Long =
+    if (mains && canonicalId != -1L && !isMainsSyllabusId(canonicalId)) canonicalId + MAINS_SYLLABUS_ID_BASE else canonicalId
