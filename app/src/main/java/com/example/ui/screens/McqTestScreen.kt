@@ -91,6 +91,8 @@ fun McqTestScreen(
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
+    // One reading session for the whole screen: tapping a question starts at the touched word.
+    val tts = com.example.ui.components.rememberGlobalTts()
     var phase by remember { mutableStateOf("SETUP") } // SETUP, TEST, RESULT
     var testMode by remember { mutableStateOf("MIX") } // MIX, YEAR, SUBJECT
     var testTitle by remember { mutableStateOf("બધા મિક્સ PYQ ટેસ્ટ") }
@@ -781,7 +783,15 @@ fun McqTestScreen(
                                             onRemoveHighlight = { removeAnnotationHighlight(it) },
                                             onRemoveHighlights = { list -> removeAnnotationHighlights(list) },
                                             style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
+                                            onTapWord = { sentenceIndex, offsetInSentence ->
+                                                tts.readFromWord(
+                                                    "mcq_${q.id}",
+                                                    q.questionText,
+                                                    sentenceIndex,
+                                                    offsetInSentence
+                                                )
+                                            }
                                         )
                                         com.example.ui.components.CompactSpeakerButton(
                                             contentKey = "mcq_${q.id}",

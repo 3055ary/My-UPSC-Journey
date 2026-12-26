@@ -581,7 +581,14 @@ fun CurrentAffairsScreen(
                                 }
                             }
                             Text(ca.title, style = MaterialTheme.typography.titleSmall)
-                            Text(ca.description, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                            com.example.ui.components.TtsReadableText(
+                                contentKey = "ca_${ca.id}",
+                                text = ca.description.ifBlank { ca.title },
+                                speechText = "${ca.title}\n${ca.description}",
+                                tts = com.example.ui.components.rememberGlobalTts(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.textMuted
+                            )
                         }
                     }
                 }

@@ -1004,13 +1004,17 @@ fun FlashcardStudyScreen(
                                     }
                                 }
                             }
-                            Text(
+                            com.example.ui.components.TtsReadableText(
+                                contentKey = "flashcard_${currentCard.id}",
                                 text = if (showingBack) currentCard.backText else currentCard.frontText,
-                                fontSize = fontSp,
-                                lineHeight = (fontSp.value + 7).sp,
+                                tts = tts,
+                                style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                    fontSize = fontSp,
+                                    lineHeight = (fontSp.value + 7).sp,
+                                    textAlign = TextAlign.Center
+                                ),
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                             if (showingBack && currentCard.shortRevisionText.isNotBlank()) {
                                 Text(

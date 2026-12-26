@@ -417,7 +417,13 @@ private fun LiveMainsMockRunnerScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text(currentQ.questionText, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    com.example.ui.components.TtsReadableText(
+                        contentKey = "mockq_${currentQ.questionId}",
+                        text = currentQ.questionText,
+                        tts = com.example.ui.components.rememberGlobalTts(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 OutlinedTextField(
