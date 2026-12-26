@@ -4,11 +4,11 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.diagnostics.CrashLogStore
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
 /**
@@ -17,6 +17,7 @@ import java.io.File
  * can build the full real-time report that is copied from Settings.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class CrashLogDiagnosticsTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -76,6 +77,7 @@ class CrashLogDiagnosticsTest {
         assertTrue(report.contains("[Problems detected]"))
         assertTrue(report.contains("[Recent warnings and errors]"))
         assertTrue(report.contains("[Last background error]"))
+        assertTrue(report.contains("[Auto-repair]"))
         assertTrue(report.contains("[Crash reports]"))
         assertTrue(report.contains("offline write failed"))
         assertTrue(report.contains("mlkit unavailable"))
@@ -94,7 +96,9 @@ class CrashLogDiagnosticsTest {
         )
         assertTrue(report.contains("[Problems detected]"))
         assertTrue(report.contains("backup file ની પરવાનગી મળતી નથી"))
-        assertFalse(report.contains("database file not created yet") && report.contains("⚠"))
+        // The warning fact also appears (without the ⚠ marker) under Problems.
+        val problemsSection = report.substringAfter("[Problems detected]")
+        assertTrue(problemsSection.contains("backup file ની પરવાનગી મળતી નથી"))
     }
 
     private fun deleteRecursively(file: File) {

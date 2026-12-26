@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.diagnostics.AppSelfRepair
 import com.example.data.diagnostics.CrashLogEntry
 import com.example.data.diagnostics.CrashLogStore
 import com.example.data.diagnostics.StartupTimings
@@ -69,14 +71,18 @@ fun DiagnosticsSectionCard() {
     var copied by remember { mutableStateOf(false) }
     var buildingReport by remember { mutableStateOf(false) }
     var reportCopied by remember { mutableStateOf(false) }
+    var repairRunning by remember { mutableStateOf(false) }
+    var lastRepairText by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadAll() {
         val loaded = withContext(Dispatchers.IO) { CrashLogStore.entries(context) }
         val loadedBackgroundError = withContext(Dispatchers.IO) { CrashLogStore.backgroundError(context) }
         val loadedEvents = withContext(Dispatchers.IO) { CrashLogStore.eventLog(context) }
+        val loadedRepair = withContext(Dispatchers.IO) { CrashLogStore.lastRepairSummary(context) }
         entries = loaded
         backgroundError = loadedBackgroundError
         eventLogText = loadedEvents
+        if (lastRepairText == null) lastRepairText = loadedRepair
     }
 
     LaunchedEffect(Unit) { loadAll() }
@@ -147,6 +153,61 @@ fun DiagnosticsSectionCard() {
             style = MaterialTheme.typography.labelSmall,
             color = ext.textMuted
         )
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = {
+                if (!repairRunning) {
+                    scope.launchSafe {
+                        val app = context.applicationContext as? com.example.UpscApplication
+                        if (app != null) {
+                            repairRunning = true
+                            try {
+                                val result = AppSelfRepair(
+                                    context = context.applicationContext,
+                                    db = app.database,
+                                    repository = app.repository,
+                                    deletedBundledIds = {
+                                        app.preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdSet()
+                                    }
+                                ).run()
+                                lastRepairText = result.summary()
+                                reportCopied = false
+                                loadAll()
+                            } finally {
+                                repairRunning = false
+                            }
+                        }
+                    }
+                }
+            },
+            enabled = !repairRunning,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("diagnostics_autorepair_btn")
+        ) {
+            if (repairRunning) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ext.cyan)
+                Spacer(Modifier.width(6.dp))
+                Text("Auto-repair ચાલી રહ્યું છે…")
+            } else {
+                Icon(Icons.Default.Build, contentDescription = null, tint = ext.cyan, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Auto-Repair ચલાવો (સ્વ-સુધારો)")
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Bot ડેટા-ખામીઓ આપમેળે સુધારે છે: અનાથ links, ખાલી stage, ફરી દેખાયેલા કાઢેલા subjects, જૂની cache. એપ crash પછી / રોજ આપમેળે પણ ચાલે છે. Code-ભૂલો નવા update થી સુધરશે — આ રિપોર્ટ એમાં મદદ કરે છે.",
+            style = MaterialTheme.typography.labelSmall,
+            color = ext.textMuted
+        )
+        lastRepairText?.let { repairSummary ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "છેલ્લો auto-repair:\n" + repairSummary,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.emerald,
+                modifier = Modifier.fillMaxWidth().testTag("diagnostics_last_repair")
+            )
+        }
         StartupTimings.summary()?.let { timing ->
             Spacer(Modifier.height(8.dp))
             Text(

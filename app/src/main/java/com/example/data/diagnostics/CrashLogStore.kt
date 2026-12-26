@@ -45,6 +45,7 @@ object CrashLogStore {
     private const val MAX_FILES = 5
     private const val BACKGROUND_FILE = "last_background_error.txt"
     private const val EVENT_FILE = "event_log.txt"
+    private const val REPAIR_FILE = "last_auto_repair.txt"
     private const val MAX_EVENT_LINES = 80
     private const val MAX_REPORT_CHARS = 100_000
     private const val MAX_DETAIL_CHARS = 60_000
@@ -127,10 +128,33 @@ object CrashLogStore {
         if (file.exists()) file.readText().takeIf { it.isNotBlank() } else null
     }.getOrNull()
 
+    /** When the auto-repair bot last ran (0 = never this install). */
+    fun lastRepairTimestamp(context: Context): Long = runCatching {
+        val file = File(dir(context), REPAIR_FILE)
+        if (file.exists()) file.readText().lineSequence().firstOrNull()?.trim()?.toLongOrNull() ?: 0L else 0L
+    }.getOrDefault(0L)
+
+    /** Human-readable summary of the last auto-repair run, or null if never. */
+    fun lastRepairSummary(context: Context): String? = runCatching {
+        val file = File(dir(context), REPAIR_FILE)
+        if (!file.exists()) return@runCatching null
+        val rest = file.readText().lineSequence().drop(1).joinToString("\n").ifBlank { null }
+        rest
+    }.getOrNull()
+
+    /** Persists the latest auto-repair outcome so the report/UI can show it. */
+    fun recordRepair(context: Context, summary: String, timestampMs: Long = System.currentTimeMillis()) {
+        runCatching {
+            File(dir(context), REPAIR_FILE).writeText("$timestampMs\n$summary")
+            val oneLine = summary.replace("\n", " ").lineSequence().first().take(300)
+            appendEventLine(context, "${stamp(timestampMs)} • AutoRepair • $oneLine")
+        }
+    }
+
     fun entries(context: Context): List<CrashLogEntry> = runCatching {
         dir(context).listFiles()
             .orEmpty()
-            .filter { it.isFile && it.name.endsWith(".txt") && it.name != BACKGROUND_FILE && it.name != EVENT_FILE }
+            .filter { it.isFile && it.name.endsWith(".txt") && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE }
             .sortedByDescending { it.lastModified() }
             .mapNotNull { file ->
                 val text = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
@@ -191,6 +215,12 @@ object CrashLogStore {
         if (StartupTimings.gateOpenDurationMs() > 8_000L) {
             problems += "સ્પ્લેશ ધીમો હતો (${StartupTimings.gateOpenDurationMs()} ms) — storage/database સ્થિતિ નીચે જુઓ."
         }
+        val lastRepairAt = lastRepairTimestamp(context)
+        if (lastRepairAt == 0L) {
+            problems += "Auto-repair (સ્વ-સુધારો bot) આ install પર હજુ ચાલ્યું નથી — Settings માંથી એકવાર ચલાવો."
+        } else if (crashEntries.firstOrNull()?.let { it.timestampMs > lastRepairAt } == true) {
+            problems += "છેલ્લા crash પછી auto-repair ચલ્યું નથી — app ફરી ખોલવાથી અથવા Settings માંથી ચલાવો."
+        }
         if (StartupTimings.homeDataDurationMs() > 20_000L) {
             problems += "હોમ ડેટા ધીમો હતો (${StartupTimings.homeDataDurationMs()} ms) — storage/database સ્થિતિ નીચે જુઓ."
         }
@@ -219,6 +249,14 @@ object CrashLogStore {
             sb.appendLine("કોઈ સ્પષ્ટ સમસ્યા દેખાઈ નથી ✓")
         } else {
             problems.forEach { sb.appendLine("- $it") }
+        }
+        sb.appendLine()
+        sb.appendLine("[Auto-repair]")
+        if (lastRepairAt == 0L) {
+            sb.appendLine("never run on this install (runs automatically after a crash / daily, or on demand from Settings)")
+        } else {
+            sb.appendLine("last run: ${displayTime(lastRepairAt)}")
+            sb.appendLine(lastRepairSummary(context).orEmpty().ifBlank { "(no detail recorded)" })
         }
         sb.appendLine()
         sb.appendLine("[Recent warnings and errors]")
@@ -299,10 +337,13 @@ object CrashLogStore {
     }.getOrNull()
 
     private fun appendEvent(context: Context, tag: String, error: Throwable, timestampMs: Long) {
+        val firstLine = error.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(200)
+        appendEventLine(context, "${stamp(timestampMs)} • $tag • ${error.javaClass.name}: $firstLine")
+    }
+
+    private fun appendEventLine(context: Context, line: String) {
         runCatching {
             val file = File(dir(context), EVENT_FILE)
-            val firstLine = error.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(200)
-            val line = "${stamp(timestampMs)} • $tag • ${error.javaClass.name}: $firstLine"
             val existing = if (file.exists()) {
                 file.readText().lineSequence().filter { it.isNotBlank() }.toList()
             } else {
@@ -337,7 +378,7 @@ object CrashLogStore {
     private fun prune(context: Context) {
         runCatching {
             dir(context).listFiles()
-                ?.filter { it.isFile && it.name != BACKGROUND_FILE && it.name != EVENT_FILE }
+                ?.filter { it.isFile && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE }
                 ?.sortedByDescending { it.lastModified() }
                 ?.drop(MAX_FILES)
                 ?.forEach { it.delete() }
