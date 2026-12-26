@@ -594,7 +594,11 @@ fun PyqImportScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("AI ઓટો વિષય અને પ્રશ્ન પ્રકાર", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("ચાલુ કરો તો દરેક પ્રશ્નમાં વિષય, topic અને પ્રશ્ન પ્રકાર આપમેળે ભરાશે. બંધ હોય તો જેમ છે તેમ જ.", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                    Text(
+                                        "ચાલુ કરો તો દરેક પ્રશ્નના વિષયવસ્તુ પ્રમાણે વિષય, માઈક્રોથીમ (topic) અને પ્રશ્નનો પ્રકાર આપોઆપ ભરાશે. બંધ હોય તો જેમ છે તેમ જ.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
                                 }
                                 Switch(
                                     checked = off.verbatimAutoClassify,
@@ -1570,6 +1574,9 @@ private fun OfflineDraftEditDialog(
                         examYear = yearText.toIntOrNull() ?: draft.examYear,
                         paper = paper.trim(),
                         sourceLabel = sourceLabel.trim(),
+                        // Only a source the user actually wrote is saved; the imported
+                        // PDF/photo name stays a report/preview label.
+                        sourceFromFile = draft.sourceFromFile && sourceLabel.trim() == draft.sourceLabel.trim(),
                         subjectId = selectedSubjectId,
                         subjectName = subjObj?.name ?: draft.subjectName,
                         topicName = topicName.trim(),
