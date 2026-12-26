@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Quiz
@@ -74,7 +73,6 @@ fun MainsPyqScreen(
     onAttemptPyq: (MainsPyqRecord) -> Unit,
     onGenerateAiModelAnswer: (MainsPyqRecord, AnswerLanguage) -> Unit,
     onSaveAdminPyq: (MainsPyqRecord) -> Unit,
-    onSeedCuratedPyqs: () -> Unit,
     onDeleteAdminPyq: (String) -> Unit
 ) {
     val ext = LocalUpscColors.current
@@ -109,11 +107,6 @@ fun MainsPyqScreen(
                 subtitle = "${filtered.size} Mains પ્રશ્નો (GS 1–4 & Essay)",
                 onBack = onBack,
                 actions = {
-                    if (state.isAdmin) {
-                        IconButton(onClick = onSeedCuratedPyqs) {
-                            Icon(Icons.Default.CloudUpload, contentDescription = "ક્યુરેટેડ PYQs અપલોડ કરો", tint = ext.emerald)
-                        }
-                    }
                 }
             )
         },

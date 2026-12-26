@@ -420,6 +420,13 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Prelims / Mains stage. Existing rows are all Prelims data.
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `stage` TEXT NOT NULL DEFAULT 'PRELIMS'")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -434,7 +441,8 @@ object DatabaseMigrations {
         MIGRATION_11_12,
         MIGRATION_12_13,
         MIGRATION_13_14,
-        MIGRATION_14_15
+        MIGRATION_14_15,
+        MIGRATION_15_16
     )
 }
 
@@ -470,7 +478,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

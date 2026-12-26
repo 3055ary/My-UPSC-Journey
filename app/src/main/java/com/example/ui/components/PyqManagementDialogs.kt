@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -146,6 +147,8 @@ fun PyqEditorDialog(
         mutableStateOf((initial?.examYear ?: 0).takeIf { it > 0 }?.toString() ?: "2024")
     }
     var paper by remember(initial) { mutableStateOf(initial?.paper ?: "Prelims") }
+    // Prelims or Mains. Mains questions live in the same PYQ bank with stage = MAINS.
+    var stage by remember(initial) { mutableStateOf(if (initial?.stage == "MAINS") "MAINS" else "PRELIMS") }
     var topicName by remember(initial) { mutableStateOf(initial?.topicName.orEmpty()) }
     var sourceName by remember(initial) { mutableStateOf(initial?.sourcePdfName ?: "Manual Entry") }
     // Multi-select sources: the chips hold picked known sources; the text field above
@@ -423,6 +426,21 @@ fun PyqEditorDialog(
                         )
                     } else {
                         // --- METADATA & LINKS TAB ---
+                        Text("સ્ટેજ (પ્રિલિમ્સ / મેઇન્સ):", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterPill(
+                                label = "પ્રિલિમ્સ",
+                                selected = stage == "PRELIMS",
+                                onClick = { stage = "PRELIMS" },
+                                modifier = Modifier.testTag("pyq_editor_stage_prelims")
+                            )
+                            FilterPill(
+                                label = "મેઇન્સ",
+                                selected = stage == "MAINS",
+                                onClick = { stage = "MAINS" },
+                                modifier = Modifier.testTag("pyq_editor_stage_mains")
+                            )
+                        }
                         Text("પરીક્ષા પસંદ કરો:", style = MaterialTheme.typography.labelLarge)
                         Row(
                             modifier = Modifier
@@ -638,6 +656,7 @@ fun PyqEditorDialog(
                         examName = resolvedName,
                         examCategory = resolvedCategory,
                         paper = paper.trim(),
+                        stage = stage,
                         topicName = topicName.trim(),
                         statementsJson = pyqDialogJson.encodeToString(stmtsList),
                         extraOptionsJson = extraOptsJson,
