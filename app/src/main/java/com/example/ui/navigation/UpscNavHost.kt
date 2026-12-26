@@ -800,7 +800,9 @@ private fun UpscNavGraph(
                 capsules = modulesState.capsules,
                 driveSyncInProgress = modulesDriveSyncInProgress,
                 onDriveBackup = modulesVm::driveBackupNow,
-                onDriveRestore = modulesVm::driveRestoreNow
+                onDriveRestore = modulesVm::driveRestoreNow,
+                onDriveBackupToFile = modulesVm::driveBackupToFileNow,
+                onDriveRestoreToFile = modulesVm::driveRestoreFromFileNow
             )
         }
 
