@@ -145,6 +145,8 @@ class HomeAndSyllabusViewModel(
     // microtheme detail all show the same selection's questions and microthemes.
     var scopeExamIds by mutableStateOf(setOf<Long>())
     var scopeYears by mutableStateOf(setOf<Int>())
+    // Prelims / Mains selection (PyqStage values; empty = both).
+    var scopeStages by mutableStateOf(setOf<String>())
 
     fun toggleScopeExam(examId: Long) {
         scopeExamIds = if (examId in scopeExamIds) scopeExamIds - examId else scopeExamIds + examId
@@ -160,6 +162,14 @@ class HomeAndSyllabusViewModel(
 
     fun clearScopeYears() {
         scopeYears = emptySet()
+    }
+
+    fun toggleScopeStage(stage: String) {
+        scopeStages = if (stage in scopeStages) scopeStages - stage else scopeStages + stage
+    }
+
+    fun clearScopeStages() {
+        scopeStages = emptySet()
     }
 
     fun updateUserName(name: String) = launchSafe {

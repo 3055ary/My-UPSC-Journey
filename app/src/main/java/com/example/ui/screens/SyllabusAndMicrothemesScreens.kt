@@ -81,6 +81,7 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.SubtopicEntity
 import com.example.data.db.TopicEntity
 import com.example.data.library.PdfThumbnailAndFileManager
+import com.example.data.mains.MainsPyqRecord
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
@@ -116,12 +117,15 @@ import com.example.ui.viewmodel.PendingDuplicatePdf
 data class SyllabusScopeUi(
     val examIds: Set<Long> = emptySet(),
     val years: Set<Int> = emptySet(),
+    val stages: Set<String> = emptySet(),
     val toggleExam: (Long) -> Unit = {},
     val toggleYear: (Int) -> Unit = {},
     val clearExams: () -> Unit = {},
-    val clearYears: () -> Unit = {}
+    val clearYears: () -> Unit = {},
+    val toggleStage: (String) -> Unit = {},
+    val clearStages: () -> Unit = {}
 ) {
-    val active: Boolean get() = examIds.isNotEmpty() || years.isNotEmpty()
+    val active: Boolean get() = examIds.isNotEmpty() || years.isNotEmpty() || stages.isNotEmpty()
 }
 
 /**
@@ -234,6 +238,41 @@ private fun OrderMoveButtons(
     }
 }
 
+/**
+ * Separate Mains section shown next to Prelims information: the curated Mains
+ * practice records (filtered by the selected years). Never merged into Prelims counts.
+ */
+@Composable
+fun MainsPracticeSection(records: List<MainsPyqRecord>, modifier: Modifier = Modifier) {
+    val ext = LocalUpscColors.current
+    DarkCard(modifier = modifier.fillMaxWidth().testTag("mains_practice_section")) {
+        Text(
+            text = "મેઇન્સ પ્રશ્નો (અલગ વિભાગ): ${records.size}",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "આ મેઇન્સ પ્રેક્ટિસ પ્રશ્નો છે; પ્રિલિમ્સ આંકડામાં ભળતા નથી.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ext.textMuted
+        )
+        if (records.isEmpty()) {
+            Text(
+                text = "પસંદ કરેલા વર્ષ માટે કોઈ મેઇન્સ પ્રશ્ન નથી.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.textMuted
+            )
+        } else {
+            records.forEach { r ->
+                Text(
+                    text = "${r.year} • ${r.paperType} • ${r.maxMarks.toInt()} ગુણ — ${r.questionText}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun SyllabusScreen(
     state: HomeSyllabusUiState,
@@ -263,7 +302,7 @@ fun SyllabusScreen(
     // Exam + year scope: when active, only this selection's questions/microthemes show.
     val scopeData = remember(
         state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
-        scope.examIds, scope.years
+        scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
@@ -271,7 +310,8 @@ fun SyllabusScreen(
             microthemes = state.microthemes,
             exams = state.exams,
             selectedExamIds = scope.examIds,
-            selectedYears = scope.years
+            selectedYears = scope.years,
+            selectedStages = scope.stages
         )
     }
     val scopeActive = scopeData.active
@@ -383,6 +423,47 @@ fun SyllabusScreen(
                             modifier = Modifier.testTag("syllabus_scope_year_$y")
                         )
                     }
+                }
+                // Prelims / Mains: same pill behaviour as exam and year.
+                Text(
+                    text = "સ્ટેજ પસંદગી (પ્રિલિમ્સ / મેઇન્સ):",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ext.textMuted
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterPill(
+                        label = "બધા",
+                        selected = scope.stages.isEmpty(),
+                        onClick = { scope.clearStages() },
+                        modifier = Modifier.testTag("syllabus_scope_all_stages")
+                    )
+                    FilterPill(
+                        label = "પ્રિલિમ્સ",
+                        selected = PyqStage.PRELIMS in scope.stages,
+                        onClick = { scope.toggleStage(PyqStage.PRELIMS) },
+                        modifier = Modifier.testTag("syllabus_scope_stage_prelims")
+                    )
+                    FilterPill(
+                        label = "મેઇન્સ",
+                        selected = PyqStage.MAINS in scope.stages,
+                        onClick = { scope.toggleStage(PyqStage.MAINS) },
+                        modifier = Modifier.testTag("syllabus_scope_stage_mains")
+                    )
+                }
+                if (PyqStage.includesMains(scope.stages)) {
+                    Spacer(Modifier.height(8.dp))
+                    MainsPracticeSection(PyqAnalysisLogic.mainsRecordsFor(scope.years))
+                }
+                if (PyqStage.isMainsOnly(scope.stages)) {
+                    Text(
+                        text = "માત્ર મેઇન્સ પસંદ છે, તેથી પ્રિલિમ્સ વિષય/માઇક્રોથીમ્સ આંકડા બતાવાતા નથી.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -602,7 +683,7 @@ fun SubjectDetailScreen(
     // Exam + year scope from the syllabus card: only its questions and microthemes.
     val scopeData = remember(
         state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
-        scope.examIds, scope.years
+        scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
@@ -610,7 +691,8 @@ fun SubjectDetailScreen(
             microthemes = state.microthemes,
             exams = state.exams,
             selectedExamIds = scope.examIds,
-            selectedYears = scope.years
+            selectedYears = scope.years,
+            selectedStages = scope.stages
         )
     }
     val scopeActive = scopeData.active
@@ -1116,7 +1198,7 @@ fun MicrothemeListScreen(
     // Exam + year scope from the syllabus card: only its microthemes are listed.
     val scopeData = remember(
         state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
-        scope.examIds, scope.years
+        scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
@@ -1124,7 +1206,8 @@ fun MicrothemeListScreen(
             microthemes = state.microthemes,
             exams = state.exams,
             selectedExamIds = scope.examIds,
-            selectedYears = scope.years
+            selectedYears = scope.years,
+            selectedStages = scope.stages
         )
     }
     val scopeActive = scopeData.active
@@ -1388,7 +1471,7 @@ fun MicrothemeDetailScreen(
     // Exam + year scope from the syllabus card: only its questions are listed.
     val scopeData = remember(
         state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
-        scope.examIds, scope.years
+        scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
@@ -1396,7 +1479,8 @@ fun MicrothemeDetailScreen(
             microthemes = state.microthemes,
             exams = state.exams,
             selectedExamIds = scope.examIds,
-            selectedYears = scope.years
+            selectedYears = scope.years,
+            selectedStages = scope.stages
         )
     }
     val scopeActive = scopeData.active

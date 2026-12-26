@@ -7,6 +7,7 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
 import com.example.ui.screens.PyqAnalysisLogic
+import com.example.ui.screens.PyqStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -545,5 +546,28 @@ class PyqAnalysisLogicTest {
             listOf(q(9, year = 0)), emptyMap()
         ).first()
         assertTrue(undated.examYearCounts.isEmpty())
+    }
+
+    @Test
+    fun mainsOnlySelectionHidesPrelimsScopeAndKeepsMainsSeparate() {
+        val questions = listOf(q(1, year = 2024), q(2, year = 2025))
+        // Mains-only: no Prelims questions in scope, syllabus scope active but empty.
+        assertTrue(PyqStage.isMainsOnly(setOf(PyqStage.MAINS)))
+        assertTrue(PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = setOf(PyqStage.MAINS)).isEmpty())
+        val scope = PyqAnalysisLogic.syllabusScope(
+            questions, emptyList(), emptyList(), exams, emptySet(), emptySet(), setOf(PyqStage.MAINS)
+        )
+        assertTrue(scope.active)
+        assertTrue(scope.questionIds.isEmpty())
+        assertTrue(scope.subjectIds.isEmpty())
+        // Empty and Prelims selections keep the Prelims data as before.
+        assertEquals(2, PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = emptySet()).size)
+        assertEquals(2, PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = setOf(PyqStage.PRELIMS)).size)
+        assertFalse(PyqStage.isMainsOnly(setOf(PyqStage.PRELIMS, PyqStage.MAINS)))
+        assertFalse(PyqStage.isMainsOnly(emptySet()))
+        // Mains records are curated (not Prelims rows) and year-filtered when a year is selected.
+        val all = PyqAnalysisLogic.mainsRecordsFor(emptySet())
+        assertTrue(all.isNotEmpty())
+        assertTrue(PyqAnalysisLogic.mainsRecordsFor(setOf(-1)).isEmpty())
     }
 }

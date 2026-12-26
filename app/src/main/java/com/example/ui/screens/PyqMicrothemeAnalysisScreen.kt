@@ -88,6 +88,7 @@ fun PyqMicrothemeAnalysisScreen(
     var selectedSubjectIds by remember { mutableStateOf(setOf<Long>()) } // empty = all subjects (multi-select)
     var selectedExamIds by remember { mutableStateOf(setOf<Long>()) } // empty = all exams (multi-select)
     var selectedYears by remember { mutableStateOf(setOf<Int>()) } // empty = all years (multi-select)
+    var selectedStages by remember { mutableStateOf(setOf<String>()) } // PyqStage; empty = Prelims + Mains
     var customTopN by remember { mutableStateOf("") } // top-N box; blank = preset chip / ALL
     var compareIds by remember { mutableStateOf(setOf<Long>()) } // pinned for comparison (max 3)
     var showCompareDialog by remember { mutableStateOf(false) }
@@ -95,11 +96,17 @@ fun PyqMicrothemeAnalysisScreen(
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
+    // Prelims data (pyq_questions) for the selected stage; Mains-only = no Prelims stats.
+    val prelimsQuestions = remember(state.questions, selectedStages) {
+        PyqStage.questionsFor(selectedStages, state.questions)
+    }
+    val prelimsHidden = PyqStage.isMainsOnly(selectedStages)
+
     // Aggregated stats per microtheme — always the actual linked questions (never
     // the historical PDF metadata), narrowed to the multi-exam selection, so the
     // numbers stay accurate as the user adds their own questions.
     val allStatsList = remember(
-        state.microthemes, state.subjects, state.exams, state.questions,
+        state.microthemes, state.subjects, state.exams, prelimsQuestions,
         state.questionMicrothemeLinks, state.latestAttemptMap, selectedExamIds, selectedYears
     ) {
         PyqAnalysisLogic.buildStats(
@@ -107,7 +114,7 @@ fun PyqMicrothemeAnalysisScreen(
             subjects = state.subjects,
             exams = state.exams,
             links = state.questionMicrothemeLinks,
-            questions = state.questions,
+            questions = prelimsQuestions,
             attemptMap = state.latestAttemptMap,
             selectedExamIds = selectedExamIds,
             selectedYears = selectedYears
@@ -149,9 +156,9 @@ fun PyqMicrothemeAnalysisScreen(
     }
 
     // Questions in the current exam + year + subject scope (top-N coverage denominator).
-    val scopeQuestions = remember(state.questions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears) {
+    val scopeQuestions = remember(prelimsQuestions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears) {
         PyqAnalysisLogic.scopeQuestions(
-            questions = state.questions,
+            questions = prelimsQuestions,
             exams = state.exams,
             selectedExamIds = selectedExamIds,
             selectedSubjectIds = selectedSubjectIds,
@@ -166,10 +173,10 @@ fun PyqMicrothemeAnalysisScreen(
     // Distributions for the extended analysis charts: exam + year + subject scope,
     // so the charts always match the pills currently selected.
     val chartScopeQuestions = remember(
-        state.questions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears
+        prelimsQuestions, state.exams, selectedExamIds, selectedSubjectIds, selectedYears
     ) {
         PyqAnalysisLogic.scopeQuestions(
-            questions = state.questions,
+            questions = prelimsQuestions,
             exams = state.exams,
             selectedExamIds = selectedExamIds,
             selectedSubjectIds = selectedSubjectIds,
@@ -238,8 +245,8 @@ fun PyqMicrothemeAnalysisScreen(
     }
 
     // Year-wise distribution for the exam selection (shows how years differ).
-    val yearCounts = remember(state.questions, state.exams, selectedExamIds, selectedYears) {
-        PyqAnalysisLogic.yearDistribution(state.questions, state.exams, selectedExamIds, selectedYears)
+    val yearCounts = remember(prelimsQuestions, state.exams, selectedExamIds, selectedYears) {
+        PyqAnalysisLogic.yearDistribution(prelimsQuestions, state.exams, selectedExamIds, selectedYears)
     }
 
     val chartScopedThemeIds = remember(chartScopeQuestions, state.questionMicrothemeLinks) {
@@ -293,7 +300,8 @@ fun PyqMicrothemeAnalysisScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Hero Analytics Summary Card
+            // 1. Hero Analytics Summary Card (Prelims stats; hidden for Mains-only)
+            if (!prelimsHidden) {
             item {
                 DarkCard(
                     elevated = true,
@@ -339,6 +347,61 @@ fun PyqMicrothemeAnalysisScreen(
                             }
                         }
                     }
+                }
+            }
+
+            }
+
+            // 1a. Prelims / Mains multi-select: same pill behaviour as exam and year.
+            // Mains records are a separate section and never mixed into Prelims stats.
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "સ્ટેજ પસંદગી (પ્રિલિમ્સ / મેઇન્સ):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ext.textMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterPill(
+                            label = "બધા",
+                            selected = selectedStages.isEmpty(),
+                            onClick = { selectedStages = emptySet() },
+                            modifier = Modifier.testTag("filter_stage_all")
+                        )
+                        FilterPill(
+                            label = "પ્રિલિમ્સ",
+                            selected = PyqStage.PRELIMS in selectedStages,
+                            onClick = {
+                                selectedStages = if (PyqStage.PRELIMS in selectedStages) {
+                                    selectedStages - PyqStage.PRELIMS
+                                } else {
+                                    selectedStages + PyqStage.PRELIMS
+                                }
+                            },
+                            modifier = Modifier.testTag("filter_stage_prelims")
+                        )
+                        FilterPill(
+                            label = "મેઇન્સ",
+                            selected = PyqStage.MAINS in selectedStages,
+                            onClick = {
+                                selectedStages = if (PyqStage.MAINS in selectedStages) {
+                                    selectedStages - PyqStage.MAINS
+                                } else {
+                                    selectedStages + PyqStage.MAINS
+                                }
+                            },
+                            modifier = Modifier.testTag("filter_stage_mains")
+                        )
+                    }
+                }
+            }
+            if (PyqStage.includesMains(selectedStages)) {
+                item {
+                    MainsPracticeSection(PyqAnalysisLogic.mainsRecordsFor(selectedYears))
                 }
             }
 
@@ -456,6 +519,7 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            if (!prelimsHidden) {
             // 1c. Extended analysis: charts, graphs and bars for the current selection.
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -984,6 +1048,7 @@ fun PyqMicrothemeAnalysisScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
