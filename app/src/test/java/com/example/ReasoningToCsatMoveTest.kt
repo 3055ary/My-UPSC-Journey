@@ -106,7 +106,7 @@ class ReasoningToCsatMoveTest {
         val subjects = repository.subjectsFlow.first()
         assertTrue("તર્ક subject must still exist", subjects.any { it.id == reasoningId })
         assertTrue("CSAT subject must still exist", subjects.any { it.id == csatId })
-        assertTrue("Reasoning topics must remain intact", repository.topicsFlow.first().any { it.subjectId == reasoningId })
+        assertTrue("Reasoning microthemes must remain intact", repository.microthemesFlow.first().any { it.subjectId == reasoningId })
 
         // 2) All 142 compatible reasoning questions now belong to CSAT with valid CSAT topicName & links,
         //    keeping their original IDs, contentHashes, examName, examYear, and paper.
@@ -340,7 +340,6 @@ class ReasoningToCsatMoveTest {
                 correctOption = "B",
                 examYear = 2025,
                 subjectId = 13L,
-                topicId = 42L,
                 topicName = "તર્ક પ્રશ્નો",
                 contentHash = repository.computeQuestionHash("એક સંખ્યાને 5 ગણતાં 40 થાય છે. તે સંખ્યા કઈ છે?", "6", "8")
             ),
@@ -376,7 +375,6 @@ class ReasoningToCsatMoveTest {
         assertEquals("Expected 3 moved in custom/rehomed test, got $report", 3, report.movedCount)
         assertEquals(99L, db.pyqDao().getQuestionById(qNumId)!!.subjectId)
         assertEquals("સંખ્યા પ્રણાલી (મારી નોંધ)", db.pyqDao().getQuestionById(qNumId)!!.topicName)
-        assertEquals(null, db.pyqDao().getQuestionById(qNumId)!!.topicId)
         assertEquals(99L, db.pyqDao().getQuestionById(qPctId)!!.subjectId)
         assertEquals("My Percent", db.pyqDao().getQuestionById(qPctId)!!.topicName)
         assertEquals(99L, db.pyqDao().getQuestionById(qSubjectLessId)!!.subjectId)

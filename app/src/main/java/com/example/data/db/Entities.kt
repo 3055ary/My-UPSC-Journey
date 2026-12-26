@@ -51,51 +51,6 @@ data class SubjectEntity(
 
 @Serializable
 @Entity(
-    tableName = "topics",
-    foreignKeys = [
-        ForeignKey(
-            entity = SubjectEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["subjectId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
-    indices = [Index("subjectId")]
-)
-data class TopicEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val subjectId: Long,
-    val name: String,
-    val notes: String = "",
-    val isCompleted: Boolean = false,
-    val progressPercent: Int = 0,
-    val isCustom: Boolean = true,
-    val createdAt: Long = System.currentTimeMillis()
-)
-
-@Serializable
-@Entity(
-    tableName = "subtopics",
-    foreignKeys = [
-        ForeignKey(
-            entity = TopicEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["topicId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
-    indices = [Index("topicId")]
-)
-data class SubtopicEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val topicId: Long,
-    val name: String,
-    val isCompleted: Boolean = false,
-    val notes: String = ""
-)
-
-@Serializable
-@Entity(
     tableName = "microthemes",
     foreignKeys = [
         ForeignKey(
@@ -173,7 +128,6 @@ data class PyqQuestionEntity(
     val explanation: String = "",
     val examYear: Int = 0,
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val sourcePdfName: String = "",
     val sourcePageNumber: Int = 0,
     val verificationStatus: String = "NOT_VERIFIED", // VERIFIED, NEEDS_REVIEW, NOT_VERIFIED
@@ -311,7 +265,6 @@ data class FlashcardDeckEntity(
     val title: String,
     val description: String = "",
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val microthemeId: Long? = null,
     val boxColorHex: String = "#7438D1",
     val cardColorHex: String = "#9255F5",
@@ -342,7 +295,6 @@ data class FlashcardEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val deckId: Long,
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val microthemeId: Long? = null,
     val frontText: String,
     val backText: String,
@@ -409,7 +361,6 @@ data class StudyTaskEntity(
     val title: String,
     val description: String = "",
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val microthemeId: Long? = null,
     val dateIso: String, // YYYY-MM-DD
     val startTimeMinutes: Int, // 0..1439
@@ -497,7 +448,6 @@ data class MainsAnswerEntity(
     val writingDateIso: String,
     val timeSpentMinutes: Int = 0,
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val linkedPyqId: Long? = null,
     val selfScoreNote: String = "",
     val fatal5NotesJson: String = "",
@@ -535,7 +485,6 @@ data class CurrentAffairsEntity(
     val dateIso: String,
     val source: String = "",
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val microthemeId: Long? = null,
     val linkedPyqId: Long? = null,
     val isBookmarked: Boolean = false,
@@ -565,7 +514,6 @@ data class LibraryFolderEntity(
     val sortOrder: Int = 0,
     val isHidden: Boolean = false,
     val categoryGroup: String = "STUDY",
-    val topicId: Long? = null,
     val description: String = ""
 )
 
@@ -590,7 +538,6 @@ data class LibraryFileEntity(
     val uriString: String = "",
     val noteContent: String = "",
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val microthemeId: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val localFilePath: String = "",

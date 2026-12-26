@@ -131,8 +131,6 @@ fun AnalyticsScreen(
 
     val totalMicros = state.microthemes.size.coerceAtLeast(1)
     val masteredMicros = state.microthemes.count { it.isMastered }
-    val totalTopics = state.topics.size
-    val completedTopics = state.topics.count { it.isCompleted }
 
     val knownCards = state.flashcards.count { it.status == "KNOWN" }
     val totalCards = state.flashcards.size
@@ -144,7 +142,6 @@ fun AnalyticsScreen(
         responsesAttempted.isNotEmpty() ||
         state.mainsAnswers.isNotEmpty() ||
         totalCards > 0 ||
-        completedTopics > 0 ||
         masteredMicros > 0
 
     val prelimsScore = if (responsesAttempted.isNotEmpty() || masteredMicros > 0) {
@@ -937,7 +934,7 @@ fun SettingsScreen(
             title = { Text("સંપૂર્ણ એપ રીસેટ?") },
             text = {
                 val subjectCount = state.subjects.size.takeIf { it > 0 } ?: 15
-                val microCount = state.microthemes.size.takeIf { it > 0 } ?: 277
+                val microCount = state.microthemes.size.takeIf { it > 0 } ?: 284
                 Text("આનાથી તમારો વ્યક્તિગત અભ્યાસ ડેટા ભૂંસાઈ જશે અને મૂળ $subjectCount વિષયો / $microCount માઇક્રોથીમ્સ પુનઃસ્થાપિત થશે. પહેલા JSON બેકઅપ લેવાની સલાહ છે.")
             },
             confirmButton = {

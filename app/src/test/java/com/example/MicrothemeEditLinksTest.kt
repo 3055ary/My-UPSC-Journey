@@ -7,7 +7,6 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
-import com.example.data.db.SubtopicEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
@@ -158,20 +157,4 @@ class MicrothemeEditLinksTest {
         assertEquals(setOf(questionId), linkedQuestionIds())
     }
 
-    @Test
-    fun topicMoveKeepsItsSubtopics() = runBlocking {
-        val topicId = repository.addOrUpdateTopic(
-            com.example.data.db.TopicEntity(subjectId = oldSubjectId, name = "ટોપિક"),
-            scheduleRevisions = false
-        )
-        repository.addOrUpdateSubtopic(SubtopicEntity(topicId = topicId, name = "સબટોપિક"))
-        val topic = db.syllabusDao().getAllTopicsSync().first { it.id == topicId }
-        repository.moveTopicToSubject(topic, targetSubjectId = newSubjectId)
-        assertEquals(
-            "subtopic must survive its topic's move",
-            1,
-            db.syllabusDao().getAllSubtopicsSync().count { it.name == "સબટોપિક" }
-        )
-        assertEquals(newSubjectId, db.syllabusDao().getAllTopicsSync().first { it.id == topicId }.subjectId)
-    }
 }

@@ -141,8 +141,8 @@ class CsatMicrothemesSeedTest {
         assertEquals((1501L..1552L).toList(), csatMicros.map { it.id })
         assertTrue(csatMicros.all { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID && !it.isCustom && it.historicalQuestionCount == 0 })
         assertTrue(csatMicros.all { it.englishAlias.isNotBlank() })
-        assertEquals(277, MicrothemeSeedData.microthemes.size)
-        assertEquals(277, MicrothemeSeedData.microthemes.map { it.id }.distinct().size)
+        assertEquals(284, MicrothemeSeedData.microthemes.size)
+        assertEquals(284, MicrothemeSeedData.microthemes.map { it.id }.distinct().size)
     }
 
     @Test
@@ -152,7 +152,7 @@ class CsatMicrothemesSeedTest {
         val subjects = repository.subjectsFlow.first()
         val microthemes = repository.microthemesFlow.first()
         assertEquals(15, subjects.size)
-        assertEquals(277, microthemes.size)
+        assertEquals(284, microthemes.size)
 
         val csat = subjects.first { it.id == MicrothemeSeedData.CSAT_SUBJECT_ID }
         assertEquals("CSAT", csat.name)
@@ -219,9 +219,9 @@ class CsatMicrothemesSeedTest {
         assertNotNull(db.pyqDao().getQuestionById(pyqId))
         assertTrue(db.pyqDao().getAllQuestionMicrothemeLinksSync().any { it.questionId == pyqId && it.microthemeId == 101L })
 
-        // Untouched built-in microthemes dashboard tile upgraded to 277 / 15 subjects
+        // Untouched built-in microthemes dashboard tile upgraded to 284 / 15 subjects
         val microTile = db.analyticsAndDashboardDao().getAllDashboardTilesSync().first { it.tileKey == "microthemes" }
-        assertEquals("માઇક્રોથીમ્સ (277)", microTile.title)
+        assertEquals("માઇક્રોથીમ્સ (284)", microTile.title)
         assertEquals("15 વિષયો • GS + CSAT", microTile.subtitle)
     }
 

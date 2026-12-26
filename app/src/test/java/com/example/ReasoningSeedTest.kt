@@ -17,7 +17,7 @@ import java.io.File
  * app/src/test/resources/upsc_pyq_seed.json — it no longer ships in the APK):
  *  1. The GPSC "Reasoning" subject (id 13) and the UPSC "Current Affairs" subject
  *     (id 14) exist in the catalog seed.
- *  2. The Reasoning PDF's "❖" section headings exist as Topic entries, and every
+ *  2. The Reasoning PDF's "❖" section headings exist as microtheme entries, and every
  *     Reasoning question references exactly one of them.
  *  3. Per-question inline exam tags are extracted into metadata fields
  *     (examTag / examName / examCategory / examYear).
@@ -141,20 +141,20 @@ class ReasoningSeedTest {
         val usedTopics = recs.mapNotNull { r -> r.topicName.takeIf { it.isNotBlank() } }.toSet()
         assertTrue("questions must reference their section topics", usedTopics.isNotEmpty())
 
-        val seeded = MicrothemeSeedData.reasoningTopics.map { it.name }.toSet()
-        assertEquals(7, MicrothemeSeedData.reasoningTopics.size)
+        val seeded = MicrothemeSeedData.reasoningMicrothemes.map { it.name }.toSet()
+        assertEquals(7, MicrothemeSeedData.reasoningMicrothemes.size)
         assertTrue(
-            MicrothemeSeedData.reasoningTopics.all { it.subjectId == 13L && !it.isCustom }
+            MicrothemeSeedData.reasoningMicrothemes.all { it.subjectId == 13L && !it.isCustom }
         )
         for (topic in usedTopics) {
-            assertTrue("topic '$topic' missing from MicrothemeSeedData.reasoningTopics", topic in seeded)
+            assertTrue("topic '$topic' missing from MicrothemeSeedData.reasoningMicrothemes", topic in seeded)
         }
     }
 
     @Test
     fun seedMicrothemeLinksStayWithinCatalog() {
         val catalogIds = MicrothemeSeedData.microthemes.map { it.id }.toSet()
-        assertEquals(277, catalogIds.size)
+        assertEquals(284, catalogIds.size)
         for (r in records()) {
             for (mid in r.microthemeIds) {
                 assertTrue("unknown microtheme $mid in seed", mid in catalogIds)

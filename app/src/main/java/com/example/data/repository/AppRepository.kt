@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.backup.BackupJsonCodec
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import com.example.data.backup.FolderBackupManager
 import com.example.data.backup.FolderPermissionLostException
 import com.example.data.backup.UpscFullBackup
@@ -34,10 +38,7 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.SubjectProgressRow
-import com.example.data.db.SubtopicEntity
 import com.example.data.db.TargetExamEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.db.isCsatSourceLabel
@@ -161,8 +162,6 @@ class AppRepository(
     // Flows
     val examsFlow: Flow<List<ExamEntity>> = syllabusDao.observeExams().resilient(tag = "examsFlow")
     val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects().resilient(tag = "subjectsFlow")
-    val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeAllTopics().resilient(tag = "topicsFlow")
-    val subtopicsFlow: Flow<List<SubtopicEntity>> = syllabusDao.observeAllSubtopics().resilient(tag = "subtopicsFlow")
     val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes().resilient(tag = "microthemesFlow")
     /** Mains copies of subjects/microthemes (ids >= MAINS_SYLLABUS_ID_BASE). */
     /** Prelims rows followed by Mains copies: name lookups for questions in either stage. */
@@ -170,7 +169,6 @@ class AppRepository(
     val allMicrothemesFlow: Flow<List<MicrothemeEntity>> = combine(microthemesFlow, syllabusDao.observeMainsMicrothemes()) { a, b -> a + b }
     val mainsSubjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeMainsSubjects().resilient(tag = "mainsSubjectsFlow")
     val mainsMicrothemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeMainsMicrothemes().resilient(tag = "mainsMicrothemesFlow")
-    val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress().resilient(tag = "subjectProgressFlow")
 
     /**
      * The full question bank is needed by several UI states at the same time (home +
@@ -394,7 +392,8 @@ class AppRepository(
                 val legacyMicroTile = allTiles.firstOrNull {
                     it.tileKey == "microthemes" && !it.isCustom &&
                         (it.subtitle == "12 વિષયો • 2008–26" ||
-                            (it.subtitle == "14 વિષયો • 2008–26" && it.title == "માઇક્રોથીમ્સ (225)"))
+                            (it.subtitle == "14 વિષયો • 2008–26" && it.title == "માઇક્રોથીમ્સ (225)") ||
+                            (it.subtitle == "15 વિષયો • GS + CSAT" && it.title == "માઇક્રોથીમ્સ (277)"))
                 }
                 if (legacyMicroTile != null) {
                     val defaultMicroTile = MicrothemeSeedData.defaultDashboardTiles
@@ -412,10 +411,7 @@ class AppRepository(
             // Idempotent backfill: place the bundled core subjects (incl. Reasoning id 13 and
             // Current Affairs id 14) on installs seeded before they existed, re-homing a
             // bundled entry when its seed id is already taken by a different subject.
-            val subjectPlacement = ensureBundledSubjects()
-            val reasoningSubjectId = subjectPlacement[MicrothemeSeedData.REASONING_SUBJECT_ID]
-                ?: MicrothemeSeedData.REASONING_SUBJECT_ID
-            seedReasoningTopicsIfMissing(reasoningSubjectId)
+            ensureBundledSubjects()
             // One-time idempotent backfill for CSAT (Paper-II) subject + its 52 built-in
             // Gujarati microthemes. Reuses any existing CSAT subject (including a custom one),
             // never overwrites user data, and respects later edits/deletions.
@@ -834,7 +830,6 @@ class AppRepository(
                             explanation = q.explanation,
                             examYear = q.year,
                             subjectId = resolvedCsatSubjectId,
-                            topicId = null,
                             sourcePdfName = resolvedSource,
                             sourcePageNumber = q.page,
                             verificationStatus = q.verificationStatus.ifBlank { "NOT_VERIFIED" },
@@ -1025,7 +1020,6 @@ class AppRepository(
                             explanation = q.explanation,
                             examYear = q.year,
                             subjectId = subjectId,
-                            topicId = null,
                             sourcePdfName = q.sourcePdfName,
                             sourcePageNumber = q.page,
                             verificationStatus = "NOT_VERIFIED",
@@ -1659,11 +1653,10 @@ class AppRepository(
             var questionChanged = false
             val newSubjectId = targetCsatSubject.id
             val newTopicName = primaryMicro.name
-            if (q.subjectId != newSubjectId || q.topicName != newTopicName || q.topicId != null) {
+            if (q.subjectId != newSubjectId || q.topicName != newTopicName) {
                 pyqDao.updateQuestion(
                     q.copy(
                         subjectId = newSubjectId,
-                        topicId = null,
                         topicName = newTopicName
                     )
                 )
@@ -1711,17 +1704,6 @@ class AppRepository(
             linksAddedCount = linksAddedCount,
             targetCountsByMicrotheme = targetCountsByMicrotheme
         )
-    }
-
-    private suspend fun seedReasoningTopicsIfMissing(reasoningSubjectId: Long) {
-        val wanted = MicrothemeSeedData.reasoningTopics.map { it.copy(subjectId = reasoningSubjectId) }
-        if (wanted.isEmpty()) return
-        val existing = syllabusDao.getAllTopicsSync()
-            .filter { it.subjectId == reasoningSubjectId }
-            .map { it.name }
-            .toSet()
-        wanted.filterNot { it.name in existing }
-            .forEach { syllabusDao.upsertTopic(it) }
     }
 
     private suspend fun syncBuiltInGujaratiLabels() {
@@ -1941,7 +1923,6 @@ class AppRepository(
         db.withTransaction {
             val targetId = moveContentToSubjectId?.takeIf { it != subject.id }
             if (targetId != null) {
-                syllabusDao.reassignTopicsSubject(subject.id, targetId)
                 syllabusDao.reassignMicrothemesSubject(subject.id, targetId)
                 pyqDao.reassignQuestionsSubject(subject.id, targetId)
                 pyqDao.reassignDecksSubject(subject.id, targetId)
@@ -1969,33 +1950,6 @@ class AppRepository(
             syllabusDao.deleteSubject(subject)
         }
     }
-
-    suspend fun addOrUpdateTopic(topic: TopicEntity, scheduleRevisions: Boolean = true): Long {
-        val isNew = topic.id == 0L
-        val id = upsertTopicRow(topic)
-        if (isNew && scheduleRevisions) {
-            scheduleAutomaticRevisions(
-                titlePrefix = topic.name,
-                subjectId = topic.subjectId,
-                topicId = id,
-                microthemeId = null,
-                baseDateIso = DateTimeUtils.todayIso()
-            )
-        }
-        return id
-    }
-
-    suspend fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) {
-        if (topic.subjectId != targetSubjectId) {
-            upsertTopicRow(topic.copy(subjectId = targetSubjectId))
-        }
-    }
-
-    suspend fun deleteTopic(topic: TopicEntity) = syllabusDao.deleteTopic(topic)
-
-    suspend fun addOrUpdateSubtopic(subtopic: SubtopicEntity): Long = syllabusDao.upsertSubtopic(subtopic)
-
-    suspend fun deleteSubtopic(subtopic: SubtopicEntity) = syllabusDao.deleteSubtopic(subtopic)
 
     /**
      * Edits must UPDATE the row in place — never INSERT..REPLACE: Room's REPLACE
@@ -2031,9 +1985,6 @@ class AppRepository(
     // SyllabusDao.updateSubject / updateMicrotheme).
     private suspend fun upsertSubjectRow(subject: SubjectEntity): Long =
         if (syllabusDao.updateSubject(subject) > 0) subject.id else syllabusDao.upsertSubject(subject)
-
-    private suspend fun upsertTopicRow(topic: TopicEntity): Long =
-        if (syllabusDao.updateTopic(topic) > 0) topic.id else syllabusDao.upsertTopic(topic)
 
     private suspend fun upsertMicrothemeRow(microtheme: MicrothemeEntity): Long =
         if (syllabusDao.updateMicrotheme(microtheme) > 0) microtheme.id else syllabusDao.upsertMicrotheme(microtheme)
@@ -2401,14 +2352,13 @@ class AppRepository(
         }
     }
 
-    suspend fun upsertTask(task: StudyTaskEntity, createRevisionsIfTopic: Boolean = false): Long {
+    suspend fun upsertTask(task: StudyTaskEntity, createAutoRevisions: Boolean = false): Long {
         val isNew = task.id == 0L
         val id = plannerDao.upsertTask(task)
-        if (isNew && createRevisionsIfTopic && !task.isRevision) {
+        if (isNew && createAutoRevisions && !task.isRevision) {
             scheduleAutomaticRevisions(
                 titlePrefix = task.title,
                 subjectId = task.subjectId,
-                topicId = task.topicId,
                 microthemeId = task.microthemeId,
                 baseDateIso = task.dateIso,
                 parentId = id
@@ -2420,7 +2370,6 @@ class AppRepository(
     suspend fun scheduleAutomaticRevisions(
         titlePrefix: String,
         subjectId: Long?,
-        topicId: Long?,
         microthemeId: Long?,
         baseDateIso: String,
         parentId: Long? = null
@@ -2431,7 +2380,6 @@ class AppRepository(
                 title = "પુનરાવર્તન (+$dayOffset દિવસ): $titlePrefix",
                 description = "આપોઆપ રિવિઝન રિમાઇન્ડર (Stage ${idx + 1})",
                 subjectId = subjectId,
-                topicId = topicId,
                 microthemeId = microthemeId,
                 dateIso = DateTimeUtils.addDaysToIso(baseDateIso, dayOffset),
                 startTimeMinutes = 9 * 60 + idx * 15,
@@ -3317,7 +3265,6 @@ class AppRepository(
         folderId: Long,
         uri: Uri,
         subjectId: Long? = null,
-        topicId: Long? = null,
         microthemeId: Long? = null,
         duplicatePolicy: DuplicatePdfPolicy = DuplicatePdfPolicy.KEEP_BOTH
     ): LibraryPdfImportResult {
@@ -3349,7 +3296,6 @@ class AppRepository(
                         pageCount = meta.pageCount,
                         contentHash = meta.contentHash,
                         subjectId = subjectId ?: dupMatch.subjectId,
-                        topicId = topicId ?: dupMatch.topicId,
                         microthemeId = microthemeId ?: dupMatch.microthemeId,
                         updatedAt = now
                     )
@@ -3384,7 +3330,6 @@ class AppRepository(
             fileType = "PDF",
             uriString = uri.toString(),
             subjectId = subjectId ?: folder?.subjectId,
-            topicId = topicId ?: folder?.topicId,
             microthemeId = microthemeId,
             localFilePath = meta.localFilePath,
             thumbnailPath = meta.thumbnailPath,
@@ -3402,7 +3347,6 @@ class AppRepository(
         folderId: Long,
         uri: Uri,
         subjectId: Long? = null,
-        topicId: Long? = null,
         microthemeId: Long? = null
     ): Long {
         val meta = PdfThumbnailAndFileManager.importImageFromUri(context, uri)
@@ -3419,7 +3363,6 @@ class AppRepository(
                 fileSizeBytes = meta.fileSizeBytes,
                 contentHash = meta.contentHash,
                 subjectId = subjectId ?: folder?.subjectId,
-                topicId = topicId ?: folder?.topicId,
                 microthemeId = microthemeId,
                 createdAt = now,
                 updatedAt = now
@@ -3532,12 +3475,138 @@ class AppRepository(
     }
 
     // --- Backup & Restore ---
+
+    /**
+     * Legacy-topic merge for pre-v16 backups: topics never survived the Room v16 migration,
+     * so every preserved topic becomes the microtheme that shares its subject and name (or
+     * English alias), else a new custom microtheme. Subtopic lines fold into the microtheme's
+     * notes; linked content is updated to the microtheme in place.
+     *
+     * The legacy backup JSON is re-parsed for per-entity topicId values (the topicId column is
+     * gone from the schema, so the decoded backup entities no longer carry it).
+     */
+    private suspend fun mergeLegacyTopicsIntoMicrothemes(backup: UpscFullBackup, rawJson: String) {
+        val legacyTopicIds = legacyTopicIdsByEntity(rawJson)
+        val legacyTopics = backup.topics
+        val subtopicsByTopic = backup.subtopics.groupBy { it.topicId }
+        if (legacyTopics.isEmpty()) return
+
+        val allMicros = syllabusDao.getAllMicrothemesSync().toMutableList()
+        var nextId = (allMicros.maxOfOrNull { it.id } ?: 3000L) + 1L
+        val topicToMicro = mutableMapOf<Long, Pair<Long, String>>() // topicId -> (microthemeId, microthemeName)
+
+        for (topic in legacyTopics) {
+            if (topic.name.isBlank()) continue
+            val norm = topic.name.trim().lowercase()
+            val match = allMicros.firstOrNull { m ->
+                m.subjectId == topic.subjectId && (
+                    m.name.trim().lowercase() == norm ||
+                        m.englishAlias.split(",").map { it.trim().lowercase() }.contains(norm)
+                    )
+            }
+            if (match != null) {
+                topicToMicro[topic.id] = match.id to match.name
+                continue
+            }
+            val subNotes = subtopicsByTopic[topic.id].orEmpty()
+            val notes = buildString {
+                if (topic.notes.isNotBlank()) append(topic.notes.trim()).append('\n')
+                subNotes.forEach { sub ->
+                    if (sub.name.isNotBlank()) {
+                        append("• ").append(sub.name.trim())
+                        if (sub.notes.isNotBlank()) append(" — ").append(sub.notes.trim())
+                        append('\n')
+                    }
+                }
+            }.trim()
+            val srNo = allMicros.filter { it.subjectId == topic.subjectId }.maxOfOrNull { it.srNo }?.plus(1) ?: 1
+            val newMicro = MicrothemeEntity(
+                id = nextId,
+                subjectId = topic.subjectId,
+                srNo = srNo,
+                name = topic.name.trim(),
+                historicalQuestionCount = 0,
+                notes = notes,
+                isCustom = true
+            )
+            syllabusDao.insertMicrothemesIgnore(listOf(newMicro))
+            allMicros.add(newMicro)
+            topicToMicro[topic.id] = newMicro.id to newMicro.name
+            nextId += 1L
+        }
+
+        if (topicToMicro.isEmpty()) return
+
+        // PYQs, tasks, flashcard decks/cards, current affairs and library files linked to a topic.
+        for ((topicId, pair) in topicToMicro) {
+            val (microId, microName) = pair
+            backup.pyqQuestions.forEach { q ->
+                if (legacyTopicIds["pyqQuestions"]?.get(q.id) == topicId) {
+                    pyqDao.updateQuestion(q.copy(topicName = microName))
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(q.id, microId))
+                }
+            }
+            backup.studyTasks.forEach { t ->
+                if (legacyTopicIds["studyTasks"]?.get(t.id) == topicId) {
+                    plannerDao.upsertTask(t.copy(microthemeId = microId))
+                }
+            }
+            backup.flashcardDecks.forEach { d ->
+                if (legacyTopicIds["flashcardDecks"]?.get(d.id) == topicId) {
+                    flashcardDao.upsertDeck(d.copy(microthemeId = microId))
+                }
+            }
+            backup.flashcards.forEach { c ->
+                if (legacyTopicIds["flashcards"]?.get(c.id) == topicId) {
+                    flashcardDao.upsertCard(c.copy(microthemeId = microId))
+                }
+            }
+            backup.currentAffairs.forEach { ca ->
+                if (legacyTopicIds["currentAffairs"]?.get(ca.id) == topicId) {
+                    mainsAndCaDao.upsertCurrentAffair(ca.copy(microthemeId = microId))
+                }
+            }
+            backup.libraryFiles.forEach { f ->
+                if (legacyTopicIds["libraryFiles"]?.get(f.id) == topicId) {
+                    libraryDao.upsertFile(f.copy(microthemeId = microId))
+                }
+            }
+        }
+        // mains answers and library folders have no microtheme link column — their topicId
+        // linkage is dropped (the topic note was already folded into the microtheme).
+    }
+
+    /**
+     * Reads the legacy backup JSON and returns, per entity-type key, a map from the entity's
+     * id to its legacy `topicId`. Entities whose JSON lacks a `topicId` are skipped.
+     */
+    private fun legacyTopicIdsByEntity(rawJson: String): Map<String, Map<Long, Long>> = runCatching {
+        val root = Json.parseToJsonElement(rawJson).jsonObject
+        mapOf(
+            "pyqQuestions" to topicIdMap(root, "pyqQuestions"),
+            "studyTasks" to topicIdMap(root, "studyTasks"),
+            "flashcardDecks" to topicIdMap(root, "flashcardDecks"),
+            "flashcards" to topicIdMap(root, "flashcards"),
+            "currentAffairs" to topicIdMap(root, "currentAffairs"),
+            "libraryFiles" to topicIdMap(root, "libraryFiles"),
+            "libraryFolders" to topicIdMap(root, "libraryFolders")
+        )
+    }.getOrElse { emptyMap() }
+
+    private fun topicIdMap(root: kotlinx.serialization.json.JsonObject, key: String): Map<Long, Long> {
+        val arr = root[key]?.jsonArray ?: return emptyMap()
+        return arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.content?.toLongOrNull() ?: return@mapNotNull null
+            val tid = obj["topicId"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
+            id to tid
+        }.toMap()
+    }
+
     suspend fun exportBackupJson(): String {
         val backup = UpscFullBackup(
             exams = syllabusDao.getAllExamsSync(),
             subjects = syllabusDao.getAllSubjectsAnyStageSync(),
-            topics = syllabusDao.getAllTopicsSync(),
-            subtopics = syllabusDao.getAllSubtopicsSync(),
             microthemes = syllabusDao.getAllMicrothemesAnyStageSync(),
             pyqQuestions = getAllQuestionsSync(),
             questionMicrothemeLinks = pyqDao.getAllQuestionMicrothemeLinksSync(),
@@ -3578,9 +3647,10 @@ class AppRepository(
             // Backups from before the Mains stage carry no Mains copies: add them (idempotent).
             db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.SUBJECTS)
             db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.MICROTHEMES)
-            backup.topics.forEach { syllabusDao.upsertTopic(it); restoredRecords++ }
-            backup.subtopics.forEach { syllabusDao.upsertSubtopic(it); restoredRecords++ }
-            backup.pyqQuestions.forEach { pyqDao.insertQuestionIgnore(it); restoredRecords++ }
+            backup.pyqQuestions.forEach { question ->
+                pyqDao.insertQuestionIgnore(question)
+                restoredRecords++
+            }
             backup.questionMicrothemeLinks.forEach { pyqDao.insertQuestionMicrothemeLink(it) }
             backup.pyqLinks.forEach { pyqDao.insertPyqLink(it) }
             backup.flashcardDecks.forEach { flashcardDao.upsertDeck(it); restoredRecords++ }
@@ -3604,6 +3674,9 @@ class AppRepository(
             questionAnnotationDao.upsertAll(backup.questionAnnotations)
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
+            if (backup.topics.isNotEmpty() || backup.subtopics.isNotEmpty()) {
+                mergeLegacyTopicsIntoMicrothemes(backup, rawJson)
+            }
         }
         val restoredHasCsat = syllabusDao.getAllSubjectsSync().any { isCsatSubject(it) }
         val csatVersionAfterRestore = if (backup.subjects.isEmpty() || restoredHasCsat) {

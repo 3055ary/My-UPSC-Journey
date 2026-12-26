@@ -36,7 +36,6 @@ import com.example.data.db.MainsAnswerEntity
 import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.StudyTaskEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.export.PyqResultExporter
 import com.example.data.omr.OmrCodecAndScorer
@@ -141,7 +140,7 @@ class UpscComprehensiveRobolectricTest {
         val microthemes = repository.microthemesFlow.first()
 
         assertEquals(15, subjects.size)
-        assertEquals(277, microthemes.size)
+        assertEquals(284, microthemes.size)
         assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
 
         val expected = mapOf(
@@ -157,7 +156,7 @@ class UpscComprehensiveRobolectricTest {
             "વિજ્ઞાન અને ટેક્નોલોજી" to (23 to 231),
             "અન્ય વિષયો" to (8 to 61),
             "નૈતિકતા" to (3 to 3),
-            "તર્ક" to (0 to 0),
+            "તર્ક" to (7 to 0),
             "કરંટ અફેર્સ" to (0 to 0),
             "CSAT" to (52 to 0)
         )
@@ -429,7 +428,7 @@ class UpscComprehensiveRobolectricTest {
                 startTimeMinutes = 9 * 60,
                 durationMinutes = 60
             ),
-            createRevisionsIfTopic = true
+            createAutoRevisions = true
         )
         assertTrue(taskId > 0L)
 
@@ -480,7 +479,7 @@ class UpscComprehensiveRobolectricTest {
     @Test
     fun jsonBackupExportAndRestoreRoundTrip() = runBlocking {
         repository.ensureInitialSeedData()
-        repository.addOrUpdateTopic(TopicEntity(subjectId = 1L, name = "Custom Federalism Topic"), scheduleRevisions = false)
+        repository.addCustomMicrotheme(1L, "Custom Federalism Microtheme")
         repository.upsertMainsAnswer(
             MainsAnswerEntity(
                 paperType = "GS2",
@@ -501,21 +500,21 @@ class UpscComprehensiveRobolectricTest {
         )
 
         val json = repository.exportBackupJson()
-        assertTrue(json.contains("Custom Federalism Topic"))
+        assertTrue(json.contains("Custom Federalism Microtheme"))
         assertTrue(json.contains("Cooperative Federalism"))
         assertTrue(json.contains("Finance Commission 16th"))
 
         repository.factoryResetAllData()
         assertFalse(
-            "user-created topics must be wiped by factory reset",
-            repository.topicsFlow.first().any { it.name == "Custom Federalism Topic" }
+            "user-created microthemes must be wiped by factory reset",
+            repository.microthemesFlow.first().any { it.name == "Custom Federalism Microtheme" }
         )
         assertTrue(repository.mainsAnswersFlow.first().isEmpty())
 
         val restoreResult = repository.restoreFromBackupJson(json)
         assertTrue(restoreResult.isSuccess)
-        assertEquals(277, repository.microthemesFlow.first().size)
-        assertTrue(repository.topicsFlow.first().any { it.name == "Custom Federalism Topic" })
+        assertEquals(285, repository.microthemesFlow.first().size)
+        assertTrue(repository.microthemesFlow.first().any { it.name == "Custom Federalism Microtheme" })
         assertTrue(repository.mainsAnswersFlow.first().any { it.questionPrompt.contains("Federalism") })
         assertTrue(repository.currentAffairsFlow.first().any { it.title == "Finance Commission 16th" })
     }

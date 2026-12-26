@@ -23,12 +23,6 @@ data class PracticeMicrothemeHint(
     val microthemeId: Long
 )
 
-data class SubjectProgressRow(
-    val subjectId: Long,
-    val totalTopics: Int,
-    val completedTopics: Int
-)
-
 data class LatestQuestionAttemptRow(
     val questionId: Long,
     val isCorrect: Boolean
@@ -95,37 +89,6 @@ interface SyllabusDao {
     @Delete
     suspend fun deleteSubject(subject: SubjectEntity)
 
-    @Query("SELECT * FROM topics ORDER BY id ASC")
-    fun observeAllTopics(): Flow<List<TopicEntity>>
-
-    @Query("SELECT * FROM topics WHERE subjectId = :subjectId ORDER BY id ASC")
-    fun observeTopicsForSubject(subjectId: Long): Flow<List<TopicEntity>>
-
-    @Query("SELECT * FROM topics")
-    suspend fun getAllTopicsSync(): List<TopicEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertTopic(topic: TopicEntity): Long
-
-    /** Safe UPDATE-by-PK edit path (see [updateSubject] — REPLACE would cascade subtopics away). */
-    @Update
-    suspend fun updateTopic(topic: TopicEntity): Int
-
-    @Delete
-    suspend fun deleteTopic(topic: TopicEntity)
-
-    @Query("SELECT * FROM subtopics ORDER BY id ASC")
-    fun observeAllSubtopics(): Flow<List<SubtopicEntity>>
-
-    @Query("SELECT * FROM subtopics")
-    suspend fun getAllSubtopicsSync(): List<SubtopicEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertSubtopic(subtopic: SubtopicEntity): Long
-
-    @Delete
-    suspend fun deleteSubtopic(subtopic: SubtopicEntity)
-
     @Query("SELECT * FROM microthemes WHERE id < 1000000 ORDER BY subjectId ASC, srNo ASC")
     fun observeAllMicrothemes(): Flow<List<MicrothemeEntity>>
 
@@ -175,20 +138,9 @@ interface SyllabusDao {
     @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId")
     suspend fun reassignSubjectExam(fromExamId: Long, toExamId: Long?)
 
-    @Query("UPDATE topics SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
-    suspend fun reassignTopicsSubject(fromSubjectId: Long, toSubjectId: Long)
-
     @Query("UPDATE microthemes SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
     suspend fun reassignMicrothemesSubject(fromSubjectId: Long, toSubjectId: Long)
 
-    @Query(
-        """
-        SELECT subjectId, COUNT(*) AS totalTopics,
-        SUM(CASE WHEN isCompleted = 1 THEN 1 ELSE 0 END) AS completedTopics
-        FROM topics GROUP BY subjectId
-        """
-    )
-    fun observeSubjectProgress(): Flow<List<SubjectProgressRow>>
 }
 
 @Dao
