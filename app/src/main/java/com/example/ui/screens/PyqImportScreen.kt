@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -121,6 +122,7 @@ fun PyqImportScreen(
     onSetVerbatimForceVision: (Boolean) -> Unit = {},
     onSetVerbatimAutoClassify: (Boolean) -> Unit = {},
     onCancelBatch: () -> Unit = {},
+    onRestartPdfScan: (String) -> Unit = {},
     onOpenTranslator: () -> Unit = {},
     onOpenMainsEvaluator: (paper: String, question: String, topic: String, maxMarks: Double, wordLimit: Int) -> Unit = { _, _, _, _, _ -> }
 ) {
@@ -357,6 +359,23 @@ fun PyqImportScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(src.displayName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text("${src.pageCount} પૃષ્ઠો • Max 50 MB", style = MaterialTheme.typography.labelSmall, color = ext.cyan)
+                                                val resume = off.verbatimResume[src.id]
+                                                if (resume != null && resume.hasProgress) {
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text(
+                                                        "⏸ અધૂરું સ્કેન — પૃષ્ઠ ${resume.donePages}/${resume.totalPages} સાચવેલા, પૃષ્ઠ ${resume.nextPage} થી આગળ બાકી",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = ext.gold
+                                                    )
+                                                    TextButton(
+                                                        onClick = { onRestartPdfScan(src.id) },
+                                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                                        modifier = Modifier.heightIn(min = 24.dp).testTag("restart_pdf_scan_${src.id}")
+                                                    ) {
+                                                        Text("શરૂઆતથી સ્કેન કરો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                                    }
+                                                }
                                             }
                                             IconButton(onClick = { onRemovePdfSource(src.id) }) {
                                                 Icon(Icons.Default.Close, contentDescription = "દૂર કરો", tint = ext.coral)
@@ -592,7 +611,24 @@ fun PyqImportScreen(
                             ) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("જેવું છે તેવું સચોટ PYQ બનાવો (Exact Extract)")
+                                val resumePoint = off.pdfSources
+                                    .mapNotNull { off.verbatimResume[it.id] }
+                                    .firstOrNull { it.hasProgress }
+                                Text(
+                                    if (resumePoint != null) {
+                                        "પૃષ્ઠ ${resumePoint.nextPage} થી ચાલુ કરો (બાકી ${resumePoint.totalPages - resumePoint.donePages} પૃષ્ઠ)"
+                                    } else {
+                                        "જેવું છે તેવું સચોટ PYQ બનાવો (Exact Extract)"
+                                    }
+                                )
+                            }
+                            if (off.pdfSources.any { off.verbatimResume[it.id]?.hasProgress == true }) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "અગાઉના અધૂરા સ્કેનના પૃષ્ઠો ફરી AI ને મોકલાશે નહીં — તે જ પરિણામ વપરાઈને સીધું આગળથી ચાલશે.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.cyan
+                                )
                             }
 
                             if (state.statusMessage?.contains("App Check", ignoreCase = true) == true) {

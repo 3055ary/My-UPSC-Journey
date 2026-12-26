@@ -32,7 +32,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -49,7 +51,10 @@ private const val MAX_AI_PDF_PAGES_PER_RUN = 30
 private const val VISION_RENDER_MAX_WIDTH = 1550
 private const val AI_CALL_TIMEOUT_MS = 70_000L
 private const val TEXT_CHUNK_CONCURRENCY = 3
-private const val PDF_DIGITAL_CONCURRENCY = 2
+private const val PDF_DIGITAL_CONCURRENCY = 3
+
+/** Scanned pages in flight at once: two OCR round-trips overlap, bitmap RAM stays at two pages. */
+private const val PDF_VISION_CONCURRENCY = 2
 
 data class VerbatimMainsQuestionDraft(
     val id: String,
@@ -193,6 +198,30 @@ class VerbatimPdfPyqService(
                 // Every question parsed so far, in page order — the recovery snapshot only.
                 val partialDrafts = java.util.Collections.synchronizedList(mutableListOf<OfflinePyqDraft>())
 
+                // Pages finished by an earlier (cancelled / background-stopped) scan of THIS exact
+                // PDF are reused instead of being sent to the AI again, so adding the same PDF
+                // resumes at the first unfinished page. Same JSON, same parser → same questions.
+                val pageCache = runCatching { VerbatimPageCache.forContext(ctx) }.getOrNull()
+                val cacheSession = runCatching {
+                    pageCache?.open(
+                        sourceName = sourceName,
+                        sizeBytes = sizeBytes,
+                        pageCount = totalDocPages,
+                        firstPage = first,
+                        lastPage = rawLast
+                    )
+                }.getOrNull()
+                // PdfRenderer and PDDocument are single-threaded; the vision workers take turns.
+                val renderLock = Mutex()
+                val cachedPagesBefore = cacheSession?.donePages()?.size ?: 0
+                if (cachedPagesBefore > 0) {
+                    synchronized(warnings) {
+                        warnings.add(
+                            "અગાઉના અધૂરા સ્કેનના $cachedPagesBefore પૃષ્ઠ સાચવેલા છે — એ જ પરિણામ વાપરીને પૃષ્ઠ ${first}-${rawLast} માંથી બાકીનું ચાલુ રહેશે."
+                        )
+                    }
+                }
+
                 // Keep each AI request and each batch's extracted text bounded, but do not
                 // silently stop after the first batch when the caller requested more pages.
                 for (batch in verbatimPageBatchRanges(first, rawLast)) {
@@ -243,24 +272,29 @@ class VerbatimPdfPyqService(
                                         if (fatalAppCheck.get() != null) return@withPermit null
                                         val doneNow = completedCounter.incrementAndGet()
                                         onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — સચોટ ટેક્સ્ટ વિશ્લેષણ...")
-                                        // Answer marks (highlight / ink tick annotations) are invisible to
-                                        // PDFTextStripper — append them as a structured block so a marked
-                                        // option becomes correctOption instead of staying empty.
-                                        val marksBlock = PdfAnswerMarks.formatForPrompt(pdDoc, pageNum)
-                                        val aiJson = callGeminiForVerbatimText(
-                                            pageText = rawDigitalText + marksBlock,
-                                            pageNum = pageNum,
-                                            defaultExam = examCategory,
-                                            defaultYear = 0
-                                        ).getOrElse { err ->
-                                            if (err is AppCheckFailureException) {
-                                                fatalAppCheck.compareAndSet(null, err)
-                                            } else {
-                                                synchronized(warnings) {
-                                                    warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
+                                        val cachedJson = cacheSession?.textJson(pageNum)
+                                        val aiJson = if (cachedJson != null) {
+                                            cachedJson
+                                        } else {
+                                            // Answer marks (highlight / ink tick annotations) are invisible to
+                                            // PDFTextStripper — append them as a structured block so a marked
+                                            // option becomes correctOption instead of staying empty.
+                                            val marksBlock = PdfAnswerMarks.formatForPrompt(pdDoc, pageNum)
+                                            callGeminiForVerbatimText(
+                                                pageText = rawDigitalText + marksBlock,
+                                                pageNum = pageNum,
+                                                defaultExam = examCategory,
+                                                defaultYear = 0
+                                            ).getOrElse { err ->
+                                                if (err is AppCheckFailureException) {
+                                                    fatalAppCheck.compareAndSet(null, err)
+                                                } else {
+                                                    synchronized(warnings) {
+                                                        warnings.add("પૃષ્ઠ $pageNum ટેક્સ્ટ AI નિષ્ફળ: ${err.localizedMessage}")
+                                                    }
                                                 }
-                                            }
-                                            return@withPermit null
+                                                return@withPermit null
+                                            }.also { fresh -> cacheSession?.putText(pageNum, fresh) }
                                         }
                                         val parsed = runCatching {
                                             parseVerbatimQuestionsJson(
@@ -303,6 +337,7 @@ class VerbatimPdfPyqService(
                             if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
                             if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                             pageBatches.add(pageNum to parsed)
+                            cacheSession?.markDone(pageNum)
                             if (parsed.mcqDrafts.isNotEmpty()) {
                                 partialDrafts.addAll(parsed.mcqDrafts)
                                 emitPartialDrafts(partialDrafts, onPartialDrafts)
@@ -310,64 +345,100 @@ class VerbatimPdfPyqService(
                         }
                     }
 
-                    // Process Vision pages sequentially (keeps peak bitmap RAM strictly 1 page at a time)
-                    for (pageNum in visionPageNums) {
-                        val doneNow = completedCounter.incrementAndGet()
-                        onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — Vision OCR સચોટ સ્કેન...")
-                        visionPages++
-                        val pageBitmap = renderPdfPage(renderer, pageNum - 1)
-                        if (pageBitmap == null) {
-                            warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
-                            continue
-                        }
-                        // PdfRenderer never draws annotations — paint the sheet's own answer
-                        // marks (highlight rects / ink ticks) onto the bitmap first so the
-                        // vision path can read them too.
-                        PdfAnswerMarks.overlayOnBitmap(pdDoc, pageNum, pageBitmap)
-                        val aiJson = try {
-                            callGeminiForVerbatimImage(
-                                bitmap = pageBitmap,
-                                pageNum = pageNum,
-                                defaultExam = runningExam,
-                                defaultYear = runningYear
-                            ).getOrElse { err ->
-                                if (err is AppCheckFailureException) {
-                                    return@withContext Result.failure(err)
+                    // Vision pages: two at a time. Rendering a page is cheap next to the OCR call,
+                    // so one page's AI round-trip overlaps the next page's render — the 40-page
+                    // scanned paper used to be read one page per round-trip, which is why it felt
+                    // so slow. Peak bitmap RAM stays at two pages, and results are still merged in
+                    // ascending page order with the exact same parser, so nothing changes except speed.
+                    for (chunk in visionPageNums.chunked(PDF_VISION_CONCURRENCY)) {
+                        // Same defaults for the whole chunk, in page order — identical to the
+                        // sequential pass for every page the model does not re-tag itself.
+                        val examHint = runningExam
+                        val yearHint = runningYear
+                        val chunkResults = coroutineScope {
+                            chunk.map { pageNum ->
+                                async {
+                                    val doneNow = completedCounter.incrementAndGet()
+                                    onProgress(doneNow, totalToScan, "પૃષ્ઠ $pageNum/$cappedLast — Vision OCR સચોટ સ્કેન...")
+                                    if (fatalAppCheck.get() != null) return@async null
+                                    val cachedJson = cacheSession?.visionJson(pageNum)
+                                    val aiJson = if (cachedJson != null) {
+                                        cachedJson
+                                    } else {
+                                        val pageBitmap = renderLock.withLock {
+                                            visionPages++
+                                            renderPdfPage(renderer, pageNum - 1)?.also { bmp ->
+                                                // PdfRenderer never draws annotations — paint the sheet's own
+                                                // answer marks (highlight rects / ink ticks) onto the bitmap first
+                                                // so the vision path can read them too.
+                                                PdfAnswerMarks.overlayOnBitmap(pdDoc, pageNum, bmp)
+                                            }
+                                        }
+                                        if (pageBitmap == null) {
+                                            synchronized(warnings) {
+                                                warnings.add("પૃષ્ઠ $pageNum રેન્ડર થઈ શક્યું નહીં.")
+                                            }
+                                            return@async null
+                                        }
+                                        try {
+                                            callGeminiForVerbatimImage(
+                                                bitmap = pageBitmap,
+                                                pageNum = pageNum,
+                                                defaultExam = examHint,
+                                                defaultYear = yearHint
+                                            ).getOrElse { err ->
+                                                if (err is AppCheckFailureException) {
+                                                    fatalAppCheck.compareAndSet(null, err)
+                                                } else {
+                                                    synchronized(warnings) {
+                                                        warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
+                                                    }
+                                                }
+                                                return@async null
+                                            }.also { fresh -> cacheSession?.putVision(pageNum, fresh) }
+                                        } finally {
+                                            if (!pageBitmap.isRecycled) pageBitmap.recycle()
+                                        }
+                                    }
+                                    val parsed = runCatching {
+                                        parseVerbatimQuestionsJson(
+                                            rawJson = aiJson,
+                                            sourceName = sourceName,
+                                            pageNumber = pageNum,
+                                            examFallback = examHint,
+                                            yearFallback = yearHint,
+                                            digitalSourceText = null,
+                                            importMode = "AI_VERBATIM_PDF_VISION",
+                                            subjects = subjects,
+                                            microthemes = microthemes,
+                                            existingQuestions = existingQuestions,
+                                            earlierDrafts = emptyList()
+                                        )
+                                    }.getOrElse { err ->
+                                        synchronized(warnings) {
+                                            warnings.add("પૃષ્ઠ $pageNum: ${friendlyImportError(err)}")
+                                        }
+                                        ParsedPageBatch(0, "", emptyList(), emptyList())
+                                    }
+                                    pageNum to parsed
                                 }
-                                warnings.add("પૃષ્ઠ $pageNum Vision OCR નિષ્ફળ: ${err.localizedMessage}")
-                                continue
+                            }.awaitAll()
+                        }
+                        fatalAppCheck.get()?.let { return@withContext Result.failure(it) }
+                        // Ascending page order keeps year/exam propagation and the recovery
+                        // snapshot exactly as the old one-page-at-a-time pass produced them.
+                        chunkResults.filterNotNull().sortedBy { it.first }.forEach { (pageNum, parsed) ->
+                            if (parsed.warnings.isNotEmpty()) warnings.addAll(parsed.warnings)
+                            if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
+                            if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
+                            pageBatches.add(pageNum to parsed)
+                            cacheSession?.markDone(pageNum)
+                            if (parsed.mcqDrafts.isNotEmpty()) {
+                                partialDrafts.addAll(parsed.mcqDrafts)
+                                emitPartialDrafts(partialDrafts, onPartialDrafts)
                             }
-                        } finally {
-                            if (!pageBitmap.isRecycled) pageBitmap.recycle()
-                        }
-                        val parsed = runCatching {
-                            parseVerbatimQuestionsJson(
-                                rawJson = aiJson,
-                                sourceName = sourceName,
-                                pageNumber = pageNum,
-                                examFallback = runningExam,
-                                yearFallback = runningYear,
-                                digitalSourceText = null,
-                                importMode = "AI_VERBATIM_PDF_VISION",
-                                subjects = subjects,
-                                microthemes = microthemes,
-                                existingQuestions = existingQuestions,
-                                earlierDrafts = emptyList()
-                            )
-                        }.getOrElse { err ->
-                            warnings.add("પૃષ્ઠ $pageNum: ${friendlyImportError(err)}")
-                            ParsedPageBatch(0, "", emptyList(), emptyList())
-                        }
-                        if (parsed.warnings.isNotEmpty()) warnings.addAll(parsed.warnings)
-                        if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
-                        if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
-                        pageBatches.add(pageNum to parsed)
-                        if (parsed.mcqDrafts.isNotEmpty()) {
-                            partialDrafts.addAll(parsed.mcqDrafts)
-                            emitPartialDrafts(partialDrafts, onPartialDrafts)
                         }
                     }
-                }
 
                 // Merge in exact ascending page order & run single-pass cross-page deduplication
                 val mcqDrafts = mutableListOf<OfflinePyqDraft>()
@@ -1292,9 +1363,6 @@ class VerbatimPdfPyqService(
         return uri.lastPathSegment?.substringAfterLast('/') ?: "document.pdf"
     }
 
-    private fun resolveFileSize(ctx: Context, uri: Uri): Long = runCatching {
-        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
-        } ?: 0L
-    }.getOrDefault(0L)
+    private fun resolveFileSize(ctx: Context, uri: Uri): Long =
+        VerbatimPageCache.resolveSizeBytes(ctx, uri)
 }

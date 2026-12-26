@@ -1058,6 +1058,7 @@ private fun UpscNavGraph(
                 onSetVerbatimForceVision = pyqVm::setVerbatimForceVision,
                 onSetVerbatimAutoClassify = pyqVm::setVerbatimAutoClassify,
                 onCancelBatch = pyqVm::cancelActiveImportBatch,
+                onRestartPdfScan = pyqVm::restartPdfScan,
                 onOpenTranslator = { navController.navigate(DocumentTranslatorRoute) },
                 onOpenMainsEvaluator = { paper, question, topic, maxMarks, wordLimit ->
                     navController.navigate(
