@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -440,6 +441,9 @@ fun PyqBankScreen(
     onRepairPyqs: (List<String>) -> Unit = {},
     onSetDuplicateOverride: (PyqQuestionEntity, Int) -> Unit = { _, _ -> },
     onSetDuplicateOverrideForIds: (List<Long>, Int) -> Unit = { _, _ -> },
+    onOpenImport: () -> Unit = {},
+    onStartPaperPractice: (Int, String, Long) -> Unit = { _, _, _ -> },
+    initialPreset: String = "LIST", // LIST | PAPERS | MISTAKES (merged PreviousPapers / MistakeNotebook)
     onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
@@ -453,7 +457,8 @@ fun PyqBankScreen(
         selectedSubjectId = -1L
         selectedMicrothemeId = -1L
     }
-    var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
+    var statusFilter by remember(initialPreset) { mutableStateOf(if (initialPreset == "MISTAKES") "INCORRECT" else "ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
+    var bankView by remember(initialPreset) { mutableStateOf(if (initialPreset == "PAPERS") "PAPERS" else "LIST") } // LIST | PAPERS (merged ગત વર્ષના પેપર view)
     var showDuplicatesSeparately by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(false) }
 
@@ -519,6 +524,13 @@ fun PyqBankScreen(
     val duplicateIds = remember(baseFiltered) { pyqDuplicateIds(baseFiltered) }
     val showDupSection = showDuplicatesSeparately && duplicateIds.isNotEmpty()
     val filtered = pyqDuplicateOnly(baseFiltered, duplicateIds, showDuplicatesSeparately)
+    // Merged "ગત વર્ષના પેપર" view: stage-filtered questions grouped by year + paper.
+    val paperGroups = remember(state.questions, state.stageFilter) {
+        state.questions
+            .filter { PyqStage.matches(it.stage, setOf(state.stageFilter)) }
+            .groupBy { Triple(it.examYear, paperNameForQuestion(it), it.examId ?: -1L) }
+            .entries.sortedByDescending { it.key.first }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -597,6 +609,12 @@ fun PyqBankScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterPill("પ્રશ્નો યાદી", bankView == "LIST" && statusFilter != "INCORRECT", { bankView = "LIST"; statusFilter = "ALL" }, Modifier.testTag("pyq_bank_view_list"))
+                FilterPill("ગત પેપર્સ", bankView == "PAPERS", { bankView = "PAPERS" }, Modifier.testTag("pyq_bank_view_papers"))
+                FilterPill("ભૂલો (Mistakes)", bankView == "LIST" && statusFilter == "INCORRECT", { bankView = "LIST"; statusFilter = "INCORRECT" }, Modifier.testTag("pyq_bank_view_mistakes"))
+            }
 
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
@@ -722,7 +740,41 @@ fun PyqBankScreen(
                     onAction = { editingPyq = null; showPyqEditor = true }
                 ) }
             } else {
-                items(filtered, key = { it.id }) { q ->
+                if (bankView == "PAPERS") {
+                    item {
+                        DarkCard(onClick = onOpenImport) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.cyan)
+                                Spacer(Modifier.width(10.dp))
+                                Text("PDF માંથી નવા પ્રશ્નો ઉમેરો (Import)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    if (paperGroups.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                icon = Icons.Default.Inbox,
+                                title = "કોઈ પેપર મળ્યા નથી",
+                                subtitle = "આ stage માં હજુ પ્રશ્નો નથી. પ્રશ્નો યાદી જુઓ અથવા PDF import કરો."
+                            )
+                        }
+                    } else {
+                        items(paperGroups, key = { "paper_${it.key.first}_${it.key.second}_${it.key.third}" }) { entry ->
+                            val (paperYear, paperLabel, paperExamId) = entry.key
+                            DarkCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("$paperYear • $paperLabel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("${entry.value.size} પ્રશ્નો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                    }
+                                    TextButton(onClick = { selectedYear = paperYear; bankView = "LIST" }) { Text("યાદી") }
+                                    TextButton(onClick = { onStartPaperPractice(paperYear, paperLabel, paperExamId) }) { Text("પ્રેક્ટિસ શરૂ") }
+                                }
+                            }
+                        }
+                    }
+                }
+                items(if (bankView == "PAPERS") emptyList<PyqQuestionEntity>() else filtered, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds

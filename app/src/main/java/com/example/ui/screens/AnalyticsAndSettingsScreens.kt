@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Analytics
@@ -363,7 +365,8 @@ fun SettingsScreen(
     onSignInSuccess: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onDeleteAllCloudAiData: () -> Unit = {},
-    onDeleteAllPyqs: () -> Unit = {}
+    onDeleteAllPyqs: () -> Unit = {},
+    onUpdateUserName: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -389,6 +392,7 @@ fun SettingsScreen(
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
     var showDeleteCloudConfirm by remember { mutableStateOf(false) }
     var showDeleteAllPyqsConfirm by remember { mutableStateOf(false) }
+    var showProfileNameEditor by remember { mutableStateOf(false) }
     var authErrorText by remember { mutableStateOf<String?>(null) }
     var showUpdateModal by remember { mutableStateOf(false) }
 
@@ -427,6 +431,30 @@ fun SettingsScreen(
                 item {
                     DarkCard(accentBorder = ext.emerald) {
                         Text(msg, style = MaterialTheme.typography.bodyMedium, color = ext.emerald)
+                    }
+                }
+            }
+
+            item {
+                DarkCard(elevated = true, accentBorder = ext.primaryPurple.copy(alpha = 0.5f), modifier = Modifier.testTag("settings_profile_card")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(ext.primaryPurple.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                            Text(state.preferences.userName.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = ext.primaryPurple, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(state.preferences.userName.ifBlank { "વિદ્યાર્થી" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("UPSC • GPSC અભ્યાસાર્થી", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                            Spacer(Modifier.height(4.dp))
+                            Text("${state.preferences.studyStreakDays} દિવસની સાતત્ય", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("દૈનિક લક્ષ્ય: અભ્યાસ ${state.preferences.dailyStudyTargetMinutes} મિનિટ • ફ્લેશકાર્ડ ${state.preferences.dailyFlashcardTarget} કાર્ડ • PYQ ${state.preferences.dailyPyqTarget} પ્રશ્નો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                            Text("ભાષા: ${if (state.preferences.languageMode == "GU") "ગુજરાતી" else "ગુજરાતી + English"} • થીમ: ${state.preferences.darkThemeStyle.name}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                            Text("કુલ અભ્યાસ: ${state.studyTimeLogs.sumOf { it.durationMinutes } / 60} કલાક • જવાબો: ${state.responses.count { it.selectedOption.isNotBlank() }} • માસ્ટર થીમ: ${state.microthemes.count { it.isMastered }}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        }
+                        IconButton(onClick = { showProfileNameEditor = true }) {
+                            Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.primaryPurple)
+                        }
                     }
                 }
             }
@@ -908,6 +936,19 @@ fun SettingsScreen(
         }
     }
 
+    if (showProfileNameEditor) {
+        var profileName by remember { mutableStateOf(state.preferences.userName) }
+        AlertDialog(
+            onDismissRequest = { showProfileNameEditor = false },
+            title = { Text("પ્રોફાઇલ નામ બદલો") },
+            text = { OutlinedTextField(value = profileName, onValueChange = { profileName = it }, label = { Text("તમારું નામ") }, singleLine = true) },
+            confirmButton = {
+                Button(onClick = { onUpdateUserName(profileName.trim().ifBlank { "વિદ્યાર્થી" }); showProfileNameEditor = false }) { Text("સાચવો") }
+            },
+            dismissButton = { TextButton(onClick = { showProfileNameEditor = false }) { Text("રદ કરો") } }
+        )
+    }
+
     if (showPasteRestoreDialog) {
         var jsonInput by remember { mutableStateOf("") }
         AlertDialog(
@@ -1022,10 +1063,11 @@ fun MoreHubScreen(
                 )
             ),
             HubCategoryGroup(
-                categoryTitle = "3. અભ્યાસ લાઇબ્રેરી, PDFs & કરંટ અફેર્સ",
+                categoryTitle = "3. અભ્યાસ લાઇબ્રેરી, PDFs & મારી નોટ્સ",
                 items = listOf(
                     HubModuleItem("માય સ્ટડી લાઇબ્રેરી", "NCERT, Standard Books, Cover Grid PDFs & Smart Folder Merge", "library", Icons.Default.Folder),
-                    HubModuleItem("કરંટ અફેર્સ", "ઓફલાઇન નોંધ, સ્રોત & માઇક્રોથીમ લિંક", "current_affairs", Icons.Default.Newspaper)
+                    HubModuleItem("કરંટ અફેર્સ", "ઓફલાઇન નોંધ, સ્રોત & માઇક્રોથીમ લિંક", "current_affairs", Icons.Default.Newspaper),
+                    HubModuleItem("કેપ્સ્યૂલ નોટ્સ (મારી નોટ્સ)", "કરંટ અફેર્સ સાથે એક જ જગ્યાએ • બધા/અવાંચ્યું/વાંચ્યું", "capsules", Icons.Default.History)
                 )
             ),
             HubCategoryGroup(
@@ -1036,8 +1078,7 @@ fun MoreHubScreen(
                     HubModuleItem("સ્ટડી પ્લાનિંગ • બોક્સ", "બોક્સ + સબ્જેક્ટ + એક્ઝામ તારીખ → એવરેજે દિવસો +/−", "study_plan", Icons.Default.Inbox),
                     HubModuleItem("સ્ટડી પ્લાનર & કેલેન્ડર", "એપ્રિલ 2026 – માર્ચ 2027 (AM/PM)", "planner", Icons.Default.CalendarMonth),
                     HubModuleItem("રિવિઝન શેડ્યૂલ", "+1, +3, +7, +15, +30 આપોઆપ રિમાઇન્ડર", "revisions", Icons.Default.Schedule),
-                    HubModuleItem("ફોકસ ટાઇમર", "અભ્યાસ સમય શરૂ/થાંભો અને ઑફલાઇન સાચવો", "focus_timer", Icons.Default.Schedule),
-                    HubModuleItem("હિસ્ટરી કૅપ્સ્યૂલ", "ફ્રી/પ્રીમિયમ લેબલ • બધા/અવાંચ્યું/વાંચ્યું", "capsules", Icons.Default.History)
+                    HubModuleItem("ફોકસ ટાઇમર", "અભ્યાસ સમય શરૂ/થાંભો અને ઑફલાઇન સાચવો", "focus_timer", Icons.Default.Schedule)
                 )
             ),
             HubCategoryGroup(
