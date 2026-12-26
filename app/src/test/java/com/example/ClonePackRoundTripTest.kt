@@ -9,6 +9,7 @@ import com.example.data.db.NotebookEntity
 import com.example.data.db.NotebookPageEntity
 import com.example.data.db.QuestionAnnotationEntity
 import com.example.data.db.UpscDatabase
+import com.example.data.firebase.GeminiDirectFallbackClient
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
 import kotlinx.coroutines.flow.first
@@ -198,4 +199,31 @@ class ClonePackRoundTripTest {
         assertTrue(backup.notebooks.isEmpty())
         assertTrue(backup.notebookPages.isEmpty())
     }
+    @Test
+    fun apiKeySurvivesCloneBackupRestore() = runBlocking {
+        repository.ensureInitialSeedData()
+        GeminiDirectFallbackClient.setUserApiKey(context, "TESTKEY_blue_123")
+        val json = repository.exportBackupJson()
+        assertTrue(json.contains("TESTKEY_blue_123"))
+        GeminiDirectFallbackClient.setUserApiKey(context, "")
+        assertEquals("", GeminiDirectFallbackClient.getUserApiKey(context))
+        val result = repository.restoreFromBackupJson(json)
+        assertTrue(result.isSuccess)
+        assertEquals("TESTKEY_blue_123", GeminiDirectFallbackClient.getUserApiKey(context))
+        Unit
+    }
+
+    @Test
+    fun backupWithoutApiKeyLeavesCurrentKeyAlone() = runBlocking {
+        repository.ensureInitialSeedData()
+        GeminiDirectFallbackClient.setUserApiKey(context, "KEEP_ME")
+        // Simulate an older backup that carries no key.
+        val json = repository.exportBackupJson().replace("KEEP_ME", "")
+        val result = repository.restoreFromBackupJson(json)
+        assertTrue(result.isSuccess)
+        assertEquals("KEEP_ME", GeminiDirectFallbackClient.getUserApiKey(context))
+        GeminiDirectFallbackClient.setUserApiKey(context, "")
+        Unit
+    }
+
 }
