@@ -1244,11 +1244,16 @@ class AppRepository(
      * entry that is missing. A bundled subject whose seed id is occupied by a different
      * subject (a custom subject, or a pre-release build that parked Current Affairs at id 13)
      * is re-homed to a free id instead of silently filing seed questions under the wrong row.
+     * Subjects the user deliberately deleted carry a tombstone
+     * ([UserPreferences.deletedBundledSubjectIdsCsv]) and are never re-inserted.
      */
     private suspend fun ensureBundledSubjects(): Map<Long, Long> {
         // CSAT (id 15) is managed by ensureCsatCatalogIfNeeded() so it can reuse a user-created
         // custom CSAT subject without creating duplicates and respect subsequent deletions.
-        val seeds = MicrothemeSeedData.subjects.filter { it.id != MicrothemeSeedData.CSAT_SUBJECT_ID }
+        val deletedIds = preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdSet()
+        val seeds = MicrothemeSeedData.subjects.filter {
+            it.id != MicrothemeSeedData.CSAT_SUBJECT_ID && it.id !in deletedIds
+        }
         val existing = syllabusDao.getAllSubjectsSync()
         fun sameEntry(a: SubjectEntity, b: SubjectEntity): Boolean =
             (a.englishAlias.isNotBlank() && a.englishAlias.equals(b.englishAlias, true)) ||
@@ -1329,7 +1334,15 @@ class AppRepository(
      *   or deletions made by the user are never undone on later startups.
      */
     internal suspend fun ensureCsatCatalogIfNeeded(): Long {
-        val currentVersion = preferencesRepository.preferencesFlow.first().csatCatalogVersion
+        val prefsNow = preferencesRepository.preferencesFlow.first()
+        if (MicrothemeSeedData.CSAT_SUBJECT_ID in prefsNow.deletedBundledSubjectIdSet()) {
+            // The user deleted the bundled CSAT subject — respect it forever.
+            if (prefsNow.csatCatalogVersion < MicrothemeSeedData.CSAT_CATALOG_VERSION) {
+                preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
+            }
+            return MicrothemeSeedData.CSAT_SUBJECT_ID
+        }
+        val currentVersion = prefsNow.csatCatalogVersion
         if (currentVersion >= MicrothemeSeedData.CSAT_CATALOG_VERSION) {
             val subjects = syllabusDao.getAllSubjectsSync()
             val existingCsat = subjects.firstOrNull {
@@ -1955,6 +1968,14 @@ class AppRepository(
                 pyqDao.reassignPracticeSessionsSubject(subject.id, null)
             }
             syllabusDao.deleteSubject(subject)
+        }
+        // Deleting a bundled (seed) subject must be permanent: the startup seed
+        // backfill (ensureBundledSubjects) re-inserts any missing bundled
+        // subject, so a plain delete used to resurrect on the next launch or
+        // app update. Record a tombstone the backfill respects.
+        if (MicrothemeSeedData.subjects.any { it.id == subject.id }) {
+            val current = preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdSet()
+            preferencesRepository.updateDeletedBundledSubjectIds(current + subject.id)
         }
     }
 
@@ -3648,7 +3669,8 @@ class AppRepository(
             questionAnnotations = questionAnnotationDao.getAllSync(),
             notebooks = notebookDao.getAllSync(),
             notebookPages = notebookPageDao.getAllSync(),
-            geminiApiKey = com.example.data.firebase.GeminiDirectFallbackClient.getUserApiKey(context)
+            geminiApiKey = com.example.data.firebase.GeminiDirectFallbackClient.getUserApiKey(context),
+            deletedBundledSubjectIdsCsv = preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdsCsv
         )
         return BackupJsonCodec.encode(backup)
     }
@@ -3696,7 +3718,11 @@ class AppRepository(
             }
         }
         val restoredHasCsat = syllabusDao.getAllSubjectsSync().any { isCsatSubject(it) }
-        val csatVersionAfterRestore = if (backup.subjects.isEmpty() || restoredHasCsat) {
+        val backupDeletedSubjectIds = backup.deletedBundledSubjectIdsCsv
+            .split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+        val csatVersionAfterRestore = if (backup.subjects.isEmpty() || restoredHasCsat ||
+            MicrothemeSeedData.CSAT_SUBJECT_ID in backupDeletedSubjectIds
+        ) {
             MicrothemeSeedData.CSAT_CATALOG_VERSION
         } else {
             0
@@ -3717,6 +3743,11 @@ class AppRepository(
         // empty key leave the currently saved key untouched.
         if (backup.geminiApiKey.isNotBlank()) {
             com.example.data.firebase.GeminiDirectFallbackClient.setUserApiKey(context, backup.geminiApiKey)
+        }
+        // Subjects deliberately deleted before this backup stay deleted after
+        // restore — including across the startup seed backfill on later launches.
+        if (backup.deletedBundledSubjectIdsCsv.isNotBlank()) {
+            preferencesRepository.updateDeletedBundledSubjectIds(backupDeletedSubjectIds)
         }
         restoredRecords
     }
@@ -3863,6 +3894,56 @@ class AppRepository(
                 preferencesRepository.updateDriveFolderUri(folderUri)
                 restored
             }
+        }
+    }
+
+    /**
+     * Writes a fresh full clone ZIP over the single backup file granted by the
+     * system picker ([fileUri]). This is the Google Drive path: the picker
+     * creates/handles the Drive file, and only the stream copy happens here.
+     */
+    suspend fun driveBackupToFileNow(fileUri: String): Result<Long> = runCatching {
+        withContext(Dispatchers.IO) {
+            val tmp = File(context.cacheDir, "drive_backup_tmp.zip")
+            try {
+                tmp.outputStream().use { out -> exportCloneZip(out) }
+                val bytes = tmp.length()
+                try {
+                    folderBackupManager.writeBackupToFile(fileUri, tmp)
+                } catch (error: FolderPermissionLostException) {
+                    preferencesRepository.updateDriveBackupFileUri("")
+                    throw error
+                }
+                preferencesRepository.updateDriveBackupRecord(
+                    atMillis = System.currentTimeMillis(),
+                    bytes = bytes
+                )
+                preferencesRepository.updateDriveBackupFileUri(fileUri)
+                bytes
+            } finally {
+                tmp.delete()
+            }
+        }
+    }
+
+    /**
+     * Reads the single granted backup file ([fileUri]) and merges it into this
+     * install. The Google Drive counterpart of [driveRestoreNow].
+     */
+    suspend fun driveRestoreFromFileNow(fileUri: String): Result<Int> = runCatching {
+        withContext(Dispatchers.IO) {
+            val stream = try {
+                folderBackupManager.openBackupFromFile(fileUri)
+            } catch (error: FolderPermissionLostException) {
+                preferencesRepository.updateDriveBackupFileUri("")
+                throw error
+            }
+            val restored = stream.use { input ->
+                restoreCloneZip(input).getOrThrow()
+            }
+            preferencesRepository.updateDriveRestoreRecord(System.currentTimeMillis())
+            preferencesRepository.updateDriveBackupFileUri(fileUri)
+            restored
         }
     }
 

@@ -88,7 +88,11 @@ data class UpscFullBackup(
     // backup ZIP / JSON so a Drive or clone restore on a fresh install
     // brings it back. Older backups without this field decode as "" and
     // leave the currently saved key untouched.
-    val geminiApiKey: String = ""
+    val geminiApiKey: String = "",
+    // Seed subject ids the user deliberately deleted before this backup, so a
+    // restore (incl. the startup seed backfill that follows it) does not
+    // resurrect them. Older backups decode as "" and change nothing.
+    val deletedBundledSubjectIdsCsv: String = ""
 )
 
 object BackupJsonCodec {
