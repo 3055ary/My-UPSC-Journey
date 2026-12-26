@@ -138,7 +138,7 @@ fun McqTestScreen(
 
     val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
     val stageQuestions = remember(state.questions, state.stageFilter) {
-        state.questions.ofStage(state.stageFilter)
+        state.questions.questionsForStage(state.stageFilter)
     }
     val availableYears = remember(stageQuestions) {
         stageQuestions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()

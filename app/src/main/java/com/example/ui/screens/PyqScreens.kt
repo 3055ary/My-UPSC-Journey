@@ -216,7 +216,7 @@ fun PyqHubScreen(
                 Text("PYQ & પ્રેક્ટિસ સેન્ટર", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${state.exams.size} પરીક્ષાઓ • ${state.subjects.size} વિષયો • ${state.questions.ofStage(state.stageFilter).size} PYQs • $attemptedCount પ્રયાસિત • $correctCount સાચા",
+                    text = "${state.exams.size} પરીક્ષાઓ • ${state.subjects.size} વિષયો • ${state.questions.questionsForStage(state.stageFilter).size} PYQs • $attemptedCount પ્રયાસિત • $correctCount સાચા",
                     style = MaterialTheme.typography.labelMedium,
                     color = ext.cyan
                 )
@@ -525,7 +525,7 @@ fun PyqBankScreen(
         topBar = {
             UpscTopBar(
                 title = if (selectionMode) "સિલેક્ટ (${selectedIds.size})" else "PYQ બેંક (${filtered.size})",
-                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ ${state.questions.ofStage(state.stageFilter).size} વાસ્તવિક પ્રશ્નો",
+                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ ${state.questions.questionsForStage(state.stageFilter).size} વાસ્તવિક પ્રશ્નો",
                 onBack = onBack,
                 actions = {
                     if (selectionMode) {

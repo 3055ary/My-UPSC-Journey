@@ -49,7 +49,9 @@ import com.example.data.pyqimport.VerbatimPageCache
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
 import com.example.ui.screens.PyqStage
-import com.example.ui.screens.ofStage
+import com.example.ui.screens.microthemesForStage
+import com.example.ui.screens.questionsForStage
+import com.example.ui.screens.subjectsForStage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -293,8 +295,8 @@ class PyqAndPracticeViewModel(
     ) { base, selectedStage ->
         base.copy(
             stageFilter = selectedStage,
-            subjects = base.allSubjects.ofStage(selectedStage),
-            microthemes = base.allMicrothemes.ofStage(selectedStage)
+            subjects = base.allSubjects.subjectsForStage(selectedStage),
+            microthemes = base.allMicrothemes.microthemesForStage(selectedStage)
         )
     }
         // The whole database snapshot (questions, links, sessions) is mapped here; keep it

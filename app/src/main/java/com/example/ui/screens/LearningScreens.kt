@@ -573,7 +573,7 @@ fun PreviousPapersScreen(
 ) {
     val ext = LocalUpscColors.current
     val stageQuestions = remember(state.questions, state.stageFilter) {
-        state.questions.ofStage(state.stageFilter)
+        state.questions.questionsForStage(state.stageFilter)
     }
     var paperFilter by remember { mutableStateOf("ALL") }
     var expandedKey by remember { mutableStateOf<String?>(null) }
@@ -729,7 +729,7 @@ fun SubjectWiseQuizzesScreen(
     var query by remember { mutableStateOf("") }
     var onlyWithQuestions by remember { mutableStateOf(false) }
     val stageQuestions = remember(state.questions, state.stageFilter) {
-        state.questions.ofStage(state.stageFilter)
+        state.questions.questionsForStage(state.stageFilter)
     }
     val rows = remember(state.subjects, stageQuestions, state.latestAttemptMap, query, onlyWithQuestions) {
         state.subjects.map { subject ->

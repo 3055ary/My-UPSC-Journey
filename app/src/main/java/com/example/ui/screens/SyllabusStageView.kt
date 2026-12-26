@@ -49,13 +49,13 @@ internal fun syllabusIdForStage(canonicalId: Long, mains: Boolean): Long =
  * A combined (Prelims + Mains) subject list narrowed to one stage. Used by screens that
  * render both stages' subjects so the user never sees the same subject twice.
  */
-internal fun List<SubjectEntity>.ofStage(stage: String): List<SubjectEntity> =
+internal fun List<SubjectEntity>.subjectsForStage(stage: String): List<SubjectEntity> =
     filter { isMainsSyllabusId(it.id) == (stage == PyqStage.MAINS) }
 
 /** A combined (Prelims + Mains) microtheme list narrowed to one stage. */
-internal fun List<MicrothemeEntity>.ofStage(stage: String): List<MicrothemeEntity> =
+internal fun List<MicrothemeEntity>.microthemesForStage(stage: String): List<MicrothemeEntity> =
     filter { isMainsSyllabusId(it.id) == (stage == PyqStage.MAINS) }
 
 /** Questions of one stage only (used by the practice/test/bank screens). */
-internal fun List<PyqQuestionEntity>.ofStage(stage: String): List<PyqQuestionEntity> =
+internal fun List<PyqQuestionEntity>.questionsForStage(stage: String): List<PyqQuestionEntity> =
     PyqStage.questionsFor(setOf(stage), this)

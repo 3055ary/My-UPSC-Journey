@@ -102,7 +102,7 @@ fun PyqMicrothemeAnalysisScreen(
 
     // Questions of the selected stage only; the same cards show either.
     val prelimsQuestions = remember(state.questions, state.stageFilter) {
-        state.questions.ofStage(state.stageFilter)
+        state.questions.questionsForStage(state.stageFilter)
     }
 
     // Aggregated stats per microtheme — always the actual linked questions (never

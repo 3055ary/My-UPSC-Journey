@@ -5,7 +5,9 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.ui.screens.PyqStage
-import com.example.ui.screens.ofStage
+import com.example.ui.screens.microthemesForStage
+import com.example.ui.screens.questionsForStage
+import com.example.ui.screens.subjectsForStage
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -42,8 +44,8 @@ class StageFilterSheetTest {
         val prelims = subject(1)
         val mainsCopy = subject(MAINS_SYLLABUS_ID_BASE + 1)
         val combined = listOf(prelims, mainsCopy)
-        assertEquals(listOf(1L), combined.ofStage(PyqStage.PRELIMS).map { it.id })
-        assertEquals(listOf(MAINS_SYLLABUS_ID_BASE + 1), combined.ofStage(PyqStage.MAINS).map { it.id })
+        assertEquals(listOf(1L), combined.subjectsForStage(PyqStage.PRELIMS).map { it.id })
+        assertEquals(listOf(MAINS_SYLLABUS_ID_BASE + 1), combined.subjectsForStage(PyqStage.MAINS).map { it.id })
     }
 
     @Test
@@ -51,16 +53,16 @@ class StageFilterSheetTest {
         val prelims = micro(1, 1)
         val mainsCopy = micro(MAINS_SYLLABUS_ID_BASE + 1, 1)
         val combined = listOf(prelims, mainsCopy)
-        assertEquals(listOf(1L), combined.ofStage(PyqStage.PRELIMS).map { it.id })
-        assertEquals(listOf(MAINS_SYLLABUS_ID_BASE + 1), combined.ofStage(PyqStage.MAINS).map { it.id })
+        assertEquals(listOf(1L), combined.microthemesForStage(PyqStage.PRELIMS).map { it.id })
+        assertEquals(listOf(MAINS_SYLLABUS_ID_BASE + 1), combined.microthemesForStage(PyqStage.MAINS).map { it.id })
     }
 
     @Test
     fun questionsFilterByStageValue() {
         val bank = listOf(q(1, PyqStage.PRELIMS), q(2, PyqStage.MAINS), q(3, PyqStage.PRELIMS))
-        assertEquals(listOf(1L, 3L), bank.ofStage(PyqStage.PRELIMS).map { it.id })
-        assertEquals(listOf(2L), bank.ofStage(PyqStage.MAINS).map { it.id })
+        assertEquals(listOf(1L, 3L), bank.questionsForStage(PyqStage.PRELIMS).map { it.id })
+        assertEquals(listOf(2L), bank.questionsForStage(PyqStage.MAINS).map { it.id })
         // Unknown stage values fall back to the Prelims list (same rule as PyqStage.matches)
-        assertEquals(listOf(1L, 3L), bank.ofStage("UNKNOWN").map { it.id })
+        assertEquals(listOf(1L, 3L), bank.questionsForStage("UNKNOWN").map { it.id })
     }
 }

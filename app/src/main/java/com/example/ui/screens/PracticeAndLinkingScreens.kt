@@ -146,7 +146,7 @@ fun PyqPracticeScreen(
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
-    val stageQuestions = remember(state.questions, state.stageFilter) { state.questions.ofStage(state.stageFilter) }
+    val stageQuestions = remember(state.questions, state.stageFilter) { state.questions.questionsForStage(state.stageFilter) }
     val availableYears = remember(stageQuestions) {
         stageQuestions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
     }
