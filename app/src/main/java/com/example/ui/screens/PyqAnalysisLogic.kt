@@ -6,6 +6,8 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
+import com.example.data.mains.MainsPyqRecord
+import com.example.data.mains.MainsPyqSeedBank
 
 data class MicrothemePyqStat(
     val microtheme: MicrothemeEntity,
@@ -40,6 +42,40 @@ data class MicrothemePyqStat(
  * always reflect the questions actually linked under the current exam/year
  * selection, never the historical PDF metadata.
  */
+/**
+ * Prelims / Mains selection. Prelims = the existing PYQ data (`pyq_questions`).
+ * Mains = the curated Mains practice bank, which is NOT in `pyq_questions` and is
+ * shown in its own section, so it never mixes into Prelims statistics.
+ * Empty selection = both stages (everything), like the exam and year pills.
+ */
+object PyqStage {
+    const val PRELIMS = "PRELIMS"
+    const val MAINS = "MAINS"
+
+    /** True when Prelims data should be counted for [selected] (empty = all). */
+    fun includesPrelims(selected: Set<String>): Boolean =
+        selected.isEmpty() || PRELIMS in selected
+
+    /** True when the Mains section should be shown for [selected] (empty = all). */
+    fun includesMains(selected: Set<String>): Boolean =
+        selected.isEmpty() || MAINS in selected
+
+    /** Mains-only selection: Prelims stats must be hidden, Mains section shown. */
+    fun isMainsOnly(selected: Set<String>): Boolean =
+        selected.isNotEmpty() && PRELIMS !in selected && MAINS in selected
+
+    /**
+     * Mains practice records for the selected years (empty = all). Mains records
+     * are shown in their own section and are never counted as Prelims questions.
+     */
+    fun mainsRecordsFor(selectedYears: Set<Int>): List<MainsPyqRecord> =
+        MainsPyqSeedBank.curatedQuestions.filter { selectedYears.isEmpty() || it.year in selectedYears }
+
+    /** Prelims questions for [selected]; none when only Mains is selected. */
+    fun questionsFor(selected: Set<String>, questions: List<PyqQuestionEntity>): List<PyqQuestionEntity> =
+        if (includesPrelims(selected)) questions else emptyList()
+}
+
 object PyqAnalysisLogic {
 
     /** Display name for a question's exam: linked exam's name, else the row's label. */
@@ -205,8 +241,10 @@ object PyqAnalysisLogic {
         exams: List<ExamEntity>,
         selectedExamIds: Set<Long>,
         selectedSubjectIds: Set<Long> = emptySet(),
-        selectedYears: Set<Int> = emptySet()
+        selectedYears: Set<Int> = emptySet(),
+        selectedStages: Set<String> = emptySet()
     ): List<PyqQuestionEntity> =
+        if (!PyqStage.includesPrelims(selectedStages)) emptyList() else
         questions.filter { q ->
             matchesExam(q, exams, selectedExamIds) &&
                 (selectedYears.isEmpty() || q.examYear in selectedYears) &&
@@ -249,16 +287,18 @@ object PyqAnalysisLogic {
         microthemes: List<MicrothemeEntity>,
         exams: List<ExamEntity>,
         selectedExamIds: Set<Long>,
-        selectedYears: Set<Int>
+        selectedYears: Set<Int>,
+        selectedStages: Set<String> = emptySet()
     ): SyllabusScope {
-        if (selectedExamIds.isEmpty() && selectedYears.isEmpty()) {
+        if (selectedExamIds.isEmpty() && selectedYears.isEmpty() && selectedStages.isEmpty()) {
             return SyllabusScope(active = false)
         }
         val qIds = scopeQuestions(
             questions = questions,
             exams = exams,
             selectedExamIds = selectedExamIds,
-            selectedYears = selectedYears
+            selectedYears = selectedYears,
+            selectedStages = selectedStages
         ).mapTo(mutableSetOf()) { it.id }
         val mIds = links.filterTo(mutableSetOf()) { it.questionId in qIds }.map { it.microthemeId }.toSet()
         val sIds = mutableSetOf<Long>()

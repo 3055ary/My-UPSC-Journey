@@ -723,10 +723,13 @@ private fun UpscNavGraph(
     val syllabusScopeUi = SyllabusScopeUi(
         examIds = homeVm.scopeExamIds,
         years = homeVm.scopeYears,
+        stages = homeVm.scopeStages,
         toggleExam = homeVm::toggleScopeExam,
         toggleYear = homeVm::toggleScopeYear,
         clearExams = homeVm::clearScopeExams,
-        clearYears = homeVm::clearScopeYears
+        clearYears = homeVm::clearScopeYears,
+        toggleStage = homeVm::toggleScopeStage,
+        clearStages = homeVm::clearScopeStages
     )
 
     // ---- Notebook Digitization (Modules 1–5) --------------------------------
