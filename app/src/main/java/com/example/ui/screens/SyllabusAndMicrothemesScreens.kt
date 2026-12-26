@@ -454,17 +454,6 @@ fun SyllabusScreen(
                         modifier = Modifier.testTag("syllabus_scope_stage_mains")
                     )
                 }
-                if (PyqStage.includesMains(scope.stages)) {
-                    Spacer(Modifier.height(8.dp))
-                    MainsPracticeSection(PyqStage.mainsRecordsFor(scope.years))
-                }
-                if (PyqStage.isMainsOnly(scope.stages)) {
-                    Text(
-                        text = "માત્ર મેઇન્સ પસંદ છે, તેથી પ્રિલિમ્સ વિષય/માઇક્રોથીમ્સ આંકડા બતાવાતા નથી.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.textMuted
-                    )
-                }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -479,6 +468,17 @@ fun SyllabusScreen(
                     ) {
                         Text("+ વ્યક્તિગત ટોપિક")
                     }
+                }
+                if (PyqStage.includesMains(scope.stages)) {
+                    Spacer(Modifier.height(8.dp))
+                    MainsPracticeSection(PyqStage.mainsRecordsFor(scope.years))
+                }
+                if (PyqStage.isMainsOnly(scope.stages)) {
+                    Text(
+                        text = "માત્ર મેઇન્સ પસંદ છે, તેથી પ્રિલિમ્સ વિષય/માઇક્રોથીમ્સ આંકડા બતાવાતા નથી.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
                 }
             }
         }
