@@ -340,7 +340,6 @@ class ReasoningToCsatMoveTest {
                 correctOption = "B",
                 examYear = 2025,
                 subjectId = 13L,
-                topicId = 42L,
                 topicName = "તર્ક પ્રશ્નો",
                 contentHash = repository.computeQuestionHash("એક સંખ્યાને 5 ગણતાં 40 થાય છે. તે સંખ્યા કઈ છે?", "6", "8")
             ),
