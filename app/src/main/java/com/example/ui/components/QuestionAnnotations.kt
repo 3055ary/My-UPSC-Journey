@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -215,7 +216,13 @@ fun AnnotatableText(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
-    overflow: TextOverflow = TextOverflow.Clip
+    overflow: TextOverflow = TextOverflow.Clip,
+    /**
+     * Tap-to-listen hook (used when no annotation tool is active): receives the tapped sentence
+     * index and the tapped character offset inside that sentence, so reading starts at the exact
+     * word that was touched.
+     */
+    onTapWord: ((sentenceIndex: Int, offsetInSentence: Int) -> Unit)? = null
 ) {
     // Rendered layout keeps the stored line structure — statements and the
     // ask-line stay on their own lines instead of one flattened paragraph.
@@ -289,6 +296,18 @@ fun AnnotatableText(
                                     onHighlightRange(r.first, r.last + 1)
                                 }
                             }
+                        }
+                    }
+                }
+            } else if (onTapWord != null && plain.isNotEmpty()) {
+                // No annotation tool: a tap reads the text aloud from the touched word.
+                Modifier.pointerInput(plain, ranges, onTapWord) {
+                    detectTapGestures { pos ->
+                        val lr = layoutResult ?: return@detectTapGestures
+                        val charOffset = lr.getOffsetForPosition(pos).coerceIn(0, plain.length)
+                        val idx = ranges.indexOfFirst { charOffset in it }
+                        if (idx >= 0) {
+                            onTapWord(idx, (charOffset - ranges[idx].first).coerceAtLeast(0))
                         }
                     }
                 }

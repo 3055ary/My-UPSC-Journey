@@ -136,6 +136,8 @@ fun PyqPracticeScreen(
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
+    // One reading session for the whole screen: tapping a question starts at the touched word.
+    val tts = com.example.ui.components.rememberGlobalTts()
     val hasExplicitPreFilter = initialSubjectId != -1L ||
         initialMicrothemeId != -1L ||
         initialYear != -1 ||
@@ -1089,7 +1091,15 @@ fun PyqPracticeScreen(
                                             onHighlightRange = { st, en -> addAnnotationHighlight("Q", st, en) },
                                             onRemoveHighlight = { removeAnnotationHighlight(it) },
                                             style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
+                                            onTapWord = { sentenceIndex, offsetInSentence ->
+                                                tts.readFromWord(
+                                                    "practice_${q.id}",
+                                                    q.questionText,
+                                                    sentenceIndex,
+                                                    offsetInSentence
+                                                )
+                                            }
                                         )
                                         com.example.ui.components.CompactSpeakerButton(
                                             contentKey = "practice_${q.id}",
