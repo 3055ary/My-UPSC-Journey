@@ -224,4 +224,40 @@ class BulkPyqEditLogicTest {
         assertEquals(setOf(3L, 9L), ids)
         assertTrue(BulkPyqEditLogic.idsOf(emptyList()).isEmpty())
     }
+    @Test
+    fun clearingSourceBlanksItAndKeepsEverythingElse() {
+        val updated = BulkPyqEditLogic.apply(
+            question(source = "gpsc-2023.pdf"),
+            BulkPyqPatch(sourcePdfName = "")
+        )
+        assertEquals("", updated.sourcePdfName)
+        assertEquals("GPSC Prelims • GPSC 05-2026", updated.paper)
+        assertEquals("મૂળભૂત અધિકારો", updated.topicName)
+        assertEquals(2023, updated.examYear)
+    }
+
+    @Test
+    fun clearingPaperTopicAndExplanationBlanksEach() {
+        val updated = BulkPyqEditLogic.apply(
+            question(),
+            BulkPyqPatch(paper = "", topicName = "", explanation = "")
+        )
+        assertEquals("", updated.paper)
+        assertEquals("", updated.topicName)
+        assertEquals("", updated.explanation)
+        assertEquals("gpsc-2023.pdf", updated.sourcePdfName)
+    }
+
+    @Test
+    fun clearOnlyPatchIsAChangeAndLabelsSayItBlanks() {
+        val patch = BulkPyqPatch(sourcePdfName = "", examYear = 0)
+        assertFalse(BulkPyqEditLogic.isNoOp(patch))
+        val labels = BulkPyqEditLogic.changedFieldLabels(patch)
+        assertTrue(labels.contains("સોર્સ / PDF ખાલી થશે"))
+        assertTrue(labels.contains("વર્ષ ખાલી થશે"))
+        val updated = BulkPyqEditLogic.apply(question(), patch)
+        assertEquals("", updated.sourcePdfName)
+        assertEquals(0, updated.examYear)
+    }
+
 }

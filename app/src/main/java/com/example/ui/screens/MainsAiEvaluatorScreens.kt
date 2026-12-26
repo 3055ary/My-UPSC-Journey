@@ -65,12 +65,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.firebase.GeminiDirectFallbackClient
 import com.example.data.mains.AnswerLanguage
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
+import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.EvaluationSetupConfig
 import com.example.data.mains.EvaluationWorkStatus
 import com.example.data.mains.MainsEvaluationRecord
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MAINS_SOURCE_REVIEW_PRACTICE
-import com.example.data.mains.MainsPyqSeedBank
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.PaperCategory
 import com.example.ui.components.ConfirmDeleteDialog
@@ -99,6 +99,7 @@ private enum class EvalWizardStep {
 @Composable
 fun MainsEvaluatorScreen(
     state: MainsEvaluatorUiState,
+    bankMainsPyqs: List<MainsPyqRecord> = emptyList(),
     initialPaper: String = "GS1",
     initialQuestion: String = "",
     initialTopic: String = "",
@@ -520,8 +521,8 @@ fun MainsEvaluatorScreen(
 
     if (showPyqPickerDialog) {
         val targetPaper = setupConfig.effectivePaperTypeForFirestore
-        val paperQuestions = remember(targetPaper) {
-            MainsPyqSeedBank.curatedQuestions.filter { it.paperType.equals(targetPaper.code, ignoreCase = true) }
+        val paperQuestions = remember(targetPaper, bankMainsPyqs) {
+            bankMainsPyqs.filter { it.paperType.equals(targetPaper.code, ignoreCase = true) }
         }
         AlertDialog(
             onDismissRequest = { showPyqPickerDialog = false },

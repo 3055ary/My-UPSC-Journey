@@ -194,7 +194,7 @@ object GeminiDirectFallbackClient {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_USER_GEMINI_API_KEY, cleaned)
-            .apply()
+            .commit()
     }
 
     fun isAppCheckError(throwable: Throwable?): Boolean {

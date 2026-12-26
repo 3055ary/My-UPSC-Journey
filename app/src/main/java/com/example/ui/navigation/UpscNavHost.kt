@@ -96,7 +96,7 @@ import com.example.data.firebase.firebaseAuthOrNull
 import com.example.data.firebase.signOutUser
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.MainsPyqRecord
-import com.example.data.mains.MainsPyqSeedBank
+import com.example.data.mains.mainsBankRecords
 import com.example.ui.components.AppStartupScreen
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
@@ -718,6 +718,12 @@ private fun UpscNavGraph(
     snackbarHostState: SnackbarHostState,
     onNavigateKey: (String) -> Unit
 ) {
+    // Mains practice questions are the PYQ bank's MAINS-stage rows (no bundled seed).
+    val bankMainsPyqs = remember(pyqState.questions) { pyqState.questions.mainsBankRecords() }
+    // MCQ practice is Prelims-only: MAINS rows are descriptive and stay out of Prelims lists.
+    val prelimsPyqState = remember(pyqState) {
+        pyqState.copy(questions = com.example.ui.screens.PyqStage.questionsFor(setOf(com.example.ui.screens.PyqStage.PRELIMS), pyqState.questions))
+    }
     val scope = rememberCoroutineScope()
     // Shared exam + year scope for the syllabus card and the screens it opens.
     val syllabusScopeUi = SyllabusScopeUi(
@@ -1115,7 +1121,7 @@ private fun UpscNavGraph(
         composable<McqTestRoute> {
             val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
             McqTestScreen(
-                state = pyqState,
+                state = prelimsPyqState,
                 annotations = mcqAnnotations,
                 onSaveAnnotation = pyqVm::saveQuestionAnnotation,
                 onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
@@ -1219,6 +1225,7 @@ private fun UpscNavGraph(
             val args = entry.toRoute<MainsEvaluatorRoute>()
             MainsEvaluatorScreen(
                 state = evalState,
+                bankMainsPyqs = bankMainsPyqs,
                 initialPaper = args.paper,
                 initialQuestion = args.question,
                 initialTopic = args.topic,
@@ -1327,7 +1334,7 @@ private fun UpscNavGraph(
                 onAuthSuccess = onRefreshAuthUser,
                 onBack = { navController.popBackStack() },
                 offlineState = MainsCloudUiState(
-                    mainsPyqs = MainsPyqSeedBank.curatedQuestions
+                    mainsPyqs = bankMainsPyqs
                 ),
                 offlineContent = { offlineState ->
                     MainsPyqScreen(
@@ -1342,18 +1349,16 @@ private fun UpscNavGraph(
                             }
                         },
                         onSaveAdminPyq = {},
-                        onSeedCuratedPyqs = {},
                         onDeleteAdminPyq = {}
                     )
                 }
             ) { vm, st ->
                 MainsPyqScreen(
-                    state = st,
+                    state = st.withBankMainsPyqs(bankMainsPyqs),
                     onBack = { navController.popBackStack() },
                     onAttemptPyq = openPyq,
                     onGenerateAiModelAnswer = vm::generatePyqModelAnswer,
                     onSaveAdminPyq = vm::saveAdminMainsPyq,
-                    onSeedCuratedPyqs = vm::seedCuratedPyqsToCloud,
                     onDeleteAdminPyq = vm::deleteAdminMainsPyq
                 )
             }
@@ -1368,7 +1373,7 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() }
             ) { vm, st ->
                 MainsMockTestScreen(
-                    state = st,
+                    state = st.withBankMainsPyqs(bankMainsPyqs),
                     onBack = { navController.popBackStack() },
                     onCreateSession = vm::createMockTestSession,
                     onAutosaveSession = vm::autosaveMockSession,
@@ -1768,3 +1773,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/** Practice list = PYQ-bank Mains questions first, then any cloud Mains documents (deduped by id). */
+private fun MainsCloudUiState.withBankMainsPyqs(bank: List<MainsPyqRecord>): MainsCloudUiState =
+    copy(mainsPyqs = (bank + mainsPyqs).distinctBy { it.id }.sortedByDescending { it.year })

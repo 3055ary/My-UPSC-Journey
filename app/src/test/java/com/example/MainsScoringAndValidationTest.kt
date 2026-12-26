@@ -7,7 +7,6 @@ import com.example.data.mains.MAINS_SOURCE_REVIEW_PRACTICE
 import com.example.data.mains.MAINS_SOURCE_REVIEW_VERIFIED
 import com.example.data.mains.MainsPaperType
 import com.example.data.mains.MainsPyqRecord
-import com.example.data.mains.MainsPyqSeedBank
 import com.example.data.mains.MainsScoringMath
 import com.example.data.mains.RubricItem
 import com.example.data.mains.hasLegacyOfficialFlag
@@ -168,53 +167,6 @@ class MainsScoringAndValidationTest {
             outputTokens = 0
         )
         assertTrue(malformed.isFailure)
-    }
-
-    @Test
-    fun pyqSeedBankCovers2019To2024AcrossAllPapersWithUniqueIds() {
-        val questions = com.example.data.mains.MainsPyqSeedBank.curatedQuestions
-        assertEquals(20, questions.size)
-        assertTrue(questions.none { it.isOfficial })
-        assertEquals(questions.size, questions.map { it.id }.toSet().size)
-        assertEquals(
-            mapOf("GS1" to 5, "GS2" to 5, "GS3" to 5, "GS4" to 3, "ESSAY" to 2),
-            questions.groupingBy { it.paperType }.eachCount()
-        )
-        assertEquals(
-            mapOf(2019 to 2, 2020 to 1, 2021 to 1, 2022 to 1, 2023 to 7, 2024 to 8),
-            questions.groupingBy { it.year }.eachCount()
-        )
-        assertTrue(questions.all {
-            it.maxMarks > 0.0 && it.wordLimit >= 100 &&
-                it.questionText.isNotBlank() && it.source.isNotBlank()
-        })
-        assertTrue(questions.all { !it.hasVerifiedOfficialStatus() })
-        assertTrue(questions.filter { it.id != "upsc_2023_gs4_case_1" }.all {
-            it.sourceReviewStatus == MAINS_SOURCE_REVIEW_PENDING &&
-                it.source.contains("verification pending", ignoreCase = true)
-        })
-        val practiceCase = questions.single { it.id == "upsc_2023_gs4_case_1" }
-        assertEquals(MAINS_SOURCE_REVIEW_PRACTICE, practiceCase.sourceReviewStatus)
-        assertTrue(practiceCase.source.contains("not an official", ignoreCase = true))
-    }
-
-    @Test
-    fun bundledMergeDoesNotOverwriteCloudVerification() {
-        val bundled = MainsPyqSeedBank.curatedQuestions
-        val verifiedCloud = MainsPyqRecord(
-            id = bundled.first().id,
-            isOfficial = true,
-            sourceReviewStatus = MAINS_SOURCE_REVIEW_VERIFIED,
-            source = "Admin-verified source"
-        )
-        val legacyCloud = MainsPyqRecord(id = "legacy-cloud", isOfficial = true)
-        val bundledIds = bundled.map { it.id }.toSet()
-        val merged = mergeMainsPyqRecords(listOf(verifiedCloud, legacyCloud), bundled)
-
-        assertEquals(bundled.size + 1, merged.size)
-        assertTrue(merged.single { it.id == verifiedCloud.id }.isOfficial)
-        assertTrue(merged.single { it.id == legacyCloud.id }.isOfficial)
-        assertTrue(merged.filter { it.id in bundledIds && it.id != verifiedCloud.id }.none { it.isOfficial })
     }
 
     @Test

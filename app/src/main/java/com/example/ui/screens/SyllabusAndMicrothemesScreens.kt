@@ -238,41 +238,6 @@ private fun OrderMoveButtons(
     }
 }
 
-/**
- * Separate Mains section shown next to Prelims information: the curated Mains
- * practice records (filtered by the selected years). Never merged into Prelims counts.
- */
-@Composable
-fun MainsPracticeSection(records: List<MainsPyqRecord>, modifier: Modifier = Modifier) {
-    val ext = LocalUpscColors.current
-    DarkCard(modifier = modifier.fillMaxWidth().testTag("mains_practice_section")) {
-        Text(
-            text = "મેઇન્સ પ્રશ્નો (અલગ વિભાગ): ${records.size}",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "આ મેઇન્સ પ્રેક્ટિસ પ્રશ્નો છે; પ્રિલિમ્સ આંકડામાં ભળતા નથી.",
-            style = MaterialTheme.typography.bodySmall,
-            color = ext.textMuted
-        )
-        if (records.isEmpty()) {
-            Text(
-                text = "પસંદ કરેલા વર્ષ માટે કોઈ મેઇન્સ પ્રશ્ન નથી.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.textMuted
-            )
-        } else {
-            records.forEach { r ->
-                Text(
-                    text = "${r.year} • ${r.paperType} • ${r.maxMarks.toInt()} ગુણ — ${r.questionText}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-    }
-}
-
 @Composable
 fun SyllabusScreen(
     state: HomeSyllabusUiState,
@@ -468,17 +433,6 @@ fun SyllabusScreen(
                     ) {
                         Text("+ વ્યક્તિગત ટોપિક")
                     }
-                }
-                if (PyqStage.includesMains(scope.stages)) {
-                    Spacer(Modifier.height(8.dp))
-                    MainsPracticeSection(PyqStage.mainsRecordsFor(scope.years))
-                }
-                if (PyqStage.isMainsOnly(scope.stages)) {
-                    Text(
-                        text = "માત્ર મેઇન્સ પસંદ છે, તેથી પ્રિલિમ્સ વિષય/માઇક્રોથીમ્સ આંકડા બતાવાતા નથી.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.textMuted
-                    )
                 }
             }
         }

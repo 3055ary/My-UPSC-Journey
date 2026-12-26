@@ -96,11 +96,10 @@ fun PyqMicrothemeAnalysisScreen(
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
-    // Prelims data (pyq_questions) for the selected stage; Mains-only = no Prelims stats.
+    // Questions of the selected stages (Prelims, Mains, or both merged); the same cards show either.
     val prelimsQuestions = remember(state.questions, selectedStages) {
         PyqStage.questionsFor(selectedStages, state.questions)
     }
-    val prelimsHidden = PyqStage.isMainsOnly(selectedStages)
 
     // Aggregated stats per microtheme — always the actual linked questions (never
     // the historical PDF metadata), narrowed to the multi-exam selection, so the
@@ -300,8 +299,8 @@ fun PyqMicrothemeAnalysisScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Hero Analytics Summary Card (Prelims stats; hidden for Mains-only)
-            if (!prelimsHidden) {
+            // 1. Hero Analytics Summary Card
+            run {
             item {
                 DarkCard(
                     elevated = true,
@@ -397,11 +396,6 @@ fun PyqMicrothemeAnalysisScreen(
                             modifier = Modifier.testTag("filter_stage_mains")
                         )
                     }
-                }
-            }
-            if (PyqStage.includesMains(selectedStages)) {
-                item {
-                    MainsPracticeSection(PyqStage.mainsRecordsFor(selectedYears))
                 }
             }
 
@@ -519,7 +513,7 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
-            if (!prelimsHidden) {
+            run {
             // 1c. Extended analysis: charts, graphs and bars for the current selection.
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
