@@ -160,6 +160,9 @@ class PyqAndPracticeViewModel(
     /** Checkpoint id of the last AI-verbatim batch restored into Preview & Save (avoids repeat restores). */
     private var verbatimRestoredJobId: Long = -1L
 
+    /** How many drafts the last recovery checkpoint held, so a snapshot can never shrink it. */
+    private var lastCheckpointDraftCount: Int = 0
+
     init {
         // An AI verbatim batch that finishes (or is killed) while this screen is gone is kept as a
         // checkpoint; bring it back into Preview & Save as pending drafts instead of losing it.
@@ -482,6 +485,7 @@ class PyqAndPracticeViewModel(
             val allMcqs = mutableListOf<OfflinePyqDraft>()
             val allMains = mutableListOf<VerbatimMainsQuestionDraft>()
             val allWarnings = mutableListOf<String>()
+            lastCheckpointDraftCount = 0
             val summaries = mutableListOf<String>()
             val totalHint = slice.pdfSources.sumOf { it.pageCount }.coerceAtLeast(1)
 
@@ -531,6 +535,21 @@ class PyqAndPracticeViewModel(
                                 )
                             )
                             taskManager?.updateTask(taskId, label, cur, safeTot)
+                        },
+                        // Recovery snapshot after every single page: a 40-page scan can be stopped
+                        // by Android while the app sits in the background, and the questions read
+                        // so far must still reach Preview & Save instead of looking "cancelled".
+                        onPartialDrafts = { partial ->
+                            val combined = allMcqs + partial
+                            if (combined.size > lastCheckpointDraftCount) {
+                                lastCheckpointDraftCount = combined.size
+                                persistOfflineCheckpoint(
+                                    mode = "AI_VERBATIM_PDF",
+                                    summary = "${pdfItem.displayName} (અધૂરું સ્કેન, અહીં સુધી)".take(120),
+                                    drafts = offlineSlice.value.pdfDefaults.applyToAll(combined),
+                                    status = VerbatimBatchHandoff.STATUS_RUNNING
+                                )
+                            }
                         }
                     )
                     res.onSuccess { out ->
@@ -629,6 +648,7 @@ class PyqAndPracticeViewModel(
                     phaseLabel = "ફોટામાંથી AI સચોટ PYQ સ્કેન..."
                 )
             )
+            lastCheckpointDraftCount = 0
             taskManager?.startTask(
                 id = taskId,
                 type = AppBackgroundTaskType.PYQ_IMPORT,
@@ -655,7 +675,8 @@ class PyqAndPracticeViewModel(
                     // Durability: keep every finished photo's questions on disk, so a scan that
                     // Android stops in the background still ends up in Preview & Save.
                     onPartialDrafts = { partial ->
-                        if (partial.isNotEmpty()) {
+                        if (partial.size > lastCheckpointDraftCount) {
+                            lastCheckpointDraftCount = partial.size
                             persistOfflineCheckpoint(
                                 mode = "AI_VERBATIM_PHOTO",
                                 summary = "ફોટો PYQ સ્કેન (${uris.size} ફોટા)",

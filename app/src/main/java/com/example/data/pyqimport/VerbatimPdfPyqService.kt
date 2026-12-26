@@ -145,7 +145,13 @@ class VerbatimPdfPyqService(
         microthemes: List<MicrothemeEntity> = emptyList(),
         existingQuestions: List<PyqQuestionEntity> = emptyList(),
         forceVisionMode: Boolean = false,
-        onProgress: suspend (cur: Int, total: Int, phase: String) -> Unit = { _, _, _ -> }
+        onProgress: suspend (cur: Int, total: Int, phase: String) -> Unit = { _, _, _ -> },
+        /**
+         * Called with every question parsed so far after each page. A 40-page scan runs for many
+         * minutes with the app in the background; if Android stops the process half-way the
+         * caller can still hand those questions to Preview & Save instead of losing the batch.
+         */
+        onPartialDrafts: suspend (List<OfflinePyqDraft>) -> Unit = {}
     ): Result<VerbatimExtractionResult> = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext Result.failure(IllegalStateException("Context missing"))
         runCatching { PDFBoxResourceLoader.init(ctx.applicationContext) }
@@ -184,6 +190,8 @@ class VerbatimPdfPyqService(
                 var visionPages = 0
                 var runningYear = 0
                 var runningExam = examCategory
+                // Every question parsed so far, in page order — the recovery snapshot only.
+                val partialDrafts = java.util.Collections.synchronizedList(mutableListOf<OfflinePyqDraft>())
 
                 // Keep each AI request and each batch's extracted text bounded, but do not
                 // silently stop after the first batch when the caller requested more pages.
@@ -295,6 +303,10 @@ class VerbatimPdfPyqService(
                             if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
                             if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                             pageBatches.add(pageNum to parsed)
+                            if (parsed.mcqDrafts.isNotEmpty()) {
+                                partialDrafts.addAll(parsed.mcqDrafts)
+                                emitPartialDrafts(partialDrafts, onPartialDrafts)
+                            }
                         }
                     }
 
@@ -350,6 +362,10 @@ class VerbatimPdfPyqService(
                         if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
                         if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                         pageBatches.add(pageNum to parsed)
+                        if (parsed.mcqDrafts.isNotEmpty()) {
+                            partialDrafts.addAll(parsed.mcqDrafts)
+                            emitPartialDrafts(partialDrafts, onPartialDrafts)
+                        }
                     }
                 }
 
@@ -784,6 +800,25 @@ class VerbatimPdfPyqService(
             if (shouldRecycleScaled && compressedBmp != null && !compressedBmp.isRecycled) {
                 compressedBmp.recycle()
             }
+        }
+    }
+
+    /**
+     * Hands the recovery snapshot to the caller. Never let a storage hiccup abort the scan
+     * itself — the questions are still returned normally at the end.
+     */
+    private suspend fun emitPartialDrafts(
+        drafts: List<OfflinePyqDraft>,
+        onPartialDrafts: suspend (List<OfflinePyqDraft>) -> Unit
+    ) {
+        if (drafts.isEmpty()) return
+        val snapshot = synchronized(drafts) { drafts.toList() }
+        try {
+            onPartialDrafts(snapshot)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            // A storage hiccup must never abort the scan — the questions still return normally.
         }
     }
 
