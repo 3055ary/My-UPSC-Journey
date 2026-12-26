@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.example.data.db.MAINS_SYLLABUS_ID_BASE
+import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.isMainsSyllabusId
@@ -43,3 +44,18 @@ internal fun sameSyllabusItem(id: Long?, canonicalId: Long): Boolean =
 /** Maps a canonical (Prelims) id to the copy used by [mains] questions. -1 (= all) stays as is. */
 internal fun syllabusIdForStage(canonicalId: Long, mains: Boolean): Long =
     if (mains && canonicalId != -1L && !isMainsSyllabusId(canonicalId)) canonicalId + MAINS_SYLLABUS_ID_BASE else canonicalId
+
+/**
+ * A combined (Prelims + Mains) subject list narrowed to one stage. Used by screens that
+ * render both stages' subjects so the user never sees the same subject twice.
+ */
+internal fun List<SubjectEntity>.subjectsForStage(stage: String): List<SubjectEntity> =
+    filter { isMainsSyllabusId(it.id) == (stage == PyqStage.MAINS) }
+
+/** A combined (Prelims + Mains) microtheme list narrowed to one stage. */
+internal fun List<MicrothemeEntity>.microthemesForStage(stage: String): List<MicrothemeEntity> =
+    filter { isMainsSyllabusId(it.id) == (stage == PyqStage.MAINS) }
+
+/** Questions of one stage only (used by the practice/test/bank screens). */
+internal fun List<PyqQuestionEntity>.questionsForStage(stage: String): List<PyqQuestionEntity> =
+    PyqStage.questionsFor(setOf(stage), this)

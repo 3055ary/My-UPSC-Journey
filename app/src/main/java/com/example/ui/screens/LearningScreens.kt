@@ -568,14 +568,18 @@ fun PreviousPapersScreen(
     onBack: () -> Unit,
     onOpenQuestion: (Long) -> Unit,
     onStartPractice: (year: Int, paper: String, examId: Long) -> Unit,
-    onImport: () -> Unit = {}
+    onImport: () -> Unit = {},
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
+    val stageQuestions = remember(state.questions, state.stageFilter) {
+        state.questions.questionsForStage(state.stageFilter)
+    }
     var paperFilter by remember { mutableStateOf("ALL") }
     var expandedKey by remember { mutableStateOf<String?>(null) }
-    val groups = remember(state.questions, state.exams, paperFilter) {
+    val groups = remember(stageQuestions, state.exams, paperFilter) {
         val examById = state.exams.associateBy { it.id }
-        state.questions.filter { it.examYear > 0 }.groupBy { question ->
+        stageQuestions.filter { it.examYear > 0 }.groupBy { question ->
             val paper = paperNameForQuestion(question)
             val examName = question.examName.ifBlank { question.examCategory }
             val examId = question.examId ?: state.exams.find {
@@ -604,9 +608,13 @@ fun PreviousPapersScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { UpscTopBar(title = "ગત વર્ષના પેપર", subtitle = "${state.questions.size} PYQ • વાસ્તવિક ડેટા", onBack = onBack) }
+        topBar = { UpscTopBar(title = "ગત વર્ષના પેપર", subtitle = "${stageQuestions.size} PYQ • વાસ્તવિક ડેટા", onBack = onBack) }
     ) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "prev_stage")
+                Spacer(Modifier.height(10.dp))
+            }
             item {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterPill("બધા", paperFilter == "ALL", { paperFilter = "ALL" })
@@ -714,14 +722,18 @@ fun SubjectWiseQuizzesScreen(
     state: PyqModuleUiState,
     onBack: () -> Unit,
     onOpenMicrothemes: (Long) -> Unit,
-    onStartPractice: (Long) -> Unit
+    onStartPractice: (Long) -> Unit,
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var query by remember { mutableStateOf("") }
     var onlyWithQuestions by remember { mutableStateOf(false) }
-    val rows = remember(state.subjects, state.questions, state.latestAttemptMap, query, onlyWithQuestions) {
+    val stageQuestions = remember(state.questions, state.stageFilter) {
+        state.questions.questionsForStage(state.stageFilter)
+    }
+    val rows = remember(state.subjects, stageQuestions, state.latestAttemptMap, query, onlyWithQuestions) {
         state.subjects.map { subject ->
-            val questions = state.questions.filter { it.subjectId == subject.id }
+            val questions = stageQuestions.filter { it.subjectId == subject.id }
             val ids = questions.map { it.id }.toSet()
             val attempts = state.latestAttemptMap.filterKeys { it in ids }
             val correct = attempts.values.count { it.isCorrect }
@@ -735,9 +747,10 @@ fun SubjectWiseQuizzesScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { UpscTopBar(title = "વિષયવાર ક્વિઝ", subtitle = "${state.subjects.size} વિષય • ${state.questions.size} PYQ", onBack = onBack) }
+        topBar = { UpscTopBar(title = "વિષયવાર ક્વિઝ", subtitle = "${state.subjects.size} વિષય • ${stageQuestions.size} PYQ", onBack = onBack) }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "quizzes_stage")
             OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("વિષય શોધો...") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("ફક્ત પ્રશ્નો ધરાવતા વિષયો", modifier = Modifier.weight(1f))

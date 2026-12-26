@@ -720,10 +720,6 @@ private fun UpscNavGraph(
 ) {
     // Mains practice questions are the PYQ bank's MAINS-stage rows (no bundled seed).
     val bankMainsPyqs = remember(pyqState.questions) { pyqState.questions.mainsBankRecords() }
-    // MCQ practice is Prelims-only: MAINS rows are descriptive and stay out of Prelims lists.
-    val prelimsPyqState = remember(pyqState) {
-        pyqState.copy(questions = com.example.ui.screens.PyqStage.questionsFor(setOf(com.example.ui.screens.PyqStage.PRELIMS), pyqState.questions))
-    }
     val scope = rememberCoroutineScope()
     // Shared exam + year scope for the syllabus card and the screens it opens.
     val syllabusScopeUi = SyllabusScopeUi(
@@ -956,7 +952,8 @@ private fun UpscNavGraph(
                 onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) },
                 onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) },
                 onAddManualPyq = pyqVm::addManualPyq,
-                onDeleteAllPyqs = pyqVm::deleteAllPyqs
+                onDeleteAllPyqs = pyqVm::deleteAllPyqs,
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -977,7 +974,8 @@ private fun UpscNavGraph(
                 onDeletePyqsByIds = pyqVm::deletePyqsByIds,
                 onRepairPyqs = pyqVm::repairPyqs,
                 onSetDuplicateOverride = pyqVm::setPyqDuplicateOverride,
-                onSetDuplicateOverrideForIds = pyqVm::setPyqDuplicateOverrideForIds
+                onSetDuplicateOverrideForIds = pyqVm::setPyqDuplicateOverrideForIds,
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1020,7 +1018,8 @@ private fun UpscNavGraph(
                 },
                 onExportResultPdf = pyqVm::exportPracticeResultPdf,
                 onExportResultImage = pyqVm::exportPracticeResultImage,
-                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1070,7 +1069,8 @@ private fun UpscNavGraph(
                             wordLimit = wordLimit
                         )
                     )
-                }
+                },
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1119,7 +1119,7 @@ private fun UpscNavGraph(
         composable<McqTestRoute> {
             val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
             McqTestScreen(
-                state = prelimsPyqState,
+                state = pyqState,
                 annotations = mcqAnnotations,
                 onSaveAnnotation = pyqVm::saveQuestionAnnotation,
                 onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
@@ -1127,7 +1127,8 @@ private fun UpscNavGraph(
                 onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
                     pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}
                 },
-                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1138,7 +1139,8 @@ private fun UpscNavGraph(
                 initialSheetId = args.sheetId,
                 onBack = { navController.popBackStack() },
                 onSaveOmrSheet = pyqVm::saveOmrSheet,
-                onDeleteOmrSheet = pyqVm::deleteOmrSheet
+                onDeleteOmrSheet = pyqVm::deleteOmrSheet,
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1452,7 +1454,8 @@ private fun UpscNavGraph(
                 onStartPractice = { year, paper, examId ->
                     navController.navigate(PyqPracticeRoute(year = year, paper = paper, examId = examId))
                 },
-                onImport = { navController.navigate(PyqImportRoute) }
+                onImport = { navController.navigate(PyqImportRoute) },
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1461,7 +1464,8 @@ private fun UpscNavGraph(
                 state = pyqState,
                 onBack = { navController.popBackStack() },
                 onOpenMicrothemes = { subjectId -> navController.navigate(MicrothemeListRoute(subjectId)) },
-                onStartPractice = { subjectId -> navController.navigate(PyqPracticeRoute(subjectId = subjectId)) }
+                onStartPractice = { subjectId -> navController.navigate(PyqPracticeRoute(subjectId = subjectId)) },
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 
@@ -1557,7 +1561,8 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenPracticeForMicrotheme = { microId: Long ->
                     navController.navigate(PyqPracticeRoute(microthemeId = microId))
-                }
+                },
+                onSelectStage = pyqVm::setStageFilter
             )
         }
 

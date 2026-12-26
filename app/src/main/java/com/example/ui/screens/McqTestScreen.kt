@@ -86,7 +86,8 @@ fun McqTestScreen(
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
     annotations: Map<Long, com.example.data.db.QuestionAnnotationEntity> = emptyMap(),
     onSaveAnnotation: (com.example.data.db.QuestionAnnotationEntity) -> Unit = {},
-    onDeleteAnnotation: (Long) -> Unit = {}
+    onDeleteAnnotation: (Long) -> Unit = {},
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -97,6 +98,11 @@ fun McqTestScreen(
     var selectedYear by remember { mutableIntStateOf(-1) }
     var selectedSubjectId by remember { mutableLongStateOf(-1L) }
     var selectedMicroId by remember { mutableLongStateOf(-1L) }
+    // Switching stages drops the stage-scoped selection (subject/microtheme are not shared).
+    LaunchedEffect(state.stageFilter) {
+        selectedSubjectId = -1L
+        selectedMicroId = -1L
+    }
     var questionLimitText by remember { mutableStateOf("10") }
     var shuffleQuestions by remember { mutableStateOf(true) }
 
@@ -131,17 +137,20 @@ fun McqTestScreen(
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
 
     val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
-    val availableYears = remember(state.questions) {
-        state.questions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
+    val stageQuestions = remember(state.questions, state.stageFilter) {
+        state.questions.questionsForStage(state.stageFilter)
     }
-    val subjectCounts = remember(state.questions) {
-        state.questions.groupBy { it.subjectId }.mapValues { it.value.size }
+    val availableYears = remember(stageQuestions) {
+        stageQuestions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
+    }
+    val subjectCounts = remember(stageQuestions) {
+        stageQuestions.groupBy { it.subjectId }.mapValues { it.value.size }
     }
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
-    val candidatePool = remember(state.questions, selectedExamId, selectedExamObj, testMode, selectedYear, selectedSubjectId, selectedMicroId, qMicroMap) {
-        state.questions.filter { q ->
+    val candidatePool = remember(stageQuestions, selectedExamId, selectedExamObj, testMode, selectedYear, selectedSubjectId, selectedMicroId, qMicroMap) {
+        stageQuestions.filter { q ->
             val mExam = selectedExamObj == null ||
                 q.examId == selectedExamObj.id ||
                 q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
@@ -248,6 +257,9 @@ fun McqTestScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
+                        StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "mcq_stage")
+                    }
+                    item {
                         DarkCard(elevated = true) {
                             Text("નવો MCQ ટેસ્ટ બનાવો", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(8.dp))
@@ -258,7 +270,7 @@ fun McqTestScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterPill(
-                                    label = "બધા મિક્સ (${state.questions.size})",
+                                    label = "બધા મિક્સ (${stageQuestions.size})",
                                     selected = testMode == "MIX",
                                     onClick = {
                                         testMode = "MIX"
@@ -308,7 +320,7 @@ fun McqTestScreen(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    FilterPill("બધી (${state.questions.size})", selectedExamId == null, { selectedExamId = null })
+                                    FilterPill("બધી (${stageQuestions.size})", selectedExamId == null, { selectedExamId = null })
                                     state.exams.forEach { ex ->
                                         val label = ex.shortCode.ifBlank { ex.name }
                                         FilterPill(label, selectedExamId == ex.id, {
@@ -333,7 +345,7 @@ fun McqTestScreen(
                                         testTitle = "બધા વર્ષ PYQ ટેસ્ટ"
                                     })
                                     availableYears.forEach { yr ->
-                                        val c = state.questions.count { it.examYear == yr }
+                                        val c = stageQuestions.count { it.examYear == yr }
                                         FilterPill("$yr ($c)", selectedYear == yr, {
                                             selectedYear = yr
                                             val prefix = selectedExamObj?.shortCode?.ifBlank { selectedExamObj.name } ?: "PYQ"

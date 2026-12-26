@@ -49,6 +49,10 @@ import com.example.data.pyqimport.VerbatimMainsQuestionDraft
 import com.example.data.pyqimport.VerbatimPageCache
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
+import com.example.ui.screens.PyqStage
+import com.example.ui.screens.microthemesForStage
+import com.example.ui.screens.questionsForStage
+import com.example.ui.screens.subjectsForStage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +60,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -103,8 +109,13 @@ data class OfflineImportUiSlice(
 
 data class PyqModuleUiState(
     val exams: List<ExamEntity> = emptyList(),
+    /** Stage selected in the UI — subjects/microthemes below are filtered to it. */
+    val stageFilter: String = PyqStage.PRELIMS,
     val subjects: List<SubjectEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
+    /** Unfiltered lists for name resolution (lookups, editor dialogs, detail screens). */
+    val allSubjects: List<SubjectEntity> = emptyList(),
+    val allMicrothemes: List<MicrothemeEntity> = emptyList(),
     val questions: List<PyqQuestionEntity> = emptyList(),
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
     val pyqLinks: List<PyqLinkEntity> = emptyList(),
@@ -144,6 +155,15 @@ class PyqAndPracticeViewModel(
     private val lastReportState = MutableStateFlow<PyqImportReportEntity?>(null)
     private val statusMsg = MutableStateFlow<String?>(null)
     private val offlineSlice = MutableStateFlow(OfflineImportUiSlice())
+
+    private val _stageFilter = MutableStateFlow(PyqStage.PRELIMS)
+
+    /** The Prelims / Mains selection that drives the subjects/microthemes everywhere. */
+    val stageFilter: StateFlow<String> = _stageFilter.asStateFlow()
+
+    fun setStageFilter(stage: String) {
+        _stageFilter.value = if (stage == PyqStage.MAINS) PyqStage.MAINS else PyqStage.PRELIMS
+    }
 
     private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
     private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
@@ -241,7 +261,7 @@ class PyqAndPracticeViewModel(
         statusMsg
     ) { prog, prev, rep, msg -> P4(prog, prev, rep, msg) }
 
-    val uiState: StateFlow<PyqModuleUiState> = combine(
+    private val baseState: Flow<PyqModuleUiState> = combine(
         dbFlowA,
         dbFlowB,
         localImportFlow,
@@ -252,6 +272,8 @@ class PyqAndPracticeViewModel(
             exams = examList,
             subjects = a.a,
             microthemes = a.b,
+            allSubjects = a.a,
+            allMicrothemes = a.b,
             questions = a.c,
             questionMicrothemeLinks = a.d,
             pyqLinks = a.e,
@@ -265,6 +287,17 @@ class PyqAndPracticeViewModel(
             lastReport = l.c,
             statusMessage = l.d,
             offlineImport = off
+        )
+    }
+
+    val uiState: StateFlow<PyqModuleUiState> = combine(
+        baseState,
+        _stageFilter
+    ) { base, selectedStage ->
+        base.copy(
+            stageFilter = selectedStage,
+            subjects = base.allSubjects.subjectsForStage(selectedStage),
+            microthemes = base.allMicrothemes.microthemesForStage(selectedStage)
         )
     }
         // The whole database snapshot (questions, links, sessions) is mapped here; keep it
