@@ -8,6 +8,9 @@ import com.example.data.backup.FolderBackupManager
 import com.example.data.backup.FolderPermissionLostException
 import com.example.data.backup.UpscFullBackup
 import com.example.data.db.CapsuleEntity
+import com.example.data.db.MainsSyllabusCopySql
+import com.example.data.db.MAINS_SYLLABUS_ID_BASE
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.DashboardTileConfigEntity
 import com.example.data.db.ExamEntity
@@ -66,6 +69,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import android.util.Log
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -135,6 +139,7 @@ class AppRepository(
 ) {
     companion object {
         const val REASONING_TO_CSAT_MOVE_VERSION = 1
+        const val MAINS_SYLLABUS_COPY_VERSION = 1
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -159,6 +164,12 @@ class AppRepository(
     val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeAllTopics().resilient(tag = "topicsFlow")
     val subtopicsFlow: Flow<List<SubtopicEntity>> = syllabusDao.observeAllSubtopics().resilient(tag = "subtopicsFlow")
     val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes().resilient(tag = "microthemesFlow")
+    /** Mains copies of subjects/microthemes (ids >= MAINS_SYLLABUS_ID_BASE). */
+    /** Prelims rows followed by Mains copies: name lookups for questions in either stage. */
+    val allSubjectsFlow: Flow<List<SubjectEntity>> = combine(subjectsFlow, syllabusDao.observeMainsSubjects()) { a, b -> a + b }
+    val allMicrothemesFlow: Flow<List<MicrothemeEntity>> = combine(microthemesFlow, syllabusDao.observeMainsMicrothemes()) { a, b -> a + b }
+    val mainsSubjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeMainsSubjects().resilient(tag = "mainsSubjectsFlow")
+    val mainsMicrothemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeMainsMicrothemes().resilient(tag = "mainsMicrothemesFlow")
     val subjectProgressFlow: Flow<List<SubjectProgressRow>> = syllabusDao.observeSubjectProgress().resilient(tag = "subjectProgressFlow")
 
     /**
@@ -454,6 +465,18 @@ class AppRepository(
                     moveReasoningQuestionsToCsatInTx()
                 }
                 preferencesRepository.updateReasoningToCsatMoveVersion(REASONING_TO_CSAT_MOVE_VERSION)
+            }
+            // One-time copy of every Prelims subject/microtheme into Mains (ids + MAINS_SYLLABUS_ID_BASE).
+            // Runs last so Prelims rows seeded above are copied too. Once only: a Mains row the
+            // user deletes must not come back on the next launch.
+            if (preferencesRepository.preferencesFlow.first().mainsSyllabusCopyVersion <
+                MAINS_SYLLABUS_COPY_VERSION
+            ) {
+                db.withTransaction {
+                    db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.SUBJECTS)
+                    db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.MICROTHEMES)
+                }
+                preferencesRepository.updateMainsSyllabusCopyVersion(MAINS_SYLLABUS_COPY_VERSION)
             }
         }
     }
@@ -2034,7 +2057,7 @@ class AppRepository(
         absolutePosition: Int?,
         visibleIds: Collection<Long>
     ) {
-        val all = syllabusDao.getAllMicrothemesSync()
+        val all = syllabusDao.getAllMicrothemesAnyStageSync()
         val subjectId = all.firstOrNull { it.id == microthemeId }?.subjectId ?: return
         val siblings = all.filter { it.subjectId == subjectId }.sortedWith(compareBy({ it.srNo }, { it.id }))
         val newOrder = reorderedIds(siblings.map { it.id }, microthemeId, delta, absolutePosition, visibleIds) ?: return
@@ -2053,10 +2076,15 @@ class AppRepository(
         historicalCount: Int = 0,
         notes: String = ""
     ): Long {
-        val all = syllabusDao.getAllMicrothemesSync()
+        // Prelims and Mains copies share the tables; each stage gets its own id range.
+        val all = syllabusDao.getAllMicrothemesAnyStageSync()
         val existing = all.filter { it.subjectId == subjectId }
         val nextSr = (existing.maxOfOrNull { it.srNo } ?: 0) + 1
-        val nextId = (all.maxOfOrNull { it.id } ?: 2000L) + 1L
+        val nextId = if (isMainsSyllabusId(subjectId)) {
+            (all.filter { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: (MAINS_SYLLABUS_ID_BASE + 2000L)) + 1L
+        } else {
+            (all.filter { !isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 2000L) + 1L
+        }
         return syllabusDao.upsertMicrotheme(
             MicrothemeEntity(
                 id = nextId,
@@ -2077,7 +2105,7 @@ class AppRepository(
     ) {
         if (microtheme.subjectId == targetSubjectId) return
         db.withTransaction {
-            val targetSr = (syllabusDao.getAllMicrothemesSync()
+            val targetSr = (syllabusDao.getAllMicrothemesAnyStageSync()
                 .filter { it.subjectId == targetSubjectId }
                 .maxOfOrNull { it.srNo } ?: 0) + 1
             upsertMicrothemeRow(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr))
@@ -3507,10 +3535,10 @@ class AppRepository(
     suspend fun exportBackupJson(): String {
         val backup = UpscFullBackup(
             exams = syllabusDao.getAllExamsSync(),
-            subjects = syllabusDao.getAllSubjectsSync(),
+            subjects = syllabusDao.getAllSubjectsAnyStageSync(),
             topics = syllabusDao.getAllTopicsSync(),
             subtopics = syllabusDao.getAllSubtopicsSync(),
-            microthemes = syllabusDao.getAllMicrothemesSync(),
+            microthemes = syllabusDao.getAllMicrothemesAnyStageSync(),
             pyqQuestions = getAllQuestionsSync(),
             questionMicrothemeLinks = pyqDao.getAllQuestionMicrothemeLinksSync(),
             pyqLinks = pyqDao.getAllPyqLinksSync(),
@@ -3547,6 +3575,9 @@ class AppRepository(
             syllabusDao.insertExamsIgnore(backup.exams.ifEmpty { MicrothemeSeedData.defaultExams })
             syllabusDao.insertSubjectsIgnore(backup.subjects.ifEmpty { MicrothemeSeedData.subjects })
             syllabusDao.insertMicrothemesIgnore(backup.microthemes.ifEmpty { MicrothemeSeedData.microthemes })
+            // Backups from before the Mains stage carry no Mains copies: add them (idempotent).
+            db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.SUBJECTS)
+            db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.MICROTHEMES)
             backup.topics.forEach { syllabusDao.upsertTopic(it); restoredRecords++ }
             backup.subtopics.forEach { syllabusDao.upsertSubtopic(it); restoredRecords++ }
             backup.pyqQuestions.forEach { pyqDao.insertQuestionIgnore(it); restoredRecords++ }

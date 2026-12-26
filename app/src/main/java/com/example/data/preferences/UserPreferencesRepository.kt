@@ -61,6 +61,8 @@ data class UserPreferences(
     val reasoningToCsatMoveVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
     val questionTypeBackfillVersion: Int = 0,
+    /** Version of the one-time Prelims → Mains subject/microtheme copy (0 = never). */
+    val mainsSyllabusCopyVersion: Int = 0,
     /** App version code whose legacy-PYQ auto-repair pass already ran (0 = never). */
     val pyqAutoRepairVersion: Int = 0,
     val fontScale: Float = 1.0f,
@@ -135,6 +137,7 @@ class UserPreferencesRepository internal constructor(
         val REASONING_TO_CSAT_MOVE_VERSION = intPreferencesKey("reasoning_to_csat_move_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
         val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
+        val MAINS_SYLLABUS_COPY_VERSION = intPreferencesKey("mains_syllabus_copy_version")
         val PYQ_AUTO_REPAIR_VERSION = intPreferencesKey("pyq_auto_repair_version")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val DRIVE_LAST_BACKUP_AT = longPreferencesKey("drive_last_backup_at")
@@ -193,6 +196,7 @@ class UserPreferencesRepository internal constructor(
             reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
             questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
+            mainsSyllabusCopyVersion = prefs[Keys.MAINS_SYLLABUS_COPY_VERSION] ?: 0,
             pyqAutoRepairVersion = prefs[Keys.PYQ_AUTO_REPAIR_VERSION] ?: 0,
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
             driveLastBackupAtMillis = prefs[Keys.DRIVE_LAST_BACKUP_AT] ?: 0L,
@@ -355,6 +359,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateDriveRestoreRecord(atMillis: Long) {
         prefsEdit { it[Keys.DRIVE_LAST_RESTORE_AT] = atMillis }
+    }
+
+    suspend fun updateMainsSyllabusCopyVersion(version: Int) {
+        prefsEdit { it[Keys.MAINS_SYLLABUS_COPY_VERSION] = version }
     }
 
     suspend fun updateReasoningToCsatMoveVersion(version: Int) {

@@ -249,30 +249,35 @@ fun SyllabusScreen(
     onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
     onReorderSubject: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     onSetSubjectPosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
-    onOpenCatalogManager: (Int) -> Unit = {}
+    onOpenCatalogManager: (Int) -> Unit = {},
+    onAddMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
-    var showAddTopicDialog by remember { mutableStateOf(false) }
+    var showMicroEditor by remember { mutableStateOf(false) }
     var showSubjectEditor by remember { mutableStateOf(false) }
     var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
     var deletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
 
-    val totalMicrothemes = state.microthemes.size
-    val totalHistorical = remember(state.microthemes) { state.microthemes.sumOf { it.historicalQuestionCount } }
+    // Mains-only selection shows the Mains copies; every other case shows the Prelims rows.
+    val mainsOnly = isMainsOnlyScope(scope.stages)
+    val catalogSubjects = if (mainsOnly) state.mainsSubjects else state.subjects
+    val catalogMicrothemes = if (mainsOnly) state.mainsMicrothemes else state.microthemes
+    val totalMicrothemes = catalogMicrothemes.size
+    val totalHistorical = remember(catalogMicrothemes) { catalogMicrothemes.sumOf { it.historicalQuestionCount } }
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
-    val microthemesBySubject = remember(state.microthemes) { state.microthemes.groupBy { it.subjectId } }
+    val microthemesBySubject = remember(catalogMicrothemes) { catalogMicrothemes.groupBy { it.subjectId } }
     val topicsBySubject = remember(state.topics) { state.topics.groupBy { it.subjectId } }
     val pyqCountBySubject = remember(state.pyqQuestions) { state.pyqQuestions.groupingBy { it.subjectId }.eachCount() }
 
     // Exam + year scope: when active, only this selection's questions/microthemes show.
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
+        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
             links = state.questionMicrothemeLinks,
-            microthemes = state.microthemes,
+            microthemes = state.microthemes + state.mainsMicrothemes,
             exams = state.exams,
             selectedExamIds = scope.examIds,
             selectedYears = scope.years,
@@ -281,7 +286,7 @@ fun SyllabusScreen(
     }
     val scopeActive = scopeData.active
     val scopedMicroCount = if (scopeActive) {
-        state.microthemes.count { it.id in scopeData.microthemeIds }
+        catalogMicrothemes.count { twinIdIn(it.id, scopeData.microthemeIds) }
     } else {
         totalMicrothemes
     }
@@ -296,8 +301,8 @@ fun SyllabusScreen(
     val scopeYearsAvailable = remember(state.pyqQuestions) {
         state.pyqQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
     }
-    val visibleSubjectsList = remember(state.subjects, scopeData, scopeActive) {
-        if (scopeActive) state.subjects.filter { it.id in scopeData.subjectIds } else state.subjects
+    val visibleSubjectsList = remember(catalogSubjects, scopeData, scopeActive) {
+        if (scopeActive) catalogSubjects.filter { twinIdIn(it.id, scopeData.subjectIds) } else catalogSubjects
     }
     val visibleSubjectIds = remember(visibleSubjectsList) { visibleSubjectsList.map { it.id } }
 
@@ -319,10 +324,10 @@ fun SyllabusScreen(
                         Text("સિલેબસ & માઇક્રોથીમ્સ", style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = if (scopeActive) {
-                                val visibleSubjects = state.subjects.count { it.id in scopeData.subjectIds }
+                                val visibleSubjects = visibleSubjectsList.size
                                 "$visibleSubjects વિષયો • $scopedMicroCount માઇક્રોથીમ્સ • ${scopeData.questionIds.size} પ્રશ્નો (પસંદગી મુજબ)"
                             } else {
-                                "${state.subjects.size} વિષયો • $totalMicrothemes માઇક્રોથીમ્સ • $totalHistorical ઐતિહાસિક પ્રશ્નો"
+                                "${catalogSubjects.size} વિષયો • $totalMicrothemes માઇક્રોથીમ્સ • $totalHistorical ઐતિહાસિક પ્રશ્નો"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.cyan
@@ -428,10 +433,10 @@ fun SyllabusScreen(
                         Text("બધી $scopedMicroCount માઇક્રોથીમ્સ")
                     }
                     OutlinedButton(
-                        onClick = { showAddTopicDialog = true },
-                        modifier = Modifier.weight(1f)
+                        onClick = { showMicroEditor = true },
+                        modifier = Modifier.weight(1f).testTag("add_microtheme_btn")
                     ) {
-                        Text("+ વ્યક્તિગત ટોપિક")
+                        Text("+ માઇક્રોથીમ ઉમેરો")
                     }
                 }
             }
@@ -443,7 +448,7 @@ fun SyllabusScreen(
         ) { subjectIndex, subject ->
             val subjectMicrosAll = microthemesBySubject[subject.id].orEmpty()
             val subjectMicros = if (scopeActive) {
-                subjectMicrosAll.filter { it.id in scopeData.microthemeIds }
+                subjectMicrosAll.filter { twinIdIn(it.id, scopeData.microthemeIds) }
             } else {
                 subjectMicrosAll
             }
@@ -452,9 +457,9 @@ fun SyllabusScreen(
             // Progress tracks syllabus mastery — never distorted by the question scope.
             val masteredMicros = subjectMicrosAll.count { it.isMastered }
             val actualLinkedPyqs = if (scopeActive) {
-                scopedPyqCountBySubject[subject.id] ?: 0
+                scopedPyqCountBySubject.twinCount(subject.id)
             } else {
-                pyqCountBySubject[subject.id] ?: 0
+                pyqCountBySubject.twinCount(subject.id)
             }
             val historicalTotal = subjectMicrosAll.sumOf { it.historicalQuestionCount }
             val progress = if (subjectMicrosAll.isNotEmpty() || subjectTopics.isNotEmpty()) {
@@ -550,47 +555,21 @@ fun SyllabusScreen(
     deletingSubject?.let { subj ->
         SubjectDeleteDialog(
             subject = subj,
-            otherSubjects = state.subjects.filter { it.id != subj.id },
+            otherSubjects = catalogSubjects.filter { it.id != subj.id },
             onDismiss = { deletingSubject = null },
             onConfirmDelete = { moveTo -> onDeleteSubject(subj, moveTo) }
         )
     }
 
-    if (showAddTopicDialog && state.subjects.isNotEmpty()) {
-        var selectedSubjectId by remember { mutableStateOf(state.subjects.first().id) }
-        var topicName by remember { mutableStateOf("") }
-        var notes by remember { mutableStateOf("") }
-        var autoRevision by remember { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { showAddTopicDialog = false },
-            containerColor = ext.cardElevated,
-            title = { Text("વ્યક્તિગત ટોપિક ઉમેરો") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.subjects.forEach { subj ->
-                            FilterPill(subj.name, selectedSubjectId == subj.id, { selectedSubjectId = subj.id })
-                        }
-                    }
-                    OutlinedTextField(value = topicName, onValueChange = { topicName = it }, label = { Text("ટોપિકનું નામ") })
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("નોંધ") })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = autoRevision, onCheckedChange = { autoRevision = it })
-                        Text("આપોઆપ +1,3,7,15,30 રિવિઝન ઉમેરો")
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveTopic(
-                        TopicEntity(subjectId = selectedSubjectId, name = topicName.trim(), notes = notes.trim()),
-                        autoRevision
-                    )
-                    showAddTopicDialog = false
-                }) { Text("સાચવો") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddTopicDialog = false }) { Text("રદ કરો") }
+    if (showMicroEditor && catalogSubjects.isNotEmpty()) {
+        MicrothemeEditorDialog(
+            initial = null,
+            subjects = catalogSubjects,
+            defaultSubjectId = catalogSubjects.first().id,
+            onDismiss = { showMicroEditor = false },
+            onSave = { sId, name, hist, notes, _ ->
+                onAddMicrotheme(sId, name, hist, notes)
+                showMicroEditor = false
             }
         )
     }
@@ -632,17 +611,17 @@ fun SubjectDetailScreen(
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
-    val subject = remember(state.subjects, subjectId) { state.subjects.find { it.id == subjectId } }
+    val subject = remember(state.subjects, state.mainsSubjects, subjectId) { state.allSubjects().find { it.id == subjectId } }
     val topics = remember(state.topics, subjectId) { state.topics.filter { it.subjectId == subjectId } }
     // Exam + year scope from the syllabus card: only its questions and microthemes.
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
+        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
             links = state.questionMicrothemeLinks,
-            microthemes = state.microthemes,
+            microthemes = state.allMicrothemes(),
             exams = state.exams,
             selectedExamIds = scope.examIds,
             selectedYears = scope.years,
@@ -650,8 +629,8 @@ fun SubjectDetailScreen(
         )
     }
     val scopeActive = scopeData.active
-    val microthemes = remember(state.microthemes, subjectId, scopeData) {
-        state.microthemes.filter { it.subjectId == subjectId }
+    val microthemes = remember(state.microthemes, state.mainsMicrothemes, subjectId, scopeData) {
+        state.allMicrothemes().filter { it.subjectId == subjectId }
             .let { if (scopeActive) it.filter { m -> m.id in scopeData.microthemeIds } else it }
     }
     val visibleMicrothemeIds = remember(microthemes) { microthemes.map { it.id } }
@@ -1010,7 +989,7 @@ fun SubjectDetailScreen(
     if (showSubjectDelete && subject != null) {
         SubjectDeleteDialog(
             subject = subject,
-            otherSubjects = state.subjects.filter { it.id != subject.id },
+            otherSubjects = state.subjectsLike(subject.id).filter { it.id != subject.id },
             onDismiss = { showSubjectDelete = false },
             onConfirmDelete = { moveTo ->
                 onDeleteSubject(subject, moveTo)
@@ -1022,7 +1001,7 @@ fun SubjectDetailScreen(
     movingTopic?.let { t ->
         TopicMoveDialog(
             topic = t,
-            subjects = state.subjects,
+            subjects = state.subjectsLike(subjectId),
             onDismiss = { movingTopic = null },
             onConfirmMove = { toSubj -> onMoveTopicToSubject(t, toSubj) }
         )
@@ -1031,7 +1010,7 @@ fun SubjectDetailScreen(
     if (showMicroEditor) {
         MicrothemeEditorDialog(
             initial = editingMicro,
-            subjects = state.subjects,
+            subjects = state.subjectsLike(subjectId),
             defaultSubjectId = subjectId,
             onDismiss = { showMicroEditor = false },
             onSave = { sId, name, hist, notes, existing ->
@@ -1047,7 +1026,7 @@ fun SubjectDetailScreen(
     movingMicro?.let { m ->
         MicrothemeMoveDialog(
             microtheme = m,
-            subjects = state.subjects,
+            subjects = state.subjectsLike(subjectId),
             onDismiss = { movingMicro = null },
             onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
         )
@@ -1056,8 +1035,8 @@ fun SubjectDetailScreen(
     deletingMicro?.let { m ->
         MicrothemeDeleteDialog(
             microtheme = m,
-            otherMicrothemes = state.microthemes.filter { it.id != m.id },
-            subjects = state.subjects,
+            otherMicrothemes = state.microthemesLike(m.id).filter { it.id != m.id },
+            subjects = state.subjectsLike(subjectId),
             onDismiss = { deletingMicro = null },
             onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(m, moveLinksTo) }
         )
@@ -1139,6 +1118,9 @@ fun MicrothemeListScreen(
     onSetMicrothemePosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
+    val mainsOnly = isMainsOnlyScope(scope.stages)
+    val catalogSubjects = if (mainsOnly) state.mainsSubjects else state.subjects
+    val catalogMicrothemes = if (mainsOnly) state.mainsMicrothemes else state.microthemes
     var selectedSubjectId by remember(initialSubjectId) { mutableStateOf(initialSubjectId) }
     var searchQuery by remember { mutableStateOf("") }
     var onlyLinkedOrBookmarked by remember { mutableStateOf("ALL") } // ALL, BOOKMARKED, HAS_PYQ
@@ -1147,17 +1129,17 @@ fun MicrothemeListScreen(
     var movingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
     var deletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
 
-    val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
+    val subjectMap = remember(catalogSubjects, state.mainsSubjects) { state.allSubjects().associateBy { it.id } }
 
     // Exam + year scope from the syllabus card: only its microthemes are listed.
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
+        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
             links = state.questionMicrothemeLinks,
-            microthemes = state.microthemes,
+            microthemes = state.allMicrothemes(),
             exams = state.exams,
             selectedExamIds = scope.examIds,
             selectedYears = scope.years,
@@ -1165,8 +1147,8 @@ fun MicrothemeListScreen(
         )
     }
     val scopeActive = scopeData.active
-    val baseMicrothemes = remember(state.microthemes, scopeData) {
-        if (scopeActive) state.microthemes.filter { it.id in scopeData.microthemeIds } else state.microthemes
+    val baseMicrothemes = remember(catalogMicrothemes, scopeData) {
+        if (scopeActive) catalogMicrothemes.filter { twinIdIn(it.id, scopeData.microthemeIds) } else catalogMicrothemes
     }
 
     val filtered = remember(baseMicrothemes, selectedSubjectId, searchQuery, onlyLinkedOrBookmarked, state.microthemeStats) {
@@ -1227,7 +1209,7 @@ fun MicrothemeListScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterPill("બધા (${baseMicrothemes.size})", selectedSubjectId == -1L, { selectedSubjectId = -1L })
-                state.subjects.forEach { subj ->
+                catalogSubjects.forEach { subj ->
                     val count = baseMicrothemes.count { it.subjectId == subj.id }
                     FilterPill("${subj.name} ($count)", selectedSubjectId == subj.id, { selectedSubjectId = subj.id })
                 }
@@ -1362,11 +1344,11 @@ fun MicrothemeListScreen(
         }
     }
 
-    if (showMicroEditor && state.subjects.isNotEmpty()) {
+    if (showMicroEditor && catalogSubjects.isNotEmpty()) {
         MicrothemeEditorDialog(
             initial = editingMicro,
-            subjects = state.subjects,
-            defaultSubjectId = if (selectedSubjectId != -1L) selectedSubjectId else state.subjects.first().id,
+            subjects = catalogSubjects,
+            defaultSubjectId = if (selectedSubjectId != -1L) selectedSubjectId else catalogSubjects.first().id,
             onDismiss = { showMicroEditor = false },
             onSave = { sId, name, hist, notes, existing ->
                 if (existing == null) {
@@ -1380,7 +1362,7 @@ fun MicrothemeListScreen(
     movingMicro?.let { m ->
         MicrothemeMoveDialog(
             microtheme = m,
-            subjects = state.subjects,
+            subjects = catalogSubjects,
             onDismiss = { movingMicro = null },
             onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
         )
@@ -1388,8 +1370,8 @@ fun MicrothemeListScreen(
     deletingMicro?.let { m ->
         MicrothemeDeleteDialog(
             microtheme = m,
-            otherMicrothemes = state.microthemes.filter { it.id != m.id },
-            subjects = state.subjects,
+            otherMicrothemes = catalogMicrothemes.filter { it.id != m.id },
+            subjects = catalogSubjects,
             onDismiss = { deletingMicro = null },
             onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(m, moveLinksTo) }
         )
@@ -1416,21 +1398,21 @@ fun MicrothemeDetailScreen(
     onCreateLeitnerCard: (Long, Long?, String, String, String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
-    val micro = remember(state.microthemes, microthemeId) { state.microthemes.find { it.id == microthemeId } }
-    val subject = remember(state.subjects, micro?.subjectId) { state.subjects.find { it.id == micro?.subjectId } }
+    val micro = remember(state.microthemes, state.mainsMicrothemes, microthemeId) { state.allMicrothemes().find { it.id == microthemeId } }
+    val subject = remember(state.subjects, state.mainsSubjects, micro?.subjectId) { state.allSubjects().find { it.id == micro?.subjectId } }
     val stats = state.microthemeStats[microthemeId]
     val linkedQuestionIds = remember(state.questionMicrothemeLinks, microthemeId) {
         state.questionMicrothemeLinks.filter { it.microthemeId == microthemeId }.map { it.questionId }.toSet()
     }
     // Exam + year scope from the syllabus card: only its questions are listed.
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
+        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
             questions = state.pyqQuestions,
             links = state.questionMicrothemeLinks,
-            microthemes = state.microthemes,
+            microthemes = state.allMicrothemes(),
             exams = state.exams,
             selectedExamIds = scope.examIds,
             selectedYears = scope.years,
@@ -1660,7 +1642,7 @@ fun MicrothemeDetailScreen(
     if (showMicroEditor && micro != null) {
         MicrothemeEditorDialog(
             initial = micro,
-            subjects = state.subjects,
+            subjects = state.subjectsLike(micro?.subjectId ?: 0L),
             defaultSubjectId = micro.subjectId,
             onDismiss = { showMicroEditor = false },
             onSave = { sId, name, hist, notes, existing ->
@@ -1674,7 +1656,7 @@ fun MicrothemeDetailScreen(
     if (showMicroMove && micro != null) {
         MicrothemeMoveDialog(
             microtheme = micro,
-            subjects = state.subjects,
+            subjects = state.subjectsLike(micro?.subjectId ?: 0L),
             onDismiss = { showMicroMove = false },
             onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(micro, toSubj, alsoPyq) }
         )
@@ -1683,8 +1665,8 @@ fun MicrothemeDetailScreen(
     if (showMicroDelete && micro != null) {
         MicrothemeDeleteDialog(
             microtheme = micro,
-            otherMicrothemes = state.microthemes.filter { it.id != micro.id },
-            subjects = state.subjects,
+            otherMicrothemes = state.microthemesLike(micro.id).filter { it.id != micro.id },
+            subjects = state.subjectsLike(micro?.subjectId ?: 0L),
             onDismiss = { showMicroDelete = false },
             onConfirmDelete = { moveLinksTo ->
                 onDeleteMicrotheme(micro, moveLinksTo)
@@ -1697,8 +1679,8 @@ fun MicrothemeDetailScreen(
         PyqEditorDialog(
             initial = null,
             exams = state.exams,
-            subjects = state.subjects,
-            microthemes = state.microthemes,
+            subjects = state.subjectsLike(micro?.subjectId ?: 0L),
+            microthemes = state.microthemesLike(micro?.id ?: 0L),
             initialLinkedMicroIds = listOf(micro.id),
             known = remember(state.pyqQuestions) { com.example.ui.components.PyqEditorKnownOptions.from(state.pyqQuestions) },
             defaultSubjectId = micro.subjectId,
@@ -1712,8 +1694,8 @@ fun MicrothemeDetailScreen(
         PyqMoveDialog(
             question = q,
             exams = state.exams,
-            subjects = state.subjects,
-            microthemes = state.microthemes,
+            subjects = state.subjectsLike(micro?.subjectId ?: 0L),
+            microthemes = state.microthemesLike(micro?.id ?: 0L),
             linkedMicroIds = linksByQuestion[q.id].orEmpty(),
             onDismiss = { movingPyq = null },
             onConfirmMove = { exId, subId, pair -> onMovePyq(q.id, exId, subId, pair) }

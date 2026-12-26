@@ -427,6 +427,24 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Mains gets its own copy of every Prelims subject and microtheme (id + base).
+            db.execSQL(MainsSyllabusCopySql.SUBJECTS)
+            db.execSQL(MainsSyllabusCopySql.MICROTHEMES)
+            // Questions already filed under MAINS move onto the Mains copies, with their links.
+            db.execSQL(
+                "UPDATE question_microtheme_links SET microthemeId = microthemeId + ${MainsSyllabusCopySql.BASE} " +
+                    "WHERE microthemeId < ${MainsSyllabusCopySql.BASE} AND questionId IN " +
+                    "(SELECT id FROM pyq_questions WHERE stage = 'MAINS')"
+            )
+            db.execSQL(
+                "UPDATE pyq_questions SET subjectId = subjectId + ${MainsSyllabusCopySql.BASE} " +
+                    "WHERE stage = 'MAINS' AND subjectId IS NOT NULL AND subjectId < ${MainsSyllabusCopySql.BASE}"
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -442,7 +460,8 @@ object DatabaseMigrations {
         MIGRATION_12_13,
         MIGRATION_13_14,
         MIGRATION_14_15,
-        MIGRATION_15_16
+        MIGRATION_15_16,
+        MIGRATION_16_17
     )
 }
 
@@ -478,7 +497,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

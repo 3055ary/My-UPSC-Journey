@@ -193,8 +193,8 @@ class PyqAndPracticeViewModel(
     }
 
     private val dbFlowA = combine(
-        repository.subjectsFlow,
-        repository.microthemesFlow,
+        repository.allSubjectsFlow,
+        repository.allMicrothemesFlow,
         repository.pyqQuestionsFlow,
         repository.questionMicrothemeLinksFlow,
         repository.pyqLinksFlow
