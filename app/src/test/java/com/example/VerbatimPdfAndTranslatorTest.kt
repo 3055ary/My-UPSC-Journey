@@ -1043,7 +1043,7 @@ class VerbatimPdfAndTranslatorTest {
 
     @Test
     fun parseVerbatimQuestionsJsonSalvagesTruncatedAnswerInsteadOfThrowing() {
-        val truncated = """{"questions":[{"questionNumber":"1","questionText":"નીચેનામાંથી કયું વિધાન બંધારણ વિશે સાચું છે?","optionA":"સર્વોચ્ચ ન્યાયાલય","optionB":"રાષ્ટ્રપતિ","optionC":"સંસદ","optionD":"મંત્રીમંડળ","questionFormat":"MCQ","language":"GU"},{"questionNumber":"2","questionText":"અધૂરો પ્રશ્ન"
+        val truncated = """{"questions":[{"questionNumber":"1","questionText":"નીચેનામાંથી કયું વિધાન બંધારણ વિશે સાચું છે?","optionA":"સર્વોચ્ચ ન્યાયાલય","optionB":"રાષ્ટ્રપતિ","optionC":"સંસદ","optionD":"મંત્રીમંડળ","questionFormat":"MCQ","language":"GU"},{"questionNumber":"2","questionText":"અધૂરો પ્રશ્ન"""
 
         val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
             rawJson = truncated,
