@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.db.ExamEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 import com.example.ui.theme.LocalUpscColors
 
 private val paletteColorHexes = listOf(
@@ -696,59 +695,6 @@ fun MicrothemeDeleteDialog(
 }
 
 @Composable
-fun TopicMoveDialog(
-    topic: TopicEntity,
-    subjects: List<SubjectEntity>,
-    onDismiss: () -> Unit,
-    onConfirmMove: (targetSubjectId: Long) -> Unit
-) {
-    val ext = LocalUpscColors.current
-    val candidates = subjects.filter { it.id != topic.subjectId }
-    var targetSubjectId by remember { mutableStateOf(candidates.firstOrNull()?.id ?: topic.subjectId) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ext.cardElevated,
-        title = { Text("ટોપિક બીજા વિષયમાં ખસેડો", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("\"${topic.name}\"", style = MaterialTheme.typography.titleSmall, color = ext.lavenderAccent)
-                LazyColumn(modifier = Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(candidates, key = { it.id }) { s ->
-                        val selected = targetSubjectId == s.id
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { targetSubjectId = s.id },
-                            color = if (selected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
-                            border = BorderStroke(1.dp, if (selected) ext.primaryPurple else ext.cardBorder)
-                        ) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${s.gujaratiName} (${s.name})", modifier = Modifier.weight(1f))
-                                if (selected) Icon(Icons.Default.Check, null, tint = ext.emerald)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = targetSubjectId != topic.subjectId && candidates.isNotEmpty(),
-                onClick = {
-                    onConfirmMove(targetSubjectId)
-                    onDismiss()
-                }
-            ) { Text("ખસેડો") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("રદ કરો") }
-        }
-    )
-}
-
-@Composable
 fun ConfirmDeleteDialog(
     title: String,
     message: String,
@@ -778,66 +724,8 @@ fun ConfirmDeleteDialog(
 }
 
 // ---------------------------------------------------------------------------
-// Everything-tab dialogs (Topics, Mains PYQs, Mains answers, Years, CA)
+// Everything-tab dialogs (Mains PYQs, Mains answers, Years, CA)
 // ---------------------------------------------------------------------------
-
-@Composable
-fun TopicEditorDialog(
-    initial: TopicEntity?,
-    subjects: List<SubjectEntity>,
-    defaultSubjectId: Long?,
-    onDismiss: () -> Unit,
-    onSave: (TopicEntity) -> Unit
-) {
-    val ext = LocalUpscColors.current
-    var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
-    var subjectId by remember(initial) {
-        mutableStateOf(initial?.subjectId ?: defaultSubjectId ?: subjects.firstOrNull()?.id ?: 1L)
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ext.cardElevated,
-        title = { Text(if (initial == null) "નવો ટોપિક" else "ટોપિક એડિટ", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("ટોપિકનું નામ *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("વિષય:", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    subjects.forEach { s ->
-                        FilterPill(
-                            label = s.gujaratiName,
-                            selected = subjectId == s.id,
-                            onClick = { subjectId = s.id }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = name.isNotBlank(),
-                onClick = {
-                    onSave(
-                        (initial ?: TopicEntity(id = 0L, subjectId = subjectId, name = name.trim()))
-                            .copy(subjectId = subjectId, name = name.trim())
-                    )
-                    onDismiss()
-                }
-            ) { Text("સેવ") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
-    )
-}
 
 @Composable
 fun MainsPyqEditorDialog(
@@ -895,7 +783,7 @@ fun MainsPyqEditorDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("વિષય / ટોપિક *") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("વિષય / માઇક્રોથીમ *") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = hint, onValueChange = { hint = it }, label = { Text("માઇક્રોથીમ હિન્ટ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text("પ્રશ્ન *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = source, onValueChange = { source = it }, label = { Text("સ્રોત *") }, singleLine = true, modifier = Modifier.fillMaxWidth())

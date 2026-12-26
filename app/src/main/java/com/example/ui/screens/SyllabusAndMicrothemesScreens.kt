@@ -36,13 +36,11 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
@@ -78,8 +76,6 @@ import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.SubtopicEntity
-import com.example.data.db.TopicEntity
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.components.ConfirmDeleteDialog
@@ -98,7 +94,6 @@ import com.example.ui.components.PyqMoveDialog
 import com.example.ui.components.RenameFileDialog
 import com.example.ui.components.SubjectDeleteDialog
 import com.example.ui.components.SubjectEditorDialog
-import com.example.ui.components.TopicMoveDialog
 import com.example.ui.components.UpscTopBar
 import com.example.ui.components.adaptiveLibraryFilesGridItems
 import com.example.ui.components.libraryGridColumnsForWidth
@@ -240,7 +235,6 @@ fun SyllabusScreen(
     scope: SyllabusScopeUi = SyllabusScopeUi(),
     onOpenSubject: (Long) -> Unit,
     onOpenAllMicrothemes: () -> Unit,
-    onSaveTopic: (TopicEntity, Boolean) -> Unit,
     onSaveSubject: (SubjectEntity) -> Unit = {},
     onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
     onReorderSubject: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
@@ -248,7 +242,6 @@ fun SyllabusScreen(
     onOpenCatalogManager: (Int) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
-    var showAddTopicDialog by remember { mutableStateOf(false) }
     var showSubjectEditor by remember { mutableStateOf(false) }
     var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
     var deletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
@@ -257,7 +250,6 @@ fun SyllabusScreen(
     val totalHistorical = remember(state.microthemes) { state.microthemes.sumOf { it.historicalQuestionCount } }
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
     val microthemesBySubject = remember(state.microthemes) { state.microthemes.groupBy { it.subjectId } }
-    val topicsBySubject = remember(state.topics) { state.topics.groupBy { it.subjectId } }
     val pyqCountBySubject = remember(state.pyqQuestions) { state.pyqQuestions.groupingBy { it.subjectId }.eachCount() }
 
     // Exam + year scope: when active, only this selection's questions/microthemes show.
@@ -392,12 +384,6 @@ fun SyllabusScreen(
                     ) {
                         Text("બધી $scopedMicroCount માઇક્રોથીમ્સ")
                     }
-                    OutlinedButton(
-                        onClick = { showAddTopicDialog = true },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("+ વ્યક્તિગત ટોપિક")
-                    }
                 }
             }
         }
@@ -412,8 +398,6 @@ fun SyllabusScreen(
             } else {
                 subjectMicrosAll
             }
-            val subjectTopics = topicsBySubject[subject.id].orEmpty()
-            val completedTopics = subjectTopics.count { it.isCompleted }
             // Progress tracks syllabus mastery — never distorted by the question scope.
             val masteredMicros = subjectMicrosAll.count { it.isMastered }
             val actualLinkedPyqs = if (scopeActive) {
@@ -422,10 +406,8 @@ fun SyllabusScreen(
                 pyqCountBySubject[subject.id] ?: 0
             }
             val historicalTotal = subjectMicrosAll.sumOf { it.historicalQuestionCount }
-            val progress = if (subjectMicrosAll.isNotEmpty() || subjectTopics.isNotEmpty()) {
-                val mRatio = if (subjectMicrosAll.isNotEmpty()) masteredMicros.toFloat() / subjectMicrosAll.size else 0f
-                val tRatio = if (subjectTopics.isNotEmpty()) completedTopics.toFloat() / subjectTopics.size else mRatio
-                (mRatio + tRatio) / 2f
+            val progress = if (subjectMicrosAll.isNotEmpty()) {
+                masteredMicros.toFloat() / subjectMicrosAll.size
             } else 0f
             val accent = DateTimeUtils.parseColorHex(subject.colorHex)
             val linkedExamName = subject.examId?.let { examMap[it]?.name }
@@ -521,45 +503,8 @@ fun SyllabusScreen(
         )
     }
 
-    if (showAddTopicDialog && state.subjects.isNotEmpty()) {
-        var selectedSubjectId by remember { mutableStateOf(state.subjects.first().id) }
-        var topicName by remember { mutableStateOf("") }
-        var notes by remember { mutableStateOf("") }
-        var autoRevision by remember { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { showAddTopicDialog = false },
-            containerColor = ext.cardElevated,
-            title = { Text("વ્યક્તિગત ટોપિક ઉમેરો") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.subjects.forEach { subj ->
-                            FilterPill(subj.name, selectedSubjectId == subj.id, { selectedSubjectId = subj.id })
-                        }
-                    }
-                    OutlinedTextField(value = topicName, onValueChange = { topicName = it }, label = { Text("ટોપિકનું નામ") })
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("નોંધ") })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = autoRevision, onCheckedChange = { autoRevision = it })
-                        Text("આપોઆપ +1,3,7,15,30 રિવિઝન ઉમેરો")
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveTopic(
-                        TopicEntity(subjectId = selectedSubjectId, name = topicName.trim(), notes = notes.trim()),
-                        autoRevision
-                    )
-                    showAddTopicDialog = false
-                }) { Text("સાચવો") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddTopicDialog = false }) { Text("રદ કરો") }
-            }
-        )
-    }
 }
+
 
 @Composable
 fun SubjectDetailScreen(
@@ -570,13 +515,8 @@ fun SubjectDetailScreen(
     onOpenMicrotheme: (Long) -> Unit,
     onOpenMicrothemesForSubject: (Long) -> Unit,
     onPracticeSubject: (Long) -> Unit,
-    onSaveTopic: (TopicEntity, Boolean) -> Unit,
-    onDeleteTopic: (TopicEntity) -> Unit,
-    onSaveSubtopic: (SubtopicEntity) -> Unit,
-    onDeleteSubtopic: (SubtopicEntity) -> Unit,
     onSaveSubject: (SubjectEntity) -> Unit = {},
     onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
-    onMoveTopicToSubject: (TopicEntity, Long) -> Unit = { _, _ -> },
     onAddCustomMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
     onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
@@ -598,7 +538,6 @@ fun SubjectDetailScreen(
     val ext = LocalUpscColors.current
     val context = LocalContext.current
     val subject = remember(state.subjects, subjectId) { state.subjects.find { it.id == subjectId } }
-    val topics = remember(state.topics, subjectId) { state.topics.filter { it.subjectId == subjectId } }
     // Exam + year scope from the syllabus card: only its questions and microthemes.
     val scopeData = remember(
         state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.exams,
@@ -623,12 +562,6 @@ fun SubjectDetailScreen(
         state.pyqQuestions.filter { it.subjectId == subjectId }
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
     }
-    val subtopicsByTopic = remember(state.subtopics) { state.subtopics.groupBy { it.topicId } }
-
-    var showAddTopicDialog by remember { mutableStateOf(false) }
-    var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
-    var movingTopic by remember { mutableStateOf<TopicEntity?>(null) }
-    var addingSubtopicForTopicId by remember { mutableStateOf<Long?>(null) }
     var showSubjectEditor by remember { mutableStateOf(false) }
     var showSubjectDelete by remember { mutableStateOf(false) }
     var showMicroEditor by remember { mutableStateOf(false) }
@@ -708,92 +641,6 @@ fun SubjectDetailScreen(
                         }
                         OutlinedButton(onClick = { onPracticeSubject(subjectId) }, modifier = Modifier.weight(1f)) {
                             Text("PYQ પ્રેક્ટિસ")
-                        }
-                    }
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("વ્યક્તિગત ટોપિક્સ & સબ-ટોપિક્સ (${topics.size})", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { showAddTopicDialog = true }) {
-                        Text("+ ટોપિક ઉમેરો")
-                    }
-                }
-            }
-
-            if (topics.isEmpty()) {
-                item {
-                    EmptyStateCard(
-                        icon = Icons.Default.Add,
-                        title = "હજુ કોઈ વ્યક્તિગત ટોપિક ઉમેરેલ નથી",
-                        subtitle = "તમારો સિલેબસ ટ્રેક કરવા, નોંધ ઉમેરવા અને આપોઆપ રિવિઝન મેળવવા ટોપિક ઉમેરો.",
-                        actionLabel = "+ નવો ટોપિક ઉમેરો",
-                        onAction = { showAddTopicDialog = true }
-                    )
-                }
-            } else {
-                items(topics, key = { it.id }) { topic ->
-                    val subtopics = subtopicsByTopic[topic.id].orEmpty()
-                    DarkCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                IconButton(onClick = { onSaveTopic(topic.copy(isCompleted = !topic.isCompleted), false) }) {
-                                    Icon(
-                                        if (topic.isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                        contentDescription = "ટોપિક પૂર્ણ",
-                                        tint = if (topic.isCompleted) ext.emerald else MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Column {
-                                    Text(topic.name, style = MaterialTheme.typography.titleSmall)
-                                    if (topic.notes.isNotBlank()) {
-                                        Text(topic.notes, style = MaterialTheme.typography.bodySmall, color = ext.textMuted, maxLines = 2)
-                                    }
-                                }
-                            }
-                            Row {
-                                IconButton(onClick = { addingSubtopicForTopicId = topic.id }) {
-                                    Icon(Icons.Default.Add, contentDescription = "સબ-ટોપિક ઉમેરો", tint = ext.cyan)
-                                }
-                                IconButton(onClick = { movingTopic = topic }) {
-                                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "વિષય બદલો", tint = ext.gold)
-                                }
-                                IconButton(onClick = { editingTopic = topic }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "સંપાદિત કરો", tint = MaterialTheme.colorScheme.primary)
-                                }
-                                IconButton(onClick = { onDeleteTopic(topic) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "કાઢી નાખો", tint = ext.coral)
-                                }
-                            }
-                        }
-                        subtopics.forEach { sub ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 24.dp, top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Checkbox(
-                                        checked = sub.isCompleted,
-                                        onCheckedChange = { onSaveSubtopic(sub.copy(isCompleted = it)) }
-                                    )
-                                    Text(sub.name, style = MaterialTheme.typography.bodySmall)
-                                }
-                                IconButton(onClick = { onDeleteSubtopic(sub) }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Default.Delete, contentDescription = "કાઢો", tint = ext.coral, modifier = Modifier.size(16.dp))
-                                }
-                            }
                         }
                     }
                 }
@@ -983,15 +830,6 @@ fun SubjectDetailScreen(
         )
     }
 
-    movingTopic?.let { t ->
-        TopicMoveDialog(
-            topic = t,
-            subjects = state.subjects,
-            onDismiss = { movingTopic = null },
-            onConfirmMove = { toSubj -> onMoveTopicToSubject(t, toSubj) }
-        )
-    }
-
     if (showMicroEditor) {
         MicrothemeEditorDialog(
             initial = editingMicro,
@@ -1027,64 +865,6 @@ fun SubjectDetailScreen(
         )
     }
 
-    if (showAddTopicDialog || editingTopic != null) {
-        val initial = editingTopic ?: TopicEntity(subjectId = subjectId, name = "")
-        var name by remember(initial) { mutableStateOf(initial.name) }
-        var notes by remember(initial) { mutableStateOf(initial.notes) }
-        var autoRev by remember { mutableStateOf(editingTopic == null) }
-        AlertDialog(
-            onDismissRequest = {
-                showAddTopicDialog = false
-                editingTopic = null
-            },
-            containerColor = ext.cardElevated,
-            title = { Text(if (editingTopic == null) "નવો ટોપિક ઉમેરો" else "ટોપિક સંપાદિત કરો") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("ટોપિકનું નામ") })
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("વ્યક્તિગત નોંધ") })
-                    if (editingTopic == null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = autoRev, onCheckedChange = { autoRev = it })
-                            Text("આપોઆપ +1,3,7,15,30 રિવિઝન ઉમેરો")
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveTopic(initial.copy(name = name.trim(), notes = notes.trim()), autoRev)
-                    showAddTopicDialog = false
-                    editingTopic = null
-                }) { Text("સાચવો") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showAddTopicDialog = false
-                    editingTopic = null
-                }) { Text("રદ કરો") }
-            }
-        )
-    }
-
-    addingSubtopicForTopicId?.let { tId ->
-        var subName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { addingSubtopicForTopicId = null },
-            containerColor = ext.cardElevated,
-            title = { Text("સબ-ટોપિક ઉમેરો") },
-            text = { OutlinedTextField(value = subName, onValueChange = { subName = it }, label = { Text("સબ-ટોપિકનું નામ") }) },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveSubtopic(SubtopicEntity(topicId = tId, name = subName.trim()))
-                    addingSubtopicForTopicId = null
-                }) { Text("ઉમેરો") }
-            },
-            dismissButton = {
-                TextButton(onClick = { addingSubtopicForTopicId = null }) { Text("રદ કરો") }
-            }
-        )
-    }
 }
 
 @Composable

@@ -71,7 +71,6 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 import com.example.data.mains.MainsPyqRecord
 import com.example.ui.components.BulkPyqEditDialog
 import com.example.ui.components.BulkPyqEditLogic
@@ -95,8 +94,6 @@ import com.example.ui.components.PyqEditorDialog
 import com.example.ui.components.PyqMoveDialog
 import com.example.ui.components.SubjectDeleteDialog
 import com.example.ui.components.SubjectEditorDialog
-import com.example.ui.components.TopicEditorDialog
-import com.example.ui.components.TopicMoveDialog
 import com.example.ui.components.UpscTopBar
 import com.example.ui.components.YearMoveDialog
 import com.example.ui.theme.LocalUpscColors
@@ -127,10 +124,6 @@ fun CatalogManagerScreen(
     onDeletePyqsByIds: (List<Long>) -> Unit = {},
     onToggleBookmarkPyq: (PyqQuestionEntity) -> Unit = {},
     // --- Everything tab: all content across the app in one place ---
-    topics: List<TopicEntity> = emptyList(),
-    onSaveTopic: (TopicEntity) -> Unit = {},
-    onMoveTopic: (TopicEntity, Long) -> Unit = { _, _ -> },
-    onDeleteTopic: (TopicEntity) -> Unit = {},
     mainsAnswers: List<MainsAnswerEntity> = emptyList(),
     onSaveMainsAnswer: (MainsAnswerEntity) -> Unit = {},
     onDeleteMainsAnswer: (MainsAnswerEntity) -> Unit = {},
@@ -193,10 +186,6 @@ fun CatalogManagerScreen(
     var showDeleteAllPyqsConfirm by remember { mutableStateOf(false) }
 
     // Everything-tab dialog states
-    var showTopicEditor by remember { mutableStateOf(false) }
-    var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
-    var movingTopic by remember { mutableStateOf<TopicEntity?>(null) }
-    var deletingTopic by remember { mutableStateOf<TopicEntity?>(null) }
     var editingMainsAns by remember { mutableStateOf<MainsAnswerEntity?>(null) }
     var movingMainsAns by remember { mutableStateOf<MainsAnswerEntity?>(null) }
     var deletingMainsAns by remember { mutableStateOf<MainsAnswerEntity?>(null) }
@@ -849,7 +838,6 @@ fun CatalogManagerScreen(
                                         EverythingStatPill("વર્ષ", groupPyqsByExamYear(state.questions).size, ext.cyan)
                                         EverythingStatPill("વિષય", state.subjects.size, ext.emerald)
                                         EverythingStatPill("માઇક્રો", state.microthemes.size, ext.pink)
-                                        EverythingStatPill("ટોપિક", topics.size, ext.lavenderAccent)
                                         EverythingStatPill("PYQ", state.questions.size + cloudMainsPyqs.size + mainsAnswers.size, ext.coral)
                                         EverythingStatPill("અન્ય", state.omrSheets.size + currentAffairs.size, ext.brightViolet)
                                     }
@@ -1023,42 +1011,7 @@ fun CatalogManagerScreen(
                             }
                         }
 
-                        // ---- 5. Topics ----
-                        sectionHeader("topics", "બધા ટોપિક", topics.size)
-                        if ("topics" !in collapsedSections) {
-                            val rows = topics.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) }
-                            if (rows.isEmpty()) {
-                                item {
-                                    TextButton(onClick = { editingTopic = null; showTopicEditor = true }) {
-                                        Text("+ નવો ટોપિક ઉમેરો", color = ext.cyan)
-                                    }
-                                }
-                            }
-                            items(rows, key = { "top_${it.id}" }) { topic ->
-                                DarkCard {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(topic.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                subjectMap[topic.subjectId]?.gujaratiName ?: subjectMap[topic.subjectId]?.name ?: "વિષય",
-                                                style = MaterialTheme.typography.labelSmall, color = ext.textMuted
-                                            )
-                                        }
-                                        IconButton(onClick = { editingTopic = topic; showTopicEditor = true }, modifier = Modifier.size(30.dp)) {
-                                            Icon(Icons.Default.Edit, contentDescription = "એડિટ", modifier = Modifier.size(16.dp), tint = ext.lavenderAccent)
-                                        }
-                                        IconButton(onClick = { movingTopic = topic }, modifier = Modifier.size(30.dp)) {
-                                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", modifier = Modifier.size(16.dp), tint = ext.cyan)
-                                        }
-                                        IconButton(onClick = { deletingTopic = topic }, modifier = Modifier.size(30.dp)) {
-                                            Icon(Icons.Default.Delete, contentDescription = "ડિલીટ", modifier = Modifier.size(16.dp), tint = ext.coral)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // ---- 6. All questions (anywhere in the app) ----
+                        // ---- 5. All questions (anywhere in the app) ----
                         val totalQuestions = state.questions.size + cloudMainsPyqs.size + mainsAnswers.size
                         sectionHeader("questions", "બધા PYQ (એપમાંકોઈપણ જગ્યાએ)", totalQuestions)
                         if ("questions" !in collapsedSections) {
@@ -1183,7 +1136,7 @@ fun CatalogManagerScreen(
                             }
                         }
 
-                        // ---- 7. Others ----
+                        // ---- 6. Others ----
                         sectionHeader("others", "અન્ય", state.omrSheets.size + currentAffairs.size)
                         if ("others" !in collapsedSections) {
                             if (state.omrSheets.isEmpty() && currentAffairs.isEmpty()) {
@@ -1341,33 +1294,6 @@ fun CatalogManagerScreen(
                 onDeleteAllPyqs()
                 showDeleteAllPyqsConfirm = false
             }
-        )
-    }
-
-    // ---- Everything tab: Topics ----
-    if (showTopicEditor) {
-        TopicEditorDialog(
-            initial = editingTopic,
-            subjects = state.subjects,
-            defaultSubjectId = filterSubjectId,
-            onDismiss = { showTopicEditor = false },
-            onSave = onSaveTopic
-        )
-    }
-    movingTopic?.let { topic ->
-        TopicMoveDialog(
-            topic = topic,
-            subjects = state.subjects,
-            onDismiss = { movingTopic = null },
-            onConfirmMove = { targetId -> onMoveTopic(topic, targetId) }
-        )
-    }
-    deletingTopic?.let { topic ->
-        ConfirmDeleteDialog(
-            title = "ટોપિક ડિલીટ કરો?",
-            message = "\"${topic.name}\" કાયમી રીતે ડિલીટ થશે.",
-            onDismiss = { deletingTopic = null },
-            onConfirm = { onDeleteTopic(topic) }
         )
     }
 

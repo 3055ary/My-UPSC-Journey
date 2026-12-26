@@ -131,8 +131,6 @@ fun AnalyticsScreen(
 
     val totalMicros = state.microthemes.size.coerceAtLeast(1)
     val masteredMicros = state.microthemes.count { it.isMastered }
-    val totalTopics = state.topics.size
-    val completedTopics = state.topics.count { it.isCompleted }
 
     val knownCards = state.flashcards.count { it.status == "KNOWN" }
     val totalCards = state.flashcards.size
@@ -144,7 +142,6 @@ fun AnalyticsScreen(
         responsesAttempted.isNotEmpty() ||
         state.mainsAnswers.isNotEmpty() ||
         totalCards > 0 ||
-        completedTopics > 0 ||
         masteredMicros > 0
 
     val prelimsScore = if (responsesAttempted.isNotEmpty() || masteredMicros > 0) {

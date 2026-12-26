@@ -5,7 +5,6 @@ import com.example.data.db.ExamEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 
 /**
  * Authoritative seed data for all 15 Subjects and all 277 Microthemes
@@ -53,18 +52,19 @@ object MicrothemeSeedData {
     )
 
     /**
-     * Built-in Topic entries for the Reasoning subject (id 13), mirroring the
-     * "❖" section headings of "Reasoning by Bakul Patel (2025).pdf".
-     * Inserted idempotently by AppRepository.ensureInitialSeedData().
+     * Built-in microthemes for the Reasoning subject (id 13), mirroring the
+     * "❖" section headings of "Reasoning by Bakul Patel (2025).pdf". One row per
+     * section heading; ids are stable so fresh installs and the v16 data migration
+     * agree on the very same microthemes.
      */
-    val reasoningTopics: List<TopicEntity> = listOf(
-        TopicEntity(subjectId = 13L, name = "પરસ્પર અગત્યના સંબંધોની કેટલીક જોડીઓ", isCustom = false),
-        TopicEntity(subjectId = 13L, name = "અગત્યના કેટલાક એકથી વધુ સંબંધોનું એકીકરણ", isCustom = false),
-        TopicEntity(subjectId = 13L, name = "સંબંધોનો આંબો", isCustom = false),
-        TopicEntity(subjectId = 13L, name = "વિકલ્પમાં આપેલ ચાર આકૃતિઓ પસી, આપેલા ત્રણ વિકલ્પોના પરસ્પર સંબંધોને યોગ્ય રીતે દર્શાવતી", isCustom = false),
-        TopicEntity(subjectId = 13L, name = "નીચેના શબ્દોને તાર્કિક અને અતાર્કિક વર્ગમાં ગોઠવો", isCustom = false),
-        TopicEntity(subjectId = 13L, name = "આપેલા પ્રશ્ન શબ્દમાંથી નીચેના આપેલા વિકલ્પો પસી કયો શબ્દ ન બની શકે તે જણાવો", isCustom = false),
-        TopicEntity(subjectId = 13L, name = "જુદું પડતું શોધો. (Odd One Out)", isCustom = false)
+    val reasoningMicrothemes: List<MicrothemeEntity> = listOf(
+        m(3001L, 13L, 1, "પરસ્પર અગત્યના સંબંધોની કેટલીક જોડીઓ", 0, "Reasoning"),
+        m(3002L, 13L, 2, "અગત્યના કેટલાક એકથી વધુ સંબંધોનું એકીકરણ", 0, "Reasoning"),
+        m(3003L, 13L, 3, "સંબંધોનો આંબો", 0, "Reasoning"),
+        m(3004L, 13L, 4, "વિકલ્પમાં આપેલ ચાર આકૃતિઓ પસી, આપેલા ત્રણ વિકલ્પોના પરસ્પર સંબંધોને યોગ્ય રીતે દર્શાવતી", 0, "Reasoning"),
+        m(3005L, 13L, 5, "નીચેના શબ્દોને તાર્કિક અને અતાર્કિક વર્ગમાં ગોઠવો", 0, "Reasoning"),
+        m(3006L, 13L, 6, "આપેલા પ્રશ્ન શબ્દમાંથી નીચેના આપેલા વિકલ્પો પસી કયો શબ્દ ન બની શકે તે જણાવો", 0, "Reasoning"),
+        m(3007L, 13L, 7, "જુદું પડતું શોધો. (Odd One Out)", 0, "Reasoning")
     )
 
     private fun m(id: Long, subjectId: Long, srNo: Int, gujaratiName: String, qs: Int, englishAlias: String) =
@@ -77,7 +77,7 @@ object MicrothemeSeedData {
             englishAlias = englishAlias
         )
 
-    val microthemes: List<MicrothemeEntity> = listOf(
+    val microthemes: List<MicrothemeEntity> = reasoningMicrothemes + listOf(
         // 1. ભારતીય રાજવ્યવસ્થા (33 Microthemes | 226 Qs)
         m(101, 1, 1, "મૂળભૂત અધિકારો અને મૂળભૂત ફરજો", 21, "Fundamental Rights and Duties"),
         m(102, 1, 2, "રાજકીય સિદ્ધાંતો", 21, "Political Theory"),

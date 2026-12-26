@@ -145,7 +145,7 @@ fun MindMapScreen(
     var panY by remember { mutableFloatStateOf(0f) }
     var orbitDrag by remember { mutableStateOf(false) }
     // ------------------------------------------------------------ node model
-    val nodes = remember(homeState.subjects, homeState.microthemes, homeState.exams, homeState.topics, selectedSubjectIds) {
+    val nodes = remember(homeState.subjects, homeState.microthemes, homeState.exams, selectedSubjectIds) {
         buildList {
             val examName = homeState.exams.firstOrNull()?.name ?: "UPSC CSE"
             add(
@@ -179,7 +179,7 @@ fun MindMapScreen(
             // Multi-expand: at most 4 subjects × 6 microthemes at a time.
             var expandedCount = 0
             homeState.subjects.forEach { subject ->
-                val topicCount = homeState.topics.count { it.subjectId == subject.id }
+                val microCount = homeState.microthemes.count { it.subjectId == subject.id }
                 add(
                     MindMapNode(
                         id = "sub_${subject.id}",
@@ -188,7 +188,7 @@ fun MindMapScreen(
                         parentId = "exam",
                         subjectId = subject.id,
                         colorHex = subject.colorHex.ifBlank { "#7C6CFF" },
-                        count = topicCount
+                        count = microCount
                     )
                 )
                 val expandThis = subject.id in selectedSubjectIds && expandedCount < 4
@@ -631,7 +631,7 @@ fun MindMapScreen(
                             )
                             Text(
                                 buildString {
-                                    append("$selectedMicrothemeCount માઇક્રોથીમ • ${homeState.topics.count { it.subjectId == selectedSubject.id }} ટોપિક")
+                                    append("$selectedMicrothemeCount માઇક્રોથીમ")
                                     if (expandedSubjectCount > 1) append(" • $expandedSubjectCount વિષય ખુલ્લા")
                                 },
                                 style = MaterialTheme.typography.labelSmall,

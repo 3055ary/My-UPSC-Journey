@@ -19,7 +19,6 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
@@ -42,7 +41,6 @@ data class PendingDuplicatePdf(
     val uri: Uri,
     val originalFileName: String,
     val subjectId: Long? = null,
-    val topicId: Long? = null,
     val microthemeId: Long? = null
 )
 
@@ -50,7 +48,6 @@ data class ModulesUiState(
     val preferences: UserPreferences = UserPreferences(),
     val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
-    val topics: List<TopicEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
     val pyqQuestions: List<PyqQuestionEntity> = emptyList(),
     val tasks: List<StudyTaskEntity> = emptyList(),
@@ -87,11 +84,10 @@ class PlannerAndModulesViewModel(
     private val partA = combine(
         repository.preferencesFlow,
         repository.subjectsFlow,
-        repository.topicsFlow,
         repository.microthemesFlow,
         repository.pyqQuestionsFlow
-    ) { prefs, subj, topics, micro, pyq ->
-        M5(prefs, subj, topics, micro, pyq)
+    ) { prefs, subj, micro, pyq ->
+        M4(prefs, subj, micro, pyq)
     }
 
     private val partB = combine(
@@ -125,9 +121,8 @@ class PlannerAndModulesViewModel(
             preferences = a.a,
             exams = examList,
             subjects = a.b,
-            topics = a.c,
-            microthemes = a.d,
-            pyqQuestions = a.e,
+            microthemes = a.c,
+            pyqQuestions = a.d,
             tasks = b.a,
             mainsAnswers = b.b,
             currentAffairs = b.c,
@@ -178,7 +173,7 @@ class PlannerAndModulesViewModel(
     }
 
     fun saveTask(task: StudyTaskEntity, autoCreateRevisions: Boolean) = launchSafe {
-        repository.upsertTask(task, createRevisionsIfTopic = autoCreateRevisions)
+        repository.upsertTask(task, createAutoRevisions = autoCreateRevisions)
         statusMsg.value = if (autoCreateRevisions) "કાર્ય અને +1,3,7,15,30 રિવિઝન ઉમેરાયા!" else "કાર્ય સાચવાયું!"
     }
 
@@ -258,7 +253,6 @@ class PlannerAndModulesViewModel(
         folderId: Long,
         uri: Uri,
         subjectId: Long? = null,
-        topicId: Long? = null,
         microthemeId: Long? = null,
         duplicatePolicy: DuplicatePdfPolicy? = null
     ) = appScope.launch {
@@ -270,7 +264,7 @@ class PlannerAndModulesViewModel(
                     it.folderId == folderId && it.fileType.equals("PDF", true) && it.title.equals(origName, false)
                 }
                 if (existing != null) {
-                    pendingDuplicateFlow.value = PendingDuplicatePdf(folderId, uri, origName, subjectId, topicId, microthemeId)
+                    pendingDuplicateFlow.value = PendingDuplicatePdf(folderId, uri, origName, subjectId, microthemeId = microthemeId)
                     return@launch
                 }
             }
@@ -285,7 +279,6 @@ class PlannerAndModulesViewModel(
                 folderId = folderId,
                 uri = uri,
                 subjectId = subjectId,
-                topicId = topicId,
                 microthemeId = microthemeId,
                 duplicatePolicy = duplicatePolicy ?: DuplicatePdfPolicy.KEEP_BOTH
             )
@@ -316,7 +309,6 @@ class PlannerAndModulesViewModel(
             folderId = pending.folderId,
             uri = pending.uri,
             subjectId = pending.subjectId,
-            topicId = pending.topicId,
             microthemeId = pending.microthemeId,
             duplicatePolicy = policy
         )
@@ -330,7 +322,6 @@ class PlannerAndModulesViewModel(
         folderId: Long,
         uri: Uri,
         subjectId: Long? = null,
-        topicId: Long? = null,
         microthemeId: Long? = null
     ) = appScope.launch {
         val taskId = "lib_img_${System.currentTimeMillis()}"
@@ -342,7 +333,7 @@ class PlannerAndModulesViewModel(
             routeKey = "library"
         )
         runCatching {
-            repository.importImageIntoFolder(folderId, uri, subjectId, topicId, microthemeId)
+            repository.importImageIntoFolder(folderId, uri, subjectId, microthemeId)
             val msg = "છબી સફળતાપૂર્વક સાચવાઈ!"
             statusMsg.value = msg
             taskManager?.finishTask(taskId, "Library છબી", msg)
@@ -637,6 +628,13 @@ class PlannerAndModulesViewModel(
     }
 }
 
+private data class M4<A, B, C, D>(
+    val a: A,
+    val b: B,
+    val c: C,
+    val d: D
+)
+
 private data class M5<A, B, C, D, E>(
     val a: A,
     val b: B,
@@ -644,3 +642,4 @@ private data class M5<A, B, C, D, E>(
     val d: D,
     val e: E
 )
+

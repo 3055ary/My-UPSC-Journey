@@ -174,17 +174,6 @@ internal fun parseExtraStatementsToDisplay(questionText: String, statementsJson:
     }.getOrDefault(emptyList())
 }
 
-/** Distinct topic options across questions — (topicId, displayName), alphabetical. */
-fun pyqTopicOptions(pyqs: List<PyqQuestionEntity>): List<Pair<Long, String>> =
-    pyqs.filter { it.topicId != null && it.topicId != 0L }
-        .groupBy { it.topicId!! }
-        .mapNotNull { (id, list) ->
-            val name = list.firstNotNullOfOrNull { t -> t.topicName.takeIf { n -> n.isNotBlank() } }
-                ?: return@mapNotNull null
-            id to name
-        }
-        .sortedBy { it.second.lowercase() }
-
 /**
  * "અન્ય" bucket: questions not attached to any subject and without
  * microtheme links — the misc/unlinked pile of the bank.
@@ -262,7 +251,7 @@ fun PyqHubScreen(
         item {
             HubActionCard(
                 title = "પરીક્ષા • વિષય • માઇક્રોથીમ મેનેજર",
-                subtitle = "બધું એક જગ્યાએ — પરીક્ષા, વર્ષ, વિષય, માઇક્રોથીમ, ટોપિક, PYQ અને અન્ય; મલ્ટિ-સિલેક્ટ કરી એકસાથે ડિલીટ/ખસેડો/એડિટ",
+                subtitle = "બધું એક જગ્યાએ — પરીક્ષા, વર્ષ, વિષય, માઇક્રોથીમ, PYQ અને અન્ય; મલ્ટિ-સિલેક્ટ કરી એકસાથે ડિલીટ/ખસેડો/એડિટ",
                 icon = Icons.Default.Tune,
                 accent = ext.lavenderAccent,
                 onClick = { onOpenCatalogManager(0) },
@@ -284,7 +273,7 @@ fun PyqHubScreen(
         item {
             HubActionCard(
                 title = "PYQ બેંક (Question Bank)",
-                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, ટોપિક, સાચા/ખોટા, બુકમાર્ક અને અન્ય ફિલ્ટર્સ + મલ્ટિ-સિલેક્ટથી એકસાથે ડિલીટ/ખસેડો/એડિટ",
+                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા, બુકમાર્ક અને અન્ય ફિલ્ટર્સ + મલ્ટિ-સિલેક્ટથી એકસાથે ડિલીટ/ખસેડો/એડિટ",
                 icon = Icons.Default.Quiz,
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = onOpenPyqBank,
@@ -453,7 +442,6 @@ fun PyqBankScreen(
     var selectedExamId by remember { mutableStateOf<Long?>(null) }
     var selectedSubjectId by remember { mutableStateOf(-1L) }
     var selectedMicrothemeId by remember { mutableStateOf(-1L) }
-    var selectedTopicId by remember { mutableStateOf<Long?>(null) }
     var selectedYear by remember { mutableStateOf(-1) }
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
     var showDuplicatesSeparately by remember { mutableStateOf(false) }
@@ -481,12 +469,10 @@ fun PyqBankScreen(
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
     val microNameMap = remember(state.microthemes) { state.microthemes.associateBy { it.id } }
-    val topicOptions = remember(state.questions) { pyqTopicOptions(state.questions) }
-
-    // Everything except the duplicate view: search + exam/subject/microtheme/topic/year + status + sort.
+    // Everything except the duplicate view: search + exam/subject/microtheme/year + status + sort.
     val baseFiltered = remember(
         state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
-        selectedTopicId, selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap
+        selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap
     ) {
         val list = state.questions.filter { q ->
             val matchExam = selectedExamId == null || q.examId == selectedExamId ||
@@ -498,7 +484,6 @@ fun PyqBankScreen(
                 q.explanation.contains(searchQuery, true)
             val matchSubject = selectedSubjectId == -1L || q.subjectId == selectedSubjectId
             val matchMicro = selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
-            val matchTopic = selectedTopicId == null || q.topicId == selectedTopicId
             val matchYear = selectedYear == -1 || q.examYear == selectedYear
             val attempt = state.latestAttemptMap[q.id]
             val matchStatus = when (statusFilter) {
@@ -512,7 +497,7 @@ fun PyqBankScreen(
                 "OTHERS" -> isOtherUnlinkedPyq(q, qMicroMap[q.id].orEmpty())
                 else -> true
             }
-            matchExam && matchQuery && matchSubject && matchMicro && matchTopic && matchYear && matchStatus
+            matchExam && matchQuery && matchSubject && matchMicro && matchYear && matchStatus
         }
         if (sortAscending) list.sortedBy { it.examYear } else list.sortedByDescending { it.examYear }
     }
@@ -641,15 +626,6 @@ fun PyqBankScreen(
                     FilterPill("બધી માઇક્રોથીમ", selectedMicrothemeId == -1L, { selectedMicrothemeId = -1L })
                     subjMicros.forEach { m ->
                         FilterPill(m.name, selectedMicrothemeId == m.id, { selectedMicrothemeId = m.id })
-                    }
-                }
-            }
-
-            if (topicOptions.isNotEmpty()) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterPill("બધા ટોપિક", selectedTopicId == null, { selectedTopicId = null })
-                    topicOptions.forEach { (tId, tName) ->
-                        FilterPill(tName, selectedTopicId == tId, { selectedTopicId = if (selectedTopicId == tId) null else tId })
                     }
                 }
             }

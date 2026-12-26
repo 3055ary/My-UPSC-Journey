@@ -17,10 +17,7 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.SubjectProgressRow
-import com.example.data.db.SubtopicEntity
 import com.example.data.db.TargetExamEntity
-import com.example.data.db.TopicEntity
 import com.example.data.diagnostics.StartupTimings
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
@@ -39,10 +36,7 @@ data class HomeSyllabusUiState(
     val preferences: UserPreferences = UserPreferences(),
     val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
-    val topics: List<TopicEntity> = emptyList(),
-    val subtopics: List<SubtopicEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
-    val subjectProgress: Map<Long, SubjectProgressRow> = emptyMap(),
     val microthemeStats: Map<Long, MicrothemeStatsRow> = emptyMap(),
     val pyqQuestions: List<PyqQuestionEntity> = emptyList(),
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
@@ -61,11 +55,9 @@ class HomeAndSyllabusViewModel(
     private val baseFlow = combine(
         repository.preferencesFlow,
         repository.subjectsFlow,
-        repository.topicsFlow,
-        repository.subtopicsFlow,
         repository.microthemesFlow
-    ) { prefs, subjects, topics, subtopics, microthemes ->
-        Tuple5(prefs, subjects, topics, subtopics, microthemes)
+    ) { prefs, subjects, microthemes ->
+        SubjectsGroup(prefs, subjects, microthemes)
     }
 
     /**
@@ -96,11 +88,10 @@ class HomeAndSyllabusViewModel(
     private val bankFlow = combine(
         repository.pyqQuestionsFlow,
         repository.questionMicrothemeLinksFlow,
-        repository.subjectProgressFlow,
         repository.microthemeStatsFlow
-    ) { pyqs, links, sProg, mStats ->
-        HomeBankGroup(pyqs, links, sProg, mStats)
-    }.onStart { emit(HomeBankGroup(emptyList(), emptyList(), emptyList(), emptyList())) }
+    ) { pyqs, links, mStats ->
+        HomeBankGroup(pyqs, links, mStats)
+    }.onStart { emit(HomeBankGroup(emptyList(), emptyList(), emptyList())) }
 
     val uiState: StateFlow<HomeSyllabusUiState> = combine(
         baseFlow,
@@ -109,13 +100,10 @@ class HomeAndSyllabusViewModel(
         repository.examsFlow
     ) { b, plan, bank, examList ->
         HomeSyllabusUiState(
-            preferences = b.first,
+            preferences = b.preferences,
             exams = examList,
-            subjects = b.second,
-            topics = b.third,
-            subtopics = b.fourth,
-            microthemes = b.fifth,
-            subjectProgress = bank.subjectProgress.associateBy { it.subjectId },
+            subjects = b.subjects,
+            microthemes = b.microthemes,
             microthemeStats = bank.microthemeStats.associateBy { it.microthemeId },
             pyqQuestions = bank.pyqQuestions,
             questionMicrothemeLinks = bank.questionMicrothemeLinks,
@@ -206,7 +194,7 @@ class HomeAndSyllabusViewModel(
                 priority = if (important) "IMPORTANT" else "NORMAL",
                 allowOverlap = true
             ),
-            createRevisionsIfTopic = createRevisions
+            createAutoRevisions = createRevisions
         )
     }
 
@@ -306,30 +294,6 @@ class HomeAndSyllabusViewModel(
     }
 
     // Syllabus & Microthemes
-    fun saveTopic(topic: TopicEntity, scheduleRevisions: Boolean = true) = launchSafe {
-        if (topic.name.isNotBlank()) {
-            repository.addOrUpdateTopic(topic, scheduleRevisions)
-        }
-    }
-
-    fun moveTopicToSubject(topic: TopicEntity, targetSubjectId: Long) = launchSafe {
-        repository.moveTopicToSubject(topic, targetSubjectId)
-    }
-
-    fun deleteTopic(topic: TopicEntity) = launchSafe {
-        repository.deleteTopic(topic)
-    }
-
-    fun saveSubtopic(subtopic: SubtopicEntity) = launchSafe {
-        if (subtopic.name.isNotBlank()) {
-            repository.addOrUpdateSubtopic(subtopic)
-        }
-    }
-
-    fun deleteSubtopic(subtopic: SubtopicEntity) = launchSafe {
-        repository.deleteSubtopic(subtopic)
-    }
-
     fun updateMicrotheme(microtheme: MicrothemeEntity) = launchSafe {
         repository.updateMicrotheme(microtheme)
     }
@@ -392,12 +356,10 @@ class HomeAndSyllabusViewModel(
     }
 }
 
-private data class Tuple5<A, B, C, D, E>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
-    val fifth: E
+private data class SubjectsGroup(
+    val preferences: UserPreferences,
+    val subjects: List<SubjectEntity>,
+    val microthemes: List<MicrothemeEntity>
 )
 
 /** Small, always-available dashboard tables (tasks, tiles, timers). */
@@ -414,6 +376,5 @@ private data class HomePlanGroup(
 private data class HomeBankGroup(
     val pyqQuestions: List<PyqQuestionEntity>,
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef>,
-    val subjectProgress: List<SubjectProgressRow>,
     val microthemeStats: List<MicrothemeStatsRow>
 )

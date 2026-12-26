@@ -420,6 +420,142 @@ object DatabaseMigrations {
         }
     }
 
+
+    /**
+     * v16 — the topic system (TopicEntity / SubtopicEntity) goes away. Every topic's
+     * linked content (PYQs, study tasks, flashcards, current affairs, library files,
+     * flashcard decks) is merged into the corresponding microtheme: the microtheme that
+     * shares the topic's subject and name (or English alias) if one exists, otherwise a
+     * new custom microtheme with the topic's name and notes (subtopic lines folded in).
+     * Subtopics and the topic table itself are dropped once the merge completes.
+     * Note: mains answers and library folders have no microtheme link column in the schema,
+     * so their topicId is only cleared — their content is kept as-is.
+     */
+    val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            data class TopicRow(val id: Long, val subjectId: Long, val name: String, val notes: String)
+            data class SubtopicRow(val topicId: Long, val name: String, val notes: String)
+            data class MicroRow(val id: Long, val subjectId: Long, val srNo: Int, val name: String, val notes: String, val englishAlias: String)
+
+            fun readTopics(db: SupportSQLiteDatabase): List<TopicRow> {
+                val rows = mutableListOf<TopicRow>()
+                db.query("SELECT id, subjectId, name, notes FROM topics ORDER BY id ASC", arrayOf<Any?>()).use { c ->
+                    while (c.moveToNext()) {
+                        rows.add(TopicRow(c.getLong(0), c.getLong(1), c.getString(2) ?: "", c.getString(3) ?: ""))
+                    }
+                }
+                return rows
+            }
+
+            fun readSubtopics(db: SupportSQLiteDatabase): Map<Long, List<SubtopicRow>> {
+                val rows = mutableListOf<SubtopicRow>()
+                db.query("SELECT topicId, name, notes FROM subtopics ORDER BY id ASC", arrayOf<Any?>()).use { c ->
+                    while (c.moveToNext()) {
+                        rows.add(SubtopicRow(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: ""))
+                    }
+                }
+                return rows.groupBy({ it.topicId }, { it })
+            }
+
+            fun readMicros(db: SupportSQLiteDatabase): List<MicroRow> {
+                val rows = mutableListOf<MicroRow>()
+                db.query("SELECT id, subjectId, srNo, name, notes, englishAlias FROM microthemes ORDER BY id ASC", arrayOf<Any?>()).use { c ->
+                    while (c.moveToNext()) {
+                        rows.add(MicroRow(c.getLong(0), c.getLong(1), c.getInt(2), c.getString(3) ?: "", c.getString(4) ?: "", c.getString(5) ?: ""))
+                    }
+                }
+                return rows
+            }
+
+            fun matchesName(micro: MicroRow, topicName: String): Boolean {
+                val norm = topicName.trim().lowercase()
+                if (norm.isBlank()) return false
+                if (micro.name.trim().lowercase() == norm) return true
+                return micro.englishAlias.split(",").map { it.trim().lowercase() }.contains(norm)
+            }
+
+            // Canonical Reasoning microthemes (ids stable with the fresh-install seed).
+            // Insert-once so the fold below matches topic names onto these ids instead of
+            // minting duplicate custom microthemes — fresh installs take them from the seed.
+            com.example.data.seed.MicrothemeSeedData.reasoningMicrothemes.forEach { seed ->
+                db.execSQL(
+                    "INSERT OR IGNORE INTO microthemes (id, subjectId, srNo, name, historicalQuestionCount, notes, isBookmarked, isMastered, isCustom, englishAlias) " +
+                        "VALUES (?, 13, ?, ?, 0, '', 0, 0, 0, ?)",
+                    arrayOf<Any?>(seed.id, seed.srNo, seed.name, seed.englishAlias)
+                )
+            }
+
+            val micros = readMicros(db).toMutableList()
+            val topics = readTopics(db)
+            val subtopicsByTopic = readSubtopics(db)
+            if (topics.isNotEmpty()) {
+                val topicMap = mutableMapOf<Long, Pair<Long, String>>() // topicId -> (microthemeId, microthemeName)
+                var nextId = (micros.maxOfOrNull { it.id } ?: 3000L) + 1L
+                for (topic in topics) {
+                    if (topic.name.isBlank()) continue
+                    val match = micros.firstOrNull { m -> m.subjectId == topic.subjectId && matchesName(m, topic.name) }
+                    if (match != null) {
+                        topicMap[topic.id] = match.id to match.name
+                        continue
+                    }
+                    val subNotes = subtopicsByTopic[topic.id].orEmpty()
+                    val notes = buildString {
+                        val topicNote = topic.notes.trim()
+                        if (topicNote.isNotBlank()) append(topicNote).append('\n')
+                        subNotes.forEach { sub ->
+                            if (sub.name.isNotBlank()) {
+                                append("• ").append(sub.name.trim())
+                                if (sub.notes.isNotBlank()) append(" — ").append(sub.notes.trim())
+                                append('\n')
+                            }
+                        }
+                    }.trim()
+                    val srNo = micros.filter { it.subjectId == topic.subjectId }.maxOfOrNull { it.srNo }?.plus(1) ?: 1
+                    db.execSQL(
+                        "INSERT INTO microthemes (id, subjectId, srNo, name, historicalQuestionCount, notes, isBookmarked, isMastered, isCustom, englishAlias) " +
+                            "VALUES (?, ?, ?, ?, 0, ?, 0, 0, 1, '')",
+                        arrayOf<Any?>(nextId, topic.subjectId, srNo, topic.name.trim(), notes)
+                    )
+                    micros.add(MicroRow(nextId, topic.subjectId, srNo, topic.name.trim(), notes, ""))
+                    topicMap[topic.id] = nextId to topic.name.trim()
+                    nextId += 1L
+                }
+
+                for ((topicId, pair) in topicMap) {
+                    val (microId, microName) = pair
+                    // PYQs linked to this topic: link them to the microtheme, then
+                    // rewrite the free-text topicName trace to the microtheme name.
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO question_microtheme_links (questionId, microthemeId) " +
+                            "SELECT id, ? FROM pyq_questions WHERE topicId = ?",
+                        arrayOf<Any?>(microId, topicId)
+                    )
+                    db.execSQL(
+                        "UPDATE pyq_questions SET topicName = ?, topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(microName, topicId)
+                    )
+                    db.execSQL("UPDATE study_tasks SET microthemeId = ?, topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(microId, topicId))
+                    db.execSQL("UPDATE flashcard_decks SET microthemeId = ?, topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(microId, topicId))
+                    db.execSQL("UPDATE flashcards SET microthemeId = ?, topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(microId, topicId))
+                    db.execSQL("UPDATE current_affairs SET microthemeId = ?, topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(microId, topicId))
+                    db.execSQL("UPDATE library_files SET microthemeId = ?, topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(microId, topicId))
+                    // No microtheme link column exists — content kept, linkage dropped.
+                    db.execSQL("UPDATE mains_answers SET topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(topicId))
+                    db.execSQL("UPDATE library_folders SET topicId = NULL WHERE topicId = ?",
+                        arrayOf<Any?>(topicId))
+                }
+            }
+            db.execSQL("DROP TABLE IF EXISTS subtopics")
+            db.execSQL("DROP TABLE IF EXISTS topics")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -434,7 +570,8 @@ object DatabaseMigrations {
         MIGRATION_11_12,
         MIGRATION_12_13,
         MIGRATION_13_14,
-        MIGRATION_14_15
+        MIGRATION_14_15,
+        MIGRATION_15_16
     )
 }
 
@@ -442,8 +579,6 @@ object DatabaseMigrations {
     entities = [
         ExamEntity::class,
         SubjectEntity::class,
-        TopicEntity::class,
-        SubtopicEntity::class,
         MicrothemeEntity::class,
         PyqQuestionEntity::class,
         QuestionMicrothemeCrossRef::class,
@@ -470,7 +605,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

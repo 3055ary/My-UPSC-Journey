@@ -24,12 +24,32 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.SubtopicEntity
 import com.example.data.db.TargetExamEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserQuestionResponseEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+/**
+ * Legacy topic row from a pre-v16 backup. The topic system is gone: these rows are
+ * kept only to keep old backups decodable and are merged into the matching microtheme
+ * (or a fresh custom one) when a restore happens. Extra unknown keys are ignored.
+ */
+@Serializable
+data class LegacyTopicEntry(
+    val id: Long = 0,
+    val subjectId: Long = 0,
+    val name: String = "",
+    val notes: String = ""
+)
+
+/** Legacy subtopic row from a pre-v16 backup (folded into the microtheme's notes). */
+@Serializable
+data class LegacySubtopicEntry(
+    val id: Long = 0,
+    val topicId: Long = 0,
+    val name: String = "",
+    val notes: String = ""
+)
 
 @Serializable
 data class UpscFullBackup(
@@ -37,8 +57,8 @@ data class UpscFullBackup(
     val exportedAt: Long = System.currentTimeMillis(),
     val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
-    val topics: List<TopicEntity> = emptyList(),
-    val subtopics: List<SubtopicEntity> = emptyList(),
+    val topics: List<LegacyTopicEntry> = emptyList(),
+    val subtopics: List<LegacySubtopicEntry> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
     val pyqQuestions: List<PyqQuestionEntity> = emptyList(),
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
