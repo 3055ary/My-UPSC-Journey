@@ -154,7 +154,15 @@ class PyqAndPracticeViewModel(
 
     private var activeBatchJob: Job? = null
 
+    /** Checkpoint id of the last AI-verbatim batch restored into Preview & Save (avoids repeat restores). */
+    private var verbatimRestoredJobId: Long = -1L
+
     init {
+        // An AI verbatim batch that finishes while this screen is gone (or was recreated) is kept
+        // as a checkpoint; bring it back into Preview & Save as pending drafts instead of losing it.
+        viewModelScope.launch {
+            repository.importJobsFlow.collect { jobs -> restoreFinishedVerbatimBatch(jobs) }
+        }
         launchSafe {
             val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE")
             if (job != null) {
@@ -1172,6 +1180,28 @@ class PyqAndPracticeViewModel(
             statusMsg.value = errMsg
             taskManager?.finishTask(taskId, "PYQ સેવ નિષ્ફળ", errMsg, isError = true)
         }
+    }
+
+    private fun restoreFinishedVerbatimBatch(jobs: List<ImportJobEntity>) {
+        val slice = offlineSlice.value
+        val job = VerbatimBatchHandoff.pendingJob(
+            jobs = jobs,
+            lastRestoredJobId = verbatimRestoredJobId,
+            batchRunning = activeBatchJob?.isActive == true,
+            hasPreviewDrafts = slice.offlineDrafts.isNotEmpty()
+        ) ?: return
+        val restored = runCatching {
+            jsonCodec.decodeFromString<List<OfflinePyqDraft>>(job.stagedPreviewJson)
+        }.getOrDefault(emptyList())
+        if (restored.isEmpty()) return
+        verbatimRestoredJobId = job.id
+        offlineSlice.value = slice.copy(
+            offlineDrafts = slice.pdfDefaults.applyToAll(restored),
+            activeImportTab = OfflineImportTab.PREVIEW_EDIT,
+            recoverableOfflineJob = null,
+            batchProgress = BatchImportProgress()
+        )
+        statusMsg.value = "AI સચોટ સ્કેન પૂર્ણ: ${restored.size} પ્રશ્નો Preview & Save માં સેવ માટે બાકી છે."
     }
 
     fun discardOfflineDrafts() {
