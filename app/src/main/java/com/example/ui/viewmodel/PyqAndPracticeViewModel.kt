@@ -57,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -256,19 +257,17 @@ class PyqAndPracticeViewModel(
         statusMsg
     ) { prog, prev, rep, msg -> P4(prog, prev, rep, msg) }
 
-    val uiState: StateFlow<PyqModuleUiState> = combine(
+    private val baseState: StateFlow<PyqModuleUiState> = combine(
         dbFlowA,
         dbFlowB,
         localImportFlow,
         offlineSlice,
-        repository.examsFlow,
-        _stageFilter
-    ) { a, b, l, off, examList, selectedStage ->
+        repository.examsFlow
+    ) { a, b, l, off, examList ->
         PyqModuleUiState(
             exams = examList,
-            stageFilter = selectedStage,
-            subjects = a.a.ofStage(selectedStage),
-            microthemes = a.b.ofStage(selectedStage),
+            subjects = a.a,
+            microthemes = a.b,
             allSubjects = a.a,
             allMicrothemes = a.b,
             questions = a.c,
@@ -284,6 +283,17 @@ class PyqAndPracticeViewModel(
             lastReport = l.c,
             statusMessage = l.d,
             offlineImport = off
+        )
+    }
+
+    val uiState: StateFlow<PyqModuleUiState> = combine(
+        baseState,
+        _stageFilter
+    ) { base, selectedStage ->
+        base.copy(
+            stageFilter = selectedStage,
+            subjects = base.allSubjects.ofStage(selectedStage),
+            microthemes = base.allMicrothemes.ofStage(selectedStage)
         )
     }
         // The whole database snapshot (questions, links, sessions) is mapped here; keep it
