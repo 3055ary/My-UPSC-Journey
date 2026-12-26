@@ -62,7 +62,7 @@ class StageFilterSheetTest {
         val bank = listOf(q(1, PyqStage.PRELIMS), q(2, PyqStage.MAINS), q(3, PyqStage.PRELIMS))
         assertEquals(listOf(1L, 3L), bank.questionsForStage(PyqStage.PRELIMS).map { it.id })
         assertEquals(listOf(2L), bank.questionsForStage(PyqStage.MAINS).map { it.id })
-        // Unknown stage values fall back to the Prelims list (same rule as PyqStage.matches)
-        assertEquals(listOf(1L, 3L), bank.questionsForStage("UNKNOWN").map { it.id })
+        // An unknown stage matches nothing (same rule as PyqStage.matches).
+        assertEquals(emptyList<Long>(), bank.questionsForStage("UNKNOWN").map { it.id })
     }
 }
