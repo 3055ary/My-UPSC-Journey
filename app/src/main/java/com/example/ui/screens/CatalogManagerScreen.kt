@@ -247,9 +247,26 @@ fun CatalogManagerScreen(
      * "select all" always means "everything visible under the current filters" — that is what
      * makes "select all → edit once" predictable.
      */
+    /**
+     * Words a PYQ row shows on screen but does not store: linked microtheme names, stage,
+     * verification/bookmark status and the latest attempt result (all in Gujarati, plus the
+     * English stage names) — so the search box finds a question by any text the card shows.
+     */
+    fun pyqSearchExtraLabels(q: PyqQuestionEntity): List<String> = buildList {
+        linksByQuestion[q.id].orEmpty().forEach { mId -> microMap[mId]?.let { add(it.name) } }
+        add(if (q.stage == PyqStage.MAINS) "મેઇન્સ Mains" else "પ્રિલિમ્સ Prelims")
+        add(if (q.verificationStatus == "VERIFIED") "વેરિફાઇડ ✓ verified" else "અનવેરિફાઇડ unverified")
+        if (q.needsReview) add("ચકાસણી રિવ્યૂ review flag")
+        if (q.isBookmarked) add("બુકમાર્ક bookmark")
+        state.latestAttemptMap[q.id]?.let { attempt ->
+            add(if (attempt.isCorrect) "સાચો ✓ correct" else "ખોટો ✗ incorrect")
+        }
+        add(if (state.latestAttemptMap[q.id] == null) "બાકી unattempted" else "પ્રયાસિત attempted")
+    }
+
     val pyqFilteredQuestions: List<PyqQuestionEntity> = remember(
         state.questions, filterExamId, filterSubjectId, filterYear, searchQuery,
-        matchesExamFilter, subjectMap
+        matchesExamFilter, subjectMap, linksByQuestion, microMap, state.latestAttemptMap
     ) {
         state.questions.filter { q ->
             val matchesSubj = filterSubjectId == null || q.subjectId == filterSubjectId
@@ -258,7 +275,8 @@ fun CatalogManagerScreen(
                 question = q,
                 query = searchQuery,
                 examLabel = q.examName.ifBlank { q.examCategory },
-                subjectLabel = q.subjectId?.let { subjectMap[it]?.gujaratiName }.orEmpty()
+                subjectLabel = q.subjectId?.let { subjectMap[it]?.gujaratiName }.orEmpty(),
+                extraLabels = pyqSearchExtraLabels(q)
             )
             matchesExamFilter(q) && matchesSubj && matchesYear && matchesQuery
         }

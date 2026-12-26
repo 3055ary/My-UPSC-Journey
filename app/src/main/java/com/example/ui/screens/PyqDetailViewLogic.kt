@@ -165,7 +165,9 @@ object PyqDetailViewLogic {
         question: PyqQuestionEntity,
         query: String,
         examLabel: String,
-        subjectLabel: String
+        subjectLabel: String,
+        /** Labels the caller knows but the row does not store: microtheme names, stage, status, attempt. */
+        extraLabels: List<String> = emptyList()
     ): Boolean {
         val needle = query.trim()
         if (needle.isBlank()) return true
@@ -175,20 +177,27 @@ object PyqDetailViewLogic {
             question.optionB,
             question.optionC,
             question.optionD,
+            question.extraOptionsJson,
             question.correctOption,
             question.explanation,
+            question.statementsJson,
             question.paper,
             question.topicName,
             question.sourcePdfName,
             question.sourceBook,
             question.solutionMethod,
+            question.personalNotes,
+            question.additionalNotes,
             question.examName,
             question.examCategory,
+            question.stage,
+            question.verificationStatus,
+            if (question.sourcePageNumber > 0) question.sourcePageNumber.toString() else "",
             PyqAnalysisLogic.questionTypeLabel(question.questionType),
             examLabel,
             subjectLabel,
             question.examYear.toString()
-        )
+        ) + extraLabels
         return haystacks.any { it.contains(needle, ignoreCase = true) }
     }
 }
