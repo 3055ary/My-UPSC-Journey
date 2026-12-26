@@ -55,7 +55,7 @@ class AppSelfRepair(
                 totalFixes += runCoreSql(db.openHelper.writableDatabase, lines)
             }.onFailure { error ->
                 lines += "⚠ database repair step failed (${error.javaClass.simpleName})"
-                CrashLogStore.recordNonFatal(context, "AutoRepair", error)
+                CrashLogStore.recordNonFatal("AutoRepair", error)
             }
 
             // 2) Tombstoned bundled subjects must stay deleted — if one is
@@ -75,7 +75,7 @@ class AppSelfRepair(
                 }
             }.onFailure { error ->
                 lines += "⚠ deleted-subject check failed (${error.javaClass.simpleName})"
-                CrashLogStore.recordNonFatal(context, "AutoRepair", error)
+                CrashLogStore.recordNonFatal("AutoRepair", error)
             }
 
             // 3) Missing bundled subjects are restored by the normal seed
@@ -90,7 +90,7 @@ class AppSelfRepair(
                 }
             }.onFailure { error ->
                 lines += "⚠ bundled seed restore failed (${error.javaClass.simpleName})"
-                CrashLogStore.recordNonFatal(context, "AutoRepair", error)
+                CrashLogStore.recordNonFatal("AutoRepair", error)
             }
 
             // 4) Stale cache sweep (files only, older than a week). Reported
@@ -102,7 +102,7 @@ class AppSelfRepair(
                 }
             }.onFailure { error ->
                 lines += "⚠ cache cleanup failed (${error.javaClass.simpleName})"
-                CrashLogStore.recordNonFatal(context, "AutoRepair", error)
+                CrashLogStore.recordNonFatal("AutoRepair", error)
             }
 
             if (lines.isEmpty()) {

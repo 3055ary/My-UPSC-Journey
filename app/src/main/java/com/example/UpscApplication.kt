@@ -265,7 +265,7 @@ class UpscApplication : Application() {
                         ).run(nowMs)
                     }
                 }.onFailure { error ->
-                    CrashLogStore.recordNonFatal(this@UpscApplication, "AutoRepair", error)
+                    CrashLogStore.recordNonFatal("AutoRepair", error)
                 }
             }
         }
