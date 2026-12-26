@@ -439,6 +439,7 @@ class VerbatimPdfPyqService(
                             }
                         }
                     }
+                }
 
                 // Merge in exact ascending page order & run single-pass cross-page deduplication
                 val mcqDrafts = mutableListOf<OfflinePyqDraft>()
