@@ -94,3 +94,26 @@ data class DocumentTranslationRecord(
             if (pages.size > 1) "— Page ${block.pageNumber} —\n${block.sourceText}" else block.sourceText
         }
 }
+
+/**
+ * Best-effort source-language guess by dominant script, for the on-device
+ * ML Kit fallback (gu / hi / en). Pure function of the text only.
+ */
+internal fun detectTranslationSourceCode(text: String): String {
+    var gujarati = 0
+    var devanagari = 0
+    var latin = 0
+    for (ch in text) {
+        when (ch) {
+            in '\u0A80'..'\u0AFF' -> gujarati++
+            in '\u0900'..'\u097F' -> devanagari++
+            in 'A'..'Z', in 'a'..'z' -> latin++
+        }
+    }
+    return when {
+        gujarati == 0 && devanagari == 0 && latin == 0 -> "en"
+        gujarati >= devanagari && gujarati >= latin -> "gu"
+        devanagari >= latin -> "hi"
+        else -> "en"
+    }
+}
