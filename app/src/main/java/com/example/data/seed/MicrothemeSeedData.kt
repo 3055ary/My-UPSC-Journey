@@ -7,7 +7,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 
 /**
- * Authoritative seed data for all 15 Subjects and all 277 Microthemes
+ * Authoritative seed data for all 15 Subjects and all 284 Microthemes
  * localized into exam-accurate Gujarati while preserving English search aliases & exact IDs.
  */
 object MicrothemeSeedData {
@@ -404,7 +404,7 @@ object MicrothemeSeedData {
     )
 
     val defaultDashboardTiles: List<DashboardTileConfigEntity> = listOf(
-        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (277)", "15 વિષયો • GS + CSAT", "microthemes", 1, true, false, "#38BDF8"),
+        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (284)", "15 વિષયો • GS + CSAT", "microthemes", 1, true, false, "#38BDF8"),
         DashboardTileConfigEntity(2L, "flashcards", "ફ્લેશ કાર્ડ્સ", "લાઇટનર • અંતરાલ પુનરાવર્તન", "flashcards", 2, true, false, "#8A6BFF"),
         DashboardTileConfigEntity(3L, "pyq_bank", "PYQ બેંક & પ્રેક્ટિસ", "PDF/bulk ઇમ્પોર્ટ • તમારું પ્રશ્ન બેંક", "pyq_bank", 3, true, false, "#F5A623"),
         DashboardTileConfigEntity(4L, "planner", "સ્ટડી પ્લાનર", "કેલેન્ડર • રિવિઝન શેડ્યૂલ", "planner", 4, true, false, "#10B981"),

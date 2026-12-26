@@ -381,7 +381,8 @@ class AppRepository(
                 val legacyMicroTile = allTiles.firstOrNull {
                     it.tileKey == "microthemes" && !it.isCustom &&
                         (it.subtitle == "12 વિષયો • 2008–26" ||
-                            (it.subtitle == "14 વિષયો • 2008–26" && it.title == "માઇક્રોથીમ્સ (225)"))
+                            (it.subtitle == "14 વિષયો • 2008–26" && it.title == "માઇક્રોથીમ્સ (225)") ||
+                            (it.subtitle == "15 વિષયો • GS + CSAT" && it.title == "માઇક્રોથીમ્સ (277)"))
                 }
                 if (legacyMicroTile != null) {
                     val defaultMicroTile = MicrothemeSeedData.defaultDashboardTiles

@@ -934,7 +934,7 @@ fun SettingsScreen(
             title = { Text("સંપૂર્ણ એપ રીસેટ?") },
             text = {
                 val subjectCount = state.subjects.size.takeIf { it > 0 } ?: 15
-                val microCount = state.microthemes.size.takeIf { it > 0 } ?: 277
+                val microCount = state.microthemes.size.takeIf { it > 0 } ?: 284
                 Text("આનાથી તમારો વ્યક્તિગત અભ્યાસ ડેટા ભૂંસાઈ જશે અને મૂળ $subjectCount વિષયો / $microCount માઇક્રોથીમ્સ પુનઃસ્થાપિત થશે. પહેલા JSON બેકઅપ લેવાની સલાહ છે.")
             },
             confirmButton = {

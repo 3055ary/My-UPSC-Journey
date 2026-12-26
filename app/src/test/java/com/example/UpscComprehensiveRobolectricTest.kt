@@ -140,7 +140,7 @@ class UpscComprehensiveRobolectricTest {
         val microthemes = repository.microthemesFlow.first()
 
         assertEquals(15, subjects.size)
-        assertEquals(277, microthemes.size)
+        assertEquals(284, microthemes.size)
         assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
 
         val expected = mapOf(
@@ -156,7 +156,7 @@ class UpscComprehensiveRobolectricTest {
             "વિજ્ઞાન અને ટેક્નોલોજી" to (23 to 231),
             "અન્ય વિષયો" to (8 to 61),
             "નૈતિકતા" to (3 to 3),
-            "તર્ક" to (0 to 0),
+            "તર્ક" to (7 to 0),
             "કરંટ અફેર્સ" to (0 to 0),
             "CSAT" to (52 to 0)
         )

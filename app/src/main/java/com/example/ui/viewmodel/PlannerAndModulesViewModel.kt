@@ -619,7 +619,7 @@ class PlannerAndModulesViewModel(
 
     fun factoryReset() = launchSafe {
         repository.factoryResetAllData()
-        statusMsg.value = "એપ ફેક્ટરી રીસેટ થઈ (15 વિષયો / 277 માઇક્રોથીમ્સ પુનઃસ્થાપિત)"
+        statusMsg.value = "એપ ફેક્ટરી રીસેટ થઈ (15 વિષયો / 284 માઇક્રોથીમ્સ પુનઃસ્થાપિત)"
     }
 
     fun deleteAllPyqs() = launchSafe {
