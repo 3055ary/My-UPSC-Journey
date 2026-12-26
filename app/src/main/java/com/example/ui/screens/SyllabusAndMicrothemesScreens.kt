@@ -1119,7 +1119,7 @@ fun MicrothemeListScreen(
 ) {
     val ext = LocalUpscColors.current
     val mainsOnly = isMainsOnlyScope(scope.stages)
-    val catalogSubjects = if (mainsOnly) state.mainsSubjects else catalogSubjects
+    val catalogSubjects = if (mainsOnly) state.mainsSubjects else state.subjects
     val catalogMicrothemes = if (mainsOnly) state.mainsMicrothemes else state.microthemes
     var selectedSubjectId by remember(initialSubjectId) { mutableStateOf(initialSubjectId) }
     var searchQuery by remember { mutableStateOf("") }
