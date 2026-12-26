@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,24 +82,27 @@ import com.example.ui.viewmodel.PyqModuleUiState
 fun PyqMicrothemeAnalysisScreen(
     state: PyqModuleUiState,
     onBack: () -> Unit,
-    onOpenPracticeForMicrotheme: (Long) -> Unit
+    onOpenPracticeForMicrotheme: (Long) -> Unit,
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var selectedTopFilter by remember { mutableStateOf("ALL") } // ALL, TOP10, TOP20, TOP30, TOP80
     var selectedSubjectIds by remember { mutableStateOf(setOf<Long>()) } // empty = all subjects (multi-select)
     var selectedExamIds by remember { mutableStateOf(setOf<Long>()) } // empty = all exams (multi-select)
     var selectedYears by remember { mutableStateOf(setOf<Int>()) } // empty = all years (multi-select)
-    var selectedStages by remember { mutableStateOf(setOf<String>()) } // PyqStage; empty = Prelims + Mains
     var customTopN by remember { mutableStateOf("") } // top-N box; blank = preset chip / ALL
     var compareIds by remember { mutableStateOf(setOf<Long>()) } // pinned for comparison (max 3)
     var showCompareDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
+    // Switching stages drops the stage-scoped subject multi-select (ids differ per stage).
+    LaunchedEffect(state.stageFilter) { selectedSubjectIds = emptySet() }
+
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
-    // Questions of the selected stages (Prelims, Mains, or both merged); the same cards show either.
-    val prelimsQuestions = remember(state.questions, selectedStages) {
-        PyqStage.questionsFor(selectedStages, state.questions)
+    // Questions of the selected stage only; the same cards show either.
+    val prelimsQuestions = remember(state.questions, state.stageFilter) {
+        state.questions.ofStage(state.stageFilter)
     }
 
     // Aggregated stats per microtheme — always the actual linked questions (never
@@ -361,41 +365,7 @@ fun PyqMicrothemeAnalysisScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = ext.textMuted
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterPill(
-                            label = "બધા",
-                            selected = selectedStages.isEmpty(),
-                            onClick = { selectedStages = emptySet() },
-                            modifier = Modifier.testTag("filter_stage_all")
-                        )
-                        FilterPill(
-                            label = "પ્રિલિમ્સ",
-                            selected = PyqStage.PRELIMS in selectedStages,
-                            onClick = {
-                                selectedStages = if (PyqStage.PRELIMS in selectedStages) {
-                                    selectedStages - PyqStage.PRELIMS
-                                } else {
-                                    selectedStages + PyqStage.PRELIMS
-                                }
-                            },
-                            modifier = Modifier.testTag("filter_stage_prelims")
-                        )
-                        FilterPill(
-                            label = "મેઇન્સ",
-                            selected = PyqStage.MAINS in selectedStages,
-                            onClick = {
-                                selectedStages = if (PyqStage.MAINS in selectedStages) {
-                                    selectedStages - PyqStage.MAINS
-                                } else {
-                                    selectedStages + PyqStage.MAINS
-                                }
-                            },
-                            modifier = Modifier.testTag("filter_stage_mains")
-                        )
-                    }
+                    StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "filter_stage")
                 }
             }
 
@@ -439,8 +409,8 @@ fun PyqMicrothemeAnalysisScreen(
 
             // 1b2. Year multi-select: narrows stats, the graph and coverage.
             item {
-                val allYears = remember(state.questions) {
-                    state.questions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
+                val allYears = remember(prelimsQuestions) {
+                    prelimsQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
                 }
                 if (allYears.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

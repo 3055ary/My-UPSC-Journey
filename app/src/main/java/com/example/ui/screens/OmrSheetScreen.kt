@@ -84,7 +84,8 @@ fun OmrSheetScreen(
         statusNotice: String?,
         onSaved: (Long) -> Unit
     ) -> Unit,
-    onDeleteOmrSheet: (OmrSheetEntity) -> Unit
+    onDeleteOmrSheet: (OmrSheetEntity) -> Unit,
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
@@ -95,6 +96,10 @@ fun OmrSheetScreen(
     // Setup configuration states
     var titleInput by remember { mutableStateOf("UPSC Prelims OMR") }
     var selectedSubjectId by remember { mutableStateOf<Long?>(null) }
+    // Switching stages drops the old subject selection (subjects are stage-scoped).
+    LaunchedEffect(state.stageFilter) {
+        if (selectedSubjectId != null && selectedSubjectId !in state.subjects.map { it.id }) selectedSubjectId = null
+    }
     var questionCountText by remember { mutableStateOf("100") }
     var startQNoText by remember { mutableStateOf("1") }
     var includeOptionE by remember { mutableStateOf(false) }
@@ -323,6 +328,8 @@ fun OmrSheetScreen(
                             )
 
                             Spacer(Modifier.height(10.dp))
+                            StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "omr_stage")
+                            Spacer(Modifier.height(8.dp))
                             Text("વિષય (વૈકલ્પિક):", style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.height(4.dp))
                             Row(

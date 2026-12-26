@@ -76,6 +76,7 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.resolvePyqImageModel
 import com.example.data.export.ExportedResultSummary
 import com.example.data.export.PyqResultExporter
@@ -130,7 +131,8 @@ fun PyqPracticeScreen(
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
     annotations: Map<Long, com.example.data.db.QuestionAnnotationEntity> = emptyMap(),
     onSaveAnnotation: (com.example.data.db.QuestionAnnotationEntity) -> Unit = {},
-    onDeleteAnnotation: (Long) -> Unit = {}
+    onDeleteAnnotation: (Long) -> Unit = {},
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -144,11 +146,12 @@ fun PyqPracticeScreen(
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
-    val availableYears = remember(state.questions) {
-        state.questions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
+    val stageQuestions = remember(state.questions, state.stageFilter) { state.questions.ofStage(state.stageFilter) }
+    val availableYears = remember(stageQuestions) {
+        stageQuestions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
     }
-    val subjectQuestionCounts = remember(state.questions) {
-        state.questions.groupBy { it.subjectId }.mapValues { it.value.size }
+    val subjectQuestionCounts = remember(stageQuestions) {
+        stageQuestions.groupBy { it.subjectId }.mapValues { it.value.size }
     }
 
     val initialMicro = remember(initialMicrothemeId, state.microthemes) {
@@ -176,6 +179,25 @@ fun PyqPracticeScreen(
         )
     }
     var selectedMicrothemeId by remember(initialMicrothemeId) { mutableLongStateOf(initialMicrothemeId) }
+    // Switching stages drops the subject/microtheme selection (they are stage-scoped).
+    LaunchedEffect(state.stageFilter) {
+        if (selectedSubjectId != -1L && selectedSubjectId !in state.subjects.map { it.id }.toSet()) selectedSubjectId = -1L
+        if (selectedMicrothemeId != -1L && selectedMicrothemeId !in state.microthemes.map { it.id }.toSet()) selectedMicrothemeId = -1L
+    }
+    // When the user opens a stage-scoped practice from the syllabus (mains subject/microtheme),
+    // the shared stage filter must follow the prefiltered selection so the practice pool matches.
+    val desiredInitialStage = remember(initialSubjectId, initialMicrothemeId, state.allSubjects, state.allMicrothemes) {
+        val sub = state.allSubjects.find { it.id == initialSubjectId }
+        val micro = state.allMicrothemes.find { it.id == initialMicrothemeId }
+        when {
+            sub != null -> if (isMainsSyllabusId(sub.id)) PyqStage.MAINS else PyqStage.PRELIMS
+            micro != null -> if (isMainsSyllabusId(micro.id)) PyqStage.MAINS else PyqStage.PRELIMS
+            else -> null
+        }
+    }
+    LaunchedEffect(desiredInitialStage) {
+        if (desiredInitialStage != null && desiredInitialStage != state.stageFilter) onSelectStage(desiredInitialStage)
+    }
     var selectedYear by remember(initialYear) { mutableIntStateOf(initialYear) }
     var statusFilter by remember(initialFilterMode) { mutableStateOf(initialFilterMode) }
     var questionCountLimit by remember { mutableIntStateOf(-1) } // -1 = All
@@ -196,7 +218,7 @@ fun PyqPracticeScreen(
     val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
 
     val candidatePool = remember(
-        state.questions,
+        stageQuestions,
         selectedExamId,
         selectedExamObj,
         selectedPaper,
@@ -208,7 +230,7 @@ fun PyqPracticeScreen(
         state.latestAttemptMap,
         qMicroMap
     ) {
-        val filtered = state.questions.filter { q ->
+        val filtered = stageQuestions.filter { q ->
             val mExam = selectedExamObj == null ||
                 q.examId == selectedExamObj.id ||
                 q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
@@ -242,9 +264,9 @@ fun PyqPracticeScreen(
             val targetMicro = state.microthemes.find { it.id == selectedMicrothemeId }
             val fallbackSubjId = targetMicro?.subjectId ?: (if (selectedSubjectId != -1L) selectedSubjectId else initialSubjectId)
             if (fallbackSubjId != -1L) {
-                state.questions.filter { it.subjectId == fallbackSubjId }
+                stageQuestions.filter { it.subjectId == fallbackSubjId }
             } else {
-                state.questions
+                stageQuestions
             }
         }
     }
@@ -261,8 +283,8 @@ fun PyqPracticeScreen(
         }
     }
 
-    val activeQuestions = remember(activeQuestionIds, state.questions) {
-        val byId = state.questions.associateBy { it.id }
+    val activeQuestions = remember(activeQuestionIds, stageQuestions) {
+        val byId = stageQuestions.associateBy { it.id }
         activeQuestionIds.mapNotNull { byId[it] }
     }
 
@@ -417,12 +439,14 @@ fun PyqPracticeScreen(
                         DarkCard(elevated = true) {
                             Text("1. પ્રેક્ટિસ / ટેસ્ટ મોડ પસંદ કરો", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(8.dp))
+                            StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "practice_stage")
+                            Spacer(Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterPill(
-                                    label = "બધા મિક્સ (${state.questions.size})",
+                                    label = "બધા મિક્સ (${stageQuestions.size})",
                                     selected = practiceTab == "MIX",
                                     onClick = {
                                         practiceTab = "MIX"
@@ -467,9 +491,9 @@ fun PyqPracticeScreen(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    FilterPill("બધી પરીક્ષા (${state.questions.size})", selectedExamId == null, { selectedExamId = null })
+                                    FilterPill("બધી પરીક્ષા (${stageQuestions.size})", selectedExamId == null, { selectedExamId = null })
                                     state.exams.forEach { exam ->
-                                        val cnt = state.questions.count { q ->
+                                        val cnt = stageQuestions.count { q ->
                                             q.examId == exam.id ||
                                                 q.examName.equals(exam.name, ignoreCase = true) ||
                                                 q.examCategory.equals(exam.shortCode, ignoreCase = true) ||
@@ -498,9 +522,9 @@ fun PyqPracticeScreen(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        FilterPill("બધા વર્ષ (${state.questions.size})", selectedYear == -1, { selectedYear = -1 })
+                                        FilterPill("બધા વર્ષ (${stageQuestions.size})", selectedYear == -1, { selectedYear = -1 })
                                         availableYears.forEach { yr ->
-                                            val yrCount = state.questions.count { q ->
+                                            val yrCount = stageQuestions.count { q ->
                                                 q.examYear == yr && (selectedExamObj == null ||
                                                     q.examId == selectedExamObj.id ||
                                                     q.examName.equals(selectedExamObj.name, ignoreCase = true) ||
@@ -523,7 +547,7 @@ fun PyqPracticeScreen(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    FilterPill("બધા વિષયો (${state.questions.size})", selectedSubjectId == -1L, {
+                                    FilterPill("બધા વિષયો (${stageQuestions.size})", selectedSubjectId == -1L, {
                                         selectedSubjectId = -1L
                                         selectedMicrothemeId = -1L
                                     })

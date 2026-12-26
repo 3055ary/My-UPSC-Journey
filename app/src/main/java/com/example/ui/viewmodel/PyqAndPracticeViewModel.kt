@@ -48,6 +48,8 @@ import com.example.data.pyqimport.VerbatimMainsQuestionDraft
 import com.example.data.pyqimport.VerbatimPageCache
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
+import com.example.ui.screens.PyqStage
+import com.example.ui.screens.ofStage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -102,8 +104,13 @@ data class OfflineImportUiSlice(
 
 data class PyqModuleUiState(
     val exams: List<ExamEntity> = emptyList(),
+    /** Stage selected in the UI — subjects/microthemes below are filtered to it. */
+    val stageFilter: String = PyqStage.PRELIMS,
     val subjects: List<SubjectEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
+    /** Unfiltered lists for name resolution (lookups, editor dialogs, detail screens). */
+    val allSubjects: List<SubjectEntity> = emptyList(),
+    val allMicrothemes: List<MicrothemeEntity> = emptyList(),
     val questions: List<PyqQuestionEntity> = emptyList(),
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
     val pyqLinks: List<PyqLinkEntity> = emptyList(),
@@ -143,6 +150,15 @@ class PyqAndPracticeViewModel(
     private val lastReportState = MutableStateFlow<PyqImportReportEntity?>(null)
     private val statusMsg = MutableStateFlow<String?>(null)
     private val offlineSlice = MutableStateFlow(OfflineImportUiSlice())
+
+    private val _stageFilter = MutableStateFlow(PyqStage.PRELIMS)
+
+    /** The Prelims / Mains selection that drives the subjects/microthemes everywhere. */
+    val stageFilter: StateFlow<String> = _stageFilter.asStateFlow()
+
+    fun setStageFilter(stage: String) {
+        _stageFilter.value = if (stage == PyqStage.MAINS) PyqStage.MAINS else PyqStage.PRELIMS
+    }
 
     private val appScope get() = (app as? UpscApplication)?.applicationScope ?: viewModelScope
     private val taskManager get() = (app as? UpscApplication)?.backgroundTaskManager
@@ -245,12 +261,16 @@ class PyqAndPracticeViewModel(
         dbFlowB,
         localImportFlow,
         offlineSlice,
-        repository.examsFlow
-    ) { a, b, l, off, examList ->
+        repository.examsFlow,
+        _stageFilter
+    ) { a, b, l, off, examList, selectedStage ->
         PyqModuleUiState(
             exams = examList,
-            subjects = a.a,
-            microthemes = a.b,
+            stageFilter = selectedStage,
+            subjects = a.a.ofStage(selectedStage),
+            microthemes = a.b.ofStage(selectedStage),
+            allSubjects = a.a,
+            allMicrothemes = a.b,
             questions = a.c,
             questionMicrothemeLinks = a.d,
             pyqLinks = a.e,

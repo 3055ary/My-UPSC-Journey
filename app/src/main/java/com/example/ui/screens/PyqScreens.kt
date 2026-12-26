@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,7 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.db.PyqDuplicateOverride
-import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
 import com.example.data.pyqimport.QuestionSourceExtractor
@@ -194,7 +194,8 @@ fun PyqHubScreen(
     onOpenMicrothemeAnalysis: () -> Unit = {},
     onOpenCatalogManager: (Int) -> Unit = {},
     onAddManualPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
-    onDeleteAllPyqs: () -> Unit = {}
+    onDeleteAllPyqs: () -> Unit = {},
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val attemptedCount = state.latestAttemptMap.size
@@ -215,10 +216,12 @@ fun PyqHubScreen(
                 Text("PYQ & પ્રેક્ટિસ સેન્ટર", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${state.exams.size} પરીક્ષાઓ • ${state.subjects.size} વિષયો • ${state.questions.size} PYQs • $attemptedCount પ્રયાસિત • $correctCount સાચા",
+                    text = "${state.exams.size} પરીક્ષાઓ • ${state.subjects.size} વિષયો • ${state.questions.ofStage(state.stageFilter).size} PYQs • $attemptedCount પ્રયાસિત • $correctCount સાચા",
                     style = MaterialTheme.typography.labelMedium,
                     color = ext.cyan
                 )
+                Spacer(Modifier.height(10.dp))
+                StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "hub_stage")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -436,16 +439,20 @@ fun PyqBankScreen(
     onDeletePyqsByIds: (List<Long>) -> Unit = {},
     onRepairPyqs: (List<String>) -> Unit = {},
     onSetDuplicateOverride: (PyqQuestionEntity, Int) -> Unit = { _, _ -> },
-    onSetDuplicateOverrideForIds: (List<Long>, Int) -> Unit = { _, _ -> }
+    onSetDuplicateOverrideForIds: (List<Long>, Int) -> Unit = { _, _ -> },
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedExamId by remember { mutableStateOf<Long?>(null) }
-    // Prelims is the default bank view; MAINS rows (same bank) show only when picked.
-    var selectedStage by remember { mutableStateOf(PyqStage.PRELIMS) }
     var selectedSubjectId by remember { mutableStateOf(-1L) }
     var selectedMicrothemeId by remember { mutableStateOf(-1L) }
     var selectedYear by remember { mutableStateOf(-1) }
+    // Switching stages drops the old subject/microtheme selection (they are stage-scoped).
+    LaunchedEffect(state.stageFilter) {
+        selectedSubjectId = -1L
+        selectedMicrothemeId = -1L
+    }
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
     var showDuplicatesSeparately by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(false) }
@@ -476,10 +483,10 @@ fun PyqBankScreen(
     val baseFiltered = remember(
         state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
         selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap,
-        selectedStage
+        state.stageFilter
     ) {
         val list = state.questions.filter { q ->
-            val matchStage = PyqStage.matches(q.stage, setOf(selectedStage))
+            val matchStage = PyqStage.matches(q.stage, setOf(state.stageFilter))
             val matchExam = selectedExamId == null || q.examId == selectedExamId ||
                 examMap[selectedExamId]?.let { ex ->
                     q.examName.equals(ex.name, true) || q.examCategory.equals(ex.shortCode, true)
@@ -518,7 +525,7 @@ fun PyqBankScreen(
         topBar = {
             UpscTopBar(
                 title = if (selectionMode) "સિલેક્ટ (${selectedIds.size})" else "PYQ બેંક (${filtered.size})",
-                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ ${state.questions.size} વાસ્તવિક પ્રશ્નો",
+                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ ${state.questions.ofStage(state.stageFilter).size} વાસ્તવિક પ્રશ્નો",
                 onBack = onBack,
                 actions = {
                     if (selectionMode) {
@@ -611,10 +618,7 @@ fun PyqBankScreen(
                 }
             }
 
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterPill("પ્રિલિમ્સ", selectedStage == PyqStage.PRELIMS, { selectedStage = PyqStage.PRELIMS }, Modifier.testTag("pyq_bank_stage_prelims"))
-                FilterPill("મેઇન્સ", selectedStage == PyqStage.MAINS, { selectedStage = PyqStage.MAINS }, Modifier.testTag("pyq_bank_stage_mains"))
-            }
+            StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "pyq_bank_stage")
             if (state.exams.isNotEmpty()) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterPill("બધી પરીક્ષા", selectedExamId == null, { selectedExamId = null })
@@ -626,14 +630,13 @@ fun PyqBankScreen(
 
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterPill("બધા વિષયો", selectedSubjectId == -1L, { selectedSubjectId = -1L; selectedMicrothemeId = -1L })
-                // Prelims rows only: a Mains copy has the same name and is matched via sameSyllabusItem.
-                state.subjects.filter { !isMainsSyllabusId(it.id) }.forEach { s ->
+                state.subjects.forEach { s ->
                     FilterPill(s.name, selectedSubjectId == s.id, { selectedSubjectId = s.id; selectedMicrothemeId = -1L })
                 }
             }
 
             if (selectedSubjectId != -1L) {
-                val subjMicros = state.microthemes.filter { !isMainsSyllabusId(it.id) && it.subjectId == selectedSubjectId }
+                val subjMicros = state.microthemes.filter { it.subjectId == selectedSubjectId }
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterPill("બધી માઇક્રોથીમ", selectedMicrothemeId == -1L, { selectedMicrothemeId = -1L })
                     subjMicros.forEach { m ->
@@ -689,7 +692,7 @@ fun PyqBankScreen(
             if (!showDuplicatesSeparately) {
                 Button(
                     onClick = {
-                        val mains = selectedStage == PyqStage.MAINS
+                        val mains = state.stageFilter == PyqStage.MAINS
                         onStartFilteredPractice(
                             syllabusIdForStage(selectedSubjectId, mains),
                             syllabusIdForStage(selectedMicrothemeId, mains),
@@ -902,7 +905,7 @@ fun PyqBankScreen(
             initialLinkedMicroIds = editingPyq?.let { qMicroMap[it.id].orEmpty() }.orEmpty(),
             known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             defaultSubjectId = selectedSubjectId.takeIf { it != -1L }?.let {
-                syllabusIdForStage(it, selectedStage == PyqStage.MAINS)
+                syllabusIdForStage(it, state.stageFilter == PyqStage.MAINS)
             },
             defaultExamId = selectedExamId,
             onDismiss = { showPyqEditor = false },
@@ -1068,9 +1071,9 @@ fun PyqDetailScreen(
 ) {
     val ext = LocalUpscColors.current
     val question = state.questions.find { it.id == questionId }
-    val subject = state.subjects.find { it.id == question?.subjectId }
+    val subject = state.allSubjects.find { it.id == question?.subjectId }
     val linkedMicroIds = state.questionMicrothemeLinks.filter { it.questionId == questionId }.map { it.microthemeId }.toSet()
-    val linkedMicros = state.microthemes.filter { it.id in linkedMicroIds }
+    val linkedMicros = state.allMicrothemes.filter { it.id in linkedMicroIds }
     val relatedLinks = state.pyqLinks.filter { it.sourceQuestionId == questionId || it.targetQuestionId == questionId }
 
     var notes by remember(question?.personalNotes) { mutableStateOf(question?.personalNotes.orEmpty()) }

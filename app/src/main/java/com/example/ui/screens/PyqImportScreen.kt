@@ -124,7 +124,8 @@ fun PyqImportScreen(
     onCancelBatch: () -> Unit = {},
     onRestartPdfScan: (String) -> Unit = {},
     onOpenTranslator: () -> Unit = {},
-    onOpenMainsEvaluator: (paper: String, question: String, topic: String, maxMarks: Double, wordLimit: Int) -> Unit = { _, _, _, _, _ -> }
+    onOpenMainsEvaluator: (paper: String, question: String, topic: String, maxMarks: Double, wordLimit: Int) -> Unit = { _, _, _, _, _ -> },
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -188,6 +189,10 @@ fun PyqImportScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "import_stage")
+            }
+
             // 5-Mode Tab Bar (FlowRow so all tabs stay immediately visible without scrolling)
             item {
                 FlowRow(
