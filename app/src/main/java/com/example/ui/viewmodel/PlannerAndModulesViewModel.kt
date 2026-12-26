@@ -24,6 +24,7 @@ import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
 import com.example.data.backup.FolderPermissionLostException
+import java.io.IOException
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
 import com.example.worker.RevisionNotificationScheduler
@@ -492,12 +493,91 @@ class PlannerAndModulesViewModel(
         }
     }
 
+    /** Manual Drive backup into a single picker-granted file (Google Drive path). */
+    fun driveBackupToFileNow(fileUri: String) {
+        if (_driveSyncInProgress.value) return
+        val taskId = "drive_backup_now"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "Drive બેકઅપ",
+            detail = "Google Drive પર બેકઅપ અપલોડ થઈ રહ્યું છે...",
+            routeKey = "home"
+        )
+        _driveSyncInProgress.value = true
+        appScope.launch {
+            try {
+                // Remember the picked file first so later presses (and a
+                // reinstall) go straight to it; a permission failure below
+                // clears it again so the picker is offered next press.
+                runCatching { repository.preferencesRepository.updateDriveBackupFileUri(fileUri) }
+                repository.driveBackupToFileNow(fileUri)
+                    .onSuccess { bytes ->
+                        val mb = bytes / 1024.0 / 1024.0
+                        val msg = "✅ Drive માં સંપૂર્ણ બેકઅપ સેવ થયો (${"%.1f".format(mb)} MB) — MyUPSC_Backup.zip"
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "બેકઅપ પૂર્ણ", msg)
+                    }
+                    .onFailure { error ->
+                        val msg = driveErrorMessage(error, isBackup = true)
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "બેકઅપ ભૂલ", msg, isError = true)
+                    }
+            } finally {
+                _driveSyncInProgress.value = false
+            }
+        }
+    }
+
+    /** Manual Drive restore from a single picker-granted file (Google Drive path). */
+    fun driveRestoreFromFileNow(fileUri: String) {
+        if (_driveSyncInProgress.value) return
+        val taskId = "drive_restore_now"
+        taskManager?.startTask(
+            id = taskId,
+            type = AppBackgroundTaskType.BACKUP_RESTORE,
+            title = "Drive રિસ્ટોર",
+            detail = "Google Drive માંથી બેકઅપ ડાઉનલોડ થઈ રહ્યું છે...",
+            routeKey = "home"
+        )
+        _driveSyncInProgress.value = true
+        appScope.launch {
+            try {
+                runCatching { repository.preferencesRepository.updateDriveBackupFileUri(fileUri) }
+                repository.driveRestoreFromFileNow(fileUri)
+                    .onSuccess { count ->
+                        val msg = if (count > 0) {
+                            "✅ Drive માંથી બેકઅપ પાછું મેળવાયું ($count રેકોર્ડ) — તમારો ડેટા પાછો આવી ગયો છે!"
+                        } else {
+                            "Drive માં કોઈ બેકઅપ ફાઇલ મળી નથી — પહેલાં Drive બેકઅપ બટન દબાવો."
+                        }
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "રિસ્ટોર પૂર્ણ", msg, isError = count <= 0)
+                    }
+                    .onFailure { error ->
+                        val msg = driveErrorMessage(error, isBackup = false)
+                        statusMsg.value = msg
+                        taskManager?.finishTask(taskId, "રિસ્ટોર ભૂલ", msg, isError = true)
+                    }
+            } finally {
+                _driveSyncInProgress.value = false
+            }
+        }
+    }
+
     private fun driveErrorMessage(error: Throwable, isBackup: Boolean): String {
         val action = if (isBackup) "બેકઅપ" else "રિસ્ટોર"
-        return if (error is FolderPermissionLostException) {
-            "Drive ફોલ્ડરની પરવાનગી નથી મળી — ફરી ${if (isBackup) "Drive બેકઅપ" else "Drive રિસ્ટોર"} દબાવીને Drive ફોલ્ડર પસંદ કરો."
-        } else {
-            "Drive $action નિષ્ફળ: ${error.message ?: "અજ્ઞાત ભૂલ"} (ઇન્ટરનેટ ચાલુ છે કે તપાસો)"
+        val rawMessage = error.message ?: ""
+        return when {
+            error is FolderPermissionLostException ->
+                "Drive ફાઇલની પરવાનગી નથી મળી — ફરી Drive $action દબાવીને MyUPSC_Backup.zip નું સ્થાન પસંદ કરો. " +
+                    "(Google Drive એપ બંધ હોય તો ચાલુ કરો.)"
+            rawMessage.contains("Unknown authority") ->
+                "Drive સ્ટોરેજ મળતું નથી — Google Drive એપ ચાલુ છે અને અપડેટ છે કે તપાસો, પછી ફરી Drive $action દબાવો."
+            else -> {
+                val hint = if (error is IOException) " (ઇન્ટરનેટ ચાલુ છે કે તપાસો)" else ""
+                "Drive $action નિષ્ફળ: ${rawMessage.ifBlank { "અજ્ઞાત ભૂલ" }}$hint"
+            }
         }
     }
 

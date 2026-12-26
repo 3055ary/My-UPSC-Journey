@@ -3866,6 +3866,56 @@ class AppRepository(
         }
     }
 
+    /**
+     * Writes a fresh full clone ZIP over the single backup file granted by the
+     * system picker ([fileUri]). This is the Google Drive path: the picker
+     * creates/handles the Drive file, and only the stream copy happens here.
+     */
+    suspend fun driveBackupToFileNow(fileUri: String): Result<Long> = runCatching {
+        withContext(Dispatchers.IO) {
+            val tmp = File(context.cacheDir, "drive_backup_tmp.zip")
+            try {
+                tmp.outputStream().use { out -> exportCloneZip(out) }
+                val bytes = tmp.length()
+                try {
+                    folderBackupManager.writeBackupToFile(fileUri, tmp)
+                } catch (error: FolderPermissionLostException) {
+                    preferencesRepository.updateDriveBackupFileUri("")
+                    throw error
+                }
+                preferencesRepository.updateDriveBackupRecord(
+                    atMillis = System.currentTimeMillis(),
+                    bytes = bytes
+                )
+                preferencesRepository.updateDriveBackupFileUri(fileUri)
+                bytes
+            } finally {
+                tmp.delete()
+            }
+        }
+    }
+
+    /**
+     * Reads the single granted backup file ([fileUri]) and merges it into this
+     * install. The Google Drive counterpart of [driveRestoreNow].
+     */
+    suspend fun driveRestoreFromFileNow(fileUri: String): Result<Int> = runCatching {
+        withContext(Dispatchers.IO) {
+            val stream = try {
+                folderBackupManager.openBackupFromFile(fileUri)
+            } catch (error: FolderPermissionLostException) {
+                preferencesRepository.updateDriveBackupFileUri("")
+                throw error
+            }
+            val restored = stream.use { input ->
+                restoreCloneZip(input).getOrThrow()
+            }
+            preferencesRepository.updateDriveRestoreRecord(System.currentTimeMillis())
+            preferencesRepository.updateDriveBackupFileUri(fileUri)
+            restored
+        }
+    }
+
     suspend fun factoryResetAllData() {
         db.withTransaction {
             db.clearAllTables()

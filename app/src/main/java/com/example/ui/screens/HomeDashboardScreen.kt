@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.widget.Toast
+import com.example.data.backup.FolderBackupManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -139,16 +140,21 @@ fun HomeDashboardScreen(
     capsules: List<CapsuleEntity> = emptyList(),
     driveSyncInProgress: Boolean = false,
     onDriveBackup: (String) -> Unit = {},
-    onDriveRestore: (String) -> Unit = {}
+    onDriveRestore: (String) -> Unit = {},
+    onDriveBackupToFile: (String) -> Unit = {},
+    onDriveRestoreToFile: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val today = remember { DateTimeUtils.todayIso() }
 
     // Manual Drive backup/restore (two small Home buttons; no auto backup).
-    // First press per install opens the system folder picker — choose the
-    // Google Drive folder there; the permission is persisted, so later
-    // presses write/read MyUPSC_Backup.zip in that folder directly. No Google
-    // sign-in or OAuth verification is involved.
+    // Google Drive locations go through the system picker's single-file flow
+    // (CreateDocument/OpenDocument): Drive's own provider cannot be queried
+    // or written into as a tree from app code ("Unknown authority …docs.storage"
+    // failures). The picked file's grant is persisted, so later presses write/
+    // read MyUPSC_Backup.zip directly. A previously picked *local* folder
+    // keeps using the tree flow, which local providers handle fine. No Google
+    // sign-in or OAuth verification is involved either way.
     val driveContext = LocalContext.current
     val driveDateFormat = remember {
         SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("gu", "IN"))
@@ -157,33 +163,69 @@ fun HomeDashboardScreen(
     fun invokeDriveAction(action: DriveButtonAction, folderUri: String) {
         if (action == DriveButtonAction.BACKUP) onDriveBackup(folderUri) else onDriveRestore(folderUri)
     }
-    val driveFolderLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
+    fun invokeDriveFileAction(action: DriveButtonAction, fileUri: String) {
+        if (action == DriveButtonAction.BACKUP) onDriveBackupToFile(fileUri) else onDriveRestoreToFile(fileUri)
+    }
+    fun takeDrivePersistablePermission(uri: android.net.Uri) {
+        runCatching {
+            driveContext.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+    }
+    // Backup: system "create file" picker — the user chooses the Drive
+    // location (or a local folder) and confirms the MyUPSC_Backup.zip name;
+    // DocumentsUI/Drive create the file and grant us its URI.
+    val driveCreateDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(FolderBackupManager.MIME_TYPE)
     ) { uri ->
         val action = pendingDriveAction
         pendingDriveAction = null
         if (action != null) {
             if (uri != null) {
-                runCatching {
-                    driveContext.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    )
-                }
-                invokeDriveAction(action, uri.toString())
+                takeDrivePersistablePermission(uri)
+                invokeDriveFileAction(action, uri.toString())
             } else {
-                Toast.makeText(driveContext, "Drive ફોલ્ડર પસંદ કર્યા વગર આગળ નહિ થાય.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(driveContext, "Drive ફાઇલનું સ્થાન પસંદ કર્યા વગર આગળ નહિ થાય.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    // Restore: system "open file" picker — the user selects MyUPSC_Backup.zip
+    // in Drive (or locally); we keep the grant for later presses/restores.
+    val driveOpenDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val action = pendingDriveAction
+        pendingDriveAction = null
+        if (action != null) {
+            if (uri != null) {
+                takeDrivePersistablePermission(uri)
+                invokeDriveFileAction(action, uri.toString())
+            } else {
+                Toast.makeText(driveContext, "Drive ફાઇલ પસંદ કર્યા વગર આગળ નહિ થાય.", Toast.LENGTH_SHORT).show()
             }
         }
     }
     fun startDriveAction(action: DriveButtonAction) {
         if (driveSyncInProgress) return
+        val savedFileUri = state.preferences.driveBackupFileUri
         val savedFolderUri = state.preferences.driveFolderUri
-        if (savedFolderUri.isNotBlank()) {
-            invokeDriveAction(action, savedFolderUri)
-        } else {
-            pendingDriveAction = action
-            driveFolderLauncher.launch(null)
+        when {
+            savedFileUri.isNotBlank() -> invokeDriveFileAction(action, savedFileUri)
+            // Tree folders only work for local providers; a saved Google
+            // Drive tree URI is exactly the path that used to fail with
+            // "Unknown authority …docs.storage", so Drive goes file-first.
+            savedFolderUri.isNotBlank() && !FolderBackupManager.isDriveUri(savedFolderUri) ->
+                invokeDriveAction(action, savedFolderUri)
+            action == DriveButtonAction.BACKUP -> {
+                pendingDriveAction = action
+                driveCreateDocLauncher.launch(FolderBackupManager.FILE_NAME)
+            }
+            else -> {
+                pendingDriveAction = action
+                driveOpenDocLauncher.launch(arrayOf(FolderBackupManager.MIME_TYPE, "application/octet-stream", "*/*"))
+            }
         }
     }
 
