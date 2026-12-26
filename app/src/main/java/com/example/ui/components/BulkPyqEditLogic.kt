@@ -70,17 +70,23 @@ object BulkPyqEditLogic {
             patch.isBookmarked == null &&
             (patch.microthemeMode == BulkMicrothemeMode.KEEP || patch.microthemeIds.isEmpty())
 
-    /** Gujarati labels of the fields this patch will actually change. */
+    /**
+     * Gujarati labels of the fields this patch will actually change. An empty
+     * string (or year 0) is a deliberate *clear*, so its label says so plainly
+     * ("ખાલી થશે") instead of pretending the field is being set to a value.
+     */
     fun changedFieldLabels(patch: BulkPyqPatch): List<String> = buildList {
         if (patch.examName != null || patch.examCategory != null || patch.examId != null) add("પરીક્ષા")
-        if (patch.examYear != null) add("વર્ષ")
+        if (patch.examYear != null) add(if (patch.examYear == 0) "વર્ષ ખાલી થશે" else "વર્ષ")
         if (patch.subjectId != null) add("વિષય")
-        if (patch.paper != null) add("પેપર")
-        if (patch.topicName != null) add("ટોપિક")
-        if (patch.sourcePdfName != null) add("સોર્સ / PDF")
+        if (patch.paper != null) add(if (patch.paper.isEmpty()) "પેપર ખાલી થશે" else "પેપર")
+        if (patch.topicName != null) add(if (patch.topicName.isEmpty()) "ટોપિક ખાલી થશે" else "ટોપિક")
+        if (patch.sourcePdfName != null) {
+            add(if (patch.sourcePdfName.isEmpty()) "સોર્સ / PDF ખાલી થશે" else "સોર્સ / PDF")
+        }
         if (patch.questionType != null) add("પ્રશ્નનો પ્રકાર")
         if (patch.solutionMethod != null) add("સોલ્વ કરવાની રીત")
-        if (patch.explanation != null) add("સમજૂતી")
+        if (patch.explanation != null) add(if (patch.explanation.isEmpty()) "સમજૂતી ખાલી થશે" else "સમજૂતી")
         if (patch.correctOption != null) add("જવાબ")
         if (patch.microthemeMode != BulkMicrothemeMode.KEEP && patch.microthemeIds.isNotEmpty()) {
             add("માઇક્રોથીમ (${patch.microthemeMode.label})")

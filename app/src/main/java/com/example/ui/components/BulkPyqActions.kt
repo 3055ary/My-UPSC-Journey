@@ -201,6 +201,13 @@ fun BulkPyqEditDialog(
     var topic by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
     var explanation by remember { mutableStateOf("") }
+    // Deliberate "blank this field on every selected question" toggles. A blank
+    // text box alone means "keep", so clearing needs its own explicit switch.
+    var clearYear by remember { mutableStateOf(false) }
+    var clearPaper by remember { mutableStateOf(false) }
+    var clearTopic by remember { mutableStateOf(false) }
+    var clearSource by remember { mutableStateOf(false) }
+    var clearExplanation by remember { mutableStateOf(false) }
     var correctOption by remember { mutableStateOf<String?>(null) }
     var questionType by remember { mutableStateOf<String?>(null) }
     var customType by remember { mutableStateOf("") }
@@ -215,18 +222,19 @@ fun BulkPyqEditDialog(
     val patch = remember(
         examId, yearText, subjectId, paper, topic, source, explanation, correctOption,
         questionType, customType, solutionMethod, customMethod, verification, bookmark,
-        microMode, pickedMicroIds, exams
+        microMode, pickedMicroIds, exams,
+        clearYear, clearPaper, clearTopic, clearSource, clearExplanation
     ) {
         BulkPyqPatch(
             examName = pickedExam?.name,
             examCategory = pickedExam?.shortCode,
             examId = examId,
-            examYear = yearText.toIntOrNull()?.takeIf { it in 1900..2100 },
+            examYear = if (clearYear) 0 else yearText.toIntOrNull()?.takeIf { it in 1900..2100 },
             subjectId = subjectId,
-            paper = paper.trim().takeIf { it.isNotBlank() },
-            topicName = topic.trim().takeIf { it.isNotBlank() },
-            sourcePdfName = source.trim().takeIf { it.isNotBlank() },
-            explanation = explanation.trim().takeIf { it.isNotBlank() },
+            paper = if (clearPaper) "" else paper.trim().takeIf { it.isNotBlank() },
+            topicName = if (clearTopic) "" else topic.trim().takeIf { it.isNotBlank() },
+            sourcePdfName = if (clearSource) "" else source.trim().takeIf { it.isNotBlank() },
+            explanation = if (clearExplanation) "" else explanation.trim().takeIf { it.isNotBlank() },
             correctOption = correctOption,
             questionType = customType.trim().takeIf { it.isNotBlank() } ?: questionType,
             solutionMethod = customMethod.trim().takeIf { it.isNotBlank() } ?: solutionMethod,
@@ -248,7 +256,7 @@ fun BulkPyqEditDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "ફક્ત જે બદલશો તે જ બધા પસંદ કરેલા પ્રશ્નોમાં લાગુ થશે; બાકીનું અકબંધ રહેશે.",
+                    "ફક્ત જે બદલશો તે જ બધા પસંદ કરેલા પ્રશ્નોમાં લાગુ થશે; બાકીનું અકબંધ રહેશે. કોઈ field સાવ ખાલી કરવું હોય તો તેની નીચે ખાલી કરો પસંદ કરો.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textMuted
                 )
@@ -270,8 +278,13 @@ fun BulkPyqEditDialog(
                     label = { Text("વર્ષ (ખાલી = રાખો)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    enabled = !clearYear,
                     modifier = Modifier.fillMaxWidth()
                 )
+                BulkClearPill(clearYear) {
+                    clearYear = !clearYear
+                    if (clearYear) yearText = ""
+                }
 
                 BulkFieldLabel("વિષય")
                 Row(
@@ -291,24 +304,39 @@ fun BulkPyqEditDialog(
                     onValueChange = { paper = it },
                     label = { Text("પેપર (ખાલી = રાખો)") },
                     singleLine = true,
+                    enabled = !clearPaper,
                     modifier = Modifier.fillMaxWidth()
                 )
+                BulkClearPill(clearPaper) {
+                    clearPaper = !clearPaper
+                    if (clearPaper) paper = ""
+                }
 
                 OutlinedTextField(
                     value = topic,
                     onValueChange = { topic = it },
                     label = { Text("ટોપિક (ખાલી = રાખો)") },
                     singleLine = true,
+                    enabled = !clearTopic,
                     modifier = Modifier.fillMaxWidth()
                 )
+                BulkClearPill(clearTopic) {
+                    clearTopic = !clearTopic
+                    if (clearTopic) topic = ""
+                }
 
                 OutlinedTextField(
                     value = source,
                     onValueChange = { source = it },
                     label = { Text("સોર્સ / PDF (ખાલી = રાખો)") },
                     singleLine = true,
+                    enabled = !clearSource,
                     modifier = Modifier.fillMaxWidth()
                 )
+                BulkClearPill(clearSource) {
+                    clearSource = !clearSource
+                    if (clearSource) source = ""
+                }
 
                 BulkFieldLabel("જવાબ (સાચો વિકલ્પ)")
                 Row(
@@ -370,8 +398,13 @@ fun BulkPyqEditDialog(
                     onValueChange = { explanation = it },
                     label = { Text("સમજૂતી (ખાલી = રાખો)") },
                     minLines = 2,
+                    enabled = !clearExplanation,
                     modifier = Modifier.fillMaxWidth()
                 )
+                BulkClearPill(clearExplanation) {
+                    clearExplanation = !clearExplanation
+                    if (clearExplanation) explanation = ""
+                }
 
                 BulkFieldLabel("માઇક્રોથીમ")
                 Row(
@@ -460,6 +493,21 @@ fun BulkPyqEditDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("રદ કરો") } }
     )
+}
+
+/** "ખાલી કરો" toggle under a bulk-edit text field: blanks the field on every selected question. */
+@Composable
+private fun BulkClearPill(checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        FilterPill(
+            label = if (checked) "✓ ખાલી કરો" else "ખાલી કરો",
+            selected = checked,
+            onClick = onToggle
+        )
+    }
 }
 
 /** Small section heading inside the bulk dialog. */
