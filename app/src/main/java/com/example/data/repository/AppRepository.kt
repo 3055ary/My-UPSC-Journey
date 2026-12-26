@@ -2534,6 +2534,15 @@ class AppRepository(
 
     suspend fun getAllPyqQuestionsSync(): List<PyqQuestionEntity> = getAllQuestionsSync()
 
+    /**
+     * Catalog rows for the optional "AI ઓટો વિષય અને પ્રશ્ન પ્રકાર" pass. Read from the database
+     * rather than the UI state flow: a scan that runs while the Import Center is not on screen
+     * would otherwise classify against an empty catalog and appear to do nothing.
+     */
+    suspend fun getAllSubjectsSync(): List<SubjectEntity> = syllabusDao.getAllSubjectsSync()
+
+    suspend fun getAllMicrothemesSync(): List<MicrothemeEntity> = syllabusDao.getAllMicrothemesSync()
+
     suspend fun importOfflinePyqsBatch(
         items: List<Triple<PyqQuestionEntity, List<Long>, Boolean>>, // entity, microIds, forceSaveAsSeparate
         sourceSummary: String,

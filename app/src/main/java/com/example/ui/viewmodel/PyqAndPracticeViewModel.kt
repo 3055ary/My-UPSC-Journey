@@ -36,6 +36,7 @@ import com.example.data.pyqimport.DuplicateResolution
 import com.example.data.pyqimport.ImportFieldDefaults
 import com.example.data.pyqimport.OfflineBulkTextCleaner
 import com.example.data.pyqimport.OfflineExamCategory
+import com.example.data.pyqimport.OfflineImportSavePolicy
 import com.example.data.pyqimport.OfflineImportTab
 import com.example.data.pyqimport.OfflinePdfTextExtractor
 import com.example.data.pyqimport.OfflinePyqDraft
@@ -508,6 +509,57 @@ class PyqAndPracticeViewModel(
         offlineSlice.value = offlineSlice.value.copy(verbatimAutoClassify = enabled)
     }
 
+    /** Catalog rows for the auto-classification pass (database first, UI state only as a fallback). */
+    private suspend fun importSubjectsCatalog(): List<SubjectEntity> {
+        val fromDb = runCatching { repository.getAllSubjectsSync() }.getOrDefault(emptyList())
+        return fromDb.ifEmpty { uiState.value.subjects }
+    }
+
+    private suspend fun importMicrothemesCatalog(): List<MicrothemeEntity> {
+        val fromDb = runCatching { repository.getAllMicrothemesSync() }.getOrDefault(emptyList())
+        return fromDb.ifEmpty { uiState.value.microthemes }
+    }
+
+    /**
+     * "AI ઓટો વિષય અને પ્રશ્ન પ્રકાર": tags each extracted question with its subject, microthemes,
+     * topic and question type from its own content. The AI reads the app's real catalog; whatever
+     * it cannot place (or a failed request) is filled by the local keyword pass, so switching the
+     * toggle on always adds something per question. Never throws — the extracted questions matter
+     * more than their tags.
+     */
+    private suspend fun autoClassifyForImport(
+        drafts: List<OfflinePyqDraft>,
+        subjects: List<SubjectEntity>,
+        microthemes: List<MicrothemeEntity>,
+        taskId: String
+    ): List<OfflinePyqDraft> {
+        if (drafts.isEmpty()) return drafts
+        if (subjects.isEmpty() && microthemes.isEmpty()) return drafts
+        return try {
+            verbatimPyqService.autoClassifyDrafts(
+                drafts = drafts,
+                subjects = subjects,
+                microthemes = microthemes,
+                onProgress = { done, total ->
+                    val label = "વિષય • માઈક્રોથીમ • પ્રશ્ન પ્રકાર આપોઆપ ભરાઈ રહ્યાં છે ($done/$total)..."
+                    offlineSlice.value = offlineSlice.value.copy(
+                        batchProgress = BatchImportProgress(
+                            isRunning = true,
+                            processed = done,
+                            total = total,
+                            phaseLabel = label
+                        )
+                    )
+                    taskManager?.updateTask(taskId, label, done, total)
+                }
+            )
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            VerbatimAutoClassifier.apply(drafts, subjects, microthemes)
+        }
+    }
+
     fun setVerbatimForceVision(forceVision: Boolean) {
         offlineSlice.value = offlineSlice.value.copy(verbatimForceVision = forceVision)
     }
@@ -559,8 +611,8 @@ class PyqAndPracticeViewModel(
         activeBatchJob?.cancel()
         activeBatchJob = appScope.launch {
             lastReportState.value = null
-            val subjects = uiState.value.subjects
-            val microthemes = uiState.value.microthemes
+            val subjects = importSubjectsCatalog()
+            val microthemes = importMicrothemesCatalog()
             val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
 
             val allMcqs = mutableListOf<OfflinePyqDraft>()
@@ -661,7 +713,7 @@ class PyqAndPracticeViewModel(
 
                 // Auto classification (opt-in) runs before the defaults; defaults only fill blanks.
                 val classifiedMcqs = if (slice.verbatimAutoClassify) {
-                    VerbatimAutoClassifier.apply(allMcqs, subjects, microthemes)
+                    autoClassifyForImport(allMcqs, subjects, microthemes, taskId)
                 } else {
                     allMcqs
                 }
@@ -717,8 +769,8 @@ class PyqAndPracticeViewModel(
         val taskId = "pyq_import_batch"
         activeBatchJob?.cancel()
         activeBatchJob = appScope.launch {
-            val subjects = uiState.value.subjects
-            val microthemes = uiState.value.microthemes
+            val subjects = importSubjectsCatalog()
+            val microthemes = importMicrothemesCatalog()
             val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
             offlineSlice.value = offlineSlice.value.copy(
                 verbatimWarnings = emptyList(),
@@ -770,7 +822,7 @@ class PyqAndPracticeViewModel(
                 )
                 res.onSuccess { out ->
                     val photoMcqs = if (offlineSlice.value.verbatimAutoClassify) {
-                        VerbatimAutoClassifier.apply(out.mcqDrafts, subjects, microthemes)
+                        autoClassifyForImport(out.mcqDrafts, subjects, microthemes, taskId)
                     } else {
                         out.mcqDrafts
                     }
@@ -1289,9 +1341,9 @@ class PyqAndPracticeViewModel(
                 examYear = d.examYear,
                 subjectId = d.subjectId,
                 // The source box is only filled when the user actually wrote a
-                // source — never fall back to the import mode (PDF/photo upload
-                // mode string) so an empty source stays empty.
-                sourcePdfName = d.sourceLabel,
+                // source — never the imported PDF/photo's file name (that name is
+                // kept for the import report only), so an empty source stays empty.
+                sourcePdfName = OfflineImportSavePolicy.sourceForSave(d),
                 sourcePageNumber = d.pageNumber,
                 verificationStatus = verification,
                 needsReview = verification != "VERIFIED",
@@ -1305,7 +1357,7 @@ class PyqAndPracticeViewModel(
                 solutionMethod = d.solutionMethod,
                 originalLanguage = d.detectedLanguage,
                 originalText = d.questionText.trim(),
-                officialKeyReference = if (d.correctOption.isNotBlank() && d.sourceLabel.isNotBlank()) "Source: ${d.sourceLabel}" else "",
+                officialKeyReference = OfflineImportSavePolicy.officialKeyReferenceForSave(d),
                 // A source is stored only when it is actually written inside the question
                 // (NCERT/BOOK/other); questions without a written source get no source.
                 sourceBook = QuestionSourceExtractor.extractSource(d.questionText, d.explanation),

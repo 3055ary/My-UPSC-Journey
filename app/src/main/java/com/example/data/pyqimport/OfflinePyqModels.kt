@@ -61,6 +61,13 @@ data class OfflinePyqDraft(
     val examYear: Int = 0,
     val paper: String = "Prelims GS",
     val sourceLabel: String = "",
+    /**
+     * True when [sourceLabel] is only the name of the imported PDF/photo (stamped by the AI
+     * verbatim extractor). Such a label is useful for the import report and preview, but it must
+     * never become the saved question's સોર્સ — the user reported "પ્રશ્નો બન્યા બાદ તેના સોર્સ માં
+     * તેનું નામ આવે છે". A source the user actually types (preview edit / ડિફોલ્ટ માહિતી) clears it.
+     */
+    val sourceFromFile: Boolean = false,
     val pageNumber: Int = 0,
     val questionNumber: String = "",
     val subjectId: Long? = null,
@@ -148,6 +155,8 @@ data class ImportFieldDefaults(
         paper = paper.ifBlank { draft.paper },
         subjectId = subjectId ?: draft.subjectId,
         sourceLabel = source.ifBlank { draft.sourceLabel },
+        // A source typed here is a real source; the imported file's name never is.
+        sourceFromFile = draft.sourceFromFile && source.isBlank(),
         questionType = questionType.ifBlank { draft.questionType },
         solutionMethod = solutionMethod.ifBlank { draft.solutionMethod },
         suggestedMicrothemeIds = (draft.suggestedMicrothemeIds + microthemeIds).distinct()
