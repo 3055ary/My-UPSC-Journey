@@ -420,9 +420,16 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Prelims / Mains stage. Existing rows are all Prelims data.
+            db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `stage` TEXT NOT NULL DEFAULT 'PRELIMS'")
+        }
+    }
+
 
     /**
-     * v16 — the topic system (TopicEntity / SubtopicEntity) goes away. Every topic's
+     * v17 — the topic system (TopicEntity / SubtopicEntity) goes away. Every topic's
      * linked content (PYQs, study tasks, flashcards, current affairs, library files,
      * flashcard decks) is merged into the corresponding microtheme: the microtheme that
      * shares the topic's subject and name (or English alias) if one exists, otherwise a
@@ -431,7 +438,7 @@ object DatabaseMigrations {
      * Note: mains answers and library folders have no microtheme link column in the schema,
      * so their topicId is only cleared — their content is kept as-is.
      */
-    val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+    val MIGRATION_16_17: Migration = object : Migration(16, 17) {
         override fun migrate(db: SupportSQLiteDatabase) {
             data class TopicRow(val id: Long, val subjectId: Long, val name: String, val notes: String)
             data class SubtopicRow(val topicId: Long, val name: String, val notes: String)
@@ -571,7 +578,8 @@ object DatabaseMigrations {
         MIGRATION_12_13,
         MIGRATION_13_14,
         MIGRATION_14_15,
-        MIGRATION_15_16
+        MIGRATION_15_16,
+        MIGRATION_16_17
     )
 }
 
@@ -605,7 +613,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

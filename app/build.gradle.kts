@@ -152,6 +152,7 @@ dependencies {
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
+  implementation("com.google.mlkit:translate:17.0.1")
 
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)

@@ -165,7 +165,9 @@ data class PyqQuestionEntity(
     val solutionMethod: String = "",
     // v15: manual override for the "🔁 ફક્ત ડુપ્લિકેટ" view.
     // 0 = automatic (text match decides), 1 = forced IN, 2 = forced OUT.
-    val duplicateOverride: Int = 0
+    val duplicateOverride: Int = 0,
+    // v16: Prelims or Mains. Mains questions live in this same bank with stage = "MAINS".
+    val stage: String = "PRELIMS"
 )
 
 /**

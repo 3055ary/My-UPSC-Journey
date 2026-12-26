@@ -7,6 +7,7 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
 import com.example.ui.screens.PyqAnalysisLogic
+import com.example.ui.screens.PyqStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -545,5 +546,26 @@ class PyqAnalysisLogicTest {
             listOf(q(9, year = 0)), emptyMap()
         ).first()
         assertTrue(undated.examYearCounts.isEmpty())
+    }
+
+    @Test
+    fun stageSelectionFiltersQuestionsAndSharesSubjectsAndMicrothemes() {
+        val prelims = q(1, year = 2024)
+        val mains = q(2, year = 2025).copy(stage = PyqStage.MAINS)
+        val questions = listOf(prelims, mains)
+        // Prelims only: Mains questions drop out of the scope.
+        assertEquals(listOf(1L), PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = setOf(PyqStage.PRELIMS)).map { it.id })
+        // Mains only: only Mains questions, so subjects/microthemes come from Mains.
+        assertEquals(listOf(2L), PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = setOf(PyqStage.MAINS)).map { it.id })
+        assertEquals(listOf(2L), PyqStage.questionsFor(setOf(PyqStage.MAINS), questions).map { it.id })
+        // Both selected and empty selection give the same merged list.
+        assertEquals(2, PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = setOf(PyqStage.PRELIMS, PyqStage.MAINS)).size)
+        assertEquals(2, PyqAnalysisLogic.scopeQuestions(questions, exams, emptySet(), selectedStages = emptySet()).size)
+        // Mains-only scope is active and carries the Mains question id.
+        val scope = PyqAnalysisLogic.syllabusScope(
+            questions, emptyList(), emptyList(), exams, emptySet(), emptySet(), setOf(PyqStage.MAINS)
+        )
+        assertTrue(scope.active)
+        assertEquals(setOf(2L), scope.questionIds)
     }
 }

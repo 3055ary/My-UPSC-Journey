@@ -681,7 +681,7 @@ class MainsAiService(
 
         val prompt = content {
             text(promptText)
-            pages.forEachIndexed { idx, bmp ->
+            pages.scaledForVision().forEachIndexed { idx, bmp ->
                 text("--- PAGE ${idx + 1} OF ${pages.size} ---")
                 image(bmp)
             }
@@ -703,7 +703,7 @@ class MainsAiService(
                     callDirectApiWithFallback(
                         systemPrompt = "$visionEvalSystemPromptText\n\n$directJsonHint",
                         promptText = promptText,
-                        bitmaps = pages,
+                        bitmaps = pages.scaledForVision(),
                         temperature = 0.15f,
                         maxOutputTokens = 8192,
                         responseMimeType = "application/json",
@@ -772,7 +772,7 @@ class MainsAiService(
             callDirectApiWithFallback(
                 systemPrompt = topperStudySystemPromptText,
                 promptText = promptText,
-                bitmaps = pages,
+                bitmaps = pages.scaledForVision(),
                 temperature = 0.3f,
                 maxOutputTokens = 4096,
                 responseMimeType = "application/json",
@@ -783,7 +783,7 @@ class MainsAiService(
             onStatusProgress("Topper copy study → Google Gemini ${PRIMARY_MODEL_NAME}…")
             val studyPrompt = content {
                 text(promptText)
-                pages.forEachIndexed { idx, bmp ->
+                pages.scaledForVision().forEachIndexed { idx, bmp ->
                     text("--- PAGE ${idx + 1} OF ${pages.size} ---")
                     image(bmp)
                 }
@@ -1004,7 +1004,7 @@ class MainsAiService(
                 callDirectApiWithFallback(
                     systemPrompt = "$ocrSystemPromptText\n\nReturn strict JSON: {\"extractedText\":\"...\",\"confidenceNote\":\"...\"}",
                     promptText = promptText,
-                    bitmaps = pages,
+                    bitmaps = pages.scaledForVision(),
                     temperature = 0.1f,
                     maxOutputTokens = 4096,
                     responseMimeType = "application/json"
@@ -1012,7 +1012,7 @@ class MainsAiService(
             } else {
                 val prompt = content {
                     text(promptText)
-                    pages.forEach { bmp -> image(bmp) }
+                    pages.scaledForVision().forEach { bmp -> image(bmp) }
                 }
                 streamWithFallback(primaryOcrModel, fallbackOcrModel, prompt)
             }
@@ -1188,6 +1188,23 @@ class MainsAiService(
 // ---------------------------------------------------------------------------
 // Topper-copy study parsing + model-answer prompt (top-level for unit tests).
 // ---------------------------------------------------------------------------
+
+/**
+ * Caps vision bitmaps at the same 1650x2200 envelope the PDF importer uses.
+ * Most callers already load scaled bitmaps, so this is a no-op for them; it
+ * only protects the service boundary against raw full-resolution camera
+ * bitmaps (faster calls, less quota, lower OOM risk). Never upscales.
+ */
+internal fun visionScaledSize(width: Int, height: Int): Pair<Int, Int> {
+    if (width <= 1650 && height <= 2200) return width to height
+    val ratio = minOf(1650f / width.coerceAtLeast(1), 2200f / height.coerceAtLeast(1))
+    return (width * ratio).toInt().coerceAtLeast(1) to (height * ratio).toInt().coerceAtLeast(1)
+}
+
+private fun List<Bitmap>.scaledForVision(): List<Bitmap> = map { bmp ->
+    val (w, h) = visionScaledSize(bmp.width, bmp.height)
+    if (w == bmp.width && h == bmp.height) bmp else Bitmap.createScaledBitmap(bmp, w, h, true)
+}
 
 internal fun parseTopperInsightsJson(rawJson: String, paperTypeCode: String): Result<TopperCopyInsights> = runCatching {
     val clean = rawJson.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()

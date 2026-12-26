@@ -6,6 +6,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
+import com.example.data.mains.MainsPyqRecord
 
 data class MicrothemePyqStat(
     val microtheme: MicrothemeEntity,
@@ -40,6 +41,28 @@ data class MicrothemePyqStat(
  * always reflect the questions actually linked under the current exam/year
  * selection, never the historical PDF metadata.
  */
+/**
+ * Prelims / Mains selection. Both stages live in the PYQ bank (`pyq_questions.stage`).
+ * Subjects and microthemes are shared: they are derived from whichever questions
+ * the selection matches, so Prelims shows the Prelims subjects/microthemes, Mains
+ * the Mains ones, and both together one merged list. Empty selection = both.
+ */
+object PyqStage {
+    const val PRELIMS = "PRELIMS"
+    const val MAINS = "MAINS"
+
+    /** True when a question with [stage] belongs to the [selected] stages (empty = all). */
+    fun matches(stage: String, selected: Set<String>): Boolean {
+        if (selected.isEmpty()) return true
+        val key = if (stage == MAINS) MAINS else PRELIMS
+        return key in selected
+    }
+
+    /** Questions of the selected stages; empty selection keeps everything. */
+    fun questionsFor(selected: Set<String>, questions: List<PyqQuestionEntity>): List<PyqQuestionEntity> =
+        if (selected.isEmpty()) questions else questions.filter { matches(it.stage, selected) }
+}
+
 object PyqAnalysisLogic {
 
     /** Display name for a question's exam: linked exam's name, else the row's label. */
@@ -205,10 +228,12 @@ object PyqAnalysisLogic {
         exams: List<ExamEntity>,
         selectedExamIds: Set<Long>,
         selectedSubjectIds: Set<Long> = emptySet(),
-        selectedYears: Set<Int> = emptySet()
+        selectedYears: Set<Int> = emptySet(),
+        selectedStages: Set<String> = emptySet()
     ): List<PyqQuestionEntity> =
         questions.filter { q ->
-            matchesExam(q, exams, selectedExamIds) &&
+            PyqStage.matches(q.stage, selectedStages) &&
+                matchesExam(q, exams, selectedExamIds) &&
                 (selectedYears.isEmpty() || q.examYear in selectedYears) &&
                 (selectedSubjectIds.isEmpty() ||
                     (q.subjectId != null && q.subjectId in selectedSubjectIds))
@@ -249,16 +274,18 @@ object PyqAnalysisLogic {
         microthemes: List<MicrothemeEntity>,
         exams: List<ExamEntity>,
         selectedExamIds: Set<Long>,
-        selectedYears: Set<Int>
+        selectedYears: Set<Int>,
+        selectedStages: Set<String> = emptySet()
     ): SyllabusScope {
-        if (selectedExamIds.isEmpty() && selectedYears.isEmpty()) {
+        if (selectedExamIds.isEmpty() && selectedYears.isEmpty() && selectedStages.isEmpty()) {
             return SyllabusScope(active = false)
         }
         val qIds = scopeQuestions(
             questions = questions,
             exams = exams,
             selectedExamIds = selectedExamIds,
-            selectedYears = selectedYears
+            selectedYears = selectedYears,
+            selectedStages = selectedStages
         ).mapTo(mutableSetOf()) { it.id }
         val mIds = links.filterTo(mutableSetOf()) { it.questionId in qIds }.map { it.microthemeId }.toSet()
         val sIds = mutableSetOf<Long>()
