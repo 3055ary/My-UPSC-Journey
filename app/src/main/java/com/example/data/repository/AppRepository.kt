@@ -3568,8 +3568,8 @@ class AppRepository(
         val arr = root[key]?.jsonArray ?: return emptyMap()
         return arr.mapNotNull { el ->
             val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
-            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
-            val tid = obj["topicId"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L } ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.content?.toLongOrNull() ?: return@mapNotNull null
+            val tid = obj["topicId"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
             id to tid
         }.toMap()
     }
