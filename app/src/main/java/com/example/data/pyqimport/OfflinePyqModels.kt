@@ -162,7 +162,9 @@ data class PdfSourceItem(
     val id: String,
     val uriString: String,
     val displayName: String,
-    val pageCount: Int = 1
+    val pageCount: Int = 1,
+    /** Used to recognise the same PDF when a cancelled scan is resumed. */
+    val sizeBytes: Long = 0L
 )
 
 data class PdfExtractionOutcome(

@@ -45,6 +45,7 @@ import com.example.data.pyqimport.PdfExtractionOutcome
 import com.example.data.pyqimport.PdfSourceItem
 import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.pyqimport.VerbatimMainsQuestionDraft
+import com.example.data.pyqimport.VerbatimPageCache
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
 import kotlinx.coroutines.CancellationException
@@ -91,7 +92,12 @@ data class OfflineImportUiSlice(
     val previewStatusFilter: DraftStatus? = null,
     val batchProgress: BatchImportProgress = BatchImportProgress(),
     val offlineDrafts: List<OfflinePyqDraft> = emptyList(),
-    val recoverableOfflineJob: ImportJobEntity? = null
+    val recoverableOfflineJob: ImportJobEntity? = null,
+    /**
+     * How far a previous scan of each selected PDF got. A cancelled 40-page scan resumes at the
+     * first unfinished page instead of starting over (key = [PdfSourceItem.id]).
+     */
+    val verbatimResume: Map<String, VerbatimPageCache.PdfScanProgress> = emptyMap()
 )
 
 data class PyqModuleUiState(
@@ -277,6 +283,7 @@ class PyqAndPracticeViewModel(
 
     fun setImportTab(tab: OfflineImportTab) {
         offlineSlice.value = offlineSlice.value.copy(activeImportTab = tab)
+        if (tab == OfflineImportTab.AI_VERBATIM_PDF) refreshVerbatimResume()
     }
 
     fun setPreviewStatusFilter(status: DraftStatus?) {
@@ -294,7 +301,8 @@ class PyqAndPracticeViewModel(
                         id = UUID.randomUUID().toString().take(8),
                         uriString = uri.toString(),
                         displayName = name,
-                        pageCount = pages
+                        pageCount = pages,
+                        sizeBytes = VerbatimPageCache.resolveSizeBytes(app, uri)
                     )
                 }.getOrNull()
             }
@@ -309,12 +317,21 @@ class PyqAndPracticeViewModel(
             pdfSources = merged,
             pdfEndPage = if (offlineSlice.value.pdfEndPage > maxPages) maxPages else offlineSlice.value.pdfEndPage
         )
+        val resume = readVerbatimResume(offlineSlice.value)
+        offlineSlice.value = offlineSlice.value.copy(verbatimResume = resume)
+        items.forEach { added ->
+            val progress = resume[added.id]
+            if (progress?.hasProgress == true) {
+                statusMsg.value = "${added.displayName}: અધૂરું સ્કેન મળ્યું — પૃષ્ઠ ${progress.donePages}/${progress.totalPages} પહેલેથી તૈયાર છે. ફરી ચાલુ કરો તો પૃષ્ઠ ${progress.nextPage} થી આગળ વધશે."
+            }
+        }
     }
 
     fun removePdfSource(id: String) {
         offlineSlice.value = offlineSlice.value.copy(
             pdfSources = offlineSlice.value.pdfSources.filterNot { it.id == id }
         )
+        refreshVerbatimResume()
     }
 
     fun updatePdfConfig(fullMode: Boolean, startPage: Int, endPage: Int, examCategory: String) {
@@ -324,6 +341,49 @@ class PyqAndPracticeViewModel(
             pdfEndPage = endPage.coerceAtLeast(startPage.coerceAtLeast(1)),
             pdfExamCategory = examCategory
         )
+        refreshVerbatimResume()
+    }
+
+    /**
+     * Reads how many pages of every selected PDF are already extracted, so a cancelled scan shows
+     * exactly where it stopped and continues from there instead of restarting at page 1.
+     */
+    fun refreshVerbatimResume() = launchSafe {
+        val slice = offlineSlice.value
+        val resume = readVerbatimResume(slice)
+        if (resume != slice.verbatimResume) {
+            offlineSlice.value = offlineSlice.value.copy(verbatimResume = resume)
+        }
+    }
+
+    /** Reads the saved page progress of every selected PDF (IO thread). */
+    private suspend fun readVerbatimResume(
+        slice: OfflineImportUiSlice
+    ): Map<String, VerbatimPageCache.PdfScanProgress> {
+        if (slice.pdfSources.isEmpty()) return emptyMap()
+        val cache = runCatching { VerbatimPageCache.forContext(app) }.getOrNull() ?: return emptyMap()
+        val first = if (slice.pdfFullMode) 1 else slice.pdfStartPage
+        val last = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
+        return withContext(Dispatchers.IO) {
+            slice.pdfSources.associate { src ->
+                src.id to runCatching {
+                    cache.progress(src.displayName, src.sizeBytes, src.pageCount, first, last)
+                }.getOrDefault(VerbatimPageCache.PdfScanProgress(0, src.pageCount.coerceAtLeast(1)))
+            }
+        }
+    }
+
+    /** "શરૂઆતથી": throws away a half-finished scan of this PDF and starts again at page 1. */
+    fun restartPdfScan(sourceId: String) = launchSafe {
+        val src = offlineSlice.value.pdfSources.firstOrNull { it.id == sourceId } ?: return@launchSafe
+        withContext(Dispatchers.IO) {
+            runCatching {
+                VerbatimPageCache.forContext(app)
+                    .clear(src.displayName, src.sizeBytes, src.pageCount)
+            }
+        }
+        statusMsg.value = "${src.displayName}: સાચવેલું અધૂરું સ્કેન ભૂંસી નાખ્યું — હવે પૃષ્ઠ 1 થી શરૂ થશે."
+        refreshVerbatimResume()
     }
 
     /** Prefill metadata applied to every question of the next PDF/photo extraction. */
@@ -461,10 +521,31 @@ class PyqAndPracticeViewModel(
         // Whatever was already extracted stays recoverable — but only as a card the user can
         // accept, never silently pushed into Preview & Save after an explicit cancel.
         viewModelScope.launch {
-            val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE") ?: return@launch
-            verbatimRestoredJobId = job.id
-            offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
-            statusMsg.value = "પ્રોસેસિંગ રદ થયું — અહીં સુધીના પ્રશ્નો સાચવેલા છે, 'પુનઃસ્થાપિત કરો' દબાવો."
+            // Read how far every selected PDF got before this cancel, so the screen can show
+            // "પૃષ્ઠ 7/40 સુધી થયું" and the next run can continue from page 8.
+            val slice = offlineSlice.value
+            val progress = readVerbatimResume(slice)
+            offlineSlice.value = offlineSlice.value.copy(verbatimResume = progress)
+            val stopped = offlineSlice.value.pdfSources
+                .mapNotNull { src ->
+                    offlineSlice.value.verbatimResume[src.id]
+                        ?.takeIf { it.donePages > 0 }
+                        ?.let { src to it }
+                }
+                .maxByOrNull { it.second.donePages }
+            val job = repository.getLatestRecoverableImportJob("PYQ_OFFLINE")
+            if (job != null) {
+                verbatimRestoredJobId = job.id
+                offlineSlice.value = offlineSlice.value.copy(recoverableOfflineJob = job)
+            }
+            statusMsg.value = when {
+                stopped != null ->
+                    "રદ થયું — ${stopped.first.displayName}: પૃષ્ઠ ${stopped.second.donePages}/${stopped.second.totalPages} સાચવેલા છે. " +
+                        "તે જ PDF ફરી ચલાવો તો પૃષ્ઠ ${stopped.second.nextPage} થી આગળ ચાલશે (શરૂઆતથી નહીં)."
+                job != null ->
+                    "પ્રોસેસિંગ રદ થયું — અહીં સુધીના પ્રશ્નો સાચવેલા છે, 'પુનઃસ્થાપિત કરો' દબાવો."
+                else -> "પ્રોસેસિંગ રદ કરવામાં આવ્યું."
+            }
         }
     }
 
@@ -617,6 +698,7 @@ class PyqAndPracticeViewModel(
                 }
                 statusMsg.value = finalMsg
                 taskManager?.finishTask(taskId, "AI PYQ સ્કેન પૂર્ણ", finalMsg)
+                refreshVerbatimResume()
             } catch (c: CancellationException) {
                 taskManager?.finishTask(taskId)
                 offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
@@ -1309,6 +1391,7 @@ class PyqAndPracticeViewModel(
         launchSafe {
             repository.getLatestRecoverableImportJob("PYQ_OFFLINE")?.let { repository.deleteImportJob(it) }
         }
+        refreshVerbatimResume()
         offlineSlice.value = offlineSlice.value.copy(
             offlineDrafts = emptyList(),
             pdfOutcome = null,
