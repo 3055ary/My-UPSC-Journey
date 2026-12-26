@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -112,7 +113,10 @@ class VerbatimPdfPyqService(
         properties = mapOf(
             "detectedYearHeader" to Schema.integer("4-digit exam year found in page header/footer, else 0"),
             "detectedExamHeader" to Schema.string("Exam name found in page header/footer, else empty"),
-            "questions" to Schema.array(verbatimItemSchema, "Every question appearing on the provided page(s), strictly verbatim in exact printed order.")
+            "questions" to Schema.array(verbatimItemSchema, "Every question appearing on the provided page(s), strictly verbatim in exact printed order."),
+            "textGarbled" to Schema.boolean(
+                "True ONLY when the supplied page TEXT is a corrupted font mapping (meaningless glyph runs instead of readable Gujarati/Hindi/English sentences). When true, `questions` MUST be empty."
+            )
         )
     )
 
@@ -196,11 +200,21 @@ class VerbatimPdfPyqService(
                                 stripper.endPage = pageNum
                                 stripper.getText(pdDoc).orEmpty()
                             }.getOrDefault("")
+                            val brokenFontMapping = looksLikeBrokenGujaratiFontMapping(rawDigitalText)
                             val usableDigital = rawDigitalText.count { it.isLetterOrDigit() } >= 25 &&
-                                !looksGarbledLegacyFont(rawDigitalText)
+                                !looksGarbledLegacyFont(rawDigitalText) &&
+                                !brokenFontMapping
                             if (usableDigital) {
                                 digitalPageTexts.add(pageNum to rawDigitalText)
                             } else {
+                                if (brokenFontMapping) {
+                                    // The page HAS a text layer, but it is a corrupted font
+                                    // mapping ("ઝોલો લોલોની…" instead of real sentences).
+                                    // Copying it verbatim only imports nonsense, so OCR it.
+                                    synchronized(warnings) {
+                                        warnings.add("પૃષ્ઠ $pageNum: PDF નું ટેક્સ્ટ લેયર બગડેલું (જૂનું ફોન્ટ) — Vision OCR થી વાંચવામાં આવ્યું.")
+                                    }
+                                }
                                 visionPageNums.add(pageNum)
                             }
                         }
@@ -240,19 +254,26 @@ class VerbatimPdfPyqService(
                                             }
                                             return@withPermit null
                                         }
-                                        val parsed = parseVerbatimQuestionsJson(
-                                            rawJson = aiJson,
-                                            sourceName = sourceName,
-                                            pageNumber = pageNum,
-                                            examFallback = examCategory,
-                                            yearFallback = 0,
-                                            digitalSourceText = rawDigitalText,
-                                            importMode = "AI_VERBATIM_PDF_TEXT",
-                                            subjects = subjects,
-                                            microthemes = microthemes,
-                                            existingQuestions = existingQuestions,
-                                            earlierDrafts = emptyList()
-                                        )
+                                        val parsed = runCatching {
+                                            parseVerbatimQuestionsJson(
+                                                rawJson = aiJson,
+                                                sourceName = sourceName,
+                                                pageNumber = pageNum,
+                                                examFallback = examCategory,
+                                                yearFallback = 0,
+                                                digitalSourceText = rawDigitalText,
+                                                importMode = "AI_VERBATIM_PDF_TEXT",
+                                                subjects = subjects,
+                                                microthemes = microthemes,
+                                                existingQuestions = existingQuestions,
+                                                earlierDrafts = emptyList()
+                                            )
+                                        }.getOrElse { err ->
+                                            synchronized(warnings) {
+                                                warnings.add("પૃષ્ઠ $pageNum: ${friendlyImportError(err)}")
+                                            }
+                                            ParsedPageBatch(0, "", emptyList(), emptyList())
+                                        }
                                         pageNum to parsed
                                     }
                                 }
@@ -260,6 +281,17 @@ class VerbatimPdfPyqService(
                         }
                         fatalAppCheck.get()?.let { return@withContext Result.failure(it) }
                         digitalResults.filterNotNull().sortedBy { it.first }.forEach { (pageNum, parsed) ->
+                            if (parsed.warnings.isNotEmpty()) {
+                                synchronized(warnings) { warnings.addAll(parsed.warnings) }
+                            }
+                            if (parsed.textGarbled) {
+                                // The model could already tell the text layer is a broken font
+                                // mapping, so drop this result and re-read that page with Vision
+                                // OCR instead of importing meaningless words.
+                                digitalPages = (digitalPages - 1).coerceAtLeast(0)
+                                if (!visionPageNums.contains(pageNum)) visionPageNums.add(pageNum)
+                                return@forEach
+                            }
                             if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
                             if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                             pageBatches.add(pageNum to parsed)
@@ -296,19 +328,25 @@ class VerbatimPdfPyqService(
                         } finally {
                             if (!pageBitmap.isRecycled) pageBitmap.recycle()
                         }
-                        val parsed = parseVerbatimQuestionsJson(
-                            rawJson = aiJson,
-                            sourceName = sourceName,
-                            pageNumber = pageNum,
-                            examFallback = runningExam,
-                            yearFallback = runningYear,
-                            digitalSourceText = null,
-                            importMode = "AI_VERBATIM_PDF_VISION",
-                            subjects = subjects,
-                            microthemes = microthemes,
-                            existingQuestions = existingQuestions,
-                            earlierDrafts = emptyList()
-                        )
+                        val parsed = runCatching {
+                            parseVerbatimQuestionsJson(
+                                rawJson = aiJson,
+                                sourceName = sourceName,
+                                pageNumber = pageNum,
+                                examFallback = runningExam,
+                                yearFallback = runningYear,
+                                digitalSourceText = null,
+                                importMode = "AI_VERBATIM_PDF_VISION",
+                                subjects = subjects,
+                                microthemes = microthemes,
+                                existingQuestions = existingQuestions,
+                                earlierDrafts = emptyList()
+                            )
+                        }.getOrElse { err ->
+                            warnings.add("પૃષ્ઠ $pageNum: ${friendlyImportError(err)}")
+                            ParsedPageBatch(0, "", emptyList(), emptyList())
+                        }
+                        if (parsed.warnings.isNotEmpty()) warnings.addAll(parsed.warnings)
                         if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
                         if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                         pageBatches.add(pageNum to parsed)
@@ -423,19 +461,25 @@ class VerbatimPdfPyqService(
                         warnings.add("ફોટો $pageNum નિષ્ફળ: ${err.localizedMessage}")
                         continue
                     }
-                val parsed = parseVerbatimQuestionsJson(
-                    rawJson = aiJson,
-                    sourceName = "Photo PYQ Scan",
-                    pageNumber = pageNum,
-                    examFallback = runningExam,
-                    yearFallback = runningYear,
-                    digitalSourceText = null,
-                    importMode = "AI_VERBATIM_PHOTO",
-                    subjects = subjects,
-                    microthemes = microthemes,
-                    existingQuestions = existingQuestions,
-                    earlierDrafts = mcqDrafts
-                )
+                val parsed = runCatching {
+                    parseVerbatimQuestionsJson(
+                        rawJson = aiJson,
+                        sourceName = "Photo PYQ Scan",
+                        pageNumber = pageNum,
+                        examFallback = runningExam,
+                        yearFallback = runningYear,
+                        digitalSourceText = null,
+                        importMode = "AI_VERBATIM_PHOTO",
+                        subjects = subjects,
+                        microthemes = microthemes,
+                        existingQuestions = existingQuestions,
+                        earlierDrafts = mcqDrafts
+                    )
+                }.getOrElse { err ->
+                    warnings.add("ફોટો $pageNum: ${friendlyImportError(err)}")
+                    ParsedPageBatch(0, "", emptyList(), emptyList())
+                }
+                if (parsed.warnings.isNotEmpty()) warnings.addAll(parsed.warnings)
                 if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
                 if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
                 mcqDrafts.addAll(parsed.mcqDrafts)
@@ -475,6 +519,8 @@ class VerbatimPdfPyqService(
         val prompt = """
             Extract EVERY question on ${if (isStrictTextFile) "Text Part" else "PDF Page"} $pageNum STRICTLY VERBATIM (character-for-character, zero paraphrasing).
             Context defaults (only if not printed on page): Exam=$defaultExam, Year=${if (defaultYear > 0) defaultYear else "unknown"}.$strictTagRule
+
+            BROKEN-FONT GUARD: if <RAW_PDF_PAGE_TEXT> is not readable language but a corrupted font mapping (letters that form no real words, e.g. "ઝોલો લોલોની લિલોચીમી"), do NOT copy it and do NOT guess. Set `textGarbled` to true and return an EMPTY `questions` array, so the app can re-read that page with Vision OCR instead.
 
             <RAW_PDF_PAGE_TEXT>
             $pageText
@@ -546,19 +592,26 @@ class VerbatimPdfPyqService(
                             }
                             return@withPermit null
                         }
-                        val parsed = parseVerbatimQuestionsJson(
-                            rawJson = aiJson,
-                            sourceName = sourceName,
-                            pageNumber = partNum,
-                            examFallback = examCategory,
-                            yearFallback = 0,
-                            digitalSourceText = chunk,
-                            importMode = "AI_STRUCTURED_UNLIMITED",
-                            subjects = subjects,
-                            microthemes = microthemes,
-                            existingQuestions = existingQuestions,
-                            earlierDrafts = emptyList()
-                        )
+                        val parsed = runCatching {
+                            parseVerbatimQuestionsJson(
+                                rawJson = aiJson,
+                                sourceName = sourceName,
+                                pageNumber = partNum,
+                                examFallback = examCategory,
+                                yearFallback = 0,
+                                digitalSourceText = chunk,
+                                importMode = "AI_STRUCTURED_UNLIMITED",
+                                subjects = subjects,
+                                microthemes = microthemes,
+                                existingQuestions = existingQuestions,
+                                earlierDrafts = emptyList()
+                            )
+                        }.getOrElse { err ->
+                            synchronized(warnings) {
+                                warnings.add("ભાગ $partNum: ${friendlyImportError(err)}")
+                            }
+                            ParsedPageBatch(0, "", emptyList(), emptyList())
+                        }
                         partNum to parsed
                     }
                 }
@@ -571,6 +624,7 @@ class VerbatimPdfPyqService(
         var runningYear = 0
         var runningExam = examCategory
         for ((_, parsed) in chunkBatches.filterNotNull().sortedBy { it.first }) {
+            if (parsed.warnings.isNotEmpty()) warnings.addAll(parsed.warnings)
             if (parsed.detectedYear > 0) runningYear = parsed.detectedYear
             if (parsed.detectedExam.isNotBlank()) runningExam = parsed.detectedExam
             for (draft in parsed.mcqDrafts) {
@@ -758,8 +812,33 @@ class VerbatimPdfPyqService(
             val detectedYear: Int,
             val detectedExam: String,
             val mcqDrafts: List<OfflinePyqDraft>,
-            val mainsDrafts: List<VerbatimMainsQuestionDraft>
+            val mainsDrafts: List<VerbatimMainsQuestionDraft>,
+            /** The model says the page TEXT was a broken font mapping → re-read with Vision OCR. */
+            val textGarbled: Boolean = false,
+            /** Page-level notes (truncated answer salvaged, etc.) merged into the import warnings. */
+            val warnings: List<String> = emptyList()
         )
+
+        /**
+         * Reads the shapes the models actually return: `[{...}]`, `{"questions":[...]}`,
+         * `{"questions":{...}}` and a single bare question object.
+         */
+        private fun readVerbatimRoots(raw: String): Pair<JSONObject?, JSONArray?> {
+            if (raw.startsWith("[")) return null to JSONArray(raw)
+            val root = JSONObject(raw)
+            val questions = root.optJSONArray("questions")
+                ?: root.optJSONObject("questions")?.let { JSONArray().put(it) }
+                ?: if (root.has("questionText")) JSONArray().put(root) else null
+            return root to questions
+        }
+
+        /** Short, human Gujarati note for an answer that arrived cut off. */
+        private fun salvageMessage(keptObjects: Int): String =
+            if (keptObjects > 0) {
+                "⚠ AI નો જવાબ અધૂરો આવ્યો હતો — પૂરા મળેલા $keptObjects પ્રશ્નો જ રાખ્યા."
+            } else {
+                "⚠ AI નો જવાબ અધૂરો/તૂટેલો આવ્યો — આ પૃષ્ઠમાંથી કોઈ પ્રશ્ન ન મળ્યો."
+            }
 
         /** Returns bounded page ranges without dropping pages after the first batch. */
         internal fun verbatimPageBatchRanges(
@@ -829,6 +908,58 @@ class VerbatimPdfPyqService(
             }
             flushCurrent()
             return chunks
+        }
+
+        private fun isIndicScriptChar(ch: Char): Boolean = ch in '\u0900'..'\u0AFF'
+
+        /** Digits and punctuation a real exam page always contains: "1.", "(a)", "2026", "?" … */
+        private fun isStructuralChar(ch: Char): Boolean =
+            ch in '0'..'9' ||
+                ch in '\u0966'..'\u096F' ||
+                ch in '\u0AE6'..'\u0AEF' ||
+                ch == '(' || ch == ')' || ch == '.' || ch == '?' || ch == ':'
+
+        /**
+         * Detects a page whose text layer decodes into *valid* Gujarati/Devanagari codepoints
+         * that are nevertheless meaningless — the classic symptom of a legacy PDF font with a
+         * broken ToUnicode map (Shree-Lipi, Kruti Dev, old PageMaker/DTP sheets).
+         * [looksGarbledLegacyFont] cannot see this, because every glyph is legal Unicode.
+         *
+         * A genuine exam page always carries structural characters — question numbers ("1."),
+         * option markers ("(a)"), a year, question marks. A broken mapping almost never does,
+         * because Latin/punctuation glyphs were remapped into Indic ones.
+         */
+        fun looksLikeBrokenGujaratiFontMapping(text: String): Boolean {
+            val nonWs = text.count { !it.isWhitespace() }
+            if (nonWs < 60) return false
+            val indicShare = text.count { isIndicScriptChar(it) }.toFloat() / nonWs
+            if (indicShare < 0.5f) return false
+            val structuralShare = text.count { isStructuralChar(it) }.toFloat() / nonWs
+            return structuralShare < 0.01f
+        }
+
+        /**
+         * One short, human Gujarati reason for a failed page / chunk.
+         *
+         * `org.json` embeds the whole offending payload in its message
+         * ("Unterminated object at character 1177 of {\"questions\": [ … }"), which used to
+         * end up pasted into the warnings card — never surface that again.
+         */
+        fun friendlyImportError(err: Throwable): String {
+            val raw = err.localizedMessage.orEmpty().trim()
+            val lower = raw.lowercase()
+            val looksLikeBrokenJson = err is JSONException ||
+                "unterminated" in lower ||
+                "end of input" in lower ||
+                ("expected" in lower && "character" in lower) ||
+                "not a primitive" in lower ||
+                "no value for" in lower
+            if (looksLikeBrokenJson) {
+                return "AI નો જવાબ અધૂરો કે તૂટેલો (JSON) આવ્યો — આ ભાગ છોડી દીધો."
+            }
+            val firstLine = raw.lineSequence().firstOrNull()?.trim().orEmpty()
+            if (firstLine.isEmpty()) return "અજાણી ભૂલ આવી."
+            return if (firstLine.length > 160) firstLine.take(160) + "…" else firstLine
         }
 
         /**
@@ -915,25 +1046,42 @@ class VerbatimPdfPyqService(
             // shape and the exception aborted the ENTIRE file import (nothing reached
             // Preview & Save). Accept: (a) bare array, (b) object with questions array,
             // (c) object with a single questions object, (d) a single question object.
-            val trimmedRaw = rawJson.trim()
-            val headerRoot: JSONObject?
-            val qArr: JSONArray?
-            if (trimmedRaw.startsWith("[")) {
-                headerRoot = null
-                qArr = JSONArray(trimmedRaw)
-            } else {
-                val root = JSONObject(trimmedRaw)
-                headerRoot = root
-                qArr = root.optJSONArray("questions")
-                    ?: root.optJSONObject("questions")?.let { JSONArray().put(it) }
-                    ?: if (root.has("questionText")) JSONArray().put(root) else null
+            val trimmedRaw = PyqJsonSalvage.stripCodeFences(rawJson)
+            var salvageNote: String? = null
+            val roots: Pair<JSONObject?, JSONArray?> = try {
+                readVerbatimRoots(trimmedRaw)
+            } catch (e: Exception) {
+                // The model stopped mid-answer ("Unterminated object at character NNN of …").
+                // Rebuild what arrived and keep every complete question, instead of letting the
+                // whole file import fail with the raw JSON pasted into the warnings.
+                val salvaged = PyqJsonSalvage.repairTruncated(trimmedRaw) ?: throw e
+                salvageNote = salvageMessage(salvaged.keptObjectCount)
+                readVerbatimRoots(salvaged.json)
+            }
+            val headerRoot = roots.first
+            val qArr = roots.second
+            val textGarbled = headerRoot?.optBoolean("textGarbled", false) == true
+            val pageWarnings = buildList {
+                if (textGarbled) {
+                    add("આ પૃષ્ઠનું ટેક્સ્ટ લેયર બગડેલા ફોન્ટનું છે — Vision OCR થી ફરી વાંચવામાં આવ્યું.")
+                }
+                salvageNote?.let { add(it) }
             }
             val headerYear = headerRoot?.optInt("detectedYearHeader", 0)?.takeIf { it in 1990..2030 } ?: 0
             val headerExam = headerRoot?.optString("detectedExamHeader")?.trim().orEmpty()
             val resolvedDefaultYear = if (headerYear > 0) headerYear else yearFallback
             val resolvedDefaultExam = headerExam.ifBlank { examFallback }
 
-            if (qArr == null) return ParsedPageBatch(resolvedDefaultYear, resolvedDefaultExam, emptyList(), emptyList())
+            if (qArr == null) {
+                return ParsedPageBatch(
+                    resolvedDefaultYear,
+                    resolvedDefaultExam,
+                    emptyList(),
+                    emptyList(),
+                    textGarbled,
+                    pageWarnings
+                )
+            }
 
             val mcqs = mutableListOf<OfflinePyqDraft>()
             val mains = mutableListOf<VerbatimMainsQuestionDraft>()
@@ -1082,7 +1230,14 @@ class VerbatimPdfPyqService(
                 }
             }
 
-            return ParsedPageBatch(resolvedDefaultYear, resolvedDefaultExam, mcqs, mains)
+            return ParsedPageBatch(
+                resolvedDefaultYear,
+                resolvedDefaultExam,
+                mcqs,
+                mains,
+                textGarbled,
+                pageWarnings
+            )
         }
     }
 

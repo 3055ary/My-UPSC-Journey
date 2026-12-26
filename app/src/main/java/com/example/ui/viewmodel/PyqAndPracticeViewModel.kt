@@ -515,7 +515,7 @@ class PyqAndPracticeViewModel(
                         allWarnings.addAll(out.warnings)
                         summaries.add(out.statusMessage)
                     }.onFailure { err ->
-                        val errMsg = "${pdfItem.displayName}: ${err.localizedMessage}"
+                        val errMsg = "${pdfItem.displayName}: ${VerbatimPdfPyqService.friendlyImportError(err)}"
                         allWarnings.add(errMsg)
                     }
                 }
@@ -634,7 +634,7 @@ class PyqAndPracticeViewModel(
                     statusMsg.value = out.statusMessage
                     taskManager?.finishTask(taskId, "ફોટો PYQ સ્કેન પૂર્ણ", out.statusMessage)
                 }.onFailure { err ->
-                    val errMsg = "ફોટો PYQ સ્કેન નિષ્ફળ: ${err.localizedMessage}"
+                    val errMsg = "ફોટો PYQ સ્કેન નિષ્ફળ: ${VerbatimPdfPyqService.friendlyImportError(err)}"
                     offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
                     statusMsg.value = errMsg
                     taskManager?.finishTask(taskId, "ફોટો PYQ સ્કેન નિષ્ફળ", errMsg, isError = true)
@@ -914,7 +914,7 @@ class PyqAndPracticeViewModel(
                     statusMsg.value = out.statusMessage
                     taskManager?.finishTask(taskId, "AI સ્ટ્રક્ચર્ડ PYQ પૂર્ણ", out.statusMessage)
                 }.onFailure { err ->
-                    val errMsg = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${err.localizedMessage}"
+                    val errMsg = "AI સ્ટ્રક્ચર્ડ નિષ્કર્ષણ નિષ્ફળ: ${VerbatimPdfPyqService.friendlyImportError(err)}"
                     offlineSlice.value = offlineSlice.value.copy(batchProgress = BatchImportProgress())
                     statusMsg.value = errMsg
                     taskManager?.finishTask(taskId, "AI સ્ટ્રક્ચર્ડ PYQ નિષ્ફળ", errMsg, isError = true)
