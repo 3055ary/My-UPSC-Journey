@@ -30,6 +30,7 @@ import com.example.data.pdf.ExtractedPyqCandidate
 import com.example.data.pdf.PdfExtractionPreviewResult
 import com.example.data.pdf.PyqPdfImporter
 import com.example.data.pyqimport.BatchImportProgress
+import com.example.data.pyqimport.VerbatimAutoClassifier
 import com.example.data.pyqimport.DraftStatus
 import com.example.data.pyqimport.DuplicateResolution
 import com.example.data.pyqimport.ImportFieldDefaults
@@ -74,6 +75,8 @@ data class OfflineImportUiSlice(
     val pdfDefaults: ImportFieldDefaults = ImportFieldDefaults(),
     val pdfOutcome: PdfExtractionOutcome? = null,
     val verbatimForceVision: Boolean = false,
+    /** Opt-in: AI verbatim extraction also fills subject, topic and question type automatically. */
+    val verbatimAutoClassify: Boolean = false,
     val verbatimMainsDrafts: List<VerbatimMainsQuestionDraft> = emptyList(),
     val verbatimWarnings: List<String> = emptyList(),
     val verbatimStatusSummary: String = "",
@@ -422,6 +425,10 @@ class PyqAndPracticeViewModel(
         }
     }
 
+    fun setVerbatimAutoClassify(enabled: Boolean) {
+        offlineSlice.value = offlineSlice.value.copy(verbatimAutoClassify = enabled)
+    }
+
     fun setVerbatimForceVision(forceVision: Boolean) {
         offlineSlice.value = offlineSlice.value.copy(verbatimForceVision = forceVision)
     }
@@ -513,7 +520,13 @@ class PyqAndPracticeViewModel(
                     }
                 }
 
-                val defaultedMcqs = offlineSlice.value.pdfDefaults.applyToAll(allMcqs)
+                // Auto classification (opt-in) runs before the defaults; defaults only fill blanks.
+                val classifiedMcqs = if (slice.verbatimAutoClassify) {
+                    VerbatimAutoClassifier.apply(allMcqs, subjects, microthemes)
+                } else {
+                    allMcqs
+                }
+                val defaultedMcqs = offlineSlice.value.pdfDefaults.applyToAll(classifiedMcqs)
                 if (defaultedMcqs.isNotEmpty()) {
                     persistOfflineCheckpoint(
                         mode = "AI_VERBATIM_PDF",
@@ -601,7 +614,12 @@ class PyqAndPracticeViewModel(
                     }
                 )
                 res.onSuccess { out ->
-                    val defaultedPhoto = offlineSlice.value.pdfDefaults.applyToAll(out.mcqDrafts)
+                    val photoMcqs = if (offlineSlice.value.verbatimAutoClassify) {
+                        VerbatimAutoClassifier.apply(out.mcqDrafts, subjects, microthemes)
+                    } else {
+                        out.mcqDrafts
+                    }
+                    val defaultedPhoto = offlineSlice.value.pdfDefaults.applyToAll(photoMcqs)
                     if (defaultedPhoto.isNotEmpty()) {
                         persistOfflineCheckpoint("AI_VERBATIM_PHOTO", out.sourceName, defaultedPhoto)
                     }

@@ -119,6 +119,7 @@ fun PyqImportScreen(
     onExtractPdfsVerbatim: () -> Unit = {},
     onExtractImagesVerbatim: (List<Uri>) -> Unit = {},
     onSetVerbatimForceVision: (Boolean) -> Unit = {},
+    onSetVerbatimAutoClassify: (Boolean) -> Unit = {},
     onCancelBatch: () -> Unit = {},
     onOpenTranslator: () -> Unit = {},
     onOpenMainsEvaluator: (paper: String, question: String, topic: String, maxMarks: Double, wordLimit: Int) -> Unit = { _, _, _, _, _ -> }
@@ -560,6 +561,22 @@ fun PyqImportScreen(
                                 Switch(
                                     checked = off.verbatimForceVision,
                                     onCheckedChange = onSetVerbatimForceVision
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth().testTag("verbatim_auto_classify_row"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("AI ઓટો વિષય અને પ્રશ્ન પ્રકાર", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text("ચાલુ કરો તો દરેક પ્રશ્નમાં વિષય, topic અને પ્રશ્ન પ્રકાર આપમેળે ભરાશે. બંધ હોય તો જેમ છે તેમ જ.", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                }
+                                Switch(
+                                    checked = off.verbatimAutoClassify,
+                                    onCheckedChange = onSetVerbatimAutoClassify,
+                                    modifier = Modifier.testTag("verbatim_auto_classify_switch")
                                 )
                             }
 
