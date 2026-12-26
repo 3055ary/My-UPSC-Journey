@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.db.ExamEntity
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.PyqRichMediaCodec
@@ -198,8 +199,15 @@ fun PyqEditorDialog(
         mutableStateOf(richMedia.explanationMedia.hasImage)
     }
 
-    val availableMicros = remember(microthemes, selectedSubjectId, microSearch) {
-        microthemes.filter { m ->
+    // Subjects and microthemes come in two copies (Prelims and Mains); show only the chosen stage's.
+    val stageSubjects = remember(subjects, stage) {
+        subjects.filter { isMainsSyllabusId(it.id) == (stage == "MAINS") }
+    }
+    val stageMicrothemes = remember(microthemes, stage) {
+        microthemes.filter { isMainsSyllabusId(it.id) == (stage == "MAINS") }
+    }
+    val availableMicros = remember(stageMicrothemes, selectedSubjectId, microSearch) {
+        stageMicrothemes.filter { m ->
             (selectedSubjectId == null || m.subjectId == selectedSubjectId) &&
                 m.matchesSearch(microSearch)
         }.take(60)
@@ -431,13 +439,25 @@ fun PyqEditorDialog(
                             FilterPill(
                                 label = "પ્રિલિમ્સ",
                                 selected = stage == "PRELIMS",
-                                onClick = { stage = "PRELIMS" },
+                                onClick = {
+                                    if (stage != "PRELIMS") {
+                                        stage = "PRELIMS"
+                                        selectedSubjectId = null
+                                        selectedMicroIds = emptySet()
+                                    }
+                                },
                                 modifier = Modifier.testTag("pyq_editor_stage_prelims")
                             )
                             FilterPill(
                                 label = "મેઇન્સ",
                                 selected = stage == "MAINS",
-                                onClick = { stage = "MAINS" },
+                                onClick = {
+                                    if (stage != "MAINS") {
+                                        stage = "MAINS"
+                                        selectedSubjectId = null
+                                        selectedMicroIds = emptySet()
+                                    }
+                                },
                                 modifier = Modifier.testTag("pyq_editor_stage_mains")
                             )
                         }
@@ -488,7 +508,7 @@ fun PyqEditorDialog(
                                 selected = selectedSubjectId == null,
                                 onClick = { selectedSubjectId = null }
                             )
-                            subjects.forEach { subj ->
+                            stageSubjects.forEach { subj ->
                                 FilterPill(
                                     label = subj.gujaratiName,
                                     selected = selectedSubjectId == subj.id,
@@ -791,8 +811,16 @@ fun PyqMoveDialog(
     var removeOldMicroLink by remember { mutableStateOf(true) }
     var microQuery by remember { mutableStateOf("") }
 
-    val microCandidates = remember(microthemes, targetSubjectId, microQuery) {
-        microthemes.filter { m ->
+    // A question moves only within its own stage: offer that stage's copies.
+    val questionIsMains = question.stage == "MAINS"
+    val stageSubjects = remember(subjects, questionIsMains) {
+        subjects.filter { isMainsSyllabusId(it.id) == questionIsMains }
+    }
+    val stageMicrothemes = remember(microthemes, questionIsMains) {
+        microthemes.filter { isMainsSyllabusId(it.id) == questionIsMains }
+    }
+    val microCandidates = remember(stageMicrothemes, targetSubjectId, microQuery) {
+        stageMicrothemes.filter { m ->
             (targetSubjectId == null || m.subjectId == targetSubjectId) &&
                 m.matchesSearch(microQuery)
         }.take(40)
@@ -837,7 +865,7 @@ fun PyqMoveDialog(
                         selected = targetSubjectId == null,
                         onClick = { targetSubjectId = null }
                     )
-                    subjects.forEach { subj ->
+                    stageSubjects.forEach { subj ->
                         FilterPill(
                             label = subj.gujaratiName,
                             selected = targetSubjectId == subj.id,

@@ -1824,6 +1824,13 @@ class AppRepository(
                 isCustom = true
             )
             upsertSubjectRow(finalSubject)
+            // A new Prelims subject gets its Mains twin straight away (same rule as the startup copy).
+            if (subject.id <= 0L && !isMainsSyllabusId(resolvedId)) {
+                val twin = finalSubject.copy(id = resolvedId + MAINS_SYLLABUS_ID_BASE)
+                if (syllabusDao.getAllSubjectsAnyStageSync().none { it.id == twin.id }) {
+                    syllabusDao.upsertSubject(twin)
+                }
+            }
             resolvedId
         }
     }
@@ -2036,17 +2043,27 @@ class AppRepository(
         } else {
             (all.filter { !isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 2000L) + 1L
         }
-        return syllabusDao.upsertMicrotheme(
-            MicrothemeEntity(
-                id = nextId,
-                subjectId = subjectId,
-                srNo = nextSr,
-                name = name.trim(),
-                historicalQuestionCount = historicalCount.coerceAtLeast(0),
-                notes = notes.trim(),
-                isCustom = true
-            )
+        val created = MicrothemeEntity(
+            id = nextId,
+            subjectId = subjectId,
+            srNo = nextSr,
+            name = name.trim(),
+            historicalQuestionCount = historicalCount.coerceAtLeast(0),
+            notes = notes.trim(),
+            isCustom = true
         )
+        val rowId = syllabusDao.upsertMicrotheme(created)
+        // A new Prelims microtheme gets its Mains twin when the Mains subject exists and the id is free.
+        if (!isMainsSyllabusId(subjectId)) {
+            val twinId = nextId + MAINS_SYLLABUS_ID_BASE
+            val twinSubjectId = subjectId + MAINS_SYLLABUS_ID_BASE
+            if (all.none { it.id == twinId } &&
+                syllabusDao.getAllSubjectsAnyStageSync().any { it.id == twinSubjectId }
+            ) {
+                syllabusDao.upsertMicrotheme(created.copy(id = twinId, subjectId = twinSubjectId))
+            }
+        }
+        return rowId
     }
 
     suspend fun moveMicrothemeToSubject(
