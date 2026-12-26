@@ -37,6 +37,9 @@ data class HomeSyllabusUiState(
     val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
+    /** Mains copies; shown only when the Mains stage is part of the active scope. */
+    val mainsSubjects: List<SubjectEntity> = emptyList(),
+    val mainsMicrothemes: List<MicrothemeEntity> = emptyList(),
     val microthemeStats: Map<Long, MicrothemeStatsRow> = emptyMap(),
     val pyqQuestions: List<PyqQuestionEntity> = emptyList(),
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
@@ -93,17 +96,26 @@ class HomeAndSyllabusViewModel(
         HomeBankGroup(pyqs, links, mStats)
     }.onStart { emit(HomeBankGroup(emptyList(), emptyList(), emptyList())) }
 
+    /** Mains copies of the shared subject/microtheme catalogue (see MAINS_SYLLABUS_ID_BASE). */
+    private val mainsCatalogFlow = combine(
+        repository.mainsSubjectsFlow,
+        repository.mainsMicrothemesFlow
+    ) { subjects, microthemes -> subjects to microthemes }
+
     val uiState: StateFlow<HomeSyllabusUiState> = combine(
         baseFlow,
         planFlow,
         bankFlow,
-        repository.examsFlow
-    ) { b, plan, bank, examList ->
+        repository.examsFlow,
+        mainsCatalogFlow
+    ) { b, plan, bank, examList, mains ->
         HomeSyllabusUiState(
             preferences = b.preferences,
             exams = examList,
             subjects = b.subjects,
             microthemes = b.microthemes,
+            mainsSubjects = mains.first,
+            mainsMicrothemes = mains.second,
             microthemeStats = bank.microthemeStats.associateBy { it.microthemeId },
             pyqQuestions = bank.pyqQuestions,
             questionMicrothemeLinks = bank.questionMicrothemeLinks,

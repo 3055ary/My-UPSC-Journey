@@ -814,13 +814,14 @@ private fun UpscNavGraph(
                 onDeleteSubject = homeVm::deleteSubject,
                 onReorderSubject = homeVm::reorderSubject,
                 onSetSubjectPosition = homeVm::setSubjectPosition,
-                onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) }
+                onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) },
+                onAddMicrotheme = homeVm::addCustomMicrotheme
             )
         }
 
         composable<SubjectDetailRoute> { entry ->
             val args = entry.toRoute<SubjectDetailRoute>()
-            val subj = homeState.subjects.find { it.id == args.subjectId }
+            val subj = (homeState.subjects + homeState.mainsSubjects).find { it.id == args.subjectId }
             val subjectFolderId = modulesState.libraryFolders.find { it.subjectId == args.subjectId }?.id
             val subjectFiles = remember(modulesState.libraryFiles, args.subjectId, subjectFolderId) {
                 modulesState.libraryFiles.filter {
@@ -872,7 +873,7 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenMicrotheme = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onPracticeMicrotheme = { mId ->
-                    val sId = homeState.microthemes.find { it.id == mId }?.subjectId ?: -1L
+                    val sId = (homeState.microthemes + homeState.mainsMicrothemes).find { it.id == mId }?.subjectId ?: -1L
                     navController.navigate(PyqPracticeRoute(subjectId = sId, microthemeId = mId))
                 },
                 onToggleBookmark = homeVm::updateMicrotheme,
@@ -892,7 +893,7 @@ private fun UpscNavGraph(
                 scope = syllabusScopeUi,
                 onBack = { navController.popBackStack() },
                 onPracticeMicrotheme = { mId ->
-                    val sId = homeState.microthemes.find { it.id == mId }?.subjectId ?: -1L
+                    val sId = (homeState.microthemes + homeState.mainsMicrothemes).find { it.id == mId }?.subjectId ?: -1L
                     navController.navigate(PyqPracticeRoute(subjectId = sId, microthemeId = mId))
                 },
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },

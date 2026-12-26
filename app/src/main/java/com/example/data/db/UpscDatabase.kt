@@ -429,21 +429,22 @@ object DatabaseMigrations {
 
 
     /**
-     * v17 — the topic system (TopicEntity / SubtopicEntity) goes away. Every topic's
-     * linked content (PYQs, study tasks, flashcards, current affairs, library files,
-     * flashcard decks) is merged into the corresponding microtheme: the microtheme that
-     * shares the topic's subject and name (or English alias) if one exists, otherwise a
-     * new custom microtheme with the topic's name and notes (subtopic lines folded in).
-     * Subtopics and the topic table itself are dropped once the merge completes.
-     * Note: mains answers and library folders have no microtheme link column in the schema,
-     * so their topicId is only cleared — their content is kept as-is.
+     * v17 — two things at once:
+     *
+     * 1) The topic system (TopicEntity / SubtopicEntity) goes away. Every topic's linked
+     *    content (PYQs, study tasks, flashcards, current affairs, library files, flashcard
+     *    decks) is merged into the corresponding microtheme: the microtheme that shares the
+     *    topic's subject and name (or English alias) if one exists, otherwise a new custom
+     *    microtheme with the topic's name and notes (subtopic lines folded in). Subtopics and
+     *    the topic table itself are dropped once the merge completes. Note: mains answers and
+     *    library folders have no microtheme link column in the schema, so their topicId is only
+     *    cleared — their content is kept as-is.
+     *
+     * 2) Mains gets its own copy of every Prelims subject and microtheme (id + base).
+     *    Questions already filed under MAINS move onto the Mains copies, with their links.
      */
     val MIGRATION_16_17: Migration = object : Migration(16, 17) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            data class TopicRow(val id: Long, val subjectId: Long, val name: String, val notes: String)
-            data class SubtopicRow(val topicId: Long, val name: String, val notes: String)
-            data class MicroRow(val id: Long, val subjectId: Long, val srNo: Int, val name: String, val notes: String, val englishAlias: String)
-
             fun readTopics(db: SupportSQLiteDatabase): List<TopicRow> {
                 val rows = mutableListOf<TopicRow>()
                 db.query("SELECT id, subjectId, name, notes FROM topics ORDER BY id ASC", arrayOf<Any?>()).use { c ->
@@ -480,6 +481,10 @@ object DatabaseMigrations {
                 if (micro.name.trim().lowercase() == norm) return true
                 return micro.englishAlias.split(",").map { it.trim().lowercase() }.contains(norm)
             }
+
+            data class TopicRow(val id: Long, val subjectId: Long, val name: String, val notes: String)
+            data class SubtopicRow(val topicId: Long, val name: String, val notes: String)
+            data class MicroRow(val id: Long, val subjectId: Long, val srNo: Int, val name: String, val notes: String, val englishAlias: String)
 
             // Canonical Reasoning microthemes (ids stable with the fresh-install seed).
             // Insert-once so the fold below matches topic names onto these ids instead of
@@ -560,6 +565,20 @@ object DatabaseMigrations {
             }
             db.execSQL("DROP TABLE IF EXISTS subtopics")
             db.execSQL("DROP TABLE IF EXISTS topics")
+
+            // ---- (2) Mains copies of every Prelims subject/microtheme ----
+            db.execSQL(MainsSyllabusCopySql.SUBJECTS)
+            db.execSQL(MainsSyllabusCopySql.MICROTHEMES)
+            // Questions already filed under MAINS move onto the Mains copies, with their links.
+            db.execSQL(
+                "UPDATE question_microtheme_links SET microthemeId = microthemeId + ${MainsSyllabusCopySql.BASE} " +
+                    "WHERE microthemeId < ${MainsSyllabusCopySql.BASE} AND questionId IN " +
+                    "(SELECT id FROM pyq_questions WHERE stage = 'MAINS')"
+            )
+            db.execSQL(
+                "UPDATE pyq_questions SET subjectId = subjectId + ${MainsSyllabusCopySql.BASE} " +
+                    "WHERE stage = 'MAINS' AND subjectId IS NOT NULL AND subjectId < ${MainsSyllabusCopySql.BASE}"
+            )
         }
     }
 

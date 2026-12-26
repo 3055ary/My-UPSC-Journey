@@ -3,6 +3,7 @@ package com.example
 import com.example.data.db.SubjectEntity
 import com.example.data.pyqimport.OfflineExamCategory
 import com.example.data.pyqimport.OfflineQuestionType
+import com.example.data.pyqimport.PyqJsonSalvage
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.translator.DocumentTranslationRecord
 import com.example.data.translator.DocumentTranslatorService
@@ -12,6 +13,8 @@ import com.example.ui.theme.DarkThemeStyle
 import com.example.ui.theme.isDarkTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -998,4 +1001,137 @@ class VerbatimPdfAndTranslatorTest {
         assertEquals(2, wrappedBatch.mcqDrafts.first().statements.size)
     }
 
+
+    // ---------------------------------------------------------------------------------
+    // Force Vision OFF: a page whose text layer is a broken font mapping, and an AI answer
+    // that arrives cut off. Both used to end with the raw JSON pasted into the warnings card
+    // and nothing imported; both are now repaired / re-read instead of aborting the file.
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun pyqJsonSalvageKeepsCompleteQuestionsAndDropsTheTruncatedTail() {
+        val truncated = """{"detectedYearHeader":2026,"detectedExamHeader":"GPSC","questions":[""" +
+            """{"questionNumber":"1","questionText":"First question","optionA":"a","optionB":"b","optionC":"c","optionD":"d"},""" +
+            """{"questionNumber":"2","questionText":"Second quest"""
+
+        val salvaged = PyqJsonSalvage.repairTruncated(truncated)
+        assertNotNull(salvaged)
+        assertEquals(1, salvaged!!.keptObjectCount)
+
+        // The rebuilt document is valid JSON and keeps the page header fields.
+        val root = org.json.JSONObject(salvaged.json)
+        assertEquals(2026, root.optInt("detectedYearHeader"))
+        assertEquals("GPSC", root.optString("detectedExamHeader"))
+        val questions = root.getJSONArray("questions")
+        assertEquals(1, questions.length())
+        assertEquals("First question", questions.getJSONObject(0).optString("questionText"))
+    }
+
+    @Test
+    fun pyqJsonSalvageHandlesBareArrayAndBracketsInsideStrings() {
+        val bareArray = """[{"questionText":"statement [a] {b} \"quoted\"","optionA":"a","optionB":"b","optionC":"c","optionD":"d"},{"questionTex"""
+        val salvaged = PyqJsonSalvage.repairTruncated(bareArray)
+        assertNotNull(salvaged)
+        assertEquals(1, salvaged!!.keptObjectCount)
+        val arr = org.json.JSONArray(salvaged.json)
+        assertEquals(1, arr.length())
+        assertEquals("statement [a] {b} \"quoted\"", arr.getJSONObject(0).optString("questionText"))
+
+        // Nothing recognizable -> no repair, caller keeps its own error.
+        assertNull(PyqJsonSalvage.repairTruncated("not json at all"))
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonSalvagesTruncatedAnswerInsteadOfThrowing() {
+        val truncated = """{"questions":[{"questionNumber":"1","questionText":"નીચેનામાંથી કયું વિધાન બંધારણ વિશે સાચું છે?","optionA":"સર્વોચ્ચ ન્યાયાલય","optionB":"રાષ્ટ્રપતિ","optionC":"સંસદ","optionD":"મંત્રીમંડળ","questionFormat":"MCQ","language":"GU"},{"questionNumber":"2","questionText":"અધૂરો પ્રશ્ન"""
+
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = truncated,
+            sourceName = "truncated.pdf",
+            pageNumber = 3,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 2026,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+
+        assertEquals(1, batch.mcqDrafts.size)
+        assertEquals("નીચેનામાંથી કયું વિધાન બંધારણ વિશે સાચું છે?", batch.mcqDrafts.first().questionText)
+        assertTrue(batch.warnings.any { it.contains("અધૂરો") })
+        // The raw payload must never be echoed into the warnings card.
+        assertFalse(batch.warnings.any { it.contains("questionText") })
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonReturnsEmptyBatchAndNoteWhenNothingCanBeSalvaged() {
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = """{"questions":[{"questionNumber":"1","quest""",
+            sourceName = "truncated.pdf",
+            pageNumber = 4,
+            examFallback = OfflineExamCategory.UPSC.code,
+            yearFallback = 2026,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+        assertTrue(batch.mcqDrafts.isEmpty())
+        assertTrue(batch.mainsDrafts.isEmpty())
+        assertTrue(batch.warnings.any { it.contains("કોઈ પ્રશ્ન ન મળ્યો") })
+    }
+
+    @Test
+    fun parseVerbatimQuestionsJsonFlagsGarbledTextLayer() {
+        val batch = VerbatimPdfPyqService.parseVerbatimQuestionsJson(
+            rawJson = """{"detectedYearHeader":2026,"detectedExamHeader":"GPSC","textGarbled":true,"questions":[]}""",
+            sourceName = "legacy-font.pdf",
+            pageNumber = 1,
+            examFallback = OfflineExamCategory.GPSC.code,
+            yearFallback = 0,
+            digitalSourceText = null,
+            importMode = "AI_VERBATIM_PDF_TEXT",
+            subjects = subjects
+        )
+        assertTrue(batch.textGarbled)
+        assertTrue(batch.mcqDrafts.isEmpty())
+        assertTrue(batch.warnings.any { it.contains("Vision OCR") })
+    }
+
+    @Test
+    fun looksLikeBrokenGujaratiFontMappingDetectsLegacyFontTextLayer() {
+        // Real Gujarati exam page: question numbers, (a)/(b) markers, punctuation.
+        val realPage = """
+            (1) ભારતીય બંધારણના અનુચ્છેદ ૩૨ મુજબ બંધારણીય ઉપચારોનો અધિકાર કોને છે?
+            (a) સર્વોચ્ચ ન્યાયાલયને (b) રાષ્ટ્રપતિને (c) સંસદને (d) મંત્રીમંડળને
+            (2) નીચેનામાંથી કયું વિધાન સાચું છે? 2026 પ્રશ્નપત્ર
+        """.trimIndent()
+        assertFalse(VerbatimPdfPyqService.looksLikeBrokenGujaratiFontMapping(realPage))
+
+        // Broken legacy font: valid Gujarati codepoints, no numbers, no punctuation at all.
+        val garbled = ("ઝોલો લોલોની લિલોચીમી લિલોખી ઝોલો કૉલો વિલ્લી કોલો લિલોચીમી સ્ટેટ્સ ").repeat(3)
+        assertTrue(VerbatimPdfPyqService.looksLikeBrokenGujaratiFontMapping(garbled))
+
+        // English pages and very short snippets are never touched.
+        assertFalse(VerbatimPdfPyqService.looksLikeBrokenGujaratiFontMapping("Consider the following statements about the Constitution"))
+        assertFalse(VerbatimPdfPyqService.looksLikeBrokenGujaratiFontMapping("ટૂંકું ટેક્સ્ટ"))
+    }
+
+    @Test
+    fun friendlyImportErrorNeverEchoesTheRawJsonPayload() {
+        val raw = """Unterminated object at character 1177 of {"questions": [ { "questionText": "ઝોલો લોલોની", "statements": ["""
+        val message = VerbatimPdfPyqService.friendlyImportError(RuntimeException(raw))
+        assertTrue(message.contains("અધૂરો"))
+        assertFalse(message.contains("1177"))
+        assertFalse(message.contains("questionText"))
+
+        val long = VerbatimPdfPyqService.friendlyImportError(RuntimeException("x".repeat(400)))
+        assertTrue(long.length <= 161)
+        assertEquals("અજાણી ભૂલ આવી.", VerbatimPdfPyqService.friendlyImportError(RuntimeException()))
+    }
+
+    @Test
+    fun pyqJsonSalvageStripsMarkdownCodeFences() {
+        val fenced = "```json\n{\"questions\":[]}\n```"
+        assertEquals("{\"questions\":[]}", PyqJsonSalvage.stripCodeFences(fenced))
+    }
 }

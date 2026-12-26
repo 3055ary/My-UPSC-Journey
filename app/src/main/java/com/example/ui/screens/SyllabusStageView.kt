@@ -1,0 +1,37 @@
+package com.example.ui.screens
+
+import com.example.data.db.MAINS_SYLLABUS_ID_BASE
+import com.example.data.db.MicrothemeEntity
+import com.example.data.db.SubjectEntity
+import com.example.data.db.isMainsSyllabusId
+import com.example.ui.viewmodel.HomeSyllabusUiState
+
+/**
+ * Prelims and Mains share one syllabus list. The list shows the Prelims rows; a Prelims row
+ * and its Mains copy (id + [MAINS_SYLLABUS_ID_BASE]) are the same syllabus item. The only
+ * exception is a Mains-only selection, which shows the Mains copies themselves.
+ */
+internal fun isMainsOnlyScope(stages: Set<String>): Boolean =
+    PyqStage.MAINS in stages && PyqStage.PRELIMS !in stages
+
+/** True when [id] or its Mains/Prelims twin is in [ids]. */
+internal fun twinIdIn(id: Long, ids: Set<Long>): Boolean =
+    id in ids || (id + MAINS_SYLLABUS_ID_BASE) in ids
+
+/** Count for a syllabus item: the Prelims row's count plus its Mains twin's count. */
+internal fun Map<Long?, Int>.twinCount(id: Long): Int =
+    (this[id] ?: 0) + (this[id + MAINS_SYLLABUS_ID_BASE] ?: 0)
+
+/** Every subject, Prelims rows first, then Mains copies (ids never overlap). */
+internal fun HomeSyllabusUiState.allSubjects(): List<SubjectEntity> = subjects + mainsSubjects
+
+/** Every microtheme, Prelims rows first, then Mains copies. */
+internal fun HomeSyllabusUiState.allMicrothemes(): List<MicrothemeEntity> = microthemes + mainsMicrothemes
+
+/** The subject list of the same stage as [id] (Mains copies for Mains ids). */
+internal fun HomeSyllabusUiState.subjectsLike(id: Long): List<SubjectEntity> =
+    if (isMainsSyllabusId(id)) mainsSubjects else subjects
+
+/** The microtheme list of the same stage as [id] (Mains copies for Mains ids). */
+internal fun HomeSyllabusUiState.microthemesLike(id: Long): List<MicrothemeEntity> =
+    if (isMainsSyllabusId(id)) mainsMicrothemes else microthemes

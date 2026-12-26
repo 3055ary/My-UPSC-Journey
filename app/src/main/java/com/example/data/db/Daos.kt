@@ -53,11 +53,19 @@ interface SyllabusDao {
     @Delete
     suspend fun deleteExam(exam: ExamEntity)
 
-    @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
+    // Prelims rows only (ids below MAINS_SYLLABUS_ID_BASE). Mains copies are read by the
+    // *Mains* / *AnyStage* queries below.
+    @Query("SELECT * FROM subjects WHERE id < 1000000 ORDER BY sortOrder ASC, id ASC")
     fun observeSubjects(): Flow<List<SubjectEntity>>
 
-    @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
+    @Query("SELECT * FROM subjects WHERE id >= 1000000 ORDER BY sortOrder ASC, id ASC")
+    fun observeMainsSubjects(): Flow<List<SubjectEntity>>
+
+    @Query("SELECT * FROM subjects WHERE id < 1000000 ORDER BY sortOrder ASC, id ASC")
     suspend fun getAllSubjectsSync(): List<SubjectEntity>
+
+    @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllSubjectsAnyStageSync(): List<SubjectEntity>
 
     @Query("SELECT * FROM subjects WHERE id = :id LIMIT 1")
     suspend fun getSubjectById(id: Long): SubjectEntity?
@@ -81,16 +89,22 @@ interface SyllabusDao {
     @Delete
     suspend fun deleteSubject(subject: SubjectEntity)
 
-    @Query("SELECT * FROM microthemes ORDER BY subjectId ASC, srNo ASC")
+    @Query("SELECT * FROM microthemes WHERE id < 1000000 ORDER BY subjectId ASC, srNo ASC")
     fun observeAllMicrothemes(): Flow<List<MicrothemeEntity>>
+
+    @Query("SELECT * FROM microthemes WHERE id >= 1000000 ORDER BY subjectId ASC, srNo ASC")
+    fun observeMainsMicrothemes(): Flow<List<MicrothemeEntity>>
 
     @Query("SELECT * FROM microthemes WHERE subjectId = :subjectId ORDER BY srNo ASC")
     fun observeMicrothemesForSubject(subjectId: Long): Flow<List<MicrothemeEntity>>
 
-    @Query("SELECT * FROM microthemes")
+    @Query("SELECT * FROM microthemes WHERE id < 1000000")
     suspend fun getAllMicrothemesSync(): List<MicrothemeEntity>
 
-    @Query("SELECT COUNT(*) FROM microthemes")
+    @Query("SELECT * FROM microthemes")
+    suspend fun getAllMicrothemesAnyStageSync(): List<MicrothemeEntity>
+
+    @Query("SELECT COUNT(*) FROM microthemes WHERE id < 1000000")
     suspend fun getMicrothemeCount(): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

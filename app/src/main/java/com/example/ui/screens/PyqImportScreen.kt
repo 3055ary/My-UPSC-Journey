@@ -556,7 +556,11 @@ fun PyqImportScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Force Vision OCR (બધા પેજ)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("જૂના ગુજરાતી/હિન્દી ફોન્ટ અથવા સ્કેન કરેલી PDF માટે શ્રેષ્ઠ", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                                    Text(
+                                        "બંધ હોય તો PDF નું ટેક્સ્ટ વપરાય; ટેક્સ્ટ લેયર બગડેલું (જૂનું ફોન્ટ) હોય તો એ પેજ આપોઆપ Vision OCR થી વંચાય.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
                                 }
                                 Switch(
                                     checked = off.verbatimForceVision,
