@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -99,6 +100,7 @@ class UpscApplication : Application() {
     fun markStartupReady() {
         if (startupStatus.value.ready) return
         StartupTimings.markGateOpen()
+        CrashLogStore.markSessionReady()
         startupStatus.value = StartupStatus(
             ready = true,
             step = StartupStatus.TOTAL_STEPS,
@@ -129,6 +131,13 @@ class UpscApplication : Application() {
     val ttsManager: GlobalTtsManager by lazy { GlobalTtsManager(this) }
 
     private var startedActivityCount = 0
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Earliest possible moment: also covers ContentProvider-init crashes,
+        // which run before Application.onCreate. install() is idempotent.
+        runCatching { CrashLogStore.install(this) }
+    }
 
     override fun onCreate() {
         super.onCreate()

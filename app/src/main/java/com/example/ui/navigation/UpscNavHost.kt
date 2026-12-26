@@ -957,7 +957,7 @@ private fun UpscNavGraph(
         }
 
         composable<PyqBankRoute> { entry ->
-            val bankArgs = entry.toRoute<PyqBankRoute>()
+            val bankArgs = runCatching { entry.toRoute<PyqBankRoute>() }.getOrDefault(PyqBankRoute())
             PyqBankScreen(
                 initialPreset = bankArgs.preset,
                 state = pyqState,
@@ -1153,7 +1153,7 @@ private fun UpscNavGraph(
         }
 
         composable<PlannerRoute> { entry ->
-            val plannerArgs = entry.toRoute<PlannerRoute>()
+            val plannerArgs = runCatching { entry.toRoute<PlannerRoute>() }.getOrDefault(PlannerRoute())
             var plannerTab by remember(plannerArgs.tab) { mutableIntStateOf(plannerArgs.tab.coerceIn(0, 2)) }
             Column(modifier = Modifier.fillMaxSize()) {
                 ConsolidatedTabRow(
@@ -1238,7 +1238,7 @@ private fun UpscNavGraph(
         }
 
         composable<MainsEvaluatorRoute> { entry ->
-            val args = entry.toRoute<MainsEvaluatorRoute>()
+            val args = runCatching { entry.toRoute<MainsEvaluatorRoute>() }.getOrDefault(MainsEvaluatorRoute())
             var evalTab by remember(args.tab) { mutableStateOf(args.tab) }
             Column(modifier = Modifier.fillMaxSize()) {
                 ConsolidatedTabRow(
@@ -1431,7 +1431,7 @@ private fun UpscNavGraph(
         }
 
         composable<NotesRoute> { entry ->
-            val notesArgs = entry.toRoute<NotesRoute>()
+            val notesArgs = runCatching { entry.toRoute<NotesRoute>() }.getOrDefault(NotesRoute())
             var notesTab by remember(notesArgs.tab) { mutableIntStateOf(notesArgs.tab.coerceIn(0, 1)) }
             Column(modifier = Modifier.fillMaxSize()) {
                 ConsolidatedTabRow(
@@ -1608,7 +1608,6 @@ private fun UpscNavGraph(
                 onOpenSubjectDetail = { sId -> navController.navigate(SubjectDetailRoute(sId)) },
                 onOpenMicrothemeDetail = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
-                onOpenPyqBank = { navController.navigate(PyqBankRoute()) },
                 onSaveExam = pyqVm::saveExam,
                 onMoveExamOrder = pyqVm::moveExamOrder,
                 onDeleteExam = pyqVm::deleteExam,

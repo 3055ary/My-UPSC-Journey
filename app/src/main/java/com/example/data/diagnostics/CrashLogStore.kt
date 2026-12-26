@@ -46,6 +46,9 @@ object CrashLogStore {
     private const val BACKGROUND_FILE = "last_background_error.txt"
     private const val EVENT_FILE = "event_log.txt"
     private const val REPAIR_FILE = "last_auto_repair.txt"
+    private const val SESSION_FILE = "session.txt"
+    private const val STAGE_STARTED = "STARTED"
+    private const val STAGE_READY = "READY"
     private const val MAX_EVENT_LINES = 80
     private const val MAX_REPORT_CHARS = 100_000
     private const val MAX_DETAIL_CHARS = 60_000
@@ -56,9 +59,18 @@ object CrashLogStore {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var sessionBegun = false
+
+    private data class SessionInfo(val startMs: Long, val stage: String, val versionName: String)
+
     /** Chains a recording handler in front of whatever handler is currently installed. */
     fun install(application: Application) {
         appContext = application.applicationContext
+        if (!sessionBegun) {
+            sessionBegun = true
+            runCatching { beginSession(application.applicationContext, System.currentTimeMillis()) }
+        }
         runCatching {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             if (previous is RecordingHandler) return
@@ -85,11 +97,98 @@ object CrashLogStore {
     fun record(context: Context, thread: Thread, error: Throwable) {
         runCatching {
             val now = System.currentTimeMillis()
-            val text = buildReport(now, thread, error)
-            val file = File(dir(context), fileNameFor(now, error))
-            file.writeText(text)
+            val fileName = fileNameFor(now, error)
+            // Stage 1: tiny marker first — survives even if building the full
+            // report fails (e.g. under the OOM that caused the crash).
+            val tiny = buildString {
+                appendLine("CRASH: ${error.javaClass.name}: ${error.message.orEmpty().take(400)}")
+                appendLine(stamp(now))
+                appendLine("App : v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                appendLine("Thread: ${thread.name}")
+            }
+            writeCrashFiles(context, fileName, tiny)
+            // Stage 2: full report replaces the tiny marker.
+            writeCrashFiles(context, fileName, buildReport(now, thread, error))
             prune(context)
         }.onFailure { failure -> Log.e(TAG, "Unable to write crash report", failure) }
+    }
+
+    /**
+     * Session breadcrumb: records that a process started. If the NEXT process
+     * finds the previous session still in STARTED stage (never reached ready),
+     * the previous process died during startup without a Java crash record
+     * (very-early crash, native crash, OOM/system kill) — synthesize a crash
+     * entry from that fact alone so diagnostics is never silently empty.
+     */
+    internal fun beginSession(context: Context, now: Long) {
+        runCatching {
+            val prev = readSession(context)
+            if (prev != null && prev.stage == STAGE_STARTED && prev.startMs > 0L && now - prev.startMs > 3_000L) {
+                val headline = "SessionDiedDuringStartup: previous launch (v${prev.versionName}, ${stamp(prev.startMs)}) never reached ready state and left no Java crash record"
+                val detail = buildString {
+                    appendLine("CRASH: $headline")
+                    appendLine(stamp(prev.startMs))
+                    appendLine("App : v${prev.versionName}")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    appendLine("---")
+                    appendLine("The previous process died during startup BEFORE the app became ready, without a Java uncaught-exception record. Likely causes: crash during very early startup (before/around Application.onCreate), native crash, out-of-memory kill, or system kill. This entry is synthesized by the session breadcrumb so the death is never invisible in diagnostics.")
+                }
+                writeCrashFiles(context, "crash_${prev.startMs}_SessionDied.txt", detail)
+                prune(context)
+            }
+            writeSession(context, now, STAGE_STARTED)
+        }
+    }
+
+    /** Marks the current session healthy (called once the startup gate opens). */
+    fun markSessionReady() {
+        val context = appContext ?: return
+        markSessionReady(context)
+    }
+
+    internal fun markSessionReady(context: Context) {
+        runCatching {
+            val prev = readSession(context)
+            writeSession(context, prev?.startMs?.takeIf { it > 0L } ?: System.currentTimeMillis(), STAGE_READY)
+        }
+    }
+
+    /** One-line summary of the current/last session for the report, or null. */
+    fun lastSessionSummary(context: Context): String? = runCatching {
+        val session = readSession(context) ?: return@runCatching null
+        "started ${displayTime(session.startMs)} • stage ${session.stage} • v${session.versionName}"
+    }.getOrNull()
+
+    private fun readSession(context: Context): SessionInfo? = runCatching {
+        val file = File(dir(context), SESSION_FILE)
+        if (!file.exists()) return@runCatching null
+        val parts = file.readText().trim().split("|")
+        if (parts.size < 3) return@runCatching null
+        SessionInfo(parts[0].toLongOrNull() ?: 0L, parts[1], parts[2])
+    }.getOrNull()
+
+    private fun writeSession(context: Context, startMs: Long, stage: String) {
+        runCatching {
+            File(dir(context), SESSION_FILE).writeText("$startMs|$stage|${BuildConfig.VERSION_NAME}")
+        }
+    }
+
+    /** Primary (files) + mirror (cache) crash directories, primary first. */
+    private fun crashDirs(context: Context): List<File> =
+        listOf(dir(context), mirrorDir(context))
+
+    private fun mirrorDir(context: Context): File =
+        File(context.cacheDir, DIR).apply { if (!exists()) mkdirs() }
+
+    private fun writeCrashFiles(context: Context, fileName: String, text: String) {
+        crashDirs(context).forEach { directory ->
+            runCatching {
+                directory.mkdirs()
+                val file = File(directory, fileName)
+                file.writeText(text)
+                runCatching { java.io.FileOutputStream(file, true).use { it.fd.sync() } }
+            }
+        }
     }
 
     /**
@@ -152,9 +251,12 @@ object CrashLogStore {
     }
 
     fun entries(context: Context): List<CrashLogEntry> = runCatching {
-        dir(context).listFiles()
-            .orEmpty()
-            .filter { it.isFile && it.name.endsWith(".txt") && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE }
+        crashDirs(context)
+            .flatMap { directory -> directory.listFiles().orEmpty().toList() }
+            .filter { it.isFile && it.name.endsWith(".txt") && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE && it.name != SESSION_FILE }
+            .groupBy { it.name }
+            .values
+            .mapNotNull { copies -> copies.maxByOrNull { it.lastModified() } }
             .sortedByDescending { it.lastModified() }
             .mapNotNull { file ->
                 val text = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
@@ -176,7 +278,9 @@ object CrashLogStore {
 
     fun clear(context: Context) {
         runCatching {
-            dir(context).listFiles()?.forEach { it.delete() }
+            crashDirs(context).forEach { directory ->
+                directory.listFiles()?.forEach { it.delete() }
+            }
         }.onFailure { error -> Log.w(TAG, "Unable to clear crash logs", error) }
     }
 
@@ -211,6 +315,9 @@ object CrashLogStore {
         crashEntries.firstOrNull()?.let { latest ->
             problems += "છેલ્લો crash: ${displayTime(latest.timestampMs)} — ${latest.headline.take(160)}"
         }
+        if (crashEntries.any { it.headline.startsWith("SessionDiedDuringStartup") }) {
+            problems += "છેલ્લું session startup દરમિયાન અચાનક બંધ થયું હતું (Java crash record નથી) — નીચે [Crash reports] માં SessionDied એન્ટ્રી અને [Session] વિગત જુઓ."
+        }
         appFacts.filter { it.startsWith("⚠") }.forEach { problems += it.removePrefix("⚠").trim() }
         if (StartupTimings.gateOpenDurationMs() > 8_000L) {
             problems += "સ્પ્લેશ ધીમો હતો (${StartupTimings.gateOpenDurationMs()} ms) — storage/database સ્થિતિ નીચે જુઓ."
@@ -234,6 +341,9 @@ object CrashLogStore {
         sb.appendLine()
         sb.appendLine("[Startup]")
         sb.appendLine(StartupTimings.summary() ?: "not recorded this launch")
+        sb.appendLine()
+        sb.appendLine("[Session]")
+        sb.appendLine(lastSessionSummary(context) ?: "not recorded")
         sb.appendLine()
         sb.appendLine("[Storage]")
         sb.appendLine(storageText(context, problems))
@@ -376,12 +486,14 @@ object CrashLogStore {
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(timestampMs))
 
     private fun prune(context: Context) {
-        runCatching {
-            dir(context).listFiles()
-                ?.filter { it.isFile && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE }
-                ?.sortedByDescending { it.lastModified() }
-                ?.drop(MAX_FILES)
-                ?.forEach { it.delete() }
+        crashDirs(context).forEach { directory ->
+            runCatching {
+                directory.listFiles()
+                    ?.filter { it.isFile && it.name != BACKGROUND_FILE && it.name != EVENT_FILE && it.name != REPAIR_FILE && it.name != SESSION_FILE }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(MAX_FILES)
+                    ?.forEach { it.delete() }
+            }
         }
     }
 }
