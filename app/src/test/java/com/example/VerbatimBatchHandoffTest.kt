@@ -3,7 +3,9 @@ package com.example
 import com.example.data.db.ImportJobEntity
 import com.example.ui.viewmodel.VerbatimBatchHandoff
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -48,6 +50,39 @@ class VerbatimBatchHandoffTest {
     fun runningBatchOrExistingPreviewBlocksRestore() {
         assertNull(VerbatimBatchHandoff.pendingJob(listOf(job(1)), -1L, batchRunning = true, hasPreviewDrafts = false))
         assertNull(VerbatimBatchHandoff.pendingJob(listOf(job(1)), -1L, batchRunning = false, hasPreviewDrafts = true))
+    }
+
+    @Test
+    fun interruptedScanCheckpointStillComesBackToPreviewAndSave() {
+        // The app was killed while the scan ran: the checkpoint is still "RUNNING" but no batch
+        // is alive any more, so its questions must land in Preview & Save instead of vanishing.
+        val picked = VerbatimBatchHandoff.pendingJob(
+            jobs = listOf(job(7, status = VerbatimBatchHandoff.STATUS_RUNNING)),
+            lastRestoredJobId = -1L,
+            batchRunning = false,
+            hasPreviewDrafts = false
+        )
+        assertEquals(7L, picked?.id)
+        assertTrue(VerbatimBatchHandoff.isPartial(picked!!))
+    }
+
+    @Test
+    fun liveImportTaskStillBlocksTheRestore() {
+        // A scan running in this process (even from a recreated ViewModel) must never be
+        // half-restored; the caller passes the live background-task state as `batchRunning`.
+        assertNull(
+            VerbatimBatchHandoff.pendingJob(
+                jobs = listOf(job(7, status = VerbatimBatchHandoff.STATUS_RUNNING)),
+                lastRestoredJobId = -1L,
+                batchRunning = true,
+                hasPreviewDrafts = false
+            )
+        )
+    }
+
+    @Test
+    fun finishedCheckpointIsNotReportedAsPartial() {
+        assertFalse(VerbatimBatchHandoff.isPartial(job(1, status = VerbatimBatchHandoff.STATUS_FINISHED)))
     }
 
     @Test
