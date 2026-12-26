@@ -41,6 +41,12 @@ object StartupTimings {
         if (homeDataMs == 0L) homeDataMs = SystemClock.elapsedRealtime() - processStartMs
     }
 
+    /** Splash duration (ms from process start to gate open), 0 if not marked. */
+    fun gateOpenDurationMs(): Long = gateOpenMs
+
+    /** Home-data duration (ms from process start), 0 if not marked. */
+    fun homeDataDurationMs(): Long = homeDataMs
+
     /** One Gujarati line for the diagnostics card, or null before any mark is set. */
     fun summary(): String? {
         if (gateOpenMs == 0L && homeDataMs == 0L) return null

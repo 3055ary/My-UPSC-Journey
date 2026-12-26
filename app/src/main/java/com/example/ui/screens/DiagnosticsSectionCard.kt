@@ -13,7 +13,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -39,6 +43,7 @@ import com.example.data.diagnostics.StartupTimings
 import com.example.ui.components.DarkCard
 import com.example.ui.theme.LocalUpscColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,15 +64,22 @@ fun DiagnosticsSectionCard() {
 
     var entries by remember { mutableStateOf<List<CrashLogEntry>>(emptyList()) }
     var backgroundError by remember { mutableStateOf<String?>(null) }
+    var eventLogText by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var buildingReport by remember { mutableStateOf(false) }
+    var reportCopied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    suspend fun loadAll() {
         val loaded = withContext(Dispatchers.IO) { CrashLogStore.entries(context) }
         val loadedBackgroundError = withContext(Dispatchers.IO) { CrashLogStore.backgroundError(context) }
+        val loadedEvents = withContext(Dispatchers.IO) { CrashLogStore.eventLog(context) }
         entries = loaded
         backgroundError = loadedBackgroundError
+        eventLogText = loadedEvents
     }
+
+    LaunchedEffect(Unit) { loadAll() }
 
     DarkCard(accentBorder = ext.cyan.copy(alpha = 0.45f), modifier = Modifier.testTag("settings_crash_log_card")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,11 +90,61 @@ fun DiagnosticsSectionCard() {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = { scope.launchSafe { loadAll() } },
+                modifier = Modifier.testTag("diagnostics_refresh_btn")
+            ) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = "રિફ્રેશ",
+                    tint = ext.cyan,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
             "એપ પોતાની જાતે બંધ થાય તો કારણ આ લોગમાં નોંધાય છે. કંઈ ખોટું લાગે તો 'કૉપી કરો' દબાવીને રિપોર્ટ મોકલો.",
             style = MaterialTheme.typography.bodySmall,
+            color = ext.textMuted
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                if (!buildingReport) {
+                    scope.launchSafe {
+                        buildingReport = true
+                        try {
+                            val report = withContext(Dispatchers.IO) {
+                                CrashLogStore.buildFullReport(context, appFacts = diagnosticsFacts(context))
+                            }
+                            clipboard.setText(AnnotatedString(report))
+                            reportCopied = true
+                            loadAll()
+                        } finally {
+                            buildingReport = false
+                        }
+                    }
+                }
+            },
+            enabled = !buildingReport,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("diagnostics_full_report_btn")
+        ) {
+            if (buildingReport) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("રિપોર્ટ બની રહ્યો છે…")
+            } else {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (reportCopied) "આખો રિપોર્ટ કૉપી થયો ✓" else "આખો રિપોર્ટ કૉપી કરો")
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Real-time રિપોર્ટ: crash, દરેક ભૂલ/ચેતવણી, startup સમય, storage અને database સ્થિતિ — બધું એકસાથે બનશે. કૉપી કરીને અહીં paste કરો.",
+            style = MaterialTheme.typography.labelSmall,
             color = ext.textMuted
         )
         StartupTimings.summary()?.let { timing ->
@@ -166,6 +228,8 @@ fun DiagnosticsSectionCard() {
                         withContext(Dispatchers.IO) { CrashLogStore.clear(context) }
                         entries = emptyList()
                         backgroundError = null
+                        eventLogText = null
+                        reportCopied = false
                         expanded = false
                         copied = false
                     }
@@ -176,6 +240,24 @@ fun DiagnosticsSectionCard() {
                 Spacer(Modifier.width(4.dp))
                 Text("લોગ કાઢી નાખો")
             }
+        }
+
+        val eventsText = eventLogText
+        if (!eventsText.isNullOrBlank()) {
+            val eventLineList = eventsText.lineSequence().filter { it.isNotBlank() }.toList()
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "તાજેતરની ચેતવણીઓ / ભૂલો (${eventLineList.size})",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ext.gold
+            )
+            Text(
+                eventLineList.takeLast(6).joinToString("\n"),
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                modifier = Modifier.fillMaxWidth().testTag("crash_log_events")
+            )
         }
 
         val bg = backgroundError
@@ -195,4 +277,40 @@ fun DiagnosticsSectionCard() {
             )
         }
     }
+}
+
+/**
+ * Small, secret-free facts the full report cannot derive on its own: backup
+ * state straight from the live preferences singleton (never a second
+ * DataStore instance) plus whether the picked backup file's permission grant
+ * still exists. Lines starting with "⚠" also land in the report's problems
+ * section.
+ */
+private suspend fun diagnosticsFacts(context: android.content.Context): List<String> {
+    val facts = mutableListOf<String>()
+    facts += "screen: Settings → ડાયગ્નોસ્ટિક્સ"
+    val app = context.applicationContext as? com.example.UpscApplication
+    val prefs = runCatching { app?.preferencesRepository?.preferencesFlow?.first() }.getOrNull()
+    if (prefs != null) {
+        facts += "catalog seeded: ${prefs.initialCatalogSeeded}"
+        facts += if (prefs.driveLastBackupAtMillis > 0) {
+            "last Drive backup: ${CrashLogStore.displayTime(prefs.driveLastBackupAtMillis)} " +
+                "(${prefs.driveLastBackupBytes / (1024 * 1024)} MB)"
+        } else {
+            "last Drive backup: never"
+        }
+        val fileConfigured = prefs.driveBackupFileUri.isNotBlank()
+        facts += "backup file configured: $fileConfigured"
+        if (fileConfigured) {
+            val granted = runCatching {
+                context.contentResolver.persistedUriPermissions.any { it.uri.toString() == prefs.driveBackupFileUri }
+            }.getOrDefault(false)
+            facts += "backup file permission granted: $granted"
+            if (!granted) {
+                facts += "⚠ સેવ કરેલી backup file ની પરવાનગી મળતી નથી — Drive બેકઅપ ફરી દબાવીને file પસંદ કરો."
+            }
+        }
+        facts += "deleted bundled subjects: ${prefs.deletedBundledSubjectIdsCsv.ifBlank { "none" }}"
+    }
+    return facts
 }
