@@ -63,7 +63,12 @@ data class UpscFullBackup(
     // v2 additions (older JSON backups decode with defaults)
     val questionAnnotations: List<QuestionAnnotationEntity> = emptyList(),
     val notebooks: List<NotebookEntity> = emptyList(),
-    val notebookPages: List<NotebookPageEntity> = emptyList()
+    val notebookPages: List<NotebookPageEntity> = emptyList(),
+    // The user's own Gemini API key (optional). It rides along inside the
+    // backup ZIP / JSON so a Drive or clone restore on a fresh install
+    // brings it back. Older backups without this field decode as "" and
+    // leave the currently saved key untouched.
+    val geminiApiKey: String = ""
 )
 
 object BackupJsonCodec {
