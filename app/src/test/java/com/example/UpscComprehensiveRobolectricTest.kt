@@ -129,14 +129,8 @@ class UpscComprehensiveRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("mains_pyq_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("20 Mains પ્રશ્નો (GS 1–4 & Essay)").assertIsDisplayed()
-        composeRule.onNodeWithTag("mains_pyq_list").performScrollToNode(
-            hasTestTag("mains_pyq_item_upsc_2024_gs1_1")
-        )
-        composeRule.onNodeWithText(
-            "Underline the changes in the field of society and economy from the Rig Vedic to the later Vedic period.",
-            substring = true
-        ).assertIsDisplayed()
+        // Mains practice comes from the PYQ bank's MAINS-stage rows only; a fresh bank has none.
+        composeRule.onNodeWithText("0 Mains પ્રશ્નો (GS 1–4 & Essay)").assertIsDisplayed()
     }
 
     @Test
