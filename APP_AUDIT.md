@@ -704,3 +704,13 @@ Tests: `CrashLogDiagnosticsTest` માં mirror-listing અને session-deat
 - **Fix C — the coaching insight is honest too:** when the biggest bucket is "અન્ય (સોર્સ ખાલી)" the insight line says "x% પ્રશ્નોમાં સોર્સ/પેપર લખાયેલું નથી — પ્રશ્ન એડિટ કરી સોર્સ ઉમેરો" instead of naming a source that does not exist.
 - **Unchanged:** the exam / subject / year / type distributions, the top-N theme list, coverage math and the rest of the analysis screen; the same honest bucket also feeds the microtheme stats' source dimension (`sourcesOf`).
 - **Tests:** new `PyqSourceBucketTest` (9) — a written source wins (book + chapter), an imported file name is never a source, the પેપર label is used when no source is written, the CSAT "| Q. N" suffix collapses, the exam name alone is not a source, everything empty gives the "સોર્સ ખાલી" bucket, drawn rows add up to the scope total with a remainder row only when something is hidden.
+## 2026-12-26 — PYQ Bank freeze/slow-load/crash scan: perf fixes (behavior unchanged)
+
+User report: PYQ Bank ખૂબ લટકે છે, ધીમે લોડ થાય છે અને crash થાય છે. Scan માં મળેલી સમસ્યાઓ અને fixes (કોઈ feature/option/પદ્ધતિ બદલી નથી):
+
+- **Main-thread corpus builds on open/typing**: duplicate-key normalization (દરેક પ્રશ્ન પર 2 Regex compile + replace) અને search-index (બધા પ્રશ્નોના haystacks, JSON parses સહિત) composition માં થતાં હતાં — મોટી બેંક પર screen ખૂલતાં/ટાઈપ કરતાં સેકન્ડો સુધી freeze. હવે બંને `Dispatchers.Default` પર LaunchedEffect થી બને છે; જૂનો index તૈયાર થતાં સુધી જળવાય છે (કોઈ ચમકતું ખાલી પરિણામ નહીં).
+- **Regex compiles per call**: `pyqDuplicateKey` અને `pyqMatchesSearch` માં દરેક call પર Regex બનતું હતું — top-level precompiled constants કર્યા (semantics એકસરખી, tests pin કરે છે).
+- **filterPyqBank per-question allocations**: `setOf(stage)` અને search-words split દરેક પ્રશ્ન માટે થતાં હતાં — loop બહાર hoist કર્યા.
+- **Row recomposition cost**: દરેક row પર `QuestionSourceExtractor.extractSource` (regex over આખું text) અને micro-name joins દરેક recomposition પર ચાલતાં હતાં — `remember(q.id, ...)` memoize કર્યા. Lazy items ને `contentType` આપ્યા (સારી recycling).
+- **Topbar stage count**: દરેક recomposition પર `questionsForStage(...).size` filter થતું હતું — remembered count.
+- **OOM/crash જોખમ**: search haystack બધા texts ની lowercased copy રાખે છે — per-question 8000-char cap (search વર્તન યથાવત, મોટી બેંક પર memory bounded). Async builds થી ANR જેવું freeze પણ દૂર.
