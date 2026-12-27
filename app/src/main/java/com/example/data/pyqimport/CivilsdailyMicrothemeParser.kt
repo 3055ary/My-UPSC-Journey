@@ -79,7 +79,7 @@ object CivilsdailyMicrothemeParser {
     private val ANSWER_BARE = Regex("""^उत्तर\s*\(([a-dA-D])\)\s*(.*)$""")
     private val NUMBERED_SUB = Regex("""^\(?(\d{1,2}|[ivxIVX]{1,4})[).]\s+.+$""")
     private val BULLET = Regex("""^[•▪\-–]""")
-    private val TAG_LINE = Regex("""^\[[^\[\]]{2,60}]$""")
+    private val TAG_LINE = Regex("""^\[([^\[\]]{2,60})]$""")
     private val YEAR_IN_TEXT = Regex("""[\[(]((?:19|20)\d{2})[\])]""")
     private val EXPLANATION_LABEL = Regex("""(स्पष्टीकरण|व्याख्या|व्याख्य|ગવરાવ|સ્પષ્ટીકરણ)""")
 
