@@ -165,6 +165,11 @@ class AppRepository(
 
     val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow.resilient(tag = "preferencesFlow")
 
+    /** Years the user added on the Syllabus screen; shown in every year filter. */
+    suspend fun addCustomExamYear(year: Int) = preferencesRepository.addCustomExamYear(year)
+
+    suspend fun removeCustomExamYear(year: Int) = preferencesRepository.removeCustomExamYear(year)
+
     // Flows
     val examsFlow: Flow<List<ExamEntity>> = syllabusDao.observeExams().resilient(tag = "examsFlow")
     val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects().resilient(tag = "subjectsFlow")
@@ -3638,7 +3643,8 @@ class AppRepository(
             notebooks = notebookDao.getAllSync(),
             notebookPages = notebookPageDao.getAllSync(),
             geminiApiKey = com.example.data.firebase.GeminiDirectFallbackClient.getUserApiKey(context),
-            deletedBundledSubjectIdsCsv = preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdsCsv
+            deletedBundledSubjectIdsCsv = preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdsCsv,
+            customExamYearsCsv = preferencesRepository.preferencesFlow.first().customExamYearsCsv
         )
         return BackupJsonCodec.encode(backup)
     }
@@ -3716,6 +3722,14 @@ class AppRepository(
         // restore — including across the startup seed backfill on later launches.
         if (backup.deletedBundledSubjectIdsCsv.isNotBlank()) {
             preferencesRepository.updateDeletedBundledSubjectIds(backupDeletedSubjectIds)
+        }
+        // Custom exam years from the backup merge with the ones already saved on
+        // this device, so a restore never drops a year added here or there.
+        // Older backups without the field leave the saved years untouched.
+        if (backup.customExamYearsCsv.isNotBlank()) {
+            val backupYears = backup.customExamYearsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
+            val currentYears = preferencesRepository.preferencesFlow.first().customExamYearList()
+            preferencesRepository.updateCustomExamYears(currentYears + backupYears)
         }
         restoredRecords
     }

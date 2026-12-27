@@ -228,8 +228,8 @@ fun CatalogManagerScreen(
         predicate
     }
 
-    /** Years that actually exist for the current exam + subject selection (newest first). */
-    val pyqYearsForFilter: List<Int> = remember(state.questions, filterExamId, filterSubjectId, matchesExamFilter) {
+    /** Years for the current exam + subject selection (newest first), plus user-added years. */
+    val pyqYearsForFilter: List<Int> = remember(state.questions, filterExamId, filterSubjectId, matchesExamFilter, state.customYears) {
         state.questions.asSequence()
             .filter { matchesExamFilter(it) }
             .filter { filterSubjectId == null || it.subjectId == filterSubjectId }
@@ -238,6 +238,7 @@ fun CatalogManagerScreen(
             .distinct()
             .sortedDescending()
             .toList()
+            .let { PyqAnalysisLogic.mergedYearOptions(it, state.customYears) }
     }
 
     /**

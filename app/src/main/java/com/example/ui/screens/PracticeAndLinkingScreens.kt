@@ -149,8 +149,11 @@ fun PyqPracticeScreen(
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
     val stageQuestions = remember(state.questions, state.stageFilter) { state.questions.questionsForStage(state.stageFilter) }
-    val availableYears = remember(stageQuestions) {
+    val questionYears = remember(stageQuestions) {
         stageQuestions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
+    }
+    val availableYears = remember(questionYears, state.customYears) {
+        PyqAnalysisLogic.mergedYearOptions(questionYears, state.customYears)
     }
     val subjectQuestionCounts = remember(stageQuestions) {
         stageQuestions.groupBy { it.subjectId }.mapValues { it.value.size }
@@ -465,8 +468,8 @@ fun PyqPracticeScreen(
                                         practiceTab = "YEAR"
                                         selectedSubjectId = -1L
                                         selectedMicrothemeId = -1L
-                                        if (selectedYear == -1 && availableYears.isNotEmpty()) {
-                                            selectedYear = availableYears.first()
+                                        if (selectedYear == -1 && questionYears.isNotEmpty()) {
+                                            selectedYear = questionYears.first()
                                         }
                                     },
                                     modifier = Modifier.testTag("practice_mode_year")
