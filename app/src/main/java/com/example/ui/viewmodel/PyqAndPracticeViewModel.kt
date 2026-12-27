@@ -39,6 +39,7 @@ import com.example.data.pyqimport.OfflineExamCategory
 import com.example.data.pyqimport.OfflineImportSavePolicy
 import com.example.data.pyqimport.OfflineImportTab
 import com.example.data.pyqimport.OfflinePdfTextExtractor
+import com.example.data.pyqimport.CivilsdailyMicrothemeImporter
 import com.example.data.pyqimport.OfflinePyqDraft
 import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
@@ -443,6 +444,9 @@ class PyqAndPracticeViewModel(
             val subjects = uiState.value.subjects
             val microthemes = uiState.value.microthemes
             val existing = withContext(Dispatchers.IO) { repository.getAllPyqQuestionsSync() }
+            val allTopics = withContext(Dispatchers.IO) {
+                runCatching { repository.getAllTopicsAnyStage() }.getOrDefault(emptyList())
+            }
 
             val allDrafts = mutableListOf<OfflinePyqDraft>()
             val allScannedPages = mutableListOf<Int>()
@@ -474,27 +478,91 @@ class PyqAndPracticeViewModel(
                     val uri = Uri.parse(pdfItem.uriString)
                     val sPage = if (slice.pdfFullMode) 1 else slice.pdfStartPage
                     val ePage = if (slice.pdfFullMode) Int.MAX_VALUE else slice.pdfEndPage
-                    val outcome = pdfExtractor.extractFromPdfUri(
-                        uri = uri,
-                        startPage = sPage,
-                        endPage = ePage,
-                        examCategory = slice.pdfExamCategory,
-                        subjects = subjects,
-                        microthemes = microthemes,
-                        existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
-                        onProgress = { cur, tot ->
-                            val label = "${pdfItem.displayName}: પૃષ્ઠ $cur/$tot"
-                            offlineSlice.value = offlineSlice.value.copy(
-                                batchProgress = BatchImportProgress(
-                                    isRunning = true,
-                                    processed = cur,
-                                    total = tot,
-                                    phaseLabel = label
-                                )
+                    // The user's own "Microthemes PYQs Analysis" PDFs carry an explicit microtheme
+                    // header above each question, so they are read by a deterministic parser that
+                    // keeps the PDF's own wording (see CivilsdailyMicrothemeParser).
+                    val probe = runCatching {
+                        pdfExtractor.extractPageTextsFromUri(
+                            uri = uri,
+                            startPage = sPage,
+                            endPage = if (ePage == Int.MAX_VALUE) sPage + 2 else minOf(ePage, sPage + 2)
+                        )
+                    }.getOrNull()
+                    val isMicrothemePdf = probe != null &&
+                        CivilsdailyMicrothemeImporter.looksLikeMicrothemeDocument(probe.pageTexts)
+
+                    val outcome = if (isMicrothemePdf) {
+                        val full = runCatching {
+                            pdfExtractor.extractPageTextsFromUri(uri = uri, startPage = sPage, endPage = ePage)
+                        }.getOrNull()
+                        val report = full?.let { scan ->
+                            CivilsdailyMicrothemeImporter.build(
+                                pageTexts = scan.pageTexts,
+                                sourceName = pdfItem.displayName,
+                                examCategory = slice.pdfExamCategory,
+                                subjects = subjects,
+                                microthemes = microthemes,
+                                topics = allTopics,
+                                existingQuestions = existing + allDrafts.map { draftToStubEntity(it) }
                             )
-                            taskManager?.updateTask(taskId, label, cur, tot)
                         }
-                    )
+                        if (report != null && full != null) {
+                            if (report.unmatchedMicrothemes.isNotEmpty()) {
+                                messages.add(
+                                    "${pdfItem.displayName}: ${report.unmatchedMicrothemes.size} માઇક્રોથીમ કેટલોગમાં મળી નહીં — " +
+                                        report.unmatchedMicrothemes.take(4).joinToString(", ")
+                                )
+                            }
+                            report.outcome.copy(
+                                scannedOrEmptyPages = full.scannedPages,
+                                garbledEncodingPages = full.garbledPages
+                            )
+                        } else {
+                        pdfExtractor.extractFromPdfUri(
+                            uri = uri,
+                            startPage = sPage,
+                            endPage = ePage,
+                            examCategory = slice.pdfExamCategory,
+                            subjects = subjects,
+                            microthemes = microthemes,
+                            existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
+                            onProgress = { cur, tot ->
+                                val label = "${pdfItem.displayName}: પૃષ્ઠ $cur/$tot"
+                                offlineSlice.value = offlineSlice.value.copy(
+                                    batchProgress = BatchImportProgress(
+                                        isRunning = true,
+                                        processed = cur,
+                                        total = tot,
+                                        phaseLabel = label
+                                    )
+                                )
+                                taskManager?.updateTask(taskId, label, cur, tot)
+                            }
+                        )
+                        }
+                    } else {
+                        pdfExtractor.extractFromPdfUri(
+                            uri = uri,
+                            startPage = sPage,
+                            endPage = ePage,
+                            examCategory = slice.pdfExamCategory,
+                            subjects = subjects,
+                            microthemes = microthemes,
+                            existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
+                            onProgress = { cur, tot ->
+                                val label = "${pdfItem.displayName}: પૃષ્ઠ $cur/$tot"
+                                offlineSlice.value = offlineSlice.value.copy(
+                                    batchProgress = BatchImportProgress(
+                                        isRunning = true,
+                                        processed = cur,
+                                        total = tot,
+                                        phaseLabel = label
+                                    )
+                                )
+                                taskManager?.updateTask(taskId, label, cur, tot)
+                            }
+                        )
+                    }
                     totalPagesChecked += outcome.totalPagesChecked
                     allDrafts.addAll(outcome.drafts)
                     allScannedPages.addAll(outcome.scannedOrEmptyPages)

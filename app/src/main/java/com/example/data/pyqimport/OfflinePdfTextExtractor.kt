@@ -94,6 +94,32 @@ class OfflinePdfTextExtractor(private val context: Context) {
         }
     }
 
+    /** Raw per-page scan result, before any question parsing. */
+    data class PageTextScan(
+        val fileName: String,
+        val pageTexts: List<Pair<Int, String>>,
+        val scannedPages: List<Int>,
+        val garbledPages: List<Int>,
+        val totalPagesChecked: Int
+    )
+
+    /**
+     * Extracts the text layer of every requested page without trying to understand it. Used by the
+     * Microthemes-PDF importer, which has its own deterministic parser.
+     */
+    suspend fun extractPageTextsFromUri(
+        uri: Uri,
+        startPage: Int = 1,
+        endPage: Int = Int.MAX_VALUE,
+        onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
+    ): PageTextScan = withContext(Dispatchers.IO) {
+        runCatching { PDFBoxResourceLoader.init(context.applicationContext) }
+        val fileName = resolveFileName(uri)
+        val pdfBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("PDF ફાઇલ ખોલી શકાઈ નહીં")
+        extractPageTextsFromBytes(pdfBytes, fileName, startPage, endPage, onProgress)
+    }
+
     fun inspectPdfPageCount(uri: Uri): Pair<String, Int> {
         val name = resolveFileName(uri)
         val count = context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -260,6 +286,58 @@ class OfflinePdfTextExtractor(private val context: Context) {
                     subjects = subjects,
                     microthemes = microthemes,
                     existingQuestions = existingQuestions
+                )
+            } finally {
+                runCatching { doc.close() }
+            }
+        }
+
+        suspend fun extractPageTextsFromBytes(
+            pdfBytes: ByteArray,
+            sourceName: String,
+            startPage: Int = 1,
+            endPage: Int = Int.MAX_VALUE,
+            onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
+        ): PageTextScan {
+            val doc = PDDocument.load(pdfBytes)
+            val scannedPages = mutableListOf<Int>()
+            val garbledPages = mutableListOf<Int>()
+            val rawPageTexts = mutableListOf<Pair<Int, String>>()
+            try {
+                val totalDocPages = doc.numberOfPages.coerceAtLeast(1)
+                val first = startPage.coerceIn(1, totalDocPages)
+                val last = endPage.coerceIn(first, totalDocPages)
+                val totalToScan = (last - first + 1).coerceAtLeast(1)
+                for (pageNum in first..last) {
+                    onProgress(pageNum - first + 1, totalToScan)
+                    val extracted = runCatching {
+                        val pdPage = doc.getPage(pageNum - 1)
+                        val pageWidth = pdPage.mediaBox?.width ?: 612f
+                        val stripper = ColumnAwareTextStripper().apply {
+                            this.startPage = pageNum
+                            this.endPage = pageNum
+                            sortByPosition = true
+                        }
+                        stripper.getText(doc)
+                        stripper.extractOrderedText(pageWidth)
+                    }.getOrDefault("")
+                    val meaningfulChars = extracted.count { it.isLetterOrDigit() }
+                    when {
+                        meaningfulChars < 20 -> scannedPages.add(pageNum)
+                        looksGarbledEncoding(extracted) -> garbledPages.add(pageNum)
+                        else -> rawPageTexts.add(pageNum to extracted.replace('\uFFFD', ' '))
+                    }
+                }
+                val crossPageNoise = PyqOptionAndNoiseSanitizer.detectRepeatedNoiseLines(rawPageTexts.map { it.second })
+                val cleaned = rawPageTexts.map { (p, txt) ->
+                    p to OfflineBulkTextCleaner.cleanBulkText(txt, crossPageNoise)
+                }
+                return PageTextScan(
+                    fileName = sourceName,
+                    pageTexts = cleaned,
+                    scannedPages = scannedPages,
+                    garbledPages = garbledPages,
+                    totalPagesChecked = totalToScan
                 )
             } finally {
                 runCatching { doc.close() }
