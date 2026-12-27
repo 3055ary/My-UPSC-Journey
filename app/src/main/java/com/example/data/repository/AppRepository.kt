@@ -56,6 +56,7 @@ import com.example.data.seed.Gpsc2025PyqBank
 import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.SubjectCatalogSeed
+import com.example.data.seed.SyllabusTopicSeed
 import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
