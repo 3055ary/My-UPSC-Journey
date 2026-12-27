@@ -509,7 +509,7 @@ fun PyqBankScreen(
 
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
-    val years = remember(state.questions) { state.questions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending() }
+    val years = remember(state.questions, state.customYears) { PyqAnalysisLogic.mergedYearOptions(state.questions.map { it.examYear }, state.customYears) }
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }

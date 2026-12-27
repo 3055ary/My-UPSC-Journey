@@ -372,6 +372,7 @@ private suspend fun diagnosticsFacts(context: android.content.Context): List<Str
             }
         }
         facts += "deleted bundled subjects: ${prefs.deletedBundledSubjectIdsCsv.ifBlank { "none" }}"
+        facts += "custom exam years: ${prefs.customExamYearsCsv.ifBlank { "none" }}"
     }
     return facts
 }

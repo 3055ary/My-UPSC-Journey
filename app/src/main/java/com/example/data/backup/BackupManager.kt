@@ -92,7 +92,11 @@ data class UpscFullBackup(
     // Seed subject ids the user deliberately deleted before this backup, so a
     // restore (incl. the startup seed backfill that follows it) does not
     // resurrect them. Older backups decode as "" and change nothing.
-    val deletedBundledSubjectIdsCsv: String = ""
+    val deletedBundledSubjectIdsCsv: String = "",
+    // User-added exam years (Syllabus screen), kept so a restore on a fresh
+    // install brings back every year filter entry. Older backups decode as ""
+    // and leave the currently saved years untouched.
+    val customExamYearsCsv: String = ""
 )
 
 object BackupJsonCodec {

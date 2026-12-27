@@ -142,8 +142,11 @@ fun McqTestScreen(
     val stageQuestions = remember(state.questions, state.stageFilter) {
         state.questions.questionsForStage(state.stageFilter)
     }
-    val availableYears = remember(stageQuestions) {
+    val questionYears = remember(stageQuestions) {
         stageQuestions.map { it.examYear }.filter { it > 0 }.distinct().sortedDescending()
+    }
+    val availableYears = remember(questionYears, state.customYears) {
+        PyqAnalysisLogic.mergedYearOptions(questionYears, state.customYears)
     }
     val subjectCounts = remember(stageQuestions) {
         stageQuestions.groupBy { it.subjectId }.mapValues { it.value.size }
@@ -290,8 +293,8 @@ fun McqTestScreen(
                                         testMode = "YEAR"
                                         selectedSubjectId = -1L
                                         selectedMicroId = -1L
-                                        if (selectedYear == -1 && availableYears.isNotEmpty()) {
-                                            selectedYear = availableYears.first()
+                                        if (selectedYear == -1 && questionYears.isNotEmpty()) {
+                                            selectedYear = questionYears.first()
                                         }
                                         testTitle = if (selectedYear != -1) "${selectedExamObj?.shortCode?.ifBlank { selectedExamObj.name } ?: "PYQ"} $selectedYear વર્ષવાર ટેસ્ટ" else "વર્ષવાર PYQ ટેસ્ટ"
                                     },

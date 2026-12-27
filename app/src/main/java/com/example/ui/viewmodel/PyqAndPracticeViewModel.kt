@@ -109,6 +109,8 @@ data class OfflineImportUiSlice(
 
 data class PyqModuleUiState(
     val exams: List<ExamEntity> = emptyList(),
+    /** Years the user added on the Syllabus screen; merged into every year filter. */
+    val customYears: List<Int> = emptyList(),
     /** Stage selected in the UI — subjects/microthemes below are filtered to it. */
     val stageFilter: String = PyqStage.PRELIMS,
     val subjects: List<SubjectEntity> = emptyList(),
@@ -261,15 +263,18 @@ class PyqAndPracticeViewModel(
         statusMsg
     ) { prog, prev, rep, msg -> P4(prog, prev, rep, msg) }
 
+    private val customYearsFlow = repository.preferencesFlow.map { it.customExamYearList() }
+
     private val baseState: Flow<PyqModuleUiState> = combine(
         dbFlowA,
         dbFlowB,
         localImportFlow,
         offlineSlice,
-        repository.examsFlow
-    ) { a, b, l, off, examList ->
+        combine(repository.examsFlow, customYearsFlow) { examList, customYears -> examList to customYears }
+    ) { a, b, l, off, examAndYears ->
         PyqModuleUiState(
-            exams = examList,
+            exams = examAndYears.first,
+            customYears = examAndYears.second,
             subjects = a.a,
             microthemes = a.b,
             allSubjects = a.a,
