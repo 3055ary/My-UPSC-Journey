@@ -194,8 +194,11 @@ object CivilsdailyMicrothemeParser {
 
         // ---- pass C: one question per answer group
         val starts = arrayOfNulls<Int>(groups.size)
+        val textStarts = arrayOfNulls<Int>(groups.size)
         for ((gIdx, group) in groups.withIndex()) {
-            starts[gIdx] = findOptionStart(lines, isMarker, group.first())
+            val optStart = findOptionStart(lines, isMarker, group.first())
+            starts[gIdx] = optStart
+            if (optStart != null) textStarts[gIdx] = findQuestionTextStart(lines, isMarker, optStart)
         }
 
         val questions = ArrayList<ParsedQuestion>(groups.size)
@@ -203,17 +206,7 @@ object CivilsdailyMicrothemeParser {
             val optStart = starts[gIdx] ?: continue
             val answerStart = group.first()
             if (optStart >= answerStart) continue
-
-            var qStart = optStart
-            while (qStart - 1 >= 0) {
-                val prev = lines[qStart - 1].text
-                if (isMarker[qStart - 1]) break
-                if (BULLET.containsMatchIn(prev)) break
-                if (ANSWER_COLON.containsMatchIn(prev) || ANSWER_BARE.containsMatchIn(prev)) break
-                if (EXPLANATION_LABEL.containsMatchIn(prev)) break
-                if (TAG_LINE.matches(prev)) break
-                qStart--
-            }
+            val qStart = textStarts[gIdx] ?: optStart
 
             val qTextLines = (qStart until optStart).map { lines[it].text }.toMutableList()
             val numberTag = if (qTextLines.isNotEmpty()) Q_START.matchEntire(qTextLines.first()) else null
@@ -278,8 +271,9 @@ object CivilsdailyMicrothemeParser {
                 }
             }
 
-            val explanationEnd = if (gIdx + 1 < starts.size) {
-                (starts[gIdx + 1] ?: n).coerceAtLeast(group.last() + 1)
+            // Everything between this answer and the *text* of the next question is explanation.
+            val explanationEnd = if (gIdx + 1 < textStarts.size) {
+                (textStarts[gIdx + 1] ?: n).coerceAtLeast(group.last() + 1)
             } else {
                 n
             }
@@ -376,6 +370,25 @@ object CivilsdailyMicrothemeParser {
             microthemeHeadings = headings.toList(),
             mainsOnlyChapters = mainsOnly
         )
+    }
+
+    /**
+     * Walks up from the `(a)` line while the lines still belong to the question: it stops at the
+     * previous explanation (bullets, a `स्पष्टीकरण:` label), at an answer marker, at a microtheme
+     * marker, or at a `[SUBJECT]` tag.
+     */
+    private fun findQuestionTextStart(lines: List<Line>, isMarker: BooleanArray, optStart: Int): Int {
+        var start = optStart
+        while (start - 1 >= 0) {
+            val prev = lines[start - 1].text
+            if (isMarker[start - 1]) break
+            if (BULLET.containsMatchIn(prev)) break
+            if (ANSWER_COLON.containsMatchIn(prev) || ANSWER_BARE.containsMatchIn(prev)) break
+            if (EXPLANATION_LABEL.containsMatchIn(prev)) break
+            if (TAG_LINE.matches(prev)) break
+            start--
+        }
+        return start
     }
 
     /**
