@@ -2235,6 +2235,9 @@ class AppRepository(
      * stages. Nothing is created unless the user asks for it: blanks are ignored and no default
      * topic is ever inserted.
      */
+    /** Both stages' topic rows — used by the Microthemes-PDF importer to name the topic of a question. */
+    suspend fun getAllTopicsAnyStage(): List<TopicEntity> = syllabusDao.getAllTopicsAnyStageSync()
+
     suspend fun addOrUpdateTopic(topic: TopicEntity): Long {
         val cleanName = topic.name.trim()
         if (cleanName.isBlank() || topic.subjectId <= 0L) return 0L
