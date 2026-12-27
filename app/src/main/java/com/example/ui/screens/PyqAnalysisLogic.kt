@@ -94,15 +94,15 @@ object PyqAnalysisLogic {
     }
 
     /**
-     * A question's sources as individual entries — multi-source imports store
-     * "A, B" in sourcePdfName, and every source it came from should count.
+     * A question's source bucket for the analysis charts.
+     *
+     * It must be the source the question **shows** (written book/chapter or citation, else the
+     * પેપર label, else the explicit "સોર્સ ખાલી" bucket) — see [com.example.data.db.paperSourceBucket].
+     * The imported file name (`sourcePdfName`) is no longer a source here: it is never displayed
+     * as a question's સોર્સ, and charting it attributed questions to sources that are empty.
      */
-    fun sourcesOf(question: PyqQuestionEntity): List<String> {
-        if (question.sourcePdfName.isNotBlank()) {
-            return question.sourcePdfName.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        }
-        return listOf(com.example.data.db.paperSourceBucket(question))
-    }
+    fun sourcesOf(question: PyqQuestionEntity): List<String> =
+        listOf(com.example.data.db.paperSourceBucket(question))
 
     /**
      * value -> count for the given questions, sorted by count (desc), ties by
