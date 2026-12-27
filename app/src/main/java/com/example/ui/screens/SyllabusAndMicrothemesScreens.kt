@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -712,6 +713,11 @@ fun SubjectDetailScreen(
     subjectId: Long,
     state: HomeSyllabusUiState,
     scope: SyllabusScopeUi = SyllabusScopeUi(),
+    /**
+     * The topic this screen is showing (વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો). -1 = the whole
+     * subject (every topic's microthemes in one list, each row labelled with its topic).
+     */
+    topicId: Long = -1L,
     onBack: () -> Unit,
     onOpenMicrotheme: (Long) -> Unit,
     onOpenMicrothemesForSubject: (Long) -> Unit,
@@ -719,6 +725,10 @@ fun SubjectDetailScreen(
     onSaveSubject: (SubjectEntity) -> Unit = {},
     onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
     onAddCustomMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
+    /** Same as [onAddCustomMicrotheme] but files the new microtheme under a topic. */
+    onAddCustomMicrothemeInTopic: (Long, String, Int, String, Long?) -> Unit =
+        { subject, name, hist, notes, _ -> onAddCustomMicrotheme(subject, name, hist, notes) },
+    onMoveMicrothemeToTopic: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
     onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
@@ -755,9 +765,22 @@ fun SubjectDetailScreen(
         )
     }
     val scopeActive = scopeData.active
-    val microthemes = remember(state.microthemes, state.mainsMicrothemes, subjectId, scopeData) {
+    val subjectTopics = remember(state.topics, state.mainsTopics, subjectId) {
+        (state.topics + state.mainsTopics)
+            .filter { it.subjectId == subjectId }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+    }
+    val currentTopic = remember(subjectTopics, topicId) { subjectTopics.find { it.id == topicId } }
+    val allSubjectMicrothemes = remember(state.microthemes, state.mainsMicrothemes, subjectId) {
         state.allMicrothemes().filter { it.subjectId == subjectId }
+    }
+    val topicNamesById = remember(state.topics, state.mainsTopics) {
+        (state.topics + state.mainsTopics).associate { it.id to it.name }
+    }
+    val microthemes = remember(state.microthemes, state.mainsMicrothemes, subjectId, scopeData, topicId) {
+        allSubjectMicrothemes
             .let { if (scopeActive) it.filter { m -> m.id in scopeData.microthemeIds } else it }
+            .let { if (topicId > 0L) it.filter { m -> m.topicId == topicId } else it }
     }
     val visibleMicrothemeIds = remember(microthemes) { microthemes.map { it.id } }
     val linkedPyqs = remember(state.pyqQuestions, subjectId, scopeData) {
@@ -770,6 +793,7 @@ fun SubjectDetailScreen(
     var editingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
     var movingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
     var deletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var movingMicroTopic by remember { mutableStateOf<MicrothemeEntity?>(null) }
 
     var viewingNoteFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
     var renamingFile by remember { mutableStateOf<LibraryFileEntity?>(null) }
@@ -790,11 +814,16 @@ fun SubjectDetailScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             UpscTopBar(
-                title = subject?.name ?: "વિષય વિગત",
-                subtitle = if (scopeActive) {
-                    "${microthemes.size} માઇક્રોથીમ્સ • ${linkedPyqs.size} પ્રશ્નો (પસંદગી મુજબ)"
-                } else {
-                    "${microthemes.size} માઇક્રોથીમ્સ • ${linkedPyqs.size} આયાત કરેલ PYQs"
+                title = currentTopic?.name ?: subject?.name ?: "વિષય વિગત",
+                subtitle = buildString {
+                    if (currentTopic != null) {
+                        append(subject?.name ?: "")
+                        append(" › ")
+                        append(currentTopic.name)
+                        append(" • ")
+                    }
+                    append("${microthemes.size} માઇક્રોથીમ્સ • ${linkedPyqs.size} ")
+                    append(if (scopeActive) "પ્રશ્નો (પસંદગી મુજબ)" else "આયાત કરેલ PYQs")
                 },
                 onBack = onBack,
                 actions = {
@@ -854,7 +883,11 @@ fun SubjectDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("આ વિષયની માઇક્રોથીમ્સ (${microthemes.size})", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (currentTopic != null) "${currentTopic.name} ની માઇક્રોથીમ (${microthemes.size})"
+                        else "આ વિષયની માઇક્રોથીમ્સ (${microthemes.size})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
                     TextButton(onClick = { editingMicro = null; showMicroEditor = true }) {
                         Text("+ માઇક્રોથીમ ઉમેરો")
                     }
@@ -871,6 +904,14 @@ fun SubjectDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${micro.srNo}. ${micro.name}", style = MaterialTheme.typography.titleSmall)
+                            // વિષય → ટોપિક → માઇક્રોથીમ: the row says which topic it is filed under.
+                            topicNamesById[micro.topicId]?.let { topicName ->
+                                Text(
+                                    "ટોપિક: $topicName",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.cyan
+                                )
+                            }
                             Text(
                                 text = "PDF પ્રશ્નો: ${stats?.pdfLinkedCount ?: 0} • લિંક્ડ PYQs: ${stats?.linkedCount ?: 0} • ઈતિહાસિક: ${micro.historicalQuestionCount}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -879,6 +920,16 @@ fun SubjectDetailScreen(
                         }
                         IconButton(onClick = { editingMicro = micro; showMicroEditor = true }, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.lavenderAccent, modifier = Modifier.size(16.dp))
+                        }
+                        if (subjectTopics.isNotEmpty()) {
+                            IconButton(onClick = { movingMicroTopic = micro }, modifier = Modifier.size(30.dp)) {
+                                Icon(
+                                    Icons.Default.AccountTree,
+                                    contentDescription = "ટોપિક બદલો",
+                                    tint = ext.lavenderAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                         IconButton(onClick = { movingMicro = micro }, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "ખસેડો", tint = ext.cyan, modifier = Modifier.size(16.dp))
@@ -1041,10 +1092,23 @@ fun SubjectDetailScreen(
             onDismiss = { showMicroEditor = false },
             onSave = { sId, name, hist, notes, existing ->
                 if (existing == null) {
-                    onAddCustomMicrotheme(sId, name, hist, notes)
+                    onAddCustomMicrothemeInTopic(sId, name, hist, notes, topicId.takeIf { it > 0L })
                 } else {
                     onUpdateMicrotheme(existing.copy(subjectId = sId, name = name, historicalQuestionCount = hist, notes = notes))
                 }
+            }
+        )
+    }
+
+    movingMicroTopic?.let { m ->
+        MicrothemeTopicDialog(
+            microtheme = m,
+            topics = subjectTopics,
+            microthemes = allSubjectMicrothemes,
+            onDismiss = { movingMicroTopic = null },
+            onConfirm = { toTopic ->
+                onMoveMicrothemeToTopic(m, toTopic)
+                movingMicroTopic = null
             }
         )
     }

@@ -38,6 +38,7 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.db.TopicEntity
 import com.example.data.db.TargetExamEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.UserQuestionResponseEntity
@@ -175,6 +176,12 @@ class AppRepository(
     // Flows
     val examsFlow: Flow<List<ExamEntity>> = syllabusDao.observeExams().resilient(tag = "examsFlow")
     val subjectsFlow: Flow<List<SubjectEntity>> = syllabusDao.observeSubjects().resilient(tag = "subjectsFlow")
+    /** Topics (વિષય → ટોપિક → માઇક્રોથીમ) of the Prelims stage. */
+    val topicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeTopics().resilient(tag = "topicsFlow")
+    /** Mains copies of the topics (ids >= MAINS_SYLLABUS_ID_BASE). */
+    val mainsTopicsFlow: Flow<List<TopicEntity>> = syllabusDao.observeMainsTopics().resilient(tag = "mainsTopicsFlow")
+    /** Prelims topics followed by Mains copies — name lookups for either stage. */
+    val allTopicsFlow: Flow<List<TopicEntity>> = combine(topicsFlow, mainsTopicsFlow) { a, b -> a + b }
     val microthemesFlow: Flow<List<MicrothemeEntity>> = syllabusDao.observeAllMicrothemes().resilient(tag = "microthemesFlow")
     /** Mains copies of subjects/microthemes (ids >= MAINS_SYLLABUS_ID_BASE). */
     /** Prelims rows followed by Mains copies: name lookups for questions in either stage. */
@@ -1824,6 +1831,70 @@ class AppRepository(
         }
     }
 
+    // --- Topics: વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો -------------------------------------
+    /**
+     * Creates or renames a topic under a subject. A new Prelims topic gets its Mains twin
+     * straight away (same rule as subjects and microthemes), so the tree looks the same in both
+     * stages. Nothing is created unless the user asks for it: blanks are ignored and no default
+     * topic is ever inserted.
+     */
+    suspend fun addOrUpdateTopic(topic: TopicEntity): Long {
+        val cleanName = topic.name.trim()
+        if (cleanName.isBlank() || topic.subjectId <= 0L) return 0L
+        return db.withTransaction {
+            val all = syllabusDao.getAllTopicsAnyStageSync()
+            val siblings = all.filter { it.subjectId == topic.subjectId && it.id != topic.id }
+            val resolvedId = if (topic.id > 0L) {
+                topic.id
+            } else if (isMainsSyllabusId(topic.subjectId)) {
+                (all.filter { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id }
+                    ?: (MAINS_SYLLABUS_ID_BASE + 2000L)) + 1L
+            } else {
+                (all.filter { !isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 2000L) + 1L
+            }
+            val order = if (topic.sortOrder > 0) topic.sortOrder else (siblings.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            val resolved = topic.copy(
+                id = resolvedId,
+                name = cleanName,
+                englishAlias = topic.englishAlias.trim(),
+                sortOrder = order,
+                isCustom = true
+            )
+            syllabusDao.upsertTopic(resolved)
+            if (topic.id <= 0L && !isMainsSyllabusId(topic.subjectId)) {
+                val twinSubjectId = topic.subjectId + MAINS_SYLLABUS_ID_BASE
+                val twinId = resolvedId + MAINS_SYLLABUS_ID_BASE
+                if (all.none { it.id == twinId } &&
+                    syllabusDao.getAllSubjectsAnyStageSync().any { it.id == twinSubjectId }
+                ) {
+                    syllabusDao.upsertTopic(
+                        resolved.copy(id = twinId, subjectId = twinSubjectId)
+                    )
+                }
+            }
+            resolvedId
+        }
+    }
+
+    /**
+     * Deletes a topic. Its microthemes are **kept** — they simply move up to the subject level
+     * (`topicId = NULL`), because a topic is only a grouping and the user's questions must never
+     * disappear with it.
+     */
+    suspend fun deleteTopic(topic: TopicEntity) {
+        db.withTransaction {
+            syllabusDao.detachMicrothemesFromTopic(topic.id)
+            syllabusDao.deleteTopic(topic)
+        }
+    }
+
+    /** Files one microtheme under a topic (null = directly under its subject). */
+    suspend fun moveMicrothemeToTopic(microtheme: MicrothemeEntity, topicId: Long?) {
+        if (microtheme.topicId == topicId) return
+        val target = topicId?.takeIf { it > 0L }
+        syllabusDao.upsertMicrotheme(microtheme.copy(topicId = target))
+    }
+
     suspend fun addOrUpdateSubject(subject: SubjectEntity): Long {
         val cleanName = subject.name.trim()
         if (cleanName.isBlank()) return 0L
@@ -1947,6 +2018,12 @@ class AppRepository(
     }
 
     suspend fun deleteSubject(subject: SubjectEntity, moveContentToSubjectId: Long? = null) {
+        // Topics belong to the subject: they go with it. Their microthemes are not deleted —
+        // detaching them (topicId = NULL) loses nothing, and microthemes are handled below.
+        syllabusDao.getTopicsForSubjectSync(subject.id).forEach { topic ->
+            syllabusDao.detachMicrothemesFromTopic(topic.id)
+            syllabusDao.deleteTopic(topic)
+        }
         db.withTransaction {
             val targetId = moveContentToSubjectId?.takeIf { it != subject.id }
             if (targetId != null) {
@@ -2060,7 +2137,9 @@ class AppRepository(
         subjectId: Long,
         name: String,
         historicalCount: Int = 0,
-        notes: String = ""
+        notes: String = "",
+        /** File the new microtheme under this topic of the same subject (null = subject level). */
+        topicId: Long? = null
     ): Long {
         // Prelims and Mains copies share the tables; each stage gets its own id range.
         val all = syllabusDao.getAllMicrothemesAnyStageSync()
@@ -2078,7 +2157,8 @@ class AppRepository(
             name = name.trim(),
             historicalQuestionCount = historicalCount.coerceAtLeast(0),
             notes = notes.trim(),
-            isCustom = true
+            isCustom = true,
+            topicId = topicId?.takeIf { it > 0L }
         )
         val rowId = syllabusDao.upsertMicrotheme(created)
         // A new Prelims microtheme gets its Mains twin when the Mains subject exists and the id is free.
@@ -2088,7 +2168,14 @@ class AppRepository(
             if (all.none { it.id == twinId } &&
                 syllabusDao.getAllSubjectsAnyStageSync().any { it.id == twinSubjectId }
             ) {
-                syllabusDao.upsertMicrotheme(created.copy(id = twinId, subjectId = twinSubjectId))
+                // The topic also has a Mains twin (id + base), so the copy keeps its place.
+                syllabusDao.upsertMicrotheme(
+                    created.copy(
+                        id = twinId,
+                        subjectId = twinSubjectId,
+                        topicId = created.topicId?.let { it + MAINS_SYLLABUS_ID_BASE }
+                    )
+                )
             }
         }
         return rowId
@@ -2104,7 +2191,9 @@ class AppRepository(
             val targetSr = (syllabusDao.getAllMicrothemesAnyStageSync()
                 .filter { it.subjectId == targetSubjectId }
                 .maxOfOrNull { it.srNo } ?: 0) + 1
-            upsertMicrothemeRow(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr))
+            // The topic belongs to the old subject, so the microtheme lands at the new
+            // subject's own level rather than under a topic of another subject.
+            upsertMicrothemeRow(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr, topicId = null))
             if (alsoMoveLinkedPyqs) {
                 reassignLinkedContentToSubject(microtheme.id, targetSubjectId)
             }
