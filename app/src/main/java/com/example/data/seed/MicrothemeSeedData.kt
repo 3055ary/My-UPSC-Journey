@@ -15,7 +15,12 @@ object MicrothemeSeedData {
     const val REASONING_SUBJECT_ID = 13L
     const val CURRENT_AFFAIRS_SUBJECT_ID = 14L
     const val CSAT_SUBJECT_ID = 15L
-    const val CSAT_CATALOG_VERSION = 3
+    /**
+     * 4 = the CSAT-only plan: the 52 themes are re-checked (and inserted where missing) in the
+     * user's own CSAT subject, in Prelims and Mains, together with
+     * [com.example.data.repository.AppRepository.applyCsatOnlyMicrothemePlanIfNeeded].
+     */
+    const val CSAT_CATALOG_VERSION = 4
 
     val defaultExams: List<ExamEntity> = listOf(
         ExamEntity(1L, "UPSC", "UPSC", "Union Public Service Commission", "", "#9255F5", 1, true),
