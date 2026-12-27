@@ -1784,7 +1784,7 @@ class AppRepository(
                 fun nextMicroSrNo(subjectId: Long): Int =
                     (allMicros.filter { it.subjectId == subjectId }.maxOfOrNull { it.srNo } ?: 0) + 1
 
-                fun ensureTopic(subjectId: Long, name: String, twinOf: TopicEntity?): TopicEntity {
+                suspend fun ensureTopic(subjectId: Long, name: String, twinOf: TopicEntity?): TopicEntity {
                     topicIn(subjectId, name)?.let { return it }
                     val id = if (twinOf != null) {
                         twinId(twinOf.id, usedTopicIds, reservedTopicTwins)
@@ -1806,7 +1806,7 @@ class AppRepository(
                     return row
                 }
 
-                fun ensureMicrotheme(
+                suspend fun ensureMicrotheme(
                     subjectId: Long,
                     topic: TopicEntity,
                     microSeed: SyllabusTopicSeed.MicrothemeSeed,
