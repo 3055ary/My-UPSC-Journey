@@ -449,6 +449,7 @@ class PyqAndPracticeViewModel(
             }
 
             val allDrafts = mutableListOf<OfflinePyqDraft>()
+            val allMainsEntities = mutableListOf<Pair<com.example.data.db.PyqQuestionEntity, List<Long>>>()
             val allScannedPages = mutableListOf<Int>()
             val allGarbledPages = mutableListOf<Int>()
             var totalPagesChecked = 0
@@ -513,6 +514,7 @@ class PyqAndPracticeViewModel(
                                         report.unmatchedMicrothemes.take(4).joinToString(", ")
                                 )
                             }
+                            allMainsEntities.addAll(report.mainsEntities)
                             report.outcome.copy(
                                 scannedOrEmptyPages = full.scannedPages,
                                 garbledEncodingPages = full.garbledPages
@@ -568,6 +570,23 @@ class PyqAndPracticeViewModel(
                     allScannedPages.addAll(outcome.scannedOrEmptyPages)
                     allGarbledPages.addAll(outcome.garbledEncodingPages)
                     if (outcome.statusMessage.isNotBlank()) messages.add(outcome.statusMessage)
+                }
+
+                if (allMainsEntities.isNotEmpty()) {
+                    runCatching {
+                        val mainsReport = repository.importValidatedPyqs(
+                            questionsWithMicrothemes = allMainsEntities,
+                            sourcePdfName = slice.pdfSources.joinToString(", ") { it.displayName }.take(120),
+                            totalDetected = allMainsEntities.size,
+                            requiringReview = 0,
+                            failedPagesCsv = "",
+                            extractionMode = "PDF_MICROTHEME_MAINS"
+                        )
+                        messages.add(
+                            "Mains બેંક: ${mainsReport.importedCount} પ્રશ્નો ઉમેરાયા, " +
+                                "${mainsReport.duplicateCount} પહેલેથી હતા"
+                        )
+                    }.onFailure { messages.add("Mains પ્રશ્નો સેવ કરવામાં ભૂલ: ${it.message}") }
                 }
 
                 val combinedOutcome = PdfExtractionOutcome(

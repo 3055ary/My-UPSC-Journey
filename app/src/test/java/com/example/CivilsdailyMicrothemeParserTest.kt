@@ -250,4 +250,38 @@ class CivilsdailyMicrothemeParserTest {
         assertTrue(doc.prelims.all { it.hasAllOptions && it.correctOption == "C" })
         assertTrue(doc.prelims.all { it.explanation.contains("સમજૂતી") })
     }
+
+    @Test
+    fun `builds mains entities for the Mains stage with twin ids`() {
+        val subject = SubjectEntity(
+            id = 3, name = "Agriculture", gujaratiName = "કૃષિ", paperTag = "GS3",
+            colorHex = "#00AA00", sortOrder = 1
+        )
+        val topic = TopicEntity(id = 51, subjectId = 3, name = "કૃષિ પદ્ધતિઓ", sortOrder = 1, englishAlias = "Farming")
+        val micro = MicrothemeEntity(
+            id = 5001, subjectId = 3, srNo = 1, name = "ખેતી તકનીકો",
+            historicalQuestionCount = 0, englishAlias = "Farming Techniques", topicId = 51
+        )
+        val report = CivilsdailyMicrothemeImporter.build(
+            pageTexts = pages(),
+            sourceName = "test.pdf",
+            subjects = listOf(subject),
+            microthemes = listOf(micro),
+            topics = listOf(topic)
+        )
+
+        assertEquals(2, report.mainsEntities.size)
+        assertEquals(0, report.mainsWithoutMicrotheme)
+        val (entity, microIds) = report.mainsEntities.first()
+        assertEquals("MAINS", entity.stage)
+        assertEquals("MAINS", entity.questionType)
+        assertEquals("UPSC", entity.examName)
+        assertEquals(2024, entity.examYear)
+        assertEquals("", entity.optionA)
+        assertEquals(1_000_000L + 3L, entity.subjectId)
+        assertEquals(listOf(1_000_000L + 5001L), microIds)
+        assertTrue(entity.additionalNotes.contains("15 અંક"))
+        assertTrue(entity.questionText.contains("soil health"))
+        assertEquals("test.pdf", entity.sourcePdfName)
+    }
 }
