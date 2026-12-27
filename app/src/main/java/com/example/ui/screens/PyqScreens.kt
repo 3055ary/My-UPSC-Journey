@@ -120,7 +120,24 @@ internal fun pyqDuplicateKey(questionText: String): String =
  * [PyqDuplicateOverride.FORCE_OUT] are dropped before clustering, so removing one copy
  * re-clusters what remains instead of leaving a one-member "duplicate" behind.
  */
-internal fun pyqDuplicateIds(questions: List<PyqQuestionEntity>): Set<Long> {
+internal fun pyqDuplicateIds(questions: List<PyqQuestionEntity>): Set<Long> =
+    pyqDuplicateIds(questions, pyqDuplicateKeyIndex(questions))
+
+/**
+ * Normalized duplicate key of every question, computed **once** per question list.
+ *
+ * The bank recomputes the duplicate set on every keystroke in the search box; re-running the
+ * punctuation/whitespace regexes for thousands of questions each time made typing visibly lag, so
+ * the keys are built once and only grouped afterwards.
+ */
+internal fun pyqDuplicateKeyIndex(questions: List<PyqQuestionEntity>): Map<Long, String> =
+    questions.associate { it.id to pyqDuplicateKey(it.questionText) }
+
+/** Same as [pyqDuplicateIds] but with keys already normalized by [pyqDuplicateKeyIndex]. */
+internal fun pyqDuplicateIds(
+    questions: List<PyqQuestionEntity>,
+    keys: Map<Long, String>
+): Set<Long> {
     val forcedOut = questions
         .filter { it.duplicateOverride == PyqDuplicateOverride.FORCE_OUT }
         .map { it.id }
@@ -128,8 +145,8 @@ internal fun pyqDuplicateIds(questions: List<PyqQuestionEntity>): Set<Long> {
     val byKey = questions
         .filter { it.duplicateOverride != PyqDuplicateOverride.FORCE_OUT }
         .mapNotNull { q ->
-            val key = pyqDuplicateKey(q.questionText)
-            if (key.isBlank()) null else key to q.id
+            val key = keys[q.id]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            key to q.id
         }
         .groupBy({ it.first }, { it.second })
     val auto = byKey.filterValues { it.size > 1 }.values.flatten().toSet()
@@ -448,6 +465,17 @@ fun PyqBankScreen(
 ) {
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
+    // Typing stays instant: the list is filtered a moment after the last keystroke instead of on
+    // every character (thousands of questions × all their details).
+    var appliedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            appliedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(220)
+            appliedQuery = searchQuery
+        }
+    }
     var selectedExamId by remember { mutableStateOf<Long?>(null) }
     var selectedSubjectId by remember { mutableStateOf(-1L) }
     var selectedMicrothemeId by remember { mutableStateOf(-1L) }
@@ -461,6 +489,8 @@ fun PyqBankScreen(
     var bankView by remember(initialPreset) { mutableStateOf(if (initialPreset == "PAPERS") "PAPERS" else "LIST") } // LIST | PAPERS (merged ગત વર્ષના પેપર view)
     var showDuplicatesSeparately by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(false) }
+    // "ક્ષેત્ર": show only ONE detail of every filtered question (બધું = the normal card).
+    var selectedField by remember { mutableStateOf(PyqFieldOption.ALL) }
 
     // Multi-select bulk mode
     var selectionMode by remember { mutableStateOf(false) }
@@ -484,44 +514,57 @@ fun PyqBankScreen(
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
     val microNameMap = remember(state.microthemes) { state.microthemes.associateBy { it.id } }
-    // Everything except the duplicate view: search + exam/subject/microtheme/year + status + sort.
-    val baseFiltered = remember(
-        state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
-        selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examMap,
-        state.stageFilter
+    // Every detail of a question (question/options/answer/explanation/paper/microtheme/source/
+    // type/solution/notes) in one lowercased string, built once per question list: typing in the
+    // search box then only compares strings instead of re-reading thousands of entities.
+    // Built only while a query is being typed (blank query needs no index), so opening the bank
+    // with thousands of questions costs nothing extra — and the memory is released again when the
+    // search box is cleared.
+    val searchIndex = remember(
+        state.questions, qMicroMap, microNameMap, subjectMap, appliedQuery.isNotBlank()
     ) {
-        val list = state.questions.filter { q ->
-            val matchStage = PyqStage.matches(q.stage, setOf(state.stageFilter))
-            val matchExam = selectedExamId == null || q.examId == selectedExamId ||
-                examMap[selectedExamId]?.let { ex ->
-                    q.examName.equals(ex.name, true) || q.examCategory.equals(ex.shortCode, true)
-                } == true
-            val matchQuery = searchQuery.isBlank() ||
-                q.questionText.contains(searchQuery, true) ||
-                q.explanation.contains(searchQuery, true)
-            val matchSubject = selectedSubjectId == -1L || sameSyllabusItem(q.subjectId, selectedSubjectId)
-            val matchMicro = selectedMicrothemeId == -1L ||
-                (qMicroMap[q.id]?.any { sameSyllabusItem(it, selectedMicrothemeId) } == true)
-            val matchYear = selectedYear == -1 || q.examYear == selectedYear
-            val attempt = state.latestAttemptMap[q.id]
-            val matchStatus = when (statusFilter) {
-                "ATTEMPTED" -> attempt != null
-                "UNATTEMPTED" -> attempt == null
-                "CORRECT" -> attempt?.isCorrect == true
-                "INCORRECT" -> attempt?.isCorrect == false
-                "BOOKMARKED" -> q.isBookmarked
-                "NEEDS_REVIEW" -> q.needsReview || q.verificationStatus != "VERIFIED"
-                "VERIFIED", "UNVERIFIED" -> matchesVerificationFilter(q.verificationStatus, statusFilter)
-                "OTHERS" -> isOtherUnlinkedPyq(q, qMicroMap[q.id].orEmpty())
-                else -> true
-            }
-            matchExam && matchQuery && matchSubject && matchMicro && matchYear && matchStatus
+        if (appliedQuery.isBlank()) return@remember emptyMap()
+        state.questions.associate { q ->
+            q.id to pyqSearchHaystack(
+                q = q,
+                microNames = qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name },
+                subjectName = q.subjectId?.let { subjectMap[it]?.name }.orEmpty()
+            )
         }
-        if (sortAscending) list.sortedBy { it.examYear } else list.sortedByDescending { it.examYear }
+    }
+    // Exam id -> the labels a question may carry for it (name + short code), so the exam
+    // chip also matches rows imported before the exam relation existed.
+    val examLabelsById = remember(examMap) {
+        examMap.mapValues { (_, exam) -> listOf(exam.name, exam.shortCode) }
+    }
+    // Everything except the duplicate view: stage + search + exam/subject/microtheme/year + status.
+    val baseFiltered = remember(
+        state.questions, appliedQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
+        selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examLabelsById,
+        state.stageFilter, searchIndex
+    ) {
+        filterPyqBank(
+            questions = state.questions,
+            filter = PyqBankFilter(
+                stage = state.stageFilter,
+                searchQuery = appliedQuery,
+                examId = selectedExamId,
+                subjectId = selectedSubjectId,
+                microthemeId = selectedMicrothemeId,
+                year = selectedYear,
+                statusFilter = statusFilter,
+                sortAscending = sortAscending
+            ),
+            examLabelsById = examLabelsById,
+            microIdsByQuestion = qMicroMap,
+            attemptByQuestion = state.latestAttemptMap,
+            searchIndex = searchIndex
+        )
     }
     // Duplicates are detected inside the current filtered list, then the "🔁 ફક્ત ડુપ્લિકેટ"
     // toggle keeps only those rows — so pressing the button always shows the duplicates.
-    val duplicateIds = remember(baseFiltered) { pyqDuplicateIds(baseFiltered) }
+    val duplicateKeys = remember(state.questions) { pyqDuplicateKeyIndex(state.questions) }
+    val duplicateIds = remember(baseFiltered, duplicateKeys) { pyqDuplicateIds(baseFiltered, duplicateKeys) }
     val showDupSection = showDuplicatesSeparately && duplicateIds.isNotEmpty()
     val filtered = pyqDuplicateOnly(baseFiltered, duplicateIds, showDuplicatesSeparately)
     // Merged "ગત વર્ષના પેપર" view: stage-filtered questions grouped by year + paper.
@@ -604,7 +647,7 @@ fun PyqBankScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("પ્રશ્ન કે સ્પષ્ટીકરણ શોધો...") },
+                placeholder = { Text("બધું શોધો — પ્રશ્ન, વિકલ્પો, જવાબ, સમજૂતી, પેપર, માઇક્રોથીમ, સોર્સ, પ્રકાર, સોલ્વ રીત...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -667,6 +710,27 @@ fun PyqBankScreen(
                 FilterPill("બધા વર્ષ", selectedYear == -1, { selectedYear = -1 })
                 years.forEach { y ->
                     FilterPill("$y", selectedYear == y, { selectedYear = y })
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "ક્ષેત્ર (એક પસંદ કરો — નીચે ફક્ત એ જ માહિતી દેખાશે)",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PyqFieldOption.entries.forEach { field ->
+                    FilterPill(
+                        label = field.label,
+                        selected = selectedField == field,
+                        onClick = {
+                            selectedField = field
+                            // Field mode lists values per question, so leave the paper-group view.
+                            if (field.isField) bankView = "LIST"
+                        },
+                        modifier = Modifier.testTag("pyq_field_${field.name.lowercase()}")
+                    )
                 }
             }
 
@@ -776,6 +840,32 @@ fun PyqBankScreen(
                 }
                 items(if (bankView == "PAPERS") emptyList<PyqQuestionEntity>() else filtered, key = { it.id }) { q ->
                         val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
+                        if (selectedField.isField) {
+                            // "ક્ષેત્ર" mode: ONLY the selected detail of this question is drawn —
+                            // complete (no maxLines), no badges, no metadata, no action icons.
+                            val microNames = qMicroMap[q.id].orEmpty()
+                                .mapNotNull { microNameMap[it]?.name }
+                            val value = pyqFieldValue(
+                                q = q,
+                                field = selectedField,
+                                microNames = microNames,
+                                subjectName = subjName
+                            )
+                            DarkCard(modifier = Modifier.testTag("pyq_field_item_${q.id}")) {
+                                Text(
+                                    text = selectedField.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.cyan
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = value.ifBlank { "— (આ પ્રશ્નમાં આ માહિતી નથી)" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (value.isBlank()) ext.textMuted else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            return@items
+                        }
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds
                         val linkedMicroNames = qMicroMap[q.id].orEmpty()
