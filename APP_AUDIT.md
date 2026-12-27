@@ -693,3 +693,14 @@ Tests: `CrashLogDiagnosticsTest` માં mirror-listing અને session-deat
 - **Crash guard found while scanning:** `DateTimeUtils.addDaysToIso` parsed each date part with `toInt()`, so a blank/malformed ISO date (hand-typed or imported) threw NumberFormatException and took the screen down; it now uses `toIntOrNull` and simply keeps today's date for a bad input. The PYQ JSON readers (`decodeHighlights`/`decodeStrokes`/`decodePhotos`, statements/extra options) were already guarded and stay so.
 - **Unchanged:** the card layout when ક્ષેત્ર = બધું, duplicate view, bulk selection, editor/move/delete dialogs, the practice entry, and the paper groups view.
 - **Tests:** new `PyqFieldSearchTest` (13) — search finds words only present in options / answer / explanation / paper / type label / solution / source / year / page / microtheme / subject, every typed word must match, blank query matches all, each field returns exactly its own content (options list, "B) …" answer, type label, solution), બધું means the normal card, missing detail is blank instead of an error, extra options and statements are included, **મેઇન્સ with no Mains questions shows nothing**, only Mains questions survive the stage filter, and stage + search + status combine.
+
+## 2026-12-26 — PYQ Bank freeze/slow-load/crash scan: perf fixes (behavior unchanged)
+
+User report: PYQ Bank ખૂબ લટકે છે, ધીમે લોડ થાય છે અને crash થાય છે. Scan માં મળેલી સમસ્યાઓ અને fixes (કોઈ feature/option/પદ્ધતિ બદલી નથી):
+
+- **Main-thread corpus builds on open/typing**: duplicate-key normalization (દરેક પ્રશ્ન પર 2 Regex compile + replace) અને search-index (બધા પ્રશ્નોના haystacks, JSON parses સહિત) composition માં થતાં હતાં — મોટી બેંક પર screen ખૂલતાં/ટાઈપ કરતાં સેકન્ડો સુધી freeze. હવે બંને `Dispatchers.Default` પર LaunchedEffect થી બને છે; જૂનો index તૈયાર થતાં સુધી જળવાય છે (કોઈ ચમકતું ખાલી પરિણામ નહીં).
+- **Regex compiles per call**: `pyqDuplicateKey` અને `pyqMatchesSearch` માં દરેક call પર Regex બનતું હતું — top-level precompiled constants કર્યા (semantics એકસરખી, tests pin કરે છે).
+- **filterPyqBank per-question allocations**: `setOf(stage)` અને search-words split દરેક પ્રશ્ન માટે થતાં હતાં — loop બહાર hoist કર્યા.
+- **Row recomposition cost**: દરેક row પર `QuestionSourceExtractor.extractSource` (regex over આખું text) અને micro-name joins દરેક recomposition પર ચાલતાં હતાં — `remember(q.id, ...)` memoize કર્યા. Lazy items ને `contentType` આપ્યા (સારી recycling).
+- **Topbar stage count**: દરેક recomposition પર `questionsForStage(...).size` filter થતું હતું — remembered count.
+- **OOM/crash જોખમ**: search haystack બધા texts ની lowercased copy રાખે છે — per-question 8000-char cap (search વર્તન યથાવત, મોટી બેંક પર memory bounded). Async builds થી ANR જેવું freeze પણ દૂર.

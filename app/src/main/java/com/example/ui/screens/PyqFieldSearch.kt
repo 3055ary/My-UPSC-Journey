@@ -119,6 +119,9 @@ fun pyqFieldValue(
         .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
 }
 
+/** Per-question search-haystack cap: bounds memory on very large banks without losing search. */
+private const val MAX_PYQ_HAYSTACK_CHARS = 8_000
+
 /**
  * Everything the search box must look into, lowercased once so typing stays fast even with
  * thousands of questions.
@@ -149,14 +152,16 @@ fun pyqSearchHaystack(
     append(q.additionalNotes).append(' ')
     append(q.originalText).append(' ')
     if (q.sourcePageNumber > 0) append("પૃષ્ઠ ${q.sourcePageNumber} ").append(q.sourcePageNumber).append(' ')
-}.lowercase()
+}.lowercase().take(MAX_PYQ_HAYSTACK_CHARS)
 
 /**
  * True when every word typed in [query] appears somewhere in [haystack] (already lowercased).
  * Blank query matches everything; an empty haystack matches nothing but a blank query.
  */
+private val PYQ_SEARCH_SPLIT_REGEX = Regex("\\s+")
+
 fun pyqMatchesSearch(haystack: String, query: String): Boolean {
-    val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val words = query.trim().lowercase().split(PYQ_SEARCH_SPLIT_REGEX).filter { it.isNotBlank() }
     if (words.isEmpty()) return true
     return words.all { haystack.contains(it) }
 }
@@ -185,16 +190,18 @@ fun filterPyqBank(
     attemptByQuestion: Map<Long, LatestQuestionAttemptRow>,
     searchIndex: Map<Long, String>
 ): List<PyqQuestionEntity> {
+    val stageSet = setOf(filter.stage)
+    val searchWords = filter.searchQuery.trim().lowercase().split(PYQ_SEARCH_SPLIT_REGEX).filter { it.isNotBlank() }
     val list = questions.filter { q ->
-        val matchStage = PyqStage.matches(q.stage, setOf(filter.stage))
+        val matchStage = PyqStage.matches(q.stage, stageSet)
         val matchExam = filter.examId == null || q.examId == filter.examId ||
             examLabelsById[filter.examId]?.any { label ->
                 label.isNotBlank() && (
                     q.examName.equals(label, true) || q.examCategory.equals(label, true)
                     )
             } == true
-        val matchQuery = filter.searchQuery.isBlank() ||
-            pyqMatchesSearch(searchIndex[q.id].orEmpty(), filter.searchQuery)
+        val matchQuery = searchWords.isEmpty() ||
+            searchWords.all { searchIndex[q.id].orEmpty().contains(it) }
         val matchSubject = filter.subjectId == -1L || sameSyllabusItem(q.subjectId, filter.subjectId)
         val matchMicro = filter.microthemeId == -1L ||
             (microIdsByQuestion[q.id]?.any { sameSyllabusItem(it, filter.microthemeId) } == true)
