@@ -240,6 +240,11 @@ fun PyqMicrothemeAnalysisScreen(
     val chartTopThemeRows = remember(subjectFilteredList) {
         subjectFilteredList.take(10).map { it.microtheme.name to it.pyqCount }
     }
+    // Full theme ranking for the bar card (it keeps the top 10 and adds a "બીજી થીમ્સ" row).
+    val chartThemeRowsAll = remember(subjectFilteredList) {
+        subjectFilteredList.map { it.microtheme.name to it.pyqCount }
+    }
+    val chartThemeQuestionTotal = remember(chartThemeRowsAll) { chartThemeRowsAll.sumOf { it.second } }
 
     // Syllabus coverage for the subject-filtered scope: themes that actually have
     // at least one question, against the 80% coverage target.
@@ -573,10 +578,14 @@ fun PyqMicrothemeAnalysisScreen(
             item {
                 AnalysisBarsCard(
                     title = "સ્રોત પ્રમાણે પ્રશ્નો",
-                    subtitle = "કયા PDF/બુકમાંથી આવ્યા (ટોપ 6)",
-                    rows = chartSourceCounts.take(6),
+                    // Buckets are the source the question actually shows (written સોર્સ, else the
+                    // પેપર label) — never the imported file name, which no question displays.
+                    subtitle = "પ્રશ્નમાં દેખાતો સોર્સ / પેપર (ટોપ 6) • સોર્સ ખાલી હોય તે 'અન્ય' માં",
+                    rows = chartSourceCounts,
                     total = chartScopeQuestions.size,
-                    testTag = "chart_source_bars"
+                    testTag = "chart_source_bars",
+                    limit = 6,
+                    remainderLabel = "બીજી PDF/બુક"
                 )
             }
 
@@ -585,9 +594,11 @@ fun PyqMicrothemeAnalysisScreen(
                 AnalysisBarsCard(
                     title = "ટોપ 10 માઇક્રો થીમ્સ",
                     subtitle = "સૌથી વધુ પ્રશ્નવાળી થીમ્સ — બાર લાંબાઈ = પ્રશ્નો",
-                    rows = chartTopThemeRows,
-                    total = chartScopeQuestions.size,
-                    testTag = "chart_top_themes_bars"
+                    rows = chartThemeRowsAll,
+                    total = chartThemeQuestionTotal,
+                    testTag = "chart_top_themes_bars",
+                    limit = 10,
+                    remainderLabel = "બીજી થીમ્સ"
                 )
             }
 
@@ -1265,6 +1276,23 @@ private val analysisChartPalette = listOf(
 )
 
 /** One horizontal bar row: label • track+fill (scaled to the biggest row) • count with share %. */
+/**
+ * Rows actually drawn by an analysis bar card: the top [limit] entries plus one
+ * "[remainderLabel]" row carrying the count of everything that did not fit, so the drawn
+ * numbers always add up to the card's scope total.
+ */
+internal fun analysisBarRows(
+    rows: List<Pair<String, Int>>,
+    limit: Int = Int.MAX_VALUE,
+    remainderLabel: String = "બીજા"
+): List<Pair<String, Int>> {
+    if (rows.isEmpty()) return emptyList()
+    if (limit >= rows.size) return rows
+    val shown = rows.take(limit.coerceAtLeast(1))
+    val hidden = rows.drop(limit.coerceAtLeast(1)).sumOf { it.second }
+    return if (hidden > 0) shown + (remainderLabel to hidden) else shown
+}
+
 @Composable
 private fun AnalysisBarRow(label: String, value: Int, maxValue: Int, total: Int, color: Color) {
     val ext = LocalUpscColors.current
@@ -1320,8 +1348,14 @@ private fun AnalysisBarsCard(
     subtitle: String,
     rows: List<Pair<String, Int>>,
     total: Int,
-    testTag: String
+    testTag: String,
+    /** Rows drawn individually; the rest is summarised in one "બીજા" row so that the
+     *  percentages always add up to the header total instead of silently disappearing. */
+    limit: Int = Int.MAX_VALUE,
+    remainderLabel: String = "બીજા"
 ) {
+    val scopeTotal = if (total > 0) total else rows.sumOf { it.second }
+    val visibleRows = analysisBarRows(rows, limit, remainderLabel)
     val ext = LocalUpscColors.current
     DarkCard(modifier = Modifier.testTag(testTag)) {
         Column(
@@ -1341,7 +1375,10 @@ private fun AnalysisBarsCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "${rows.sumOf { it.second }} પ્રશ્નો",
+                    // The header is the scope that the percentages are computed against —
+                    // before, it showed only the sum of the drawn rows (2970) while the
+                    // shares were taken from the whole 3940, so nothing added up.
+                    text = "$scopeTotal પ્રશ્નો",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = ext.cyan
@@ -1355,12 +1392,12 @@ private fun AnalysisBarsCard(
                     color = ext.textMuted
                 )
             }
-            rows.forEachIndexed { index, (label, value) ->
+            visibleRows.forEachIndexed { index, (label, value) ->
                 AnalysisBarRow(
                     label = label,
                     value = value,
-                    maxValue = rows.first().second,
-                    total = total,
+                    maxValue = visibleRows.first().second,
+                    total = scopeTotal,
                     color = analysisChartPalette[index % analysisChartPalette.size]
                 )
             }

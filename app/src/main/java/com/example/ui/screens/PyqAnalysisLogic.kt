@@ -363,7 +363,13 @@ object PyqAnalysisLogic {
 
         if (sourceCounts.isNotEmpty()) {
             val top = sourceCounts.first()
-            out += "સ્રોત: ${top.first}માંથી ${pct(top.second)}% પ્રશ્નો — અન્ય સ્રોત પણ આવરતા રાખો."
+            out += if (top.first == com.example.data.db.NO_SOURCE_BUCKET) {
+                // Honest line when the biggest bucket is "no source written" — the chart must
+                // not pretend the questions came from somewhere.
+                "સ્રોત: ${pct(top.second)}% પ્રશ્નોમાં સોર્સ/પેપર લખાયેલું નથી — પ્રશ્ન એડિટ કરી સોર્સ ઉમેરો."
+            } else {
+                "સ્રોત: ${top.first}માંથી ${pct(top.second)}% પ્રશ્નો — અન્ય સ્રોત પણ આવરતા રાખો."
+            }
         }
 
         if (typeCounts.isNotEmpty()) {

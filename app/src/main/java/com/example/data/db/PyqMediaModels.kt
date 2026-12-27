@@ -150,16 +150,47 @@ fun mergeSourceLabelIntoPaper(currentPaper: String, label: String): String {
 }
 
 /**
- * Human-readable source bucket for analysis charts: strips per-question "| Q. N" suffixes
- * from moved CSAT paper labels so all 80 questions of a year group under "UPSC CSAT 2024"
- * instead of 80 individual entries.
+ * Human-readable source bucket for the analysis charts — the **same** source the question screen
+ * shows, so a bar can always be checked by opening a question:
+ *
+ *  1. the written સોર્સ (book/chapter, or a citation found in the question/explanation),
+ *  2. the paper label stored in the પેપર field (e.g. "STI 2026 • સામાન્ય" / "UPSC CSAT 2024"),
+ *  3. otherwise "અન્ય (સોર્સ ખાલી)".
+ *
+ * The imported **file name** (`sourcePdfName`) is deliberately NOT used any more: it is never
+ * shown as a question's સોર્સ (see the import rules), so charting it attributed thousands of
+ * questions to a "source" that is empty when the question is opened — exactly the reported
+ * "આ બધામાં ટકાવારી બતાવે છે પણ હકીકતમાં ખાલી છે".
  */
 fun paperSourceBucket(question: PyqQuestionEntity): String {
-    if (question.sourcePdfName.isNotBlank()) return question.sourcePdfName.trim()
-    val afterBullet = question.paper.substringAfter(" • ", "").trim()
-    if (afterBullet.isEmpty()) return "અન્ય"
-    if (isCsatSourceLabel(afterBullet)) {
-        return afterBullet.substringBefore(" | ").trim().ifBlank { afterBullet }
+    val written = question.sourceBook.trim().ifBlank {
+        runCatching {
+            com.example.data.pyqimport.QuestionSourceExtractor.extractSource(
+                question.questionText,
+                question.explanation
+            )
+        }.getOrDefault("")
     }
-    return afterBullet
+    val chapter = question.sourceChapter.trim()
+    val writtenLabel = listOf(written, chapter)
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" • ")
+    if (writtenLabel.isNotBlank()) return writtenLabel
+    val afterBullet = question.paper.substringAfter(" • ", "").trim()
+    if (afterBullet.isNotEmpty()) return csatBucketLabel(afterBullet)
+    // No " • " label: a plain પેપર value that is not just the exam name is still a real source.
+    val plainPaper = question.paper.trim()
+    if (plainPaper.isNotBlank() && !plainPaper.equals(question.examName.trim(), ignoreCase = true)) {
+        return csatBucketLabel(plainPaper)
+    }
+    return NO_SOURCE_BUCKET
 }
+
+/** Bucket label for the "nothing written" case — makes it clear that no source exists. */
+const val NO_SOURCE_BUCKET = "અન્ય (સોર્સ ખાલી)"
+
+/** Strips the per-question "| Q. N" suffix of moved CSAT paper labels. */
+private fun csatBucketLabel(label: String): String =
+    if (isCsatSourceLabel(label)) label.substringBefore(" | ").trim().ifBlank { label } else label
