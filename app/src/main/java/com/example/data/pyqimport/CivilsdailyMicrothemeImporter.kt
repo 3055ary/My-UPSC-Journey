@@ -1,5 +1,6 @@
 package com.example.data.pyqimport
 
+import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
@@ -29,7 +30,10 @@ object CivilsdailyMicrothemeImporter {
         val parsedPrelims: Int,
         val parsedMains: Int,
         val unmatchedMicrothemes: List<String>,
-        val unknownBlocks: Int
+        val unknownBlocks: Int,
+        /** Descriptive (no A/B/C/D) Mains questions, ready for the Mains stage of the same bank. */
+        val mainsEntities: List<Pair<PyqQuestionEntity, List<Long>>> = emptyList(),
+        val mainsWithoutMicrotheme: Int = 0
     )
 
     fun looksLikeMicrothemeDocument(pages: List<Pair<Int, String>>): Boolean =
@@ -138,11 +142,58 @@ object CivilsdailyMicrothemeImporter {
             )
         }
 
+        // ---- Mains: descriptive questions live in the same bank with stage = "MAINS"; they carry
+        // no options, so they are inserted directly (deduped by content hash) instead of going
+        // through the MCQ preview that requires four options.
+        val mainsEntities = ArrayList<Pair<PyqQuestionEntity, List<Long>>>(parsed.mains.size)
+        var mainsUnmatched = 0
+        for (q in parsed.mains) {
+            val micro = resolveMicrotheme(q, microthemes)
+            if (micro == null) {
+                mainsUnmatched++
+                val name = q.microthemeDisplay
+                if (name.isNotBlank()) unmatched.add(name)
+                continue
+            }
+            val mainsMicroId = if (micro.id >= MAINS_SYLLABUS_ID_BASE) micro.id else micro.id + MAINS_SYLLABUS_ID_BASE
+            val mainsSubjectId = if (micro.subjectId >= MAINS_SYLLABUS_ID_BASE) micro.subjectId
+            else micro.subjectId + MAINS_SYLLABUS_ID_BASE
+            val topic = micro.topicId?.let { topicsById[it] }
+            val examName = if (q.examName.contains("GPSC", true)) "GPSC" else "UPSC"
+            mainsEntities.add(
+                PyqQuestionEntity(
+                    questionText = q.questionText,
+                    optionA = "", optionB = "", optionC = "", optionD = "",
+                    correctOption = "",
+                    explanation = "",
+                    examYear = q.year,
+                    subjectId = mainsSubjectId,
+                    sourcePdfName = sourceName,
+                    sourcePageNumber = q.pageNumber,
+                    contentHash = QuestionHashes.compute(q.questionText, "", ""),
+                    examName = examName,
+                    paper = "Mains GS",
+                    topicName = topic?.englishAlias?.ifBlank { topic.name } ?: "",
+                    questionType = "MAINS",
+                    originalLanguage = "MIXED",
+                    originalText = q.questionText,
+                    examCategory = if (examName == "GPSC") OfflineExamCategory.GPSC.code else OfflineExamCategory.UPSC.code,
+                    additionalNotes = buildString {
+                        append(if (q.marks > 0) "${q.marks} અંક" else "Mains")
+                        if (q.microthemeGujarati.isNotBlank()) append(" • માઇક્રોથીમ: ${q.microthemeGujarati}")
+                        append(" • PDF પૃષ્ઠ ${q.pageNumber}")
+                    },
+                    stage = "MAINS"
+                ) to listOf(mainsMicroId)
+            )
+        }
+
         val status = buildString {
             append("માઇક્રોથીમ PDF: ${parsed.prelims.size} Prelims પ્રશ્નો, ${parsed.mains.size} Mains પ્રશ્નો મળ્યા")
             if (parsed.microthemeHeadings.isNotEmpty()) append(" • ${parsed.microthemeHeadings.size} માઇક્રોથીમ")
             if (unmatched.isNotEmpty()) append(" • ${unmatched.size} માઇક્રોથીમ કેટલોગમાં ન મળી")
-            if (parsed.mains.isNotEmpty()) append(" • Mains પ્રશ્નો Mains મોડમાં અલગથી ઉમેરાશે")
+            if (parsed.mains.isNotEmpty()) append(" • ${mainsEntities.size} Mains પ્રશ્નો Mains બેંકમાં")
+            if (mainsUnmatched > 0) append(" • $mainsUnmatched Mains પ્રશ્નોની માઇક્રોથીમ મળી નહીં")
         }
 
         return ImportReport(
@@ -156,7 +207,9 @@ object CivilsdailyMicrothemeImporter {
             parsedPrelims = parsed.prelims.size,
             parsedMains = parsed.mains.size,
             unmatchedMicrothemes = unmatched.toList(),
-            unknownBlocks = 0
+            unknownBlocks = 0,
+            mainsEntities = mainsEntities,
+            mainsWithoutMicrotheme = mainsUnmatched
         )
     }
 
