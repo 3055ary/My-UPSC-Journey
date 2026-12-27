@@ -232,6 +232,12 @@ class UpscApplication : Application() {
                         Log.i(TAG, "Syllabus cleanup: subjects/microthemes removed, UPSC subject-wise bank deleted")
                     }
                 }
+                // …and then the user's own subject list, in Prelims and Mains both. Runs after
+                // the cleanup, which is what would otherwise delete it.
+                guarded("the subject catalog (Prelims + Mains)") {
+                    val added = repository.ensureSubjectCatalogSeeded()
+                    if (added > 0) Log.i(TAG, "Added $added subject row(s): 21 subjects in Prelims and Mains")
+                }
             }
             // ---- Gate opens HERE (no-op when the fast path already opened it). ----
             publish(3, "એપ તૈયાર છે…")
