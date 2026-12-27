@@ -329,6 +329,50 @@ interface PyqDao {
     @Query("UPDATE practice_sessions SET subjectFilterId = :toSubjectId WHERE microthemeFilterId = :microthemeId")
     suspend fun reassignSubjectForPracticeSessionsOfMicrotheme(microthemeId: Long, toSubjectId: Long)
 
+    // --- One-time "empty syllabus" cleanup -------------------------------------------------
+    // The cleanup deletes every subject (which cascades its microthemes and their question
+    // links) and then sweeps whatever still points at a subject/microtheme id: the rows are
+    // kept, only the reference goes. Every statement is idempotent — a second run matches
+    // nothing — and they are narrow on purpose, so no user content is deleted by the sweep.
+    @Query("DELETE FROM question_microtheme_links")
+    suspend fun deleteAllQuestionMicrothemeLinks(): Int
+
+    @Query("UPDATE pyq_questions SET subjectId = NULL, topicName = '' WHERE subjectId IS NOT NULL OR topicName != ''")
+    suspend fun clearAllQuestionSubjectsAndTopics(): Int
+
+    @Query("UPDATE flashcard_decks SET subjectId = NULL, microthemeId = NULL WHERE subjectId IS NOT NULL OR microthemeId IS NOT NULL")
+    suspend fun clearAllDeckSubjectRefs(): Int
+
+    @Query("UPDATE flashcards SET subjectId = NULL, microthemeId = NULL WHERE subjectId IS NOT NULL OR microthemeId IS NOT NULL")
+    suspend fun clearAllCardSubjectRefs(): Int
+
+    @Query("UPDATE study_tasks SET subjectId = NULL, microthemeId = NULL WHERE subjectId IS NOT NULL OR microthemeId IS NOT NULL")
+    suspend fun clearAllTaskSubjectRefs(): Int
+
+    @Query("UPDATE mains_answers SET subjectId = NULL WHERE subjectId IS NOT NULL")
+    suspend fun clearAllMainsSubjectRefs(): Int
+
+    @Query("UPDATE capsules SET subjectId = NULL WHERE subjectId IS NOT NULL")
+    suspend fun clearAllCapsuleSubjectRefs(): Int
+
+    @Query("UPDATE current_affairs SET subjectId = NULL, microthemeId = NULL WHERE subjectId IS NOT NULL OR microthemeId IS NOT NULL")
+    suspend fun clearAllCurrentAffairsSubjectRefs(): Int
+
+    @Query("UPDATE library_folders SET subjectId = NULL WHERE subjectId IS NOT NULL")
+    suspend fun clearAllLibraryFolderSubjectRefs(): Int
+
+    @Query("UPDATE library_files SET subjectId = NULL, microthemeId = NULL WHERE subjectId IS NOT NULL OR microthemeId IS NOT NULL")
+    suspend fun clearAllLibraryFileSubjectRefs(): Int
+
+    @Query("UPDATE study_time_logs SET subjectId = NULL WHERE subjectId IS NOT NULL")
+    suspend fun clearAllTimeLogSubjectRefs(): Int
+
+    @Query("UPDATE omr_sheets SET subjectId = NULL WHERE subjectId IS NOT NULL")
+    suspend fun clearAllOmrSubjectRefs(): Int
+
+    @Query("UPDATE practice_sessions SET subjectFilterId = NULL, microthemeFilterId = NULL WHERE subjectFilterId IS NOT NULL OR microthemeFilterId IS NOT NULL")
+    suspend fun clearAllPracticeSessionSubjectRefs(): Int
+
     @Query("SELECT * FROM question_microtheme_links")
     fun observeAllQuestionMicrothemeLinks(): Flow<List<QuestionMicrothemeCrossRef>>
 

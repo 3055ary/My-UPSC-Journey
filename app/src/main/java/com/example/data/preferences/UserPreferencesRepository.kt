@@ -55,6 +55,12 @@ data class UserPreferences(
     val gpsc2025BankVersion: Int = 0,
     val upscCsatBankVersion: Int = 0,
     val upscSubjectsBankVersion: Int = 0,
+    /**
+     * Version of the one-time "empty syllabus" cleanup (0 = never): every subject and
+     * microtheme is deleted, the retired UPSC subject-wise bank's questions are removed, and
+     * the questions that stay keep their text but lose their subject/microtheme.
+     */
+    val syllabusResetVersion: Int = 0,
     val initialCatalogSeeded: Boolean = false,
     val microthemeLinkRebuildDone: Boolean = false,
     val csatCatalogVersion: Int = 0,
@@ -147,6 +153,7 @@ class UserPreferencesRepository internal constructor(
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
         val UPSC_CSAT_BANK_VERSION = intPreferencesKey("upsc_csat_bank_version")
         val UPSC_SUBJECTS_BANK_VERSION = intPreferencesKey("upsc_subjects_bank_version")
+        val SYLLABUS_RESET_VERSION = intPreferencesKey("syllabus_reset_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
@@ -209,6 +216,7 @@ class UserPreferencesRepository internal constructor(
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
             upscCsatBankVersion = prefs[Keys.UPSC_CSAT_BANK_VERSION] ?: 0,
             upscSubjectsBankVersion = prefs[Keys.UPSC_SUBJECTS_BANK_VERSION] ?: 0,
+            syllabusResetVersion = prefs[Keys.SYLLABUS_RESET_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
@@ -353,6 +361,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateUpscSubjectsBankVersion(version: Int) {
         prefsEdit { it[Keys.UPSC_SUBJECTS_BANK_VERSION] = version }
+    }
+
+    suspend fun updateSyllabusResetVersion(version: Int) {
+        prefsEdit { it[Keys.SYLLABUS_RESET_VERSION] = version }
     }
 
     suspend fun updateInitialCatalogSeeded(seeded: Boolean) {

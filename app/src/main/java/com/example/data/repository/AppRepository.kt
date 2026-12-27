@@ -58,7 +58,7 @@ import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
-import com.example.data.seed.UpscSubjectsPyqBank
+import com.example.data.seed.RetiredUpscSubjectBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.CoroutineScope
@@ -141,6 +141,12 @@ class AppRepository(
     companion object {
         const val REASONING_TO_CSAT_MOVE_VERSION = 1
         const val MAINS_SYLLABUS_COPY_VERSION = 1
+
+        /**
+         * Version of the one-time "empty syllabus" cleanup ([applySyllabusResetIfNeeded]).
+         * Bump only if the cleanup has to run again on every install.
+         */
+        const val SYLLABUS_RESET_VERSION = 1
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -354,8 +360,13 @@ class AppRepository(
     suspend fun ensureInitialSeedData() {
         seedMutex.withLock {
             val prefs = preferencesRepository.preferencesFlow.first()
+            // Once the one-time syllabus cleanup (applySyllabusResetIfNeeded) has run on this
+            // install, the app's subjects and microthemes are gone for good: every catalog
+            // seed/backfill below is skipped, so a restored backup that carries an older
+            // tombstone list cannot resurrect the built-in 15 subjects / ~284 microthemes.
+            val syllabusRetired = prefs.syllabusResetVersion >= SYLLABUS_RESET_VERSION
             var seededFreshFullCatalog = false
-            if (!prefs.initialCatalogSeeded) {
+            if (!prefs.initialCatalogSeeded && !syllabusRetired) {
                 db.withTransaction {
                     val alreadyHasCatalog = syllabusDao.getAllSubjectsSync().isNotEmpty() ||
                         syllabusDao.getAllMicrothemesSync().isNotEmpty()
@@ -416,11 +427,11 @@ class AppRepository(
             // Idempotent backfill: place the bundled core subjects (incl. Reasoning id 13 and
             // Current Affairs id 14) on installs seeded before they existed, re-homing a
             // bundled entry when its seed id is already taken by a different subject.
-            ensureBundledSubjects()
+            if (!syllabusRetired) ensureBundledSubjects()
             // One-time idempotent backfill for CSAT (Paper-II) subject + its 52 built-in
             // Gujarati microthemes. Reuses any existing CSAT subject (including a custom one),
             // never overwrites user data, and respects later edits/deletions.
-            if (!seededFreshFullCatalog) {
+            if (!seededFreshFullCatalog && !syllabusRetired) {
                 ensureCsatCatalogIfNeeded()
             }
             // The bundled PYQ bank (upsc_pyq_seed.json) was removed from the APK: never
@@ -461,7 +472,7 @@ class AppRepository(
             if (prefs.reasoningToCsatMoveVersion < REASONING_TO_CSAT_MOVE_VERSION &&
                 getAllQuestionsSync().isNotEmpty()
             ) {
-                ensureCsatCatalogIfNeeded()
+                if (!syllabusRetired) ensureCsatCatalogIfNeeded()
                 db.withTransaction {
                     moveReasoningQuestionsToCsatInTx()
                 }
@@ -470,7 +481,8 @@ class AppRepository(
             // One-time copy of every Prelims subject/microtheme into Mains (ids + MAINS_SYLLABUS_ID_BASE).
             // Runs last so Prelims rows seeded above are copied too. Once only: a Mains row the
             // user deletes must not come back on the next launch.
-            if (preferencesRepository.preferencesFlow.first().mainsSyllabusCopyVersion <
+            if (!syllabusRetired &&
+                preferencesRepository.preferencesFlow.first().mainsSyllabusCopyVersion <
                 MAINS_SYLLABUS_COPY_VERSION
             ) {
                 db.withTransaction {
@@ -940,129 +952,6 @@ class AppRepository(
         }
     }
 
-    /**
-     * Imports the 1,994 verbatim UPSC Prelims PYQs (2008–2026) filed subject-wise
-     * ([UpscSubjectsPyqBank]). Each question goes to the subject and microtheme named in its
-     * source record (the built-in Gujarati names in [MicrothemeSeedData]). Runs once per
-     * install/version, so later user edits, bookmarks, or deletions are never overwritten.
-     * Questions already in the bank (same content hash) are skipped.
-     */
-    suspend fun ensureUpscSubjectsPyqBank() {
-        seedMutex.withLock {
-            if (preferencesRepository.preferencesFlow.first().upscSubjectsBankVersion >= UpscSubjectsPyqBank.VERSION) return
-            val bank = UpscSubjectsPyqBank.parse(
-                context.assets.open(UpscSubjectsPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
-            )
-            if (bank.questions.isEmpty()) {
-                preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
-                return
-            }
-            db.withTransaction {
-                val exams = syllabusDao.getAllExamsSync()
-                val upscExamId = exams.find {
-                    it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true)
-                }?.id ?: syllabusDao.upsertExam(
-                    ExamEntity(
-                        name = bank.exam,
-                        shortCode = bank.exam,
-                        colorHex = "#0EA5E9",
-                        sortOrder = exams.size + 1,
-                        isDefault = true
-                    )
-                )
-
-                val allSubjects = syllabusDao.getAllSubjectsSync()
-                fun subjectIdFor(name: String): Long? {
-                    val n = name.trim()
-                    allSubjects.find { it.gujaratiName == n || it.name == n }?.let { return it.id }
-                    val seedId = MicrothemeSeedData.subjects.find { it.gujaratiName == n || it.name == n }?.id
-                    return seedId?.takeIf { sid -> allSubjects.any { it.id == sid } }
-                }
-
-                val allMicrothemes = syllabusDao.getAllMicrothemesSync()
-                fun microthemeIdFor(subjectId: Long, name: String): Long? {
-                    val n = name.trim().lowercase()
-                    val siblings = allMicrothemes.filter { it.subjectId == subjectId }
-                    return siblings.find { it.name.trim().lowercase() == n }?.id
-                        ?: siblings.find { m ->
-                            m.englishAlias.split(",").any { it.trim().lowercase() == n }
-                        }?.id
-                }
-
-                // Hash covers the statements/options/answer/year/page too: the same stem with the
-                // same first two options can be a different question in another year.
-                fun contentHash(q: UpscSubjectsPyqBank.Question): String = computeQuestionHash(
-                    q.questionText,
-                    q.optionA,
-                    listOf(q.optionB, q.optionC, q.optionD, q.correctOption, q.year.toString(), q.page.toString())
-                        .joinToString("|")
-                )
-
-                val hashes = bank.questions.map { contentHash(it) }
-                val existingHashes = HashSet<String>()
-                hashes.distinct().chunked(100).forEach { chunk ->
-                    pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
-                        existingHashes.add(row.contentHash)
-                    }
-                }
-
-                val baseTimestamp = System.currentTimeMillis()
-                val pending = ArrayList<Pair<PyqQuestionEntity, Long>>(bank.questions.size)
-                bank.questions.forEachIndexed { idx, q ->
-                    val hash = hashes[idx]
-                    if (hash in existingHashes) return@forEachIndexed
-                    val subjectId = subjectIdFor(q.subject) ?: return@forEachIndexed
-                    val microthemeId = microthemeIdFor(subjectId, q.microtheme)
-                    existingHashes.add(hash)
-                    pending.add(
-                        PyqQuestionEntity(
-                            questionText = q.questionText,
-                            optionA = q.optionA,
-                            optionB = q.optionB,
-                            optionC = q.optionC,
-                            optionD = q.optionD,
-                            correctOption = q.correctOption,
-                            explanation = q.explanation,
-                            examYear = q.year,
-                            subjectId = subjectId,
-                            sourcePdfName = q.sourcePdfName,
-                            sourcePageNumber = q.page,
-                            verificationStatus = "NOT_VERIFIED",
-                            isBookmarked = false,
-                            needsReview = true,
-                            personalNotes = "",
-                            contentHash = hash,
-                            createdAt = baseTimestamp + idx,
-                            examName = bank.exam,
-                            paper = q.paper,
-                            topicName = q.microtheme,
-                            questionType = "MCQ",
-                            originalLanguage = q.originalLanguage,
-                            originalText = q.questionText,
-                            additionalNotes = q.additionalNotes,
-                            examCategory = bank.exam,
-                            imagePathsJson = "[]",
-                            richMediaJson = "{}",
-                            examId = upscExamId
-                        ) to (microthemeId ?: 0L)
-                    )
-                }
-
-                pending.map { it.first }.chunked(100).forEachIndexed { chunkIdx, entities ->
-                    val insertedIds = pyqDao.insertQuestionsIgnore(entities)
-                    val links = ArrayList<QuestionMicrothemeCrossRef>(entities.size)
-                    insertedIds.forEachIndexed { pos, id ->
-                        val microthemeId = pending[chunkIdx * 100 + pos].second
-                        if (id > 0L && microthemeId > 0L) {
-                            links.add(QuestionMicrothemeCrossRef(questionId = id, microthemeId = microthemeId))
-                        }
-                    }
-                    if (links.isNotEmpty()) pyqDao.insertQuestionMicrothemeLinks(links)
-                }
-            }
-            preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
-        }
-    }
 
     private suspend fun insertGpsc2025Bank(bank: Gpsc2025PyqBank) = insertPyqBank(
         exam = bank.exam,
@@ -1252,6 +1141,76 @@ class AppRepository(
      * Subjects the user deliberately deleted carry a tombstone
      * ([UserPreferences.deletedBundledSubjectIdsCsv]) and are never re-inserted.
      */
+    /**
+     * One-time "empty syllabus" cleanup, the user's own request (2026-12-27):
+     *
+     *  * every subject and microtheme in the app is deleted (microthemes and their question
+     *    links cascade with the subject; decks, cards, tasks, mains answers, current affairs,
+     *    library rows, time logs, OMR sheets and practice sessions keep their content but lose
+     *    the reference — they simply show no subject);
+     *  * the retired bundled subject-wise UPSC bank's questions (2008–2026) are deleted, matched
+     *    by the content hash the importer stored ([RetiredUpscSubjectBank]) — never by exam name,
+     *    so the UPSC CSAT (2014–2024) bank and every other paper stay untouched;
+     *  * every remaining question keeps its text, options, answer, explanation, paper and સોર્સ,
+     *    and loses its subject and its microtheme (both the link and the written topic name).
+     *
+     * The bundled subjects are tombstoned by [deleteSubject], so the startup backfills
+     * ([ensureBundledSubjects], [ensureCsatCatalogIfNeeded], the Mains copy) cannot bring the
+     * catalog back on the next launch. Runs once per install; a fresh install seeds first and
+     * is cleaned the same way, so the app ships no subjects/microthemes at all. Idempotent:
+     * everything is keyed off [UserPreferences.syllabusResetVersion].
+     *
+     * @return true when the cleanup actually ran (i.e. it changed this install).
+     */
+    suspend fun applySyllabusResetIfNeeded(): Boolean = seedMutex.withLock {
+        if (preferencesRepository.preferencesFlow.first().syllabusResetVersion >= SYLLABUS_RESET_VERSION) {
+            return@withLock false
+        }
+        // 1) The removed subject-wise UPSC bank: delete exactly the questions it inserted.
+        runCatching {
+            val raw = context.assets.open(RetiredUpscSubjectBank.ASSET_PATH)
+                .bufferedReader().use { it.readText() }
+            RetiredUpscSubjectBank.parse(raw).chunked(100).sumOf { chunk ->
+                pyqDao.deleteQuestionsByContentHashes(chunk)
+            }
+        }
+        // 2) Every subject (each delete cascades its microthemes and their question links,
+        //    nulls the referencing rows it knows about, and tombstones a bundled seed id).
+        syllabusDao.getAllSubjectsSync().forEach { subject ->
+            runCatching { deleteSubject(subject) }
+        }
+        // 3) Sweep anything still pointing at an id that no longer exists, clear the written
+        //    topic names, and make sure no stray link survives.
+        pyqDao.deleteAllQuestionMicrothemeLinks()
+        pyqDao.clearAllQuestionSubjectsAndTopics()
+        pyqDao.clearAllDeckSubjectRefs()
+        pyqDao.clearAllCardSubjectRefs()
+        pyqDao.clearAllTaskSubjectRefs()
+        pyqDao.clearAllMainsSubjectRefs()
+        pyqDao.clearAllCapsuleSubjectRefs()
+        pyqDao.clearAllCurrentAffairsSubjectRefs()
+        pyqDao.clearAllLibraryFolderSubjectRefs()
+        pyqDao.clearAllLibraryFileSubjectRefs()
+        pyqDao.clearAllTimeLogSubjectRefs()
+        pyqDao.clearAllOmrSubjectRefs()
+        pyqDao.clearAllPracticeSessionSubjectRefs()
+        // 4) The dashboard tile must not keep claiming a catalog that is no longer there.
+        runCatching {
+            analyticsDao.getAllDashboardTilesSync()
+                .firstOrNull { it.tileKey == "microthemes" && !it.isCustom }
+                ?.let { tile ->
+                    analyticsDao.upsertDashboardTile(
+                        tile.copy(
+                            title = "માઇક્રોથીમ્સ",
+                            subtitle = "કોઈ વિષય/માઇક્રોથીમ નથી — ઉમેરવા માટે ટૅપ કરો"
+                        )
+                    )
+                }
+        }
+        preferencesRepository.updateSyllabusResetVersion(SYLLABUS_RESET_VERSION)
+        true
+    }
+
     private suspend fun ensureBundledSubjects(): Map<Long, Long> {
         // CSAT (id 15) is managed by ensureCsatCatalogIfNeeded() so it can reuse a user-created
         // custom CSAT subject without creating duplicates and respect subsequent deletions.
@@ -3988,6 +3947,8 @@ class AppRepository(
         preferencesRepository.resetSettingsOnly()
         ensureInitialSeedData()
         ensureUpscCsatPyqBank()
-        ensureUpscSubjectsPyqBank()
+        // A factory reset starts from the app's own seed data, so the syllabus cleanup runs
+        // again — the app ships no subjects/microthemes any more.
+        applySyllabusResetIfNeeded()
     }
 }
