@@ -210,7 +210,9 @@ class UpscApplication : Application() {
                 guarded("the GPSC 2026 question paper") { repository.ensureGpsc2026PyqBank() }
                 guarded("the GPSC 2025 question paper") { repository.ensureGpsc2025PyqBank() }
                 guarded("the UPSC CSAT (2014-2024) question bank") { repository.ensureUpscCsatPyqBank() }
-                guarded("the UPSC subject-wise question bank (2008-2026)") { repository.ensureUpscSubjectsPyqBank() }
+                // The bundled subject-wise UPSC bank (2008–2026) is retired: nothing seeds it
+                // any more, and applySyllabusResetIfNeeded() below removes the rows an older
+                // build already inserted.
                 // After every bank above is loaded, so fresh installs classify bundled questions too.
                 guarded("question types for stored PYQs") {
                     val typed = repository.backfillQuestionTypesIfNeeded()
@@ -220,6 +222,14 @@ class UpscApplication : Application() {
                     val report = repository.ensureReasoningQuestionsMovedToCsat()
                     if (report.movedCount > 0) {
                         Log.i(TAG, "Moved ${report.movedCount} compatible reasoning question(s) to CSAT microthemes")
+                    }
+                }
+                // Last, so every seed above (catalog, papers, CSAT) is already in place: the
+                // user wants the app without subjects/microthemes, and the removed UPSC
+                // subject-wise bank's questions gone. Runs once per install.
+                guarded("the one-time syllabus cleanup") {
+                    if (repository.applySyllabusResetIfNeeded()) {
+                        Log.i(TAG, "Syllabus cleanup: subjects/microthemes removed, UPSC subject-wise bank deleted")
                     }
                 }
             }
