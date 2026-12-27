@@ -356,7 +356,11 @@ class CsatMicrothemesSeedTest {
 
         val postCsatBackupJson = repository.exportBackupJson()
         repository.factoryResetAllData()
-        assertEquals(52, repository.microthemesFlow.first().count { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID })
+        // A factory reset re-seeds, and then the one-time syllabus cleanup (the user asked for
+        // an app without subjects/microthemes) removes the whole catalog again — so the CSAT
+        // microthemes are gone here, and only the restore below brings them back.
+        assertEquals(0, repository.microthemesFlow.first().count { it.subjectId == MicrothemeSeedData.CSAT_SUBJECT_ID })
+        assertTrue(repository.microthemesFlow.first().isEmpty())
 
         assertTrue(repository.restoreFromBackupJson(postCsatBackupJson).isSuccess)
         repository.ensureInitialSeedData()
