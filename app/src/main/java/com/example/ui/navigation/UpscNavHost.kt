@@ -12,9 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,7 +98,6 @@ import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.mainsBankRecords
 import com.example.ui.components.AppStartupScreen
-import com.example.ui.components.FilterPill
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.CatalogManagerScreen
@@ -120,6 +117,10 @@ import com.example.ui.screens.MainsPyqScreen
 import com.example.ui.screens.MainsResultScreen
 import com.example.ui.screens.MainsScreen
 import com.example.ui.screens.McqTestScreen
+import com.example.ui.screens.MistakeNotebookScreen
+import com.example.ui.screens.PreviousPapersScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SubjectWiseQuizzesScreen
 import com.example.ui.screens.MicrothemeDetailScreen
 import com.example.ui.screens.MicrothemeListScreen
 import com.example.ui.screens.MoreHubScreen
@@ -452,32 +453,32 @@ fun UpscAppShell(app: UpscApplication) {
             "more" -> navigateTopTab(MoreHubRoute)
             "microthemes" -> navController.navigate(MicrothemeListRoute(-1L))
             "flashcards" -> navController.navigate(FlashcardsRoute)
-            "pyq_bank" -> navController.navigate(PyqBankRoute())
+            "pyq_bank" -> navController.navigate(PyqBankRoute)
             "pyq_practice" -> navController.navigate(PyqPracticeRoute())
             "pyq_import" -> navController.navigate(PyqImportRoute)
             "linked_pyq" -> navController.navigate(LinkedPyqsRoute)
-            "mcq_test" -> navController.navigate(PyqPracticeRoute(practiceTab = "TEST"))
+            "mcq_test" -> navController.navigate(McqTestRoute)
             "omr_sheet" -> navController.navigate(OmrSheetRoute())
-            "planner" -> navController.navigate(PlannerRoute(0))
-            "study_plan" -> navController.navigate(PlannerRoute(1))
+            "planner" -> navController.navigate(PlannerRoute)
+            "study_plan" -> navController.navigate(StudyPlanningRoute)
             "mind_map" -> navController.navigate(MindMapRoute)
-            "revisions" -> navController.navigate(PlannerRoute(2))
+            "revisions" -> navController.navigate(RevisionScheduleRoute)
             "mains" -> navController.navigate(MainsRoute)
             "mains_ai_evaluator" -> navController.navigate(MainsEvaluatorRoute())
-            "mains_ai_history" -> navController.navigate(MainsEvaluatorRoute(tab = "HISTORY"))
+            "mains_ai_history" -> navController.navigate(MainsHistoryRoute)
             "mains_pyq" -> navController.navigate(MainsPyqRoute)
             "mains_mock_test" -> navController.navigate(MainsMockTestRoute)
             "smart_notes" -> navController.navigate(SmartNotesRoute)
             "doc_translator" -> navController.navigate(DocumentTranslatorRoute)
-            "current_affairs" -> navController.navigate(NotesRoute(0))
+            "current_affairs" -> navController.navigate(CurrentAffairsRoute)
             "library" -> navController.navigate(LibraryRoute)
             "settings" -> navController.navigate(SettingsRoute)
-            "capsules" -> navController.navigate(NotesRoute(1))
-            "previous_papers" -> navController.navigate(PyqBankRoute("PAPERS"))
-            "subject_quizzes" -> navController.navigate(PyqPracticeRoute(practiceTab = "SUBJECT"))
-            "profile" -> navController.navigate(SettingsRoute)
+            "capsules" -> navController.navigate(CapsulesRoute)
+            "previous_papers" -> navController.navigate(PreviousPapersRoute)
+            "subject_quizzes" -> navController.navigate(SubjectQuizzesRoute)
+            "profile" -> navController.navigate(ProfileRoute)
             "focus_timer" -> navController.navigate(FocusTimerRoute)
-            "mistake_notebook" -> navController.navigate(PyqBankRoute("MISTAKES"))
+            "mistake_notebook" -> navController.navigate(MistakeNotebookRoute)
             "notebook_hub" -> navController.navigate(NotebookHubRoute)
             "notebook_search" -> navController.navigate(NotebookSearchRoute)
             "notebook_settings" -> navController.navigate(NotebookSettingsRoute)
@@ -942,11 +943,11 @@ private fun UpscNavGraph(
         composable<PyqHubRoute> {
             PyqHubScreen(
                 state = pyqState,
-                onOpenPyqBank = { navController.navigate(PyqBankRoute()) },
+                onOpenPyqBank = { navController.navigate(PyqBankRoute) },
                 onOpenPracticeMode = { tab -> navController.navigate(PyqPracticeRoute(practiceTab = tab)) },
                 onOpenPdfImport = { navController.navigate(PyqImportRoute) },
                 onOpenLinkedPyqs = { navController.navigate(LinkedPyqsRoute) },
-                onOpenMcqTest = { navController.navigate(PyqPracticeRoute(practiceTab = "TEST")) },
+                onOpenMcqTest = { navController.navigate(McqTestRoute) },
                 onOpenOmrSheet = { navController.navigate(OmrSheetRoute()) },
                 onOpenMicrothemeAnalysis = { navController.navigate(PyqMicrothemeAnalysisRoute) },
                 onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) },
@@ -956,10 +957,8 @@ private fun UpscNavGraph(
             )
         }
 
-        composable<PyqBankRoute> { entry ->
-            val bankArgs = runCatching { entry.toRoute<PyqBankRoute>() }.getOrDefault(PyqBankRoute())
+        composable<PyqBankRoute> {
             PyqBankScreen(
-                initialPreset = bankArgs.preset,
                 state = pyqState,
                 onBack = { navController.popBackStack() },
                 onOpenQuestionDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
@@ -976,10 +975,6 @@ private fun UpscNavGraph(
                 onRepairPyqs = pyqVm::repairPyqs,
                 onSetDuplicateOverride = pyqVm::setPyqDuplicateOverride,
                 onSetDuplicateOverrideForIds = pyqVm::setPyqDuplicateOverrideForIds,
-                onOpenImport = { navController.navigate(PyqImportRoute) },
-                onStartPaperPractice = { year, paper, examId ->
-                    navController.navigate(PyqPracticeRoute(year = year, paper = paper, examId = examId))
-                },
                 onSelectStage = pyqVm::setStageFilter
             )
         }
@@ -1004,47 +999,44 @@ private fun UpscNavGraph(
 
         composable<PyqPracticeRoute> { entry ->
             val args = entry.toRoute<PyqPracticeRoute>()
-            if (args.practiceTab == "TEST") {
-                // Merged: the MCQ test now lives inside Practice as its Test mode
-                // (same screen, same wiring — only the separate route is gone).
-                val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
-                McqTestScreen(
-                    state = pyqState,
-                    annotations = mcqAnnotations,
-                    onSaveAnnotation = pyqVm::saveQuestionAnnotation,
-                    onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
-                    onBack = { navController.popBackStack() },
-                    onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
-                        pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}
-                    },
-                    onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
-                    onSelectStage = pyqVm::setStageFilter
-                )
-            } else {
-                val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
-                PyqPracticeScreen(
-                    initialSubjectId = args.subjectId,
-                    initialMicrothemeId = args.microthemeId,
-                    initialYear = args.year,
-                    initialFilterMode = args.filterMode,
-                    initialPracticeTab = args.practiceTab,
-                    initialPaper = args.paper,
-                    initialExamId = args.examId,
-                    state = pyqState,
-                    annotations = practiceAnnotations,
-                    onSaveAnnotation = pyqVm::saveQuestionAnnotation,
-                    onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
-                    onBack = { navController.popBackStack() },
-                    onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
-                        pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}
-                    },
-                    onExportResultPdf = pyqVm::exportPracticeResultPdf,
-                    onExportResultImage = pyqVm::exportPracticeResultImage,
-                    onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
-                    onSelectStage = pyqVm::setStageFilter,
-                    onOpenTestMode = { navController.navigate(PyqPracticeRoute(practiceTab = "TEST")) }
-                )
-            }
+            val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
+            PyqPracticeScreen(
+                initialSubjectId = args.subjectId,
+                initialMicrothemeId = args.microthemeId,
+                initialYear = args.year,
+                initialFilterMode = args.filterMode,
+                initialPracticeTab = args.practiceTab,
+                initialPaper = args.paper,
+                initialExamId = args.examId,
+                state = pyqState,
+                annotations = practiceAnnotations,
+                onSaveAnnotation = pyqVm::saveQuestionAnnotation,
+                onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
+                onBack = { navController.popBackStack() },
+                onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
+                    pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}
+                },
+                onExportResultPdf = pyqVm::exportPracticeResultPdf,
+                onExportResultImage = pyqVm::exportPracticeResultImage,
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onSelectStage = pyqVm::setStageFilter
+            )
+        }
+
+        composable<McqTestRoute> {
+            val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
+            McqTestScreen(
+                state = pyqState,
+                annotations = mcqAnnotations,
+                onSaveAnnotation = pyqVm::saveQuestionAnnotation,
+                onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
+                onBack = { navController.popBackStack() },
+                onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
+                    pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}
+                },
+                onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
+                onSelectStage = pyqVm::setStageFilter
+            )
         }
 
         composable<PyqImportRoute> {
@@ -1152,56 +1144,48 @@ private fun UpscNavGraph(
             )
         }
 
-        composable<PlannerRoute> { entry ->
-            val plannerArgs = runCatching { entry.toRoute<PlannerRoute>() }.getOrDefault(PlannerRoute())
-            var plannerTab by remember(plannerArgs.tab) { mutableIntStateOf(plannerArgs.tab.coerceIn(0, 2)) }
-            Column(modifier = Modifier.fillMaxSize()) {
-                ConsolidatedTabRow(
-                    labels = listOf("કેલેન્ડર", "બોક્સ પ્લાનિંગ", "રિવિઝન"),
-                    selectedIndex = plannerTab,
-                    onSelect = { plannerTab = it },
-                    testTagPrefix = "planner_tab"
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    when (plannerTab) {
-                        0 -> PlannerScreen(
-                            state = modulesState,
-                            onBack = { navController.popBackStack() },
-                            onCheckOverlap = modulesVm::checkOverlap,
-                            onSaveTask = modulesVm::saveTask,
-                            onToggleTask = modulesVm::toggleTaskCompleted,
-                            onDeleteTask = modulesVm::deleteTask,
-                            onOpenStudyPlan = { plannerTab = 1 }
-                        )
-                        1 -> StudyPlanningScreen(
-                            state = studyPlanState,
-                            onBack = { navController.popBackStack() },
-                            onCreateBox = studyPlanVm::createBox,
-                            onRenameBox = studyPlanVm::renameBox,
-                            onDeleteBox = studyPlanVm::deleteBox,
-                            onSetExamDate = studyPlanVm::setExamDate,
-                            onSetBuffer = studyPlanVm::setRevisionBuffer,
-                            onRedistribute = studyPlanVm::redistribute,
-                            onAddSubject = studyPlanVm::addSubject,
-                            onAddAllMissing = studyPlanVm::addAllMissingSubjects,
-                            onRemoveSubject = studyPlanVm::removeSubject,
-                            onAdjustDays = studyPlanVm::adjustDays,
-                            onToggleLock = studyPlanVm::toggleLock,
-                            onCycleProgress = studyPlanVm::cycleProgress,
-                            onMoveItem = studyPlanVm::moveItem,
-                            onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
-                            onClearStatus = studyPlanVm::clearStatus
-                        )
-                        else -> RevisionScheduleScreen(
-                            state = modulesState,
-                            onBack = { navController.popBackStack() },
-                            onToggleTask = modulesVm::toggleTaskCompleted,
-                            onReschedule = modulesVm::rescheduleRevision,
-                            onDeleteTask = modulesVm::deleteTask
-                        )
-                    }
-                }
-            }
+        composable<PlannerRoute> {
+            PlannerScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onCheckOverlap = modulesVm::checkOverlap,
+                onSaveTask = modulesVm::saveTask,
+                onToggleTask = modulesVm::toggleTaskCompleted,
+                onDeleteTask = modulesVm::deleteTask,
+                onOpenStudyPlan = { navController.navigate(StudyPlanningRoute) }
+            )
+        }
+
+        composable<StudyPlanningRoute> {
+            StudyPlanningScreen(
+                state = studyPlanState,
+                onBack = { navController.popBackStack() },
+                onCreateBox = studyPlanVm::createBox,
+                onRenameBox = studyPlanVm::renameBox,
+                onDeleteBox = studyPlanVm::deleteBox,
+                onSetExamDate = studyPlanVm::setExamDate,
+                onSetBuffer = studyPlanVm::setRevisionBuffer,
+                onRedistribute = studyPlanVm::redistribute,
+                onAddSubject = studyPlanVm::addSubject,
+                onAddAllMissing = studyPlanVm::addAllMissingSubjects,
+                onRemoveSubject = studyPlanVm::removeSubject,
+                onAdjustDays = studyPlanVm::adjustDays,
+                onToggleLock = studyPlanVm::toggleLock,
+                onCycleProgress = studyPlanVm::cycleProgress,
+                onMoveItem = studyPlanVm::moveItem,
+                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onClearStatus = studyPlanVm::clearStatus
+            )
+        }
+
+        composable<RevisionScheduleRoute> {
+            RevisionScheduleScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onToggleTask = modulesVm::toggleTaskCompleted,
+                onReschedule = modulesVm::rescheduleRevision,
+                onDeleteTask = modulesVm::deleteTask
+            )
         }
 
         composable<MindMapRoute> {
@@ -1233,75 +1217,45 @@ private fun UpscNavGraph(
                 onOpenMainsPyq = { navController.navigate(MainsPyqRoute) },
                 onOpenMainsMockTest = { navController.navigate(MainsMockTestRoute) },
                 onOpenSmartNotes = { navController.navigate(SmartNotesRoute) },
-                onOpenAiHistory = { navController.navigate(MainsEvaluatorRoute(tab = "HISTORY")) }
+                onOpenAiHistory = { navController.navigate(MainsHistoryRoute) }
             )
         }
 
         composable<MainsEvaluatorRoute> { entry ->
             val args = runCatching { entry.toRoute<MainsEvaluatorRoute>() }.getOrDefault(MainsEvaluatorRoute())
-            var evalTab by remember(args.tab) { mutableStateOf(args.tab) }
-            Column(modifier = Modifier.fillMaxSize()) {
-                ConsolidatedTabRow(
-                    labels = listOf("મૂલ્યાંકન", "ઇતિહાસ"),
-                    selectedIndex = if (evalTab == "HISTORY") 1 else 0,
-                    onSelect = { evalTab = if (it == 1) "HISTORY" else "EVAL" },
-                    testTagPrefix = "mains_eval_tab"
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (evalTab == "HISTORY") {
-                        AuthenticatedCloudHost(
-                            cloudVm = cloudVm,
-                            cloudState = cloudState,
-                            gateTitle = "Mains AI મૂલ્યાંકન ઇતિહાસ",
-                            onAuthSuccess = onRefreshAuthUser,
-                            onBack = { navController.popBackStack() }
-                        ) { vm, st ->
-                            MainsHistoryScreen(
-                                state = st,
-                                onBack = { navController.popBackStack() },
-                                onOpenResult = { evalId -> navController.navigate(MainsResultRoute(evalId)) },
-                                onRetry = vm::retryEvaluation,
-                                onDelete = vm::deleteEvaluation,
-                                onStartNewEvaluation = { evalTab = "EVAL" }
-                            )
-                        }
-                    } else {
-                        MainsEvaluatorScreen(
-                            state = evalState,
-                            bankMainsPyqs = bankMainsPyqs,
-                            initialPaper = args.paper,
-                            initialQuestion = args.question,
-                            initialTopic = args.topic,
-                            initialMarks = args.maxMarks,
-                            initialWordLimit = args.wordLimit,
-                            initialAnswer = args.answer,
-                            parentEvalId = args.parentEvalId,
-                            pyqId = args.pyqId,
-                            onBack = { navController.popBackStack() },
-                            onStudyTopperCopy = evalVm::analyzeTopperCopy,
-                            onAddImages = evalVm::addOcrImageUris,
-                            onAddPdf = evalVm::addOcrPdfUri,
-                            onMovePage = evalVm::moveOcrPage,
-                            onRemovePage = evalVm::removeOcrPage,
-                            onClearOcr = evalVm::clearOcrState,
-                            onUpdateOcrText = evalVm::updateOcrExtractedText,
-                            onRunOcr = evalVm::runHandwrittenOcr,
-                            onSaveDraft = evalVm::saveDraftLocally,
-                            onEvaluateDirect = evalVm::evaluateAnswerDirect,
-                            onSubmitHandwritten = evalVm::submitHandwrittenForEvaluation,
-                            onHardRefresh = evalVm::hardRefreshEvaluation,
-                            onGenerateModelAnswer = evalVm::generateModelAnswerForRecord,
-                            onFairnessChanged = evalVm::saveFairnessFeedback,
-                            onExportPdf = evalVm::exportEvaluationPdf,
-                            onDeleteEvaluation = evalVm::deleteEvaluation,
-                            onClearResult = evalVm::clearActiveResult,
-                            onSelectResult = evalVm::selectResult,
-                            onOpenCloudHistory = { evalTab = "HISTORY" },
-                            onCopyFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
-                        )
-                    }
-                }
-            }
+            MainsEvaluatorScreen(
+                state = evalState,
+                bankMainsPyqs = bankMainsPyqs,
+                initialPaper = args.paper,
+                initialQuestion = args.question,
+                initialTopic = args.topic,
+                initialMarks = args.maxMarks,
+                initialWordLimit = args.wordLimit,
+                initialAnswer = args.answer,
+                parentEvalId = args.parentEvalId,
+                pyqId = args.pyqId,
+                onBack = { navController.popBackStack() },
+                onStudyTopperCopy = evalVm::analyzeTopperCopy,
+                onAddImages = evalVm::addOcrImageUris,
+                onAddPdf = evalVm::addOcrPdfUri,
+                onMovePage = evalVm::moveOcrPage,
+                onRemovePage = evalVm::removeOcrPage,
+                onClearOcr = evalVm::clearOcrState,
+                onUpdateOcrText = evalVm::updateOcrExtractedText,
+                onRunOcr = evalVm::runHandwrittenOcr,
+                onSaveDraft = evalVm::saveDraftLocally,
+                onEvaluateDirect = evalVm::evaluateAnswerDirect,
+                onSubmitHandwritten = evalVm::submitHandwrittenForEvaluation,
+                onHardRefresh = evalVm::hardRefreshEvaluation,
+                onGenerateModelAnswer = evalVm::generateModelAnswerForRecord,
+                onFairnessChanged = evalVm::saveFairnessFeedback,
+                onExportPdf = evalVm::exportEvaluationPdf,
+                onDeleteEvaluation = evalVm::deleteEvaluation,
+                onClearResult = evalVm::clearActiveResult,
+                onSelectResult = evalVm::selectResult,
+                onOpenCloudHistory = { navController.navigate(MainsHistoryRoute) },
+                onCopyFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+            )
         }
 
         composable<MainsResultRoute> { entry ->
@@ -1337,6 +1291,25 @@ private fun UpscNavGraph(
                     onGenerateModelAnswer = vm::generateModelAnswerForEvaluation,
                     onFairnessChanged = vm::saveEvaluationFairness,
                     onCopiedMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                )
+            }
+        }
+
+        composable<MainsHistoryRoute> {
+            AuthenticatedCloudHost(
+                cloudVm = cloudVm,
+                cloudState = cloudState,
+                gateTitle = "Mains AI મૂલ્યાંકન ઇતિહાસ",
+                onAuthSuccess = onRefreshAuthUser,
+                onBack = { navController.popBackStack() }
+            ) { vm, st ->
+                MainsHistoryScreen(
+                    state = st,
+                    onBack = { navController.popBackStack() },
+                    onOpenResult = { evalId -> navController.navigate(MainsResultRoute(evalId)) },
+                    onRetry = vm::retryEvaluation,
+                    onDelete = vm::deleteEvaluation,
+                    onStartNewEvaluation = { navController.navigate(MainsEvaluatorRoute()) }
                 )
             }
         }
@@ -1430,35 +1403,65 @@ private fun UpscNavGraph(
             }
         }
 
-        composable<NotesRoute> { entry ->
-            val notesArgs = runCatching { entry.toRoute<NotesRoute>() }.getOrDefault(NotesRoute())
-            var notesTab by remember(notesArgs.tab) { mutableIntStateOf(notesArgs.tab.coerceIn(0, 1)) }
-            Column(modifier = Modifier.fillMaxSize()) {
-                ConsolidatedTabRow(
-                    labels = listOf("કરંટ અફેર્સ", "કેપ્સ્યૂલ નોટ્સ"),
-                    selectedIndex = notesTab,
-                    onSelect = { notesTab = it },
-                    testTagPrefix = "notes_tab"
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (notesTab == 0) {
-                        CurrentAffairsScreen(
-                            state = modulesState,
-                            onBack = { navController.popBackStack() },
-                            onSaveItem = modulesVm::saveCurrentAffair,
-                            onDeleteItem = modulesVm::deleteCurrentAffair
-                        )
-                    } else {
-                        CapsulesScreen(
-                            state = modulesState,
-                            onBack = { navController.popBackStack() },
-                            onSaveCapsule = modulesVm::saveCapsule,
-                            onToggleRead = modulesVm::toggleCapsuleRead,
-                            onDeleteCapsule = modulesVm::deleteCapsule
-                        )
-                    }
-                }
-            }
+        composable<CurrentAffairsRoute> {
+            CurrentAffairsScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onSaveItem = modulesVm::saveCurrentAffair,
+                onDeleteItem = modulesVm::deleteCurrentAffair
+            )
+        }
+
+        composable<CapsulesRoute> {
+            CapsulesScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onSaveCapsule = modulesVm::saveCapsule,
+                onToggleRead = modulesVm::toggleCapsuleRead,
+                onDeleteCapsule = modulesVm::deleteCapsule
+            )
+        }
+
+        composable<PreviousPapersRoute> {
+            PreviousPapersScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenQuestion = { questionId -> navController.navigate(PyqDetailRoute(questionId)) },
+                onStartPractice = { year, paper, examId ->
+                    navController.navigate(PyqPracticeRoute(year = year, paper = paper, examId = examId))
+                },
+                onImport = { navController.navigate(PyqImportRoute) },
+                onSelectStage = pyqVm::setStageFilter
+            )
+        }
+
+        composable<SubjectQuizzesRoute> {
+            SubjectWiseQuizzesScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenMicrothemes = { subjectId -> navController.navigate(MicrothemeListRoute(subjectId)) },
+                onStartPractice = { subjectId -> navController.navigate(PyqPracticeRoute(subjectId = subjectId)) },
+                onSelectStage = pyqVm::setStageFilter
+            )
+        }
+
+        composable<ProfileRoute> {
+            ProfileScreen(
+                state = modulesState,
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate(SettingsRoute) },
+                onOpenPlanner = { navController.navigate(PlannerRoute) },
+                onOpenAnalytics = { navController.navigate(AnalyticsRoute) },
+                onUpdateUserName = homeVm::updateUserName
+            )
+        }
+
+        composable<MistakeNotebookRoute> {
+            MistakeNotebookScreen(
+                state = pyqState,
+                onBack = { navController.popBackStack() },
+                onOpenQuestion = { questionId -> navController.navigate(PyqDetailRoute(questionId)) }
+            )
         }
 
         composable<LibraryRoute> {
@@ -1590,8 +1593,7 @@ private fun UpscNavGraph(
                 onSignInSuccess = onRefreshAuthUser,
                 onSignOut = onSignOut,
                 onDeleteAllCloudAiData = { cloudVm?.deleteAllCloudAiData() },
-                onDeleteAllPyqs = modulesVm::deleteAllPyqs,
-                onUpdateUserName = homeVm::updateUserName
+                onDeleteAllPyqs = modulesVm::deleteAllPyqs
             )
         }
 
@@ -1748,43 +1750,18 @@ private fun ActiveBackgroundTaskBanner(
     }
 }
 
-@Composable
-private fun ConsolidatedTabRow(
-    labels: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    testTagPrefix: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        labels.forEachIndexed { index, label ->
-            FilterPill(
-                label = label,
-                selected = selectedIndex == index,
-                onClick = { onSelect(index) },
-                modifier = Modifier.testTag("${testTagPrefix}_$index")
-            )
-        }
-    }
-}
-
 private fun resolveRouteKey(dest: androidx.navigation.NavDestination?): String? {
     if (dest == null) return null
     return when {
         dest.hasRoute<DocumentTranslatorRoute>() -> "doc_translator"
         dest.hasRoute<MainsEvaluatorRoute>() -> "mains_ai_evaluator"
-        dest.hasRoute<MainsResultRoute>() -> "mains_ai_history"
+        dest.hasRoute<MainsHistoryRoute>() || dest.hasRoute<MainsResultRoute>() -> "mains_ai_history"
         dest.hasRoute<MainsPyqRoute>() -> "mains_pyq"
         dest.hasRoute<SmartNotesRoute>() -> "smart_notes"
         dest.hasRoute<PyqImportRoute>() -> "pyq_import"
         dest.hasRoute<LibraryRoute>() -> "library"
         dest.hasRoute<SettingsRoute>() -> "settings"
-        dest.hasRoute<PlannerRoute>() -> "planner"
+        dest.hasRoute<StudyPlanningRoute>() -> "study_plan"
         dest.hasRoute<MindMapRoute>() -> "mind_map"
         else -> null
     }

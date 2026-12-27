@@ -714,3 +714,16 @@ User report: PYQ Bank ખૂબ લટકે છે, ધીમે લોડ થ�
 - **Row recomposition cost**: દરેક row પર `QuestionSourceExtractor.extractSource` (regex over આખું text) અને micro-name joins દરેક recomposition પર ચાલતાં હતાં — `remember(q.id, ...)` memoize કર્યા. Lazy items ને `contentType` આપ્યા (સારી recycling).
 - **Topbar stage count**: દરેક recomposition પર `questionsForStage(...).size` filter થતું હતું — remembered count.
 - **OOM/crash જોખમ**: search haystack બધા texts ની lowercased copy રાખે છે — per-question 8000-char cap (search વર્તન યથાવત, મોટી બેંક પર memory bounded). Async builds થી ANR જેવું freeze પણ દૂર.
+
+## 2026-12-27 — Consolidation merge (PR #118) fully reverted per user instruction: separate destinations restored, no feature removed
+
+User instruction: “આ મર્જ કર્યા પહેલા જેવું હતું તેવું પાછું બનાવો” — PR #118 નું આખું consolidation પાછું લીધું. બધા છૂટા destinations પહેલાં જેવા થયા; એક પણ feature/option/ડેટા દૂર કર્યો નથી — દરેક screen એની પોતાની જગ્યાએ પાછી આવી:
+
+- **PyqBank**: `PyqBankRoute` સામાન્ય object; અંદરના “ગત પેપર્સ / ભૂલો” views દૂર. `PreviousPapersRoute → PreviousPapersScreen` અને `MistakeNotebookRoute → MistakeNotebookScreen` છૂટા destinations પાછા (ગત પેપર્સ વર્ષ-પેપર groups + પ્રેક્ટિસ શરૂ + PDF import card સાથે; ભૂલો incorrect-only notebook તરીકે). Catalog Manager નું PYQ CRUD પહેલેથી restore હતું — એ યથાવત.
+- **Notes**: `NotesRoute(tab)` ના બે slides ને બદલે `CurrentAffairsRoute` અને `CapsulesRoute` છૂટા પાછા. SmartNotes અને NotebookHub પહેલાંની જેમ અલગ જ રહ્યા.
+- **Planner**: Calendar / Box Planning (StudyPlanning) / Revisions ફરી ત્રણ છૂટા destinations (`PlannerRoute`, `StudyPlanningRoute`, `RevisionScheduleRoute`); tab row દૂર.
+- **Test**: Practice નો Test-mode pill દૂર; `McqTestRoute → McqTestScreen` છૂટો destination પાછો.
+- **Mains**: Evaluator + History ફરી છૂટા (`MainsEvaluatorRoute`, `MainsHistoryRoute`); tab row દૂર.
+- **Profile**: Settings માં fold કરેલો profile card દૂર; `ProfileRoute → ProfileScreen` છૂટો પાછો (નામ બદલો સહિત). MoreHub માં capsules item પહેલાંની જગ્યાએ (“હિસ્ટરી કૅપ્સ્યૂલ” planner group માં).
+- **Subject quizzes**: `SubjectQuizzesRoute → SubjectWiseQuizzesScreen` છૂટો પાછો (Practice SUBJECT tab shortcut ને બદલે).
+- જળવાયેલાં સુધારા: PR #120 નો defensive route-arg read (MainsEvaluator), PR #121 નો PYQ Bank field/search અને PR #122 ના Bank perf fixes — PyqScreens માંથી ફક્ત merged-view ભાગો કાઢ્યા છે, બાકીનું બધું એમનું એમ. NavRoutes, AnalyticsAndSettingsScreens, LearningScreens, PracticeAndLinkingScreens અને CatalogManagerScreen pre-merge (4eb1dc2) સાથે byte-identical.
