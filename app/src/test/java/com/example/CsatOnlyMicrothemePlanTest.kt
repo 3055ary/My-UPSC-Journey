@@ -83,6 +83,8 @@ class CsatOnlyMicrothemePlanTest {
                     questionText = "જૂની માઇક્રોથીમનો પ્રશ્ન?",
                     optionA = "અ",
                     optionB = "બ",
+                    optionC = "ક",
+                    optionD = "ડ",
                     correctOption = "A",
                     contentHash = repository.computeQuestionHash("જૂની માઇક્રોથીમનો પ્રશ્ન?", "અ", "બ"),
                     topicName = "જૂની માઇક્રોથીમ"
