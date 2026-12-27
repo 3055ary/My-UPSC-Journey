@@ -1235,6 +1235,20 @@ class AppRepository(
             if (missing.isNotEmpty()) {
                 syllabusDao.insertSubjectsIgnore(missing)
             }
+            // The dashboard tile must describe what is actually there: 21 subjects, and the
+            // microthemes still to be added (the cleanup had emptied the tile completely).
+            runCatching {
+                analyticsDao.getAllDashboardTilesSync()
+                    .firstOrNull { it.tileKey == "microthemes" && !it.isCustom }
+                    ?.let { tile ->
+                        analyticsDao.upsertDashboardTile(
+                            tile.copy(
+                                title = "માઇક્રોથીમ્સ",
+                                subtitle = "${SubjectCatalogSeed.prelimsSubjects.size} વિષયો • માઇક્રોથીમ ઉમેરો"
+                            )
+                        )
+                    }
+            }
             preferencesRepository.updateSubjectCatalogVersion(SubjectCatalogSeed.VERSION)
             return missing.size
         }
