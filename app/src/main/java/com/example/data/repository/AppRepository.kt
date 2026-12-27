@@ -1157,55 +1157,53 @@ class AppRepository(
      *
      * @return true when the cleanup actually ran (i.e. it changed this install).
      */
-    suspend fun applySyllabusResetIfNeeded(): Boolean {
-        seedMutex.withLock {
-            if (preferencesRepository.preferencesFlow.first().syllabusResetVersion >= SYLLABUS_RESET_VERSION) {
-                return false
-            }
-            // 1) The removed subject-wise UPSC bank: delete exactly the questions it inserted.
-            runCatching {
-                val raw = context.assets.open(RetiredUpscSubjectBank.ASSET_PATH)
-                    .bufferedReader().use { it.readText() }
-                RetiredUpscSubjectBank.parse(raw).chunked(100).sumOf { chunk ->
-                    pyqDao.deleteQuestionsByContentHashes(chunk)
-                }
-            }
-            // 2) Every subject (each delete cascades its microthemes and their question links,
-            //    nulls the referencing rows it knows about, and tombstones a bundled seed id).
-            syllabusDao.getAllSubjectsSync().forEach { subject ->
-                runCatching { deleteSubject(subject) }
-            }
-            // 3) Sweep anything still pointing at an id that no longer exists, clear the written
-            //    topic names, and make sure no stray link survives.
-            pyqDao.deleteAllQuestionMicrothemeLinks()
-            pyqDao.clearAllQuestionSubjectsAndTopics()
-            pyqDao.clearAllDeckSubjectRefs()
-            pyqDao.clearAllCardSubjectRefs()
-            pyqDao.clearAllTaskSubjectRefs()
-            pyqDao.clearAllMainsSubjectRefs()
-            pyqDao.clearAllCapsuleSubjectRefs()
-            pyqDao.clearAllCurrentAffairsSubjectRefs()
-            pyqDao.clearAllLibraryFolderSubjectRefs()
-            pyqDao.clearAllLibraryFileSubjectRefs()
-            pyqDao.clearAllTimeLogSubjectRefs()
-            pyqDao.clearAllOmrSubjectRefs()
-            pyqDao.clearAllPracticeSessionSubjectRefs()
-            // 4) The dashboard tile must not keep claiming a catalog that is no longer there.
-            runCatching {
-                analyticsDao.getAllDashboardTilesSync()
-                    .firstOrNull { it.tileKey == "microthemes" && !it.isCustom }
-                    ?.let { tile ->
-                        analyticsDao.upsertDashboardTile(
-                            tile.copy(
-                                title = "માઇક્રોથીમ્સ",
-                                subtitle = "કોઈ વિષય/માઇક્રોથીમ નથી — ઉમેરવા માટે ટૅપ કરો"
-                            )
-                        )
-                    }
-            }
-            preferencesRepository.updateSyllabusResetVersion(SYLLABUS_RESET_VERSION)
-            true
+    suspend fun applySyllabusResetIfNeeded(): Boolean = seedMutex.withLock {
+        if (preferencesRepository.preferencesFlow.first().syllabusResetVersion >= SYLLABUS_RESET_VERSION) {
+            return@withLock false
         }
+        // 1) The removed subject-wise UPSC bank: delete exactly the questions it inserted.
+        runCatching {
+            val raw = context.assets.open(RetiredUpscSubjectBank.ASSET_PATH)
+                .bufferedReader().use { it.readText() }
+            RetiredUpscSubjectBank.parse(raw).chunked(100).sumOf { chunk ->
+                pyqDao.deleteQuestionsByContentHashes(chunk)
+            }
+        }
+        // 2) Every subject (each delete cascades its microthemes and their question links,
+        //    nulls the referencing rows it knows about, and tombstones a bundled seed id).
+        syllabusDao.getAllSubjectsSync().forEach { subject ->
+            runCatching { deleteSubject(subject) }
+        }
+        // 3) Sweep anything still pointing at an id that no longer exists, clear the written
+        //    topic names, and make sure no stray link survives.
+        pyqDao.deleteAllQuestionMicrothemeLinks()
+        pyqDao.clearAllQuestionSubjectsAndTopics()
+        pyqDao.clearAllDeckSubjectRefs()
+        pyqDao.clearAllCardSubjectRefs()
+        pyqDao.clearAllTaskSubjectRefs()
+        pyqDao.clearAllMainsSubjectRefs()
+        pyqDao.clearAllCapsuleSubjectRefs()
+        pyqDao.clearAllCurrentAffairsSubjectRefs()
+        pyqDao.clearAllLibraryFolderSubjectRefs()
+        pyqDao.clearAllLibraryFileSubjectRefs()
+        pyqDao.clearAllTimeLogSubjectRefs()
+        pyqDao.clearAllOmrSubjectRefs()
+        pyqDao.clearAllPracticeSessionSubjectRefs()
+        // 4) The dashboard tile must not keep claiming a catalog that is no longer there.
+        runCatching {
+            analyticsDao.getAllDashboardTilesSync()
+                .firstOrNull { it.tileKey == "microthemes" && !it.isCustom }
+                ?.let { tile ->
+                    analyticsDao.upsertDashboardTile(
+                        tile.copy(
+                            title = "માઇક્રોથીમ્સ",
+                            subtitle = "કોઈ વિષય/માઇક્રોથીમ નથી — ઉમેરવા માટે ટૅપ કરો"
+                        )
+                    )
+                }
+        }
+        preferencesRepository.updateSyllabusResetVersion(SYLLABUS_RESET_VERSION)
+        true
     }
 
     private suspend fun ensureBundledSubjects(): Map<Long, Long> {
