@@ -76,6 +76,12 @@ data class UserPreferences(
      * theme each one names, and every other microtheme deleted. 0 = never ran.
      */
     val csatOnlyPlanVersion: Int = 0,
+    /**
+     * Version of the user's topic → microtheme catalogue seed
+     * ([com.example.data.repository.AppRepository.applySyllabusTopicSeedIfNeeded], data in
+     * [com.example.data.seed.SyllabusTopicSeed]). 0 = never ran.
+     */
+    val syllabusTopicSeedVersion: Int = 0,
     val reasoningToCsatMoveVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
     val questionTypeBackfillVersion: Int = 0,
@@ -171,6 +177,7 @@ class UserPreferencesRepository internal constructor(
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
         val CSAT_ONLY_PLAN_VERSION = intPreferencesKey("csat_only_plan_version")
+        val SYLLABUS_TOPIC_SEED_VERSION = intPreferencesKey("syllabus_topic_seed_version")
         val REASONING_TO_CSAT_MOVE_VERSION = intPreferencesKey("reasoning_to_csat_move_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
         val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
@@ -236,6 +243,7 @@ class UserPreferencesRepository internal constructor(
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
             csatOnlyPlanVersion = prefs[Keys.CSAT_ONLY_PLAN_VERSION] ?: 0,
+            syllabusTopicSeedVersion = prefs[Keys.SYLLABUS_TOPIC_SEED_VERSION] ?: 0,
             reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
             questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
@@ -401,6 +409,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateCsatOnlyPlanVersion(version: Int) {
         prefsEdit { it[Keys.CSAT_ONLY_PLAN_VERSION] = version }
+    }
+
+    suspend fun updateSyllabusTopicSeedVersion(version: Int) {
+        prefsEdit { it[Keys.SYLLABUS_TOPIC_SEED_VERSION] = version }
     }
 
     suspend fun updateDriveBackupRecord(atMillis: Long, bytes: Long, folderUri: String? = null) {
