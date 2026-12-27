@@ -465,6 +465,17 @@ fun PyqBankScreen(
 ) {
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
+    // Typing stays instant: the list is filtered a moment after the last keystroke instead of on
+    // every character (thousands of questions × all their details).
+    var appliedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            appliedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(220)
+            appliedQuery = searchQuery
+        }
+    }
     var selectedExamId by remember { mutableStateOf<Long?>(null) }
     var selectedSubjectId by remember { mutableStateOf(-1L) }
     var selectedMicrothemeId by remember { mutableStateOf(-1L) }
@@ -510,9 +521,9 @@ fun PyqBankScreen(
     // with thousands of questions costs nothing extra — and the memory is released again when the
     // search box is cleared.
     val searchIndex = remember(
-        state.questions, qMicroMap, microNameMap, subjectMap, searchQuery.isNotBlank()
+        state.questions, qMicroMap, microNameMap, subjectMap, appliedQuery.isNotBlank()
     ) {
-        if (searchQuery.isBlank()) return@remember emptyMap()
+        if (appliedQuery.isBlank()) return@remember emptyMap()
         state.questions.associate { q ->
             q.id to pyqSearchHaystack(
                 q = q,
@@ -528,7 +539,7 @@ fun PyqBankScreen(
     }
     // Everything except the duplicate view: stage + search + exam/subject/microtheme/year + status.
     val baseFiltered = remember(
-        state.questions, searchQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
+        state.questions, appliedQuery, selectedExamId, selectedSubjectId, selectedMicrothemeId,
         selectedYear, statusFilter, sortAscending, state.latestAttemptMap, qMicroMap, examLabelsById,
         state.stageFilter, searchIndex
     ) {
@@ -536,7 +547,7 @@ fun PyqBankScreen(
             questions = state.questions,
             filter = PyqBankFilter(
                 stage = state.stageFilter,
-                searchQuery = searchQuery,
+                searchQuery = appliedQuery,
                 examId = selectedExamId,
                 subjectId = selectedSubjectId,
                 microthemeId = selectedMicrothemeId,
@@ -713,7 +724,11 @@ fun PyqBankScreen(
                     FilterPill(
                         label = field.label,
                         selected = selectedField == field,
-                        onClick = { selectedField = field },
+                        onClick = {
+                            selectedField = field
+                            // Field mode lists values per question, so leave the paper-group view.
+                            if (field.isField) bankView = "LIST"
+                        },
                         modifier = Modifier.testTag("pyq_field_${field.name.lowercase()}")
                     )
                 }

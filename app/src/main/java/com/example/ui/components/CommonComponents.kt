@@ -548,8 +548,13 @@ object DateTimeUtils {
     fun addDaysToIso(baseIso: String, days: Int): String {
         val parts = baseIso.split("-")
         val cal = Calendar.getInstance()
-        if (parts.size == 3) {
-            cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+        // Guarded: a malformed/blank date used to throw NumberFormatException and crash the
+        // screen that renders a revision schedule (imported or hand-typed dates included).
+        val year = parts.getOrNull(0)?.trim()?.toIntOrNull()
+        val month = parts.getOrNull(1)?.trim()?.toIntOrNull()
+        val day = parts.getOrNull(2)?.trim()?.toIntOrNull()
+        if (year != null && month != null && day != null) {
+            cal.set(year, month - 1, day)
         }
         cal.add(Calendar.DAY_OF_MONTH, days)
         return String.format(
