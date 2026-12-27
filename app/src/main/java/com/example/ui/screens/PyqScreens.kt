@@ -87,6 +87,8 @@ import com.example.ui.components.BulkSelectionBar
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.ui.components.FilterPill
 import com.example.ui.components.ImageEditorAndPreviewDialog
 import com.example.ui.components.LavenderFeatureCard
@@ -107,11 +109,14 @@ internal fun matchesVerificationFilter(qStatus: String, filter: String): Boolean
 }
 
 /** Normalized key for PYQ duplicate detection (case / punctuation / whitespace insensitive). */
+private val PYQ_DUP_NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
+private val PYQ_DUP_SPACE_REGEX = Regex("\\s+")
+
 internal fun pyqDuplicateKey(questionText: String): String =
     questionText.lowercase()
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .replace(PYQ_DUP_NON_ALNUM_REGEX, " ")
         .trim()
-        .replace(Regex("\\s+"), " ")
+        .replace(PYQ_DUP_SPACE_REGEX, " ")
 
 /**
  * Ids of PYQ questions that are duplicates of each other — the same normalized text
@@ -520,16 +525,20 @@ fun PyqBankScreen(
     // Built only while a query is being typed (blank query needs no index), so opening the bank
     // with thousands of questions costs nothing extra — and the memory is released again when the
     // search box is cleared.
-    val searchIndex = remember(
-        state.questions, qMicroMap, microNameMap, subjectMap, appliedQuery.isNotBlank()
-    ) {
-        if (appliedQuery.isBlank()) return@remember emptyMap()
-        state.questions.associate { q ->
-            q.id to pyqSearchHaystack(
-                q = q,
-                microNames = qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name },
-                subjectName = q.subjectId?.let { subjectMap[it]?.name }.orEmpty()
-            )
+    var searchIndex by remember { mutableStateOf(emptyMap<Long, String>()) }
+    LaunchedEffect(state.questions, qMicroMap, microNameMap, subjectMap, appliedQuery.isNotBlank()) {
+        searchIndex = if (appliedQuery.isBlank()) {
+            emptyMap()
+        } else {
+            withContext(Dispatchers.Default) {
+                state.questions.associate { q ->
+                    q.id to pyqSearchHaystack(
+                        q = q,
+                        microNames = qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name },
+                        subjectName = q.subjectId?.let { subjectMap[it]?.name }.orEmpty()
+                    )
+                }
+            }
         }
     }
     // Exam id -> the labels a question may carry for it (name + short code), so the exam
@@ -563,10 +572,16 @@ fun PyqBankScreen(
     }
     // Duplicates are detected inside the current filtered list, then the "🔁 ફક્ત ડુપ્લિકેટ"
     // toggle keeps only those rows — so pressing the button always shows the duplicates.
-    val duplicateKeys = remember(state.questions) { pyqDuplicateKeyIndex(state.questions) }
+    var duplicateKeys by remember { mutableStateOf(emptyMap<Long, String>()) }
+    LaunchedEffect(state.questions) {
+        duplicateKeys = withContext(Dispatchers.Default) { pyqDuplicateKeyIndex(state.questions) }
+    }
     val duplicateIds = remember(baseFiltered, duplicateKeys) { pyqDuplicateIds(baseFiltered, duplicateKeys) }
     val showDupSection = showDuplicatesSeparately && duplicateIds.isNotEmpty()
     val filtered = pyqDuplicateOnly(baseFiltered, duplicateIds, showDuplicatesSeparately)
+    val stageQuestionCount = remember(state.questions, state.stageFilter) {
+        state.questions.questionsForStage(state.stageFilter).size
+    }
     // Merged "ગત વર્ષના પેપર" view: stage-filtered questions grouped by year + paper.
     val paperGroups = remember(state.questions, state.stageFilter) {
         state.questions
@@ -580,7 +595,7 @@ fun PyqBankScreen(
         topBar = {
             UpscTopBar(
                 title = if (selectionMode) "સિલેક્ટ (${selectedIds.size})" else "PYQ બેંક (${filtered.size})",
-                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ ${state.questions.questionsForStage(state.stageFilter).size} વાસ્તવિક પ્રશ્નો",
+                subtitle = if (selectionMode) "પ્રશ્નો પસંદ કરી બલ્ક એક્શન લો" else "કુલ $stageQuestionCount વાસ્તવિક પ્રશ્નો",
                 onBack = onBack,
                 actions = {
                     if (selectionMode) {
@@ -823,7 +838,7 @@ fun PyqBankScreen(
                             )
                         }
                     } else {
-                        items(paperGroups, key = { "paper_${it.key.first}_${it.key.second}_${it.key.third}" }) { entry ->
+                        items(paperGroups, key = { "paper_${it.key.first}_${it.key.second}_${it.key.third}" }, contentType = { "pyq_paper_group" }) { entry ->
                             val (paperYear, paperLabel, paperExamId) = entry.key
                             DarkCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -838,13 +853,14 @@ fun PyqBankScreen(
                         }
                     }
                 }
-                items(if (bankView == "PAPERS") emptyList<PyqQuestionEntity>() else filtered, key = { it.id }) { q ->
-                        val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
+                items(if (bankView == "PAPERS") emptyList<PyqQuestionEntity>() else filtered, key = { it.id }, contentType = { "pyq_question" }) { q ->
+                        val subjName = remember(q.subjectId, subjectMap) { subjectMap[q.subjectId]?.name ?: "સામાન્ય" }
                         if (selectedField.isField) {
                             // "ક્ષેત્ર" mode: ONLY the selected detail of this question is drawn —
                             // complete (no maxLines), no badges, no metadata, no action icons.
-                            val microNames = qMicroMap[q.id].orEmpty()
-                                .mapNotNull { microNameMap[it]?.name }
+                            val microNames = remember(q.id, qMicroMap, microNameMap) {
+                                qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name }
+                            }
                             val value = pyqFieldValue(
                                 q = q,
                                 field = selectedField,
@@ -868,13 +884,16 @@ fun PyqBankScreen(
                         }
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds
-                        val linkedMicroNames = qMicroMap[q.id].orEmpty()
-                            .mapNotNull { mId -> microNameMap[mId]?.name }
-                            .take(2)
-                            .joinToString(", ")
+                        val linkedMicroNames = remember(q.id, qMicroMap, microNameMap) {
+                            qMicroMap[q.id].orEmpty()
+                                .mapNotNull { mId -> microNameMap[mId]?.name }
+                                .take(2)
+                                .joinToString(", ")
+                        }
                         val topicLabel = q.topicName.takeIf { it.isNotBlank() }
-                        val metaExtras = listOfNotNull(topicLabel, linkedMicroNames.takeIf { it.isNotBlank() })
-                            .joinToString(" • ")
+                        val metaExtras = remember(q.id, linkedMicroNames, topicLabel) {
+                            listOfNotNull(topicLabel, linkedMicroNames.takeIf { it.isNotBlank() }).joinToString(" • ")
+                        }
                         var showOptionsMenu by remember { mutableStateOf(false) }
                         val duplicateBadge = pyqDuplicateBadge(q, duplicateIds)
                         DarkCard(
@@ -1023,7 +1042,9 @@ fun PyqBankScreen(
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
-                            val qWrittenSource = QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
+                            val qWrittenSource = remember(q.id, q.questionText, q.explanation) {
+                                QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
+                            }
                             Text(
                                 text = buildString {
                                     if (metaExtras.isNotBlank()) append("$metaExtras • ")
