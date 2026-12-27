@@ -49,6 +49,37 @@ data class SubjectEntity(
     }
 }
 
+/**
+ * A level between a [SubjectEntity] and its [MicrothemeEntity]s — the app's tree is
+ *
+ *     વિષય (subject) → ટોપિક (topic) → માઇક્રોથીમ (microtheme) → પ્રશ્નો (questions)
+ *
+ * and both stages keep their own rows in this one table, exactly like subjects and
+ * microthemes: a Prelims topic id is below [com.example.data.db.MAINS_SYLLABUS_ID_BASE], its
+ * Mains copy is the same id + that base. Deleting a topic must never delete the microthemes
+ * inside it, so the link lives on the microtheme ([MicrothemeEntity.topicId]) and is cleared
+ * by the repository when the topic goes — hence no foreign key here.
+ */
+@Serializable
+@Entity(
+    tableName = "topics",
+    indices = [Index("subjectId")]
+)
+data class TopicEntity(
+    @PrimaryKey val id: Long,
+    val subjectId: Long,
+    val name: String,
+    val sortOrder: Int,
+    val isCustom: Boolean = false,
+    val englishAlias: String = ""
+) {
+    fun matchesSearch(query: String): Boolean {
+        val q = query.trim()
+        if (q.isBlank()) return true
+        return name.contains(q, ignoreCase = true) || englishAlias.contains(q, ignoreCase = true)
+    }
+}
+
 @Serializable
 @Entity(
     tableName = "microthemes",
@@ -60,7 +91,7 @@ data class SubjectEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("subjectId")]
+    indices = [Index("subjectId"), Index("topicId")]
 )
 data class MicrothemeEntity(
     @PrimaryKey val id: Long,
@@ -72,7 +103,9 @@ data class MicrothemeEntity(
     val isBookmarked: Boolean = false,
     val isMastered: Boolean = false,
     val isCustom: Boolean = false,
-    val englishAlias: String = ""
+    val englishAlias: String = "",
+    /** The [TopicEntity] this microtheme sits under; null = directly under the subject. */
+    val topicId: Long? = null
 ) {
     fun matchesSearch(query: String): Boolean {
         val q = query.trim()

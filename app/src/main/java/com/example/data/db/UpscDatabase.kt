@@ -812,6 +812,34 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * v19 — the topic level: વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો.
+     *
+     * Creates the `topics` table and links a microtheme to its topic (`microthemes.topicId`,
+     * nullable). Existing microthemes keep `topicId = NULL`, i.e. they stay directly under their
+     * subject until the user files them under a topic — nothing is invented here. Idempotent:
+     * the column/index are only added when missing, so a half-run migration can be re-run.
+     */
+    val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `topics` (" +
+                    "`id` INTEGER NOT NULL, " +
+                    "`subjectId` INTEGER NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`sortOrder` INTEGER NOT NULL, " +
+                    "`isCustom` INTEGER NOT NULL, " +
+                    "`englishAlias` TEXT NOT NULL, " +
+                    "PRIMARY KEY(`id`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_topics_subjectId` ON `topics` (`subjectId`)")
+            if (!tableColumnNames(db, "microthemes").contains("topicId")) {
+                db.execSQL("ALTER TABLE `microthemes` ADD COLUMN `topicId` INTEGER")
+            }
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_microthemes_topicId` ON `microthemes` (`topicId`)")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -829,7 +857,8 @@ object DatabaseMigrations {
         MIGRATION_14_15,
         MIGRATION_15_16,
         MIGRATION_16_17,
-        MIGRATION_17_18
+        MIGRATION_17_18,
+        MIGRATION_18_19
     )
 }
 
@@ -837,6 +866,7 @@ object DatabaseMigrations {
     entities = [
         ExamEntity::class,
         SubjectEntity::class,
+        TopicEntity::class,
         MicrothemeEntity::class,
         PyqQuestionEntity::class,
         QuestionMicrothemeCrossRef::class,
@@ -863,7 +893,7 @@ object DatabaseMigrations {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

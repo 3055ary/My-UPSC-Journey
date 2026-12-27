@@ -136,6 +136,7 @@ import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
 import com.example.ui.screens.SubjectDetailScreen
+import com.example.ui.screens.SubjectTopicsScreen
 import com.example.ui.screens.SyllabusScreen
 import com.example.ui.screens.SyllabusScopeUi
 import com.example.ui.screens.MindMapScreen
@@ -806,7 +807,7 @@ private fun UpscNavGraph(
             SyllabusScreen(
                 state = homeState,
                 scope = syllabusScopeUi,
-                onOpenSubject = { subjId -> navController.navigate(SubjectDetailRoute(subjId)) },
+                onOpenSubject = { subjId -> navController.navigate(SubjectTopicsRoute(subjId)) },
                 onOpenAllMicrothemes = { navController.navigate(MicrothemeListRoute(-1L)) },
                 onSaveSubject = homeVm::saveSubject,
                 onDeleteSubject = homeVm::deleteSubject,
@@ -817,6 +818,26 @@ private fun UpscNavGraph(
                 onSaveExam = homeVm::saveExam,
                 onAddCustomYear = homeVm::addCustomExamYear,
                 onRemoveCustomYear = homeVm::removeCustomExamYear
+            )
+        }
+
+        composable<SubjectTopicsRoute> { entry ->
+            val args = entry.toRoute<SubjectTopicsRoute>()
+            SubjectTopicsScreen(
+                subjectId = args.subjectId,
+                state = homeState,
+                scope = syllabusScopeUi,
+                onBack = { navController.popBackStack() },
+                onOpenTopic = { topicId ->
+                    navController.navigate(SubjectDetailRoute(args.subjectId, topicId))
+                },
+                onOpenMicrothemesForSubject = { sId -> navController.navigate(MicrothemeListRoute(sId)) },
+                onPracticeSubject = { sId -> navController.navigate(PyqPracticeRoute(subjectId = sId)) },
+                onSaveTopic = homeVm::saveTopic,
+                onDeleteTopic = homeVm::deleteTopic,
+                onAddCustomMicrotheme = { sId, name, hist, notes, topicId ->
+                    homeVm.addCustomMicrotheme(sId, name, hist, notes, topicId)
+                }
             )
         }
 
@@ -833,6 +854,7 @@ private fun UpscNavGraph(
                 subjectId = args.subjectId,
                 state = homeState,
                 scope = syllabusScopeUi,
+                topicId = args.topicId,
                 onBack = { navController.popBackStack() },
                 onOpenMicrotheme = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onOpenMicrothemesForSubject = { sId -> navController.navigate(MicrothemeListRoute(sId)) },
@@ -840,6 +862,10 @@ private fun UpscNavGraph(
                 onSaveSubject = homeVm::saveSubject,
                 onDeleteSubject = homeVm::deleteSubject,
                 onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
+                onAddCustomMicrothemeInTopic = { sId, name, hist, notes, topicId ->
+                    homeVm.addCustomMicrotheme(sId, name, hist, notes, topicId)
+                },
+                onMoveMicrothemeToTopic = homeVm::moveMicrothemeToTopic,
                 onUpdateMicrotheme = homeVm::updateMicrotheme,
                 onMoveMicrotheme = homeVm::moveMicrothemeToSubject,
                 onDeleteMicrotheme = homeVm::deleteMicrotheme,
@@ -1176,7 +1202,7 @@ private fun UpscNavGraph(
                 onToggleLock = studyPlanVm::toggleLock,
                 onCycleProgress = studyPlanVm::cycleProgress,
                 onMoveItem = studyPlanVm::moveItem,
-                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onOpenSubject = { id -> navController.navigate(SubjectTopicsRoute(id)) },
                 onClearStatus = studyPlanVm::clearStatus
             )
         }
@@ -1196,7 +1222,7 @@ private fun UpscNavGraph(
                 homeState = homeState,
                 onBack = { navController.popBackStack() },
                 onNavigateRoute = onNavigateKey,
-                onOpenSubject = { id -> navController.navigate(SubjectDetailRoute(id)) },
+                onOpenSubject = { id -> navController.navigate(SubjectTopicsRoute(id)) },
                 onOpenMicrotheme = { id -> navController.navigate(MicrothemeDetailRoute(id)) }
             )
         }
@@ -1610,7 +1636,7 @@ private fun UpscNavGraph(
                 initialTab = args.initialTab,
                 state = pyqState,
                 onBack = { navController.popBackStack() },
-                onOpenSubjectDetail = { sId -> navController.navigate(SubjectDetailRoute(sId)) },
+                onOpenSubjectDetail = { sId -> navController.navigate(SubjectTopicsRoute(sId)) },
                 onOpenMicrothemeDetail = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onOpenPyqDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
                 onSaveExam = pyqVm::saveExam,

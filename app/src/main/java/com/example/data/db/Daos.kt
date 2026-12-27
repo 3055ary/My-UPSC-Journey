@@ -67,6 +67,41 @@ interface SyllabusDao {
     @Query("SELECT * FROM subjects ORDER BY sortOrder ASC, id ASC")
     suspend fun getAllSubjectsAnyStageSync(): List<SubjectEntity>
 
+    // ---- Topics: the level between a subject and its microthemes (વિષય → ટોપિક → માઇક્રોથીમ) ----
+    @Query("SELECT * FROM topics WHERE id < 1000000 ORDER BY sortOrder ASC, id ASC")
+    fun observeTopics(): Flow<List<TopicEntity>>
+
+    @Query("SELECT * FROM topics WHERE id >= 1000000 ORDER BY sortOrder ASC, id ASC")
+    fun observeMainsTopics(): Flow<List<TopicEntity>>
+
+    @Query("SELECT * FROM topics ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllTopicsAnyStageSync(): List<TopicEntity>
+
+    @Query("SELECT * FROM topics WHERE subjectId = :subjectId ORDER BY sortOrder ASC, id ASC")
+    suspend fun getTopicsForSubjectSync(subjectId: Long): List<TopicEntity>
+
+    @Query("SELECT * FROM topics WHERE id = :id LIMIT 1")
+    suspend fun getTopicById(id: Long): TopicEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTopic(topic: TopicEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTopicsIgnore(topics: List<TopicEntity>)
+
+    @Delete
+    suspend fun deleteTopic(topic: TopicEntity)
+
+    /** Deleting a topic detaches its microthemes instead of deleting them. */
+    @Query("UPDATE microthemes SET topicId = NULL WHERE topicId = :topicId")
+    suspend fun detachMicrothemesFromTopic(topicId: Long): Int
+
+    @Query("SELECT * FROM microthemes WHERE topicId = :topicId ORDER BY srNo ASC, id ASC")
+    suspend fun getMicrothemesForTopicSync(topicId: Long): List<MicrothemeEntity>
+
+    @Query("SELECT COUNT(*) FROM microthemes WHERE topicId = :topicId")
+    suspend fun countMicrothemesInTopic(topicId: Long): Int
+
     @Query("SELECT * FROM subjects WHERE id = :id LIMIT 1")
     suspend fun getSubjectById(id: Long): SubjectEntity?
 

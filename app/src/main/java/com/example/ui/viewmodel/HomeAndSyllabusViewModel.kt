@@ -17,6 +17,7 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.db.TopicEntity
 import com.example.data.db.TargetExamEntity
 import com.example.data.diagnostics.StartupTimings
 import com.example.data.preferences.UserPreferences
@@ -36,9 +37,13 @@ data class HomeSyllabusUiState(
     val preferences: UserPreferences = UserPreferences(),
     val exams: List<ExamEntity> = emptyList(),
     val subjects: List<SubjectEntity> = emptyList(),
+    /** Topics of the Prelims stage: વિષય → ટોપિક → માઇક્રોથીમ. */
+    val topics: List<TopicEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
     /** Mains copies; shown only when the Mains stage is part of the active scope. */
     val mainsSubjects: List<SubjectEntity> = emptyList(),
+    /** Mains copies of the topics (ids >= MAINS_SYLLABUS_ID_BASE). */
+    val mainsTopics: List<TopicEntity> = emptyList(),
     val mainsMicrothemes: List<MicrothemeEntity> = emptyList(),
     val microthemeStats: Map<Long, MicrothemeStatsRow> = emptyMap(),
     val pyqQuestions: List<PyqQuestionEntity> = emptyList(),
@@ -96,11 +101,18 @@ class HomeAndSyllabusViewModel(
         HomeBankGroup(pyqs, links, mStats)
     }.onStart { emit(HomeBankGroup(emptyList(), emptyList(), emptyList())) }
 
-    /** Mains copies of the shared subject/microtheme catalogue (see MAINS_SYLLABUS_ID_BASE). */
+    /**
+     * Mains copies of the shared catalogue (see MAINS_SYLLABUS_ID_BASE), plus the topic level of
+     * both stages: વિષય → ટોપિક → માઇક્રોથીમ.
+     */
     private val mainsCatalogFlow = combine(
-        repository.mainsSubjectsFlow,
-        repository.mainsMicrothemesFlow
-    ) { subjects, microthemes -> subjects to microthemes }
+        combine(repository.mainsSubjectsFlow, repository.mainsMicrothemesFlow) { subjects, microthemes ->
+            subjects to microthemes
+        },
+        combine(repository.topicsFlow, repository.mainsTopicsFlow) { topics, mainsTopics ->
+            topics to mainsTopics
+        }
+    ) { mains, topics -> MainsCatalogGroup(mains.first, mains.second, topics.first, topics.second) }
 
     val uiState: StateFlow<HomeSyllabusUiState> = combine(
         baseFlow,
@@ -113,9 +125,11 @@ class HomeAndSyllabusViewModel(
             preferences = b.preferences,
             exams = examList,
             subjects = b.subjects,
+            topics = mains.topics,
             microthemes = b.microthemes,
-            mainsSubjects = mains.first,
-            mainsMicrothemes = mains.second,
+            mainsSubjects = mains.subjects,
+            mainsTopics = mains.mainsTopics,
+            mainsMicrothemes = mains.microthemes,
             microthemeStats = bank.microthemeStats.associateBy { it.microthemeId },
             pyqQuestions = bank.pyqQuestions,
             questionMicrothemeLinks = bank.questionMicrothemeLinks,
@@ -328,10 +342,29 @@ class HomeAndSyllabusViewModel(
         repository.updateMicrotheme(microtheme)
     }
 
-    fun addCustomMicrotheme(subjectId: Long, name: String, historicalCount: Int, notes: String = "") = launchSafe {
+    fun addCustomMicrotheme(
+        subjectId: Long,
+        name: String,
+        historicalCount: Int,
+        notes: String = "",
+        topicId: Long? = null
+    ) = launchSafe {
         if (name.isNotBlank()) {
-            repository.addCustomMicrotheme(subjectId, name, historicalCount, notes)
+            repository.addCustomMicrotheme(subjectId, name, historicalCount, notes, topicId)
         }
+    }
+
+    // Topics: વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો
+    fun saveTopic(topic: TopicEntity) = launchSafe {
+        repository.addOrUpdateTopic(topic)
+    }
+
+    fun deleteTopic(topic: TopicEntity) = launchSafe {
+        repository.deleteTopic(topic)
+    }
+
+    fun moveMicrothemeToTopic(microtheme: MicrothemeEntity, topicId: Long?) = launchSafe {
+        repository.moveMicrothemeToTopic(microtheme, topicId)
     }
 
     fun moveMicrothemeToSubject(
@@ -385,6 +418,14 @@ class HomeAndSyllabusViewModel(
         repository.deletePyq(question)
     }
 }
+
+/** Mains copies of the catalogue + the topic level of both stages. */
+private data class MainsCatalogGroup(
+    val subjects: List<SubjectEntity>,
+    val microthemes: List<MicrothemeEntity>,
+    val topics: List<TopicEntity>,
+    val mainsTopics: List<TopicEntity>
+)
 
 private data class SubjectsGroup(
     val preferences: UserPreferences,

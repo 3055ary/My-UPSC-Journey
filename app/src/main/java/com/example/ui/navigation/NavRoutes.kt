@@ -6,7 +6,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable object SyllabusRoute
 
-@Serializable data class SubjectDetailRoute(val subjectId: Long)
+/**
+ * વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો: a subject opens its topic list; a topic opens the
+ * microthemes filed under it ([SubjectDetailRoute.topicId] = -1 means the whole subject).
+ */
+@Serializable data class SubjectTopicsRoute(val subjectId: Long)
+
+@Serializable data class SubjectDetailRoute(val subjectId: Long, val topicId: Long = -1L)
 
 @Serializable data class MicrothemeListRoute(val subjectId: Long = -1L)
 
