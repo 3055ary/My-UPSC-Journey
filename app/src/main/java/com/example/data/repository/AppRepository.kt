@@ -150,6 +150,13 @@ class AppRepository(
          * MAINS_SYLLABUS_ID_BASE), which version 1 missed because the Prelims-only reads hid them.
          */
         const val SYLLABUS_RESET_VERSION = 2
+
+        /**
+         * Version of the one-time "CSAT themes only" plan
+         * ([applyCsatOnlyMicrothemePlanIfNeeded]): the 52 CSAT themes in both stages, the app's
+         * CSAT questions filed under them, and every other microtheme deleted.
+         */
+        const val CSAT_ONLY_PLAN_VERSION = 1
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -749,9 +756,13 @@ class AppRepository(
      * English alias. Runs once per install/version so user edits, bookmarks, verification
      * states, or deletions are never overwritten or resurrected.
      */
-    suspend fun ensureUpscCsatPyqBank() {
+    suspend fun ensureUpscCsatPyqBank(force: Boolean = false) {
         seedMutex.withLock {
-            if (preferencesRepository.preferencesFlow.first().upscCsatBankVersion >= UpscCsatPyqBank.VERSION) return
+            if (!force &&
+                preferencesRepository.preferencesFlow.first().upscCsatBankVersion >= UpscCsatPyqBank.VERSION
+            ) {
+                return
+            }
             val csatSubjectId = ensureCsatCatalogIfNeeded()
             val bank = UpscCsatPyqBank.parse(
                 context.assets.open(UpscCsatPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
@@ -836,6 +847,10 @@ class AppRepository(
                 bank.questions.forEachIndexed { idx, q ->
                     val hash = hashes[idx]
                     if (hash in existingIdsByHash) return@forEachIndexed
+                    // A forced pass (applyCsatOnlyMicrothemePlanIfNeeded) only re-files the rows
+                    // that are already stored: it never inserts a question, so a question the
+                    // user deleted is never resurrected.
+                    if (force) return@forEachIndexed
                     val basePaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
                     val rawSource = q.sourcePdfName.trim().ifBlank { q.sourceBook.trim() }
                     val resolvedPaper = if (rawSource.isNotBlank()) {
@@ -928,15 +943,26 @@ class AppRepository(
                         // A source is valid only when written in the question text, so clear
                         // the label (user-edited sources that don't match the label are kept).
                         val oldRow = pyqDao.getQuestionById(qId)
-                        if (oldRow != null && oldRow.sourceBook.isNotBlank() &&
-                            oldRow.sourceBook.startsWith("UPSC CSAT") &&
-                            oldRow.sourceBook != QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
-                        ) {
-                            pyqDao.updateQuestion(
-                                oldRow.copy(
-                                    sourceBook = QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
-                                )
-                            )
+                        if (oldRow != null) {
+                            val extractedSource =
+                                QuestionSourceExtractor.extractSource(q.questionText, q.explanation)
+                            var repaired = oldRow
+                            if (repaired.sourceBook.isNotBlank() &&
+                                repaired.sourceBook.startsWith("UPSC CSAT") &&
+                                repaired.sourceBook != extractedSource
+                            ) {
+                                repaired = repaired.copy(sourceBook = extractedSource)
+                            }
+                            // The one-time syllabus cleanup cleared the subject and the written
+                            // topic of the questions it kept; this bank knows both, so put them
+                            // back. A subject the user filed by hand is never overwritten.
+                            if (repaired.subjectId == null) {
+                                repaired = repaired.copy(subjectId = resolvedCsatSubjectId)
+                            }
+                            if (repaired.topicName.isBlank() && q.topicName.isNotBlank()) {
+                                repaired = repaired.copy(topicName = q.topicName)
+                            }
+                            if (repaired != oldRow) pyqDao.updateQuestion(repaired)
                         }
                         val refs = if (q.microthemes.isNotEmpty()) {
                             q.microthemes
@@ -1350,11 +1376,19 @@ class AppRepository(
     internal suspend fun ensureCsatCatalogIfNeeded(): Long {
         val prefsNow = preferencesRepository.preferencesFlow.first()
         if (MicrothemeSeedData.CSAT_SUBJECT_ID in prefsNow.deletedBundledSubjectIdSet()) {
-            // The user deleted the bundled CSAT subject — respect it forever.
-            if (prefsNow.csatCatalogVersion < MicrothemeSeedData.CSAT_CATALOG_VERSION) {
-                preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
+            // The user deleted the bundled CSAT subject (id 15) — that row is never resurrected.
+            // When they have a CSAT subject of their own instead (e.g. "ગણિત & રીજનીંગ (C-SAT)"),
+            // its 52 themes still belong there, so seeding continues into that row; with no CSAT
+            // subject at all, the deletion stands for good.
+            val otherCsatSubject = syllabusDao.getAllSubjectsSync().any {
+                it.id != MicrothemeSeedData.CSAT_SUBJECT_ID && isCsatSubject(it)
             }
-            return MicrothemeSeedData.CSAT_SUBJECT_ID
+            if (!otherCsatSubject) {
+                if (prefsNow.csatCatalogVersion < MicrothemeSeedData.CSAT_CATALOG_VERSION) {
+                    preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
+                }
+                return MicrothemeSeedData.CSAT_SUBJECT_ID
+            }
         }
         val currentVersion = prefsNow.csatCatalogVersion
         if (currentVersion >= MicrothemeSeedData.CSAT_CATALOG_VERSION) {
@@ -1477,6 +1511,124 @@ class AppRepository(
         }
         preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
         return csatSubjectId
+    }
+
+    /**
+     * The user's plan for the CSAT catalog (2026-12-27):
+     *
+     * > "ફક્ત CSAT ની એપમાં રહેલા પ્રશ્નોને જે તે થીમ ની સુસંગત હોય તે પ્રમાણે ઉમેરી દો બાકી બધી
+     * > માઈક્રોથીમ ને ડિલીટ કરી નાખો."
+     *
+     * Runs once ([CSAT_ONLY_PLAN_VERSION]) and, in order:
+     * 1. makes sure the CSAT subject carries its 52 built-in Gujarati themes
+     *    ([ensureCsatCatalogIfNeeded]; matched by name/alias so a theme the user already has is
+     *    reused, never duplicated);
+     * 2. adds the same 52 themes to the Mains copy of that subject;
+     * 3. files the app's UPSC CSAT (2014–2024) questions under the theme each one names
+     *    ([ensureUpscCsatPyqBank] in `force` mode), restoring the subject and the written topic
+     *    the one-time syllabus cleanup had cleared — no question is inserted or resurrected;
+     * 4. deletes every other microtheme, in both stages.
+     *
+     * Questions are never deleted by this pass: a question that pointed at a removed theme keeps
+     * its text and simply has no theme until the user files it again.
+     *
+     * @return true when the plan actually ran on this install.
+     */
+    suspend fun applyCsatOnlyMicrothemePlanIfNeeded(): Boolean {
+        if (preferencesRepository.preferencesFlow.first().csatOnlyPlanVersion >= CSAT_ONLY_PLAN_VERSION) {
+            return false
+        }
+        val seededSubjectId = ensureCsatCatalogIfNeeded()
+        val keptIds = seedMutex.withLock { ensureCsatThemesInBothStages(seededSubjectId) }
+        if (keptIds == null) {
+            // No CSAT subject at all (the user deleted every one of them): nothing to file under
+            // CSAT and nothing that "belongs to CSAT", so the catalog stays exactly as it is.
+            preferencesRepository.updateCsatOnlyPlanVersion(CSAT_ONLY_PLAN_VERSION)
+            return false
+        }
+        // Before the deletion, so the questions are filed under the 52 themes while they exist.
+        ensureUpscCsatPyqBank(force = true)
+        seedMutex.withLock { deleteAllOtherMicrothemes(keptIds) }
+        preferencesRepository.updateCsatOnlyPlanVersion(CSAT_ONLY_PLAN_VERSION)
+        return true
+    }
+
+    /**
+     * The 52 built-in CSAT themes in the CSAT subject and in its Mains copy, inserting only the
+     * rows that are missing. Returns every row id that belongs to the plan (both stages), or null
+     * when the install has no CSAT subject at all.
+     */
+    private suspend fun ensureCsatThemesInBothStages(seededSubjectId: Long): Set<Long>? {
+        val allSubjects = syllabusDao.getAllSubjectsAnyStageSync()
+        val csatSubject = allSubjects.firstOrNull { it.id == seededSubjectId && isCsatSubject(it) }
+            ?: allSubjects
+                .filter { isCsatSubject(it) && it.id < MAINS_SYLLABUS_ID_BASE }
+                .minByOrNull { it.id }
+            ?: return null
+        val mainsSubjectId = csatSubject.id + MAINS_SYLLABUS_ID_BASE
+        val mainsSubjectExists = allSubjects.any { it.id == mainsSubjectId }
+        val kept = HashSet<Long>()
+        db.withTransaction {
+            val all = syllabusDao.getAllMicrothemesAnyStageSync()
+            val prelims = all.filter { it.subjectId == csatSubject.id }
+            val mains = if (mainsSubjectExists) all.filter { it.subjectId == mainsSubjectId } else emptyList()
+            val usedIds = all.map { it.id }.toMutableSet()
+
+            val matchedPrelims = LinkedHashMap<Long, MicrothemeEntity>()
+            MicrothemeSeedData.csatMicrothemes.forEach { seed ->
+                val row = prelims.firstOrNull { matchesCsatSeed(it, seed) } ?: return@forEach
+                matchedPrelims[seed.id] = row
+                kept.add(row.id)
+            }
+            if (matchedPrelims.isEmpty() || !mainsSubjectExists) return@withTransaction
+
+            val toInsert = ArrayList<MicrothemeEntity>(matchedPrelims.size)
+            matchedPrelims.forEach { (_, prelim) ->
+                val twin = mains.firstOrNull { it.id == prelim.id + MAINS_SYLLABUS_ID_BASE }
+                    ?: mains.firstOrNull { it.name.trim().equals(prelim.name.trim(), ignoreCase = true) }
+                if (twin != null) {
+                    kept.add(twin.id)
+                } else {
+                    var candidate = prelim.id + MAINS_SYLLABUS_ID_BASE
+                    while (candidate in usedIds) candidate++
+                    usedIds.add(candidate)
+                    kept.add(candidate)
+                    toInsert.add(
+                        prelim.copy(id = candidate, subjectId = mainsSubjectId, isCustom = false)
+                    )
+                }
+            }
+            if (toInsert.isNotEmpty()) syllabusDao.insertMicrothemesIgnore(toInsert)
+        }
+        return kept
+    }
+
+    /** True when [microtheme] is the built-in CSAT theme [seed] (Gujarati name or English alias). */
+    private fun matchesCsatSeed(microtheme: MicrothemeEntity, seed: MicrothemeEntity): Boolean {
+        val name = microtheme.name.trim().lowercase()
+        val seedName = seed.name.trim().lowercase()
+        if (name == seedName || bareNameOf(name) == bareNameOf(seedName)) return true
+        val aliases = microtheme.englishAlias.split(",")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+        val seedAliases = seed.englishAlias.split(",")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+        return aliases.any { it in seedAliases }
+    }
+
+    /** A name without its trailing "(English title)" parenthesis, lower case. */
+    private fun bareNameOf(name: String): String =
+        name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+
+    /**
+     * Deletes every microtheme that is not part of [keptIds], in both stages, and returns how
+     * many rows went. Question links are dropped with the row; the questions themselves stay.
+     */
+    private suspend fun deleteAllOtherMicrothemes(keptIds: Set<Long>): Int {
+        val doomed = syllabusDao.getAllMicrothemesAnyStageSync().filterNot { it.id in keptIds }
+        doomed.forEach { micro -> runCatching { deleteMicrotheme(micro) } }
+        return doomed.size
     }
 
     internal fun isReasoningSubject(subject: SubjectEntity): Boolean {

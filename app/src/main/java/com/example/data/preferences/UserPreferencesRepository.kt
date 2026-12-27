@@ -69,6 +69,13 @@ data class UserPreferences(
     val initialCatalogSeeded: Boolean = false,
     val microthemeLinkRebuildDone: Boolean = false,
     val csatCatalogVersion: Int = 0,
+    /**
+     * Version of the one-time "CSAT themes only" plan
+     * ([com.example.data.repository.AppRepository.applyCsatOnlyMicrothemePlanIfNeeded]): the
+     * CSAT subject's 52 themes in Prelims and Mains, the app's CSAT questions filed under the
+     * theme each one names, and every other microtheme deleted. 0 = never ran.
+     */
+    val csatOnlyPlanVersion: Int = 0,
     val reasoningToCsatMoveVersion: Int = 0,
     val practiceLinkRecoveryDone: Boolean = false,
     val questionTypeBackfillVersion: Int = 0,
@@ -163,6 +170,7 @@ class UserPreferencesRepository internal constructor(
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
         val MICROTHEME_LINK_REBUILD_DONE = booleanPreferencesKey("microtheme_link_rebuild_done")
         val CSAT_CATALOG_VERSION = intPreferencesKey("csat_catalog_version")
+        val CSAT_ONLY_PLAN_VERSION = intPreferencesKey("csat_only_plan_version")
         val REASONING_TO_CSAT_MOVE_VERSION = intPreferencesKey("reasoning_to_csat_move_version")
         val PRACTICE_LINK_RECOVERY_DONE = booleanPreferencesKey("practice_link_recovery_done")
         val QUESTION_TYPE_BACKFILL_VERSION = intPreferencesKey("question_type_backfill_version")
@@ -227,6 +235,7 @@ class UserPreferencesRepository internal constructor(
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
             microthemeLinkRebuildDone = prefs[Keys.MICROTHEME_LINK_REBUILD_DONE] ?: false,
             csatCatalogVersion = prefs[Keys.CSAT_CATALOG_VERSION] ?: 0,
+            csatOnlyPlanVersion = prefs[Keys.CSAT_ONLY_PLAN_VERSION] ?: 0,
             reasoningToCsatMoveVersion = prefs[Keys.REASONING_TO_CSAT_MOVE_VERSION] ?: 0,
             practiceLinkRecoveryDone = prefs[Keys.PRACTICE_LINK_RECOVERY_DONE] ?: false,
             questionTypeBackfillVersion = prefs[Keys.QUESTION_TYPE_BACKFILL_VERSION] ?: 0,
@@ -388,6 +397,10 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateCsatCatalogVersion(version: Int) {
         prefsEdit { it[Keys.CSAT_CATALOG_VERSION] = version }
+    }
+
+    suspend fun updateCsatOnlyPlanVersion(version: Int) {
+        prefsEdit { it[Keys.CSAT_ONLY_PLAN_VERSION] = version }
     }
 
     suspend fun updateDriveBackupRecord(atMillis: Long, bytes: Long, folderUri: String? = null) {

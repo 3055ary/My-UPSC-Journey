@@ -238,6 +238,14 @@ class UpscApplication : Application() {
                     val added = repository.ensureSubjectCatalogSeeded()
                     if (added > 0) Log.i(TAG, "Added $added subject row(s): 21 subjects in Prelims and Mains")
                 }
+                // The user's CSAT plan: the 52 CSAT themes in both stages, the app's CSAT
+                // questions filed under the theme each one names, and every other microtheme
+                // deleted. Runs after the catalog (it files into the CSAT subject) and once only.
+                guarded("the CSAT themes plan") {
+                    if (repository.applyCsatOnlyMicrothemePlanIfNeeded()) {
+                        Log.i(TAG, "CSAT plan: 52 themes filed in Prelims and Mains, other microthemes removed")
+                    }
+                }
             }
             // ---- Gate opens HERE (no-op when the fast path already opened it). ----
             publish(3, "એપ તૈયાર છે…")
