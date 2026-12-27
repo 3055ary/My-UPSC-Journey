@@ -168,6 +168,55 @@ class TopicHierarchyTest {
         assertNull("and it no longer points at a deleted topic", micro.topicId)
     }
 
+    /**
+     * The v18 → v19 SQL must be exactly what Room expects, or the upgraded app cannot open its
+     * own database (Room validates every table it knows about). This compares the migration's
+     * statements with the schema Room itself creates for the same entities.
+     */
+    @Test
+    fun theMigrationSqlMatchesTheSchemaRoomCreates() = runBlocking {
+        fun normalize(sql: String) = sql
+            .lowercase()
+            .replace(Regex("if not exists"), "")
+            .replace("`", "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        fun schemaOf(name: String): String {
+            val cursor = db.openHelper.readableDatabase.query(
+                "SELECT sql FROM sqlite_master WHERE name = ?", arrayOf<Any?>(name)
+            )
+            cursor.use {
+                assertTrue("schema object $name is missing", it.moveToFirst())
+                return it.getString(0)
+            }
+        }
+
+        assertEquals(
+            normalize(schemaOf("topics")),
+            normalize(com.example.data.db.TopicSchemaSql.CREATE_TOPICS)
+        )
+        assertEquals(
+            normalize(schemaOf("index_topics_subjectId")),
+            normalize(com.example.data.db.TopicSchemaSql.CREATE_TOPICS_INDEX)
+        )
+        assertEquals(
+            normalize(schemaOf("index_microthemes_topicId")),
+            normalize(com.example.data.db.TopicSchemaSql.CREATE_MICROTHEME_TOPIC_INDEX)
+        )
+        // The added column is nullable INTEGER with no default, exactly like the entity's field.
+        val info = db.openHelper.readableDatabase.query("PRAGMA table_info(`microthemes`)")
+        var found: Triple<String, String, Int>? = null
+        info.use {
+            while (it.moveToNext()) {
+                if (it.getString(1) == "topicId") {
+                    found = Triple(it.getString(1), it.getString(2), it.getInt(3))
+                }
+            }
+        }
+        assertEquals(Triple("topicId", "INTEGER", 0), found)
+    }
+
     @Test
     fun blankTopicsAreIgnored() = runBlocking {
         assertEquals(0L, repository.addOrUpdateTopic(TopicEntity(id = 0L, subjectId = subjectId, name = "   ", sortOrder = 0)))

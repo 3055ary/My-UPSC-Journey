@@ -822,21 +822,12 @@ object DatabaseMigrations {
      */
     val MIGRATION_18_19: Migration = object : Migration(18, 19) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL(
-                "CREATE TABLE IF NOT EXISTS `topics` (" +
-                    "`id` INTEGER NOT NULL, " +
-                    "`subjectId` INTEGER NOT NULL, " +
-                    "`name` TEXT NOT NULL, " +
-                    "`sortOrder` INTEGER NOT NULL, " +
-                    "`isCustom` INTEGER NOT NULL, " +
-                    "`englishAlias` TEXT NOT NULL, " +
-                    "PRIMARY KEY(`id`))"
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_topics_subjectId` ON `topics` (`subjectId`)")
+            db.execSQL(TopicSchemaSql.CREATE_TOPICS)
+            db.execSQL(TopicSchemaSql.CREATE_TOPICS_INDEX)
             if (!tableColumnNames(db, "microthemes").contains("topicId")) {
-                db.execSQL("ALTER TABLE `microthemes` ADD COLUMN `topicId` INTEGER")
+                db.execSQL(TopicSchemaSql.ADD_MICROTHEME_TOPIC)
             }
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_microthemes_topicId` ON `microthemes` (`topicId`)")
+            db.execSQL(TopicSchemaSql.CREATE_MICROTHEME_TOPIC_INDEX)
         }
     }
 
@@ -860,6 +851,30 @@ object DatabaseMigrations {
         MIGRATION_17_18,
         MIGRATION_18_19
     )
+}
+
+/**
+ * The exact SQL of the v18 → v19 topic level ([DatabaseMigrations.MIGRATION_18_19]).
+ *
+ * It is kept as constants so `TopicHierarchyTest` can compare it, character for character, with
+ * the schema Room itself creates for [TopicEntity] and the `microthemes.topicId` index. A
+ * mismatch would make Room reject the migrated database and the app would fail to open, which is
+ * exactly the failure this pins down.
+ */
+object TopicSchemaSql {
+    const val CREATE_TOPICS: String =
+        "CREATE TABLE IF NOT EXISTS `topics` (`id` INTEGER NOT NULL, `subjectId` INTEGER NOT NULL, " +
+            "`name` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `isCustom` INTEGER NOT NULL, " +
+            "`englishAlias` TEXT NOT NULL, PRIMARY KEY(`id`))"
+
+    const val CREATE_TOPICS_INDEX: String =
+        "CREATE INDEX IF NOT EXISTS `index_topics_subjectId` ON `topics` (`subjectId`)"
+
+    const val ADD_MICROTHEME_TOPIC: String =
+        "ALTER TABLE `microthemes` ADD COLUMN `topicId` INTEGER"
+
+    const val CREATE_MICROTHEME_TOPIC_INDEX: String =
+        "CREATE INDEX IF NOT EXISTS `index_microthemes_topicId` ON `microthemes` (`topicId`)"
 }
 
 @Database(
