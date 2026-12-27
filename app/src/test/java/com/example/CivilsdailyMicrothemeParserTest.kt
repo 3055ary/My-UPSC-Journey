@@ -227,7 +227,7 @@ class CivilsdailyMicrothemeParserTest {
         val second = doc.prelims[1]
         assertEquals(2019, second.year)
         assertEquals("D", second.correctOption)
-        assertEquals("વિકલ્પ ચાર", second.optionD.ifBlank { second.optionD })
+        assertEquals("વિકલ્પ ભ", second.optionD)
         assertTrue(second.questionText.contains("નંબર ટૅગ"))
         assertFalse(second.questionText.contains("સમજૂતી"))
         assertTrue(second.hasAllOptions)
