@@ -516,22 +516,26 @@ class PyqAnalysisLogicTest {
     }
 
     @Test
-    fun multiSourceQuestionsCountUnderEverySource() {
+    fun importedFileNamesAreNotChartSources() {
         val themes = listOf(micro(1, historical = 500))
         val links = listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 1))
+        // The old shape: the importer wrote the file name(s) into sourcePdfName. File names are
+        // never shown as a question's સોર્સ, so the chart must not invent them.
         val questions = listOf(q(1, year = 2020, source = "A.pdf, B.pdf"))
         val stat = PyqAnalysisLogic.buildStats(
             themes, listOf(subject), exams, links, questions, emptyMap()
         ).first()
-        // One question imported from two PDFs credits BOTH sources.
-        assertEquals(listOf("A.pdf" to 1, "B.pdf" to 1), stat.sourceCounts)
-        // Single-source rows behave exactly as before.
-        val single = PyqAnalysisLogic.buildStats(
+        assertEquals(listOf(com.example.data.db.NO_SOURCE_BUCKET to 1), stat.sourceCounts)
+
+        // A question that really does carry a visible source counts under that source only,
+        // even when a file name is also stored.
+        val withBook = PyqAnalysisLogic.buildStats(
             themes, listOf(subject), exams,
             listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 2)),
-            listOf(q(2, year = 2020, source = "Solo.pdf")), emptyMap()
+            listOf(q(2, year = 2020, source = "Solo.pdf", sourceBook = "NCERT ભૂગોળ")),
+            emptyMap()
         ).first()
-        assertEquals(listOf("Solo.pdf" to 1), single.sourceCounts)
+        assertEquals(listOf("NCERT ભૂગોળ" to 1), withBook.sourceCounts)
     }
 
     @Test
