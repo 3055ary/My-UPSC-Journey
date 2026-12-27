@@ -263,6 +263,15 @@ object PyqAnalysisLogic {
     )
 
     /**
+     * Year filter options everywhere: the years present in questions plus the
+     * years the user added on the Syllabus screen (remembered in preferences),
+     * newest first. An added year shows up as an option even before any
+     * question uses it.
+     */
+    fun mergedYearOptions(questionYears: Collection<Int>, customYears: Collection<Int>): List<Int> =
+        (questionYears + customYears).filter { it > 0 }.distinct().sortedDescending()
+
+    /**
      * Derives the syllabus scope from the current selection: the questions that
      * match exam + year, the microthemes linked to those questions, and the
      * subjects that own either of them (a subject stays visible when it has

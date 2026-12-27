@@ -414,8 +414,11 @@ fun PyqMicrothemeAnalysisScreen(
 
             // 1b2. Year multi-select: narrows stats, the graph and coverage.
             item {
-                val allYears = remember(prelimsQuestions) {
-                    prelimsQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
+                val allYears = remember(prelimsQuestions, state.customYears) {
+                    PyqAnalysisLogic.mergedYearOptions(
+                        prelimsQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } },
+                        state.customYears
+                    )
                 }
                 if (allYears.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

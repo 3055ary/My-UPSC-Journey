@@ -813,7 +813,10 @@ private fun UpscNavGraph(
                 onReorderSubject = homeVm::reorderSubject,
                 onSetSubjectPosition = homeVm::setSubjectPosition,
                 onOpenCatalogManager = { tab -> navController.navigate(CatalogManagerRoute(tab)) },
-                onAddMicrotheme = homeVm::addCustomMicrotheme
+                onAddMicrotheme = homeVm::addCustomMicrotheme,
+                onSaveExam = homeVm::saveExam,
+                onAddCustomYear = homeVm::addCustomExamYear,
+                onRemoveCustomYear = homeVm::removeCustomExamYear
             )
         }
 

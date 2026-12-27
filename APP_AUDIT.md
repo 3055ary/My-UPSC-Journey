@@ -727,3 +727,13 @@ User instruction: “આ મર્જ કર્યા પહેલા જેવ�
 - **Profile**: Settings માં fold કરેલો profile card દૂર; `ProfileRoute → ProfileScreen` છૂટો પાછો (નામ બદલો સહિત). MoreHub માં capsules item પહેલાંની જગ્યાએ (“હિસ્ટરી કૅપ્સ્યૂલ” planner group માં).
 - **Subject quizzes**: `SubjectQuizzesRoute → SubjectWiseQuizzesScreen` છૂટો પાછો (Practice SUBJECT tab shortcut ને બદલે).
 - જળવાયેલાં સુધારા: PR #120 નો defensive route-arg read (MainsEvaluator), PR #121 નો PYQ Bank field/search અને PR #122 ના Bank perf fixes — PyqScreens માંથી ફક્ત merged-view ભાગો કાઢ્યા છે, બાકીનું બધું એમનું એમ. NavRoutes, AnalyticsAndSettingsScreens, LearningScreens, PracticeAndLinkingScreens અને CatalogManagerScreen pre-merge (4eb1dc2) સાથે byte-identical.
+
+## 2026-12-27 — Syllabus screen: add exam + year there, shown everywhere
+
+User request (Syllabus & Microthemes screenshot): “અહીંયા પરીક્ષા અને વર્ષ ઉમેરી શકાય અને ઉમેરેલુ હોય તે બધે જ આવી જાય તેવું બનાવો.”
+
+- **+ પરીક્ષા ઉમેરો** pill (exam row ના છેડે): નામ પૂછતો dialog; duplicate નામ હોય તો save બંધ. નવી પરીક્ષા exams table માં જાય છે (Catalog Manager એ જ સંગ્રહ) એટલે Syllabus scope, Microtheme Analysis, PYQ Bank, Catalog અને પ્રશ્ન-editor ના exam dropdowns — બધે આપોઆપ દેખાય છે. પરીક્ષા કાઢવી હોય તો Catalog Manager ના Exams tab માંથી પહેલાંની જેમ જ.
+- **+ વર્ષ ઉમેરો** pill (year row ના છેડે): 1900–2100 વર્ષ નાખવાનો dialog; ઉમેરેલા વર્ષોની યાદી સાથે ✕ remove પણ એ જ dialog માં. વર્ષો preferences (`customExamYearsCsv`) માં સાચવાય છે — DB schema બદલ્યા વિના, backup માં સામેલ (restore પર union-merge, જૂના backup વર્ષો અડ્યા વિના છોડે છે).
+- **બધે જ**: એક જ `PyqAnalysisLogic.mergedYearOptions` વડે છ જગ્યાએ options બને છે — Syllabus scope, Microtheme Analysis, PYQ Bank year filter, Practice, MCQ Test અને Catalog Manager. પ્રશ્નો ન હોય તોપણ ઉમેરેલું વર્ષ option તરીકે દેખાય; વર્ષના પ્રશ્નો ઉમેરો એટલે ગણતરી પણ આવી જાય.
+- **સાવચેતી**: Practice/Test માં “વર્ષ મુજબ” mode નું auto-default હવે ફક્ત પ્રશ્નોવાળા વર્ષોમાંથી જ પસંદ થાય છે — ભવિષ્યનું ખાલી ઉમેરેલું વર્ષ (દા.ત. 2027) pool ખાલી ન કરી દે.
+- Tests: `CustomExamYearsTest` — add/remove/dedup, merged options, backup-restore union.

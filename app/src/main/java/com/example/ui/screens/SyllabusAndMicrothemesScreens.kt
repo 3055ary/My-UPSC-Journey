@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.db.ExamEntity
 import com.example.data.db.LibraryFileEntity
 import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
@@ -244,12 +245,17 @@ fun SyllabusScreen(
     onReorderSubject: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     onSetSubjectPosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     onOpenCatalogManager: (Int) -> Unit = {},
-    onAddMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> }
+    onAddMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
+    onSaveExam: (ExamEntity) -> Unit = {},
+    onAddCustomYear: (Int) -> Unit = {},
+    onRemoveCustomYear: (Int) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var showMicroEditor by remember { mutableStateOf(false) }
     var showSubjectEditor by remember { mutableStateOf(false) }
     var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var showExamAdder by remember { mutableStateOf(false) }
+    var showYearAdder by remember { mutableStateOf(false) }
     var deletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
 
     // Mains-only selection shows the Mains copies; every other case shows the Prelims rows.
@@ -291,8 +297,11 @@ fun SyllabusScreen(
             emptyMap()
         }
     }
-    val scopeYearsAvailable = remember(state.pyqQuestions) {
-        state.pyqQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } }.distinct().sortedDescending()
+    val scopeYearsAvailable = remember(state.pyqQuestions, state.preferences.customExamYearsCsv) {
+        PyqAnalysisLogic.mergedYearOptions(
+            state.pyqQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } },
+            state.preferences.customExamYearList()
+        )
     }
     val visibleSubjectsList = remember(catalogSubjects, scopeData, scopeActive) {
         if (scopeActive) catalogSubjects.filter { twinIdIn(it.id, scopeData.subjectIds) } else catalogSubjects
@@ -361,6 +370,12 @@ fun SyllabusScreen(
                             modifier = Modifier.testTag("syllabus_scope_exam_${exam.id}")
                         )
                     }
+                    FilterPill(
+                        label = "+ પરીક્ષા ઉમેરો",
+                        selected = false,
+                        onClick = { showExamAdder = true },
+                        modifier = Modifier.testTag("syllabus_add_exam_btn")
+                    )
                 }
                 Text(
                     text = "વર્ષ પસંદગી (એક થી વધુ):",
@@ -386,6 +401,12 @@ fun SyllabusScreen(
                             modifier = Modifier.testTag("syllabus_scope_year_$y")
                         )
                     }
+                    FilterPill(
+                        label = "+ વર્ષ ઉમેરો",
+                        selected = false,
+                        onClick = { showYearAdder = true },
+                        modifier = Modifier.testTag("syllabus_add_year_btn")
+                    )
                 }
                 // Prelims / Mains: same pill behaviour as exam and year.
                 Text(
@@ -530,6 +551,127 @@ fun SyllabusScreen(
                 )
             }
         }
+    }
+
+    if (showExamAdder) {
+        var newExamName by remember { mutableStateOf("") }
+        val trimmedExamName = newExamName.trim()
+        val examNameDuplicate = trimmedExamName.isNotEmpty() &&
+            state.exams.any { it.name.equals(trimmedExamName, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showExamAdder = false },
+            title = { Text("નવી પરીક્ષા ઉમેરો") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = newExamName,
+                        onValueChange = { newExamName = it },
+                        label = { Text("પરીક્ષાનું નામ") },
+                        placeholder = { Text("દા.ત. STI, GPSC વર્ગ 1-2") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("syllabus_new_exam_name")
+                    )
+                    if (examNameDuplicate) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "આ નામની પરીક્ષા પહેલેથી છે",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "ઉમેરેલી પરીક્ષા બધા filters અને પ્રશ્ન-ઉમેરો screens માં દેખાશે.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = trimmedExamName.isNotEmpty() && !examNameDuplicate,
+                    onClick = {
+                        onSaveExam(
+                            ExamEntity(
+                                name = trimmedExamName,
+                                sortOrder = (state.exams.maxOfOrNull { it.sortOrder } ?: -1) + 1
+                            )
+                        )
+                        showExamAdder = false
+                    },
+                    modifier = Modifier.testTag("syllabus_new_exam_save")
+                ) { Text("ઉમેરો") }
+            },
+            dismissButton = { TextButton(onClick = { showExamAdder = false }) { Text("રદ કરો") } }
+        )
+    }
+
+    if (showYearAdder) {
+        var newYearText by remember { mutableStateOf("") }
+        val newYear = newYearText.trim().toIntOrNull()
+        val newYearValid = newYear != null && newYear in 1900..2100
+        val customYears = state.preferences.customExamYearList()
+        AlertDialog(
+            onDismissRequest = { showYearAdder = false },
+            title = { Text("નવું વર્ષ ઉમેરો") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = newYearText,
+                        onValueChange = { newYearText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("વર્ષ") },
+                        placeholder = { Text("દા.ત. 2027") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().testTag("syllabus_new_year_value")
+                    )
+                    if (newYearText.isNotEmpty() && !newYearValid) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "1900 થી 2100 વચ્ચેનું વર્ષ નાખો",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "ઉમેરેલું વર્ષ બધા વર્ષ filters માં દેખાશે — પ્રશ્નો એ વર્ષના ઉમેરો એટલે ગણતરી પણ આવી જશે.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                    if (customYears.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "તમારા ઉમેરેલા વર્ષો:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        customYears.forEach { y ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("$y", modifier = Modifier.weight(1f))
+                                IconButton(
+                                    onClick = { onRemoveCustomYear(y) },
+                                    modifier = Modifier.testTag("syllabus_remove_custom_year_$y")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "વર્ષ દૂર કરો", tint = ext.coral)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newYearValid,
+                    onClick = {
+                        newYear?.let { onAddCustomYear(it) }
+                        showYearAdder = false
+                    },
+                    modifier = Modifier.testTag("syllabus_new_year_save")
+                ) { Text("ઉમેરો") }
+            },
+            dismissButton = { TextButton(onClick = { showYearAdder = false }) { Text("રદ કરો") } }
+        )
     }
 
     if (showSubjectEditor) {

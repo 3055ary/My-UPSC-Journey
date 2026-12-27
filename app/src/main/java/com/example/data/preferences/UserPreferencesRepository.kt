@@ -79,7 +79,10 @@ data class UserPreferences(
     val driveBackupFileUri: String = "",
     /** Seed (bundled) subject ids the user deliberately deleted; startup seeding
      *  must never resurrect them. CSV of longs, "" = none. */
-    val deletedBundledSubjectIdsCsv: String = ""
+    val deletedBundledSubjectIdsCsv: String = "",
+    /** User-added exam years (added on the Syllabus screen, shown in every
+     *  year filter even before any question uses them). CSV of ints, "" = none. */
+    val customExamYearsCsv: String = ""
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -94,6 +97,10 @@ data class UserPreferences(
 
     fun deletedBundledSubjectIdSet(): Set<Long> =
         deletedBundledSubjectIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
+
+    fun customExamYearList(): List<Int> =
+        customExamYearsCsv.split(",").mapNotNull { it.trim().toIntOrNull() }
+            .filter { it > 0 }.distinct().sortedDescending()
 }
 
 private const val TAG = "UserPreferencesRepo"
@@ -155,6 +162,7 @@ class UserPreferencesRepository internal constructor(
         val DRIVE_FOLDER_URI = stringPreferencesKey("drive_folder_uri")
         val DRIVE_BACKUP_FILE_URI = stringPreferencesKey("drive_backup_file_uri")
         val DELETED_BUNDLED_SUBJECT_IDS = stringPreferencesKey("deleted_bundled_subject_ids")
+        val CUSTOM_EXAM_YEARS = stringPreferencesKey("custom_exam_years")
     }
 
     /**
@@ -215,7 +223,8 @@ class UserPreferencesRepository internal constructor(
             driveLastRestoreAtMillis = prefs[Keys.DRIVE_LAST_RESTORE_AT] ?: 0L,
             driveFolderUri = prefs[Keys.DRIVE_FOLDER_URI] ?: "",
             driveBackupFileUri = prefs[Keys.DRIVE_BACKUP_FILE_URI] ?: "",
-            deletedBundledSubjectIdsCsv = prefs[Keys.DELETED_BUNDLED_SUBJECT_IDS] ?: ""
+            deletedBundledSubjectIdsCsv = prefs[Keys.DELETED_BUNDLED_SUBJECT_IDS] ?: "",
+            customExamYearsCsv = prefs[Keys.CUSTOM_EXAM_YEARS] ?: ""
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -374,6 +383,29 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateDeletedBundledSubjectIds(ids: Set<Long>) {
         prefsEdit { it[Keys.DELETED_BUNDLED_SUBJECT_IDS] = ids.sorted().joinToString(",") }
+    }
+
+    suspend fun addCustomExamYear(year: Int) {
+        if (year <= 0) return
+        prefsEdit { p ->
+            val current = (p[Keys.CUSTOM_EXAM_YEARS] ?: "").split(",")
+                .mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }.toSet()
+            p[Keys.CUSTOM_EXAM_YEARS] = (current + year).sorted().joinToString(",")
+        }
+    }
+
+    suspend fun removeCustomExamYear(year: Int) {
+        prefsEdit { p ->
+            val current = (p[Keys.CUSTOM_EXAM_YEARS] ?: "").split(",")
+                .mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }.toSet()
+            p[Keys.CUSTOM_EXAM_YEARS] = (current - year).sorted().joinToString(",")
+        }
+    }
+
+    suspend fun updateCustomExamYears(years: Collection<Int>) {
+        prefsEdit {
+            it[Keys.CUSTOM_EXAM_YEARS] = years.filter { y -> y > 0 }.distinct().sorted().joinToString(",")
+        }
     }
 
     suspend fun updateDriveFolderUri(folderUri: String) {

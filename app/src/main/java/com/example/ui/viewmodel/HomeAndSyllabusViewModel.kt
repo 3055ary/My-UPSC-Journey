@@ -273,6 +273,14 @@ class HomeAndSyllabusViewModel(
         repository.saveOrRenameExam(exam)
     }
 
+    fun addCustomExamYear(year: Int) = launchSafe {
+        repository.addCustomExamYear(year)
+    }
+
+    fun removeCustomExamYear(year: Int) = launchSafe {
+        repository.removeCustomExamYear(year)
+    }
+
     fun moveExamOrder(exam: ExamEntity, delta: Int) = launchSafe {
         repository.moveExamOrder(exam, delta)
     }
