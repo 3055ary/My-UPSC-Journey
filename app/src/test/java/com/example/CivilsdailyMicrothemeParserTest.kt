@@ -184,4 +184,70 @@ class CivilsdailyMicrothemeParserTest {
         assertEquals("STATEMENT_BASED", report.outcome.drafts[1].questionType)
         assertEquals(2, report.outcome.drafts[1].statements.size)
     }
+
+    // ---------------------------------------------------------------- layout quirks of the real files
+
+    /**
+     * The real PDFs lose the `N. [YYYY]` tag on roughly one question in ten, put a `[SUBJECT]` tag
+     * between an answer and the next question, and sometimes repeat the answer marker twice. The
+     * parser is answer-marker driven, so all three cases must still yield a question.
+     */
+    private val quirkyPage = """
+        [Prelims microthemes:- (Farming Techniques) / (कृषि तकनीकें) / (ખેતી તકનીકો)]
+        5. [2021] પહેલો પ્રશ્ન જેમાં ટૅગ છે?
+        (a) વિકલ્પ એક
+        (b) વિકલ્પ બે
+        (c) વિકલ્પ ત્રણ
+        (d) વિકલ્પ ચાર
+        उत्तर: (b) उत्तर: (b) સાચો જવાબ વિકલ્પ બે
+        • સમજૂતી એક
+        [કૃષિ]
+        આ પ્રશ્નમાં નંબર ટૅગ નથી પણ વર્ષ (2019) છે:
+        (a) વિકલ્પ પ
+        (b) વિકલ્પ ફ
+        (c) વિકલ્પ બ
+        (d) વિકલ્પ ભ
+        उत्तर: (d)
+        • સમજૂતી બે
+        पृष्ठ 44
+    """.trimIndent()
+
+    @Test
+    fun `recovers a question whose numbering tag is missing`() {
+        val doc = CivilsdailyMicrothemeParser.parse(listOf(1 to quirkyPage))
+        assertEquals(2, doc.prelims.size)
+
+        val first = doc.prelims[0]
+        assertEquals("5", first.number)
+        assertEquals(2021, first.year)
+        assertEquals("B", first.correctOption)
+        assertTrue(first.explanation.contains("સમજૂતી એક"))
+        assertFalse(first.explanation.contains("[કૃષિ]"))
+
+        val second = doc.prelims[1]
+        assertEquals(2019, second.year)
+        assertEquals("D", second.correctOption)
+        assertEquals("વિકલ્પ ચાર", second.optionD.ifBlank { second.optionD })
+        assertTrue(second.questionText.contains("નંબર ટૅગ"))
+        assertFalse(second.questionText.contains("સમજૂતી"))
+        assertTrue(second.hasAllOptions)
+    }
+
+    @Test
+    fun `every question of a long answer-marked document is captured`() {
+        val body = buildString {
+            append("[Prelims microthemes:- (Farming Techniques) / (कृषि तकनीकें) / (ખેતી તકનીકો)]\n")
+            for (n in 1..12) {
+                if (n % 3 != 0) append("$n. [2020] પ્રશ્ન $n?\n")
+                else append("નંબર વગરનો પ્રશ્ન $n (2020)\n")
+                append("(a) એક\n(b) બે\n(c) ત્રણ\n(d) ચાર\n")
+                append("उत्तर: (c)\n")
+                append("• સમજૂતી $n\n")
+            }
+        }
+        val doc = CivilsdailyMicrothemeParser.parse(listOf(1 to body))
+        assertEquals(12, doc.prelims.size)
+        assertTrue(doc.prelims.all { it.hasAllOptions && it.correctOption == "C" })
+        assertTrue(doc.prelims.all { it.explanation.contains("સમજૂતી") })
+    }
 }

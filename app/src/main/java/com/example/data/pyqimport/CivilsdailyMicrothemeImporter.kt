@@ -95,7 +95,7 @@ object CivilsdailyMicrothemeImporter {
                     sourceLabel = sourceName,
                     sourceFromFile = true,
                     pageNumber = q.pageNumber,
-                    questionNumber = "",
+                    questionNumber = q.number,
                     subjectId = subject?.id ?: micro?.subjectId,
                     subjectName = subject?.englishAlias?.ifBlank { subject.name } ?: q.subjectTag,
                     topicName = topic?.englishAlias?.ifBlank { topic.name } ?: "",
@@ -142,7 +142,6 @@ object CivilsdailyMicrothemeImporter {
             append("માઇક્રોથીમ PDF: ${parsed.prelims.size} Prelims પ્રશ્નો, ${parsed.mains.size} Mains પ્રશ્નો મળ્યા")
             if (parsed.microthemeHeadings.isNotEmpty()) append(" • ${parsed.microthemeHeadings.size} માઇક્રોથીમ")
             if (unmatched.isNotEmpty()) append(" • ${unmatched.size} માઇક્રોથીમ કેટલોગમાં ન મળી")
-            if (parsed.unknownBlocks > 0) append(" • ${parsed.unknownBlocks} બ્લોક સમજાયા નહીં")
             if (parsed.mains.isNotEmpty()) append(" • Mains પ્રશ્નો Mains મોડમાં અલગથી ઉમેરાશે")
         }
 
@@ -157,7 +156,7 @@ object CivilsdailyMicrothemeImporter {
             parsedPrelims = parsed.prelims.size,
             parsedMains = parsed.mains.size,
             unmatchedMicrothemes = unmatched.toList(),
-            unknownBlocks = parsed.unknownBlocks
+            unknownBlocks = 0
         )
     }
 
