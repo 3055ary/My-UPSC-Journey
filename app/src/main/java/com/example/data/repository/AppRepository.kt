@@ -56,6 +56,7 @@ import com.example.data.seed.Gpsc2025PyqBank
 import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.SubjectCatalogSeed
+import com.example.data.seed.SyllabusTopicSeed
 import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
@@ -126,6 +127,17 @@ data class LibraryPdfImportResult(
     val existingFile: LibraryFileEntity? = null
 )
 
+/**
+ * What [AppRepository.applySyllabusTopicSeedIfNeeded] did on this install — the numbers are only
+ * used for the startup log and the tests.
+ */
+data class SyllabusTopicSeedReport(
+    val subjectsAdded: Int = 0,
+    val topicsAdded: Int = 0,
+    val microthemesAdded: Int = 0,
+    val microthemesFiled: Int = 0
+)
+
 data class ReasoningToCsatMoveReport(
     val scannedCount: Int = 0,
     val movedCount: Int = 0,
@@ -157,6 +169,12 @@ class AppRepository(
          * CSAT questions filed under them, and every other microtheme deleted.
          */
         const val CSAT_ONLY_PLAN_VERSION = 1
+
+        /**
+         * Version of the user's topic → microtheme catalogue seed
+         * ([applySyllabusTopicSeedIfNeeded], data in [com.example.data.seed.SyllabusTopicSeed]).
+         */
+        const val SYLLABUS_TOPIC_SEED_VERSION = 1
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -1629,6 +1647,233 @@ class AppRepository(
         val doomed = syllabusDao.getAllMicrothemesAnyStageSync().filterNot { it.id in keptIds }
         doomed.forEach { micro -> runCatching { deleteMicrotheme(micro) } }
         return doomed.size
+    }
+
+    /**
+     * Seeds the topic → microtheme catalogue the user sent on 2026-12-27
+     * ([SyllabusTopicSeed]):
+     *
+     * > "આ બધી માઇક્રોથીમ્સ ને જે ટોપિક સાથે સુસંગત હોય તેમાં ઉમેરો."
+     *
+     * For every subject of the list: the topics it names, and inside each topic the microthemes
+     * exactly as the user wrote them — in **Prelims and Mains** both, with the app's usual twin
+     * convention (a Mains row carries its Prelims row's `id + MAINS_SYLLABUS_ID_BASE`).
+     *
+     * Nothing is overwritten or deleted: a subject/topic/microtheme with the same name is reused
+     * (a same-named microtheme that sat directly under its subject is filed under the topic
+     * instead), questions are untouched, and the CSAT catalogue stays exactly as it is. The list's
+     * own new heading "સ્વતંત્રતા પછીનું ભારત" is created in both stages because the user's list
+     * asks for it; a subject the user deleted is never resurrected.
+     *
+     * Runs once ([SYLLABUS_TOPIC_SEED_VERSION]), so the renames, moves and deletions the user makes
+     * afterwards are never undone.
+     */
+    suspend fun applySyllabusTopicSeedIfNeeded(): SyllabusTopicSeedReport = seedMutex.withLock {
+        if (preferencesRepository.preferencesFlow.first().syllabusTopicSeedVersion >= SYLLABUS_TOPIC_SEED_VERSION) {
+            return@withLock SyllabusTopicSeedReport()
+        }
+        var report = SyllabusTopicSeedReport()
+        db.withTransaction {
+            val allSubjects = syllabusDao.getAllSubjectsAnyStageSync().toMutableList()
+            val allTopics = syllabusDao.getAllTopicsAnyStageSync().toMutableList()
+            val allMicros = syllabusDao.getAllMicrothemesAnyStageSync().toMutableList()
+            val usedSubjectIds = allSubjects.map { it.id }.toMutableSet()
+            val usedTopicIds = allTopics.map { it.id }.toMutableSet()
+            val usedMicroIds = allMicros.map { it.id }.toMutableSet()
+            // Ids already promised to a Mains twin that has not been inserted yet.
+            val reservedTopicTwins = mutableSetOf<Long>()
+            val reservedMicroTwins = mutableSetOf<Long>()
+
+            var nextTopicId = maxOf(
+                6001L,
+                (allTopics.filterNot { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 6000L) + 1L
+            )
+            var nextMicroId = maxOf(
+                30001L,
+                (allMicros.filterNot { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 30000L) + 1L
+            )
+
+            /** Takes the next free Prelims id and promises `id + base` to its Mains twin. */
+            fun allocatePrelimsId(
+                start: Long,
+                used: MutableSet<Long>,
+                reservedTwins: MutableSet<Long>
+            ): Long {
+                var id = start
+                while (id in used || (id + MAINS_SYLLABUS_ID_BASE) in used) id++
+                used.add(id)
+                reservedTwins.add(id + MAINS_SYLLABUS_ID_BASE)
+                return id
+            }
+
+            /** The Mains twin id of [prelimsId]: `id + base` when free, else the next free one. */
+            fun twinId(
+                prelimsId: Long,
+                used: MutableSet<Long>,
+                reservedTwins: MutableSet<Long>
+            ): Long {
+                val preferred = prelimsId + MAINS_SYLLABUS_ID_BASE
+                if (preferred !in used) {
+                    used.add(preferred)
+                    reservedTwins.remove(preferred)
+                    return preferred
+                }
+                var id = preferred
+                while (id in used || id in reservedTwins) id++
+                used.add(id)
+                reservedTwins.remove(id)
+                return id
+            }
+
+            fun subjectMatches(entity: SubjectEntity, seed: SyllabusTopicSeed.SubjectSeed): Boolean {
+                val wanted = seed.subjectName.trim().lowercase()
+                if (wanted.isBlank()) return false
+                if (entity.name.trim().lowercase() == wanted) return true
+                if (entity.gujaratiName.trim().lowercase() == wanted) return true
+                return entity.englishAlias.split(",").any { it.trim().lowercase() == wanted }
+            }
+
+            SyllabusTopicSeed.subjects.forEach { seed ->
+                val existingSubject = allSubjects.firstOrNull {
+                    !isMainsSyllabusId(it.id) && subjectMatches(it, seed)
+                }
+                val prelimsSubject = existingSubject ?: run {
+                    if (!seed.isNewSubject) return@forEach
+                    val sortOrder = (allSubjects.filterNot { isMainsSyllabusId(it.id) }
+                        .maxOfOrNull { it.sortOrder } ?: 0) + 1
+                    val newId = allocatePrelimsId(
+                        maxOf(
+                            100L,
+                            (allSubjects.filterNot { isMainsSyllabusId(it.id) }
+                                .maxOfOrNull { it.id } ?: 100L) + 1L
+                        ),
+                        usedSubjectIds,
+                        mutableSetOf()
+                    )
+                    val row = SubjectEntity(
+                        id = newId,
+                        name = seed.subjectName,
+                        gujaratiName = seed.subjectName,
+                        paperTag = seed.paperTag,
+                        colorHex = seed.colorHex.ifBlank { "#64748B" },
+                        sortOrder = sortOrder,
+                        isCustom = false,
+                        expectedMicrothemesCount = 0,
+                        expectedHistoricalQsCount = 0,
+                        englishAlias = seed.englishAlias
+                    )
+                    val twin = row.copy(id = newId + MAINS_SYLLABUS_ID_BASE)
+                    val rows = listOf(row, twin)
+                    syllabusDao.insertSubjectsIgnore(rows)
+                    usedSubjectIds.add(twin.id)
+                    allSubjects.addAll(rows)
+                    report = report.copy(subjectsAdded = report.subjectsAdded + rows.size)
+                    row
+                }
+
+                val mainsSubject = allSubjects
+                    .firstOrNull { it.id == prelimsSubject.id + MAINS_SYLLABUS_ID_BASE }
+
+                fun topicIn(subjectId: Long, name: String): TopicEntity? = allTopics.firstOrNull {
+                    it.subjectId == subjectId && it.name.trim().equals(name.trim(), ignoreCase = true)
+                }
+
+                fun nextTopicSortOrder(subjectId: Long): Int =
+                    (allTopics.filter { it.subjectId == subjectId }.maxOfOrNull { it.sortOrder } ?: 0) + 1
+
+                fun nextMicroSrNo(subjectId: Long): Int =
+                    (allMicros.filter { it.subjectId == subjectId }.maxOfOrNull { it.srNo } ?: 0) + 1
+
+                suspend fun ensureTopic(subjectId: Long, name: String, twinOf: TopicEntity?): TopicEntity {
+                    topicIn(subjectId, name)?.let { return it }
+                    val id = if (twinOf != null) {
+                        twinId(twinOf.id, usedTopicIds, reservedTopicTwins)
+                    } else {
+                        val allocated = allocatePrelimsId(nextTopicId, usedTopicIds, reservedTopicTwins)
+                        nextTopicId = allocated + 1
+                        allocated
+                    }
+                    val row = TopicEntity(
+                        id = id,
+                        subjectId = subjectId,
+                        name = name,
+                        sortOrder = nextTopicSortOrder(subjectId),
+                        isCustom = false
+                    )
+                    syllabusDao.upsertTopic(row)
+                    allTopics.add(row)
+                    report = report.copy(topicsAdded = report.topicsAdded + 1)
+                    return row
+                }
+
+                suspend fun ensureMicrotheme(
+                    subjectId: Long,
+                    topic: TopicEntity,
+                    microSeed: SyllabusTopicSeed.MicrothemeSeed,
+                    twinOf: MicrothemeEntity?
+                ): MicrothemeEntity {
+                    val existing = allMicros.firstOrNull {
+                        it.subjectId == subjectId &&
+                            it.name.trim().equals(microSeed.name.trim(), ignoreCase = true)
+                    }
+                    if (existing != null) {
+                        if (existing.topicId != topic.id) {
+                            val filed = existing.copy(topicId = topic.id)
+                            syllabusDao.updateMicrotheme(filed)
+                            allMicros[allMicros.indexOf(existing)] = filed
+                            report = report.copy(microthemesFiled = report.microthemesFiled + 1)
+                            return filed
+                        }
+                        return existing
+                    }
+                    val id = if (twinOf != null) {
+                        twinId(twinOf.id, usedMicroIds, reservedMicroTwins)
+                    } else {
+                        val allocated = allocatePrelimsId(nextMicroId, usedMicroIds, reservedMicroTwins)
+                        nextMicroId = allocated + 1
+                        allocated
+                    }
+                    val row = MicrothemeEntity(
+                        id = id,
+                        subjectId = subjectId,
+                        srNo = nextMicroSrNo(subjectId),
+                        name = microSeed.name,
+                        historicalQuestionCount = twinOf?.historicalQuestionCount ?: 0,
+                        notes = twinOf?.notes ?: "",
+                        isCustom = false,
+                        englishAlias = microSeed.englishAlias,
+                        topicId = topic.id
+                    )
+                    syllabusDao.insertMicrothemesIgnore(listOf(row))
+                    allMicros.add(row)
+                    report = report.copy(microthemesAdded = report.microthemesAdded + 1)
+                    return row
+                }
+
+                seed.topics.forEach { topicSeed ->
+                    val prelimsTopic = ensureTopic(prelimsSubject.id, topicSeed.name, null)
+                    val mainsTopic = mainsSubject?.let { ensureTopic(it.id, topicSeed.name, prelimsTopic) }
+                    topicSeed.microthemes.forEach { microSeed ->
+                        val prelimsMicro = ensureMicrotheme(
+                            subjectId = prelimsSubject.id,
+                            topic = prelimsTopic,
+                            microSeed = microSeed,
+                            twinOf = null
+                        )
+                        if (mainsSubject != null && mainsTopic != null) {
+                            ensureMicrotheme(
+                                subjectId = mainsSubject.id,
+                                topic = mainsTopic,
+                                microSeed = microSeed,
+                                twinOf = prelimsMicro
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        preferencesRepository.updateSyllabusTopicSeedVersion(SYLLABUS_TOPIC_SEED_VERSION)
+        return@withLock report
     }
 
     internal fun isReasoningSubject(subject: SubjectEntity): Boolean {

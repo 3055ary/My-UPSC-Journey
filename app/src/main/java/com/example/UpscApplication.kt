@@ -246,6 +246,18 @@ class UpscApplication : Application() {
                         Log.i(TAG, "CSAT plan: 52 themes filed in Prelims and Mains, other microthemes removed")
                     }
                 }
+                // …and the topic → microtheme catalogue the user sent: the topics they named, and
+                // inside each one their microthemes, in Prelims and Mains both. Runs once.
+                guarded("the topic and microtheme catalogue") {
+                    val seeded = repository.applySyllabusTopicSeedIfNeeded()
+                    if (seeded.topicsAdded > 0 || seeded.microthemesAdded > 0) {
+                        Log.i(
+                            TAG,
+                            "Catalogue: ${seeded.topicsAdded} topic(s), ${seeded.microthemesAdded} " +
+                                "microtheme row(s) in Prelims and Mains, ${seeded.microthemesFiled} filed"
+                        )
+                    }
+                }
             }
             // ---- Gate opens HERE (no-op when the fast path already opened it). ----
             publish(3, "એપ તૈયાર છે…")
