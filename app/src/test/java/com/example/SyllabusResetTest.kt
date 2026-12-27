@@ -119,9 +119,12 @@ class SyllabusResetTest {
         assertTrue("the cleanup must run on the first call", repository.applySyllabusResetIfNeeded())
         assertFalse("and never run again on this install", repository.applySyllabusResetIfNeeded())
 
-        // Nothing syllabus-shaped survives.
+        // Nothing syllabus-shaped survives — in either stage. The Prelims-only read used to
+        // leave the Mains copies (ids >= MAINS_SYLLABUS_ID_BASE) behind.
         assertTrue(repository.subjectsFlow.first().isEmpty())
         assertTrue(repository.microthemesFlow.first().isEmpty())
+        assertTrue(repository.mainsSubjectsFlow.first().isEmpty())
+        assertTrue(repository.mainsMicrothemesFlow.first().isEmpty())
         assertTrue(db.pyqDao().getAllQuestionMicrothemeLinksSync().isEmpty())
 
         // The retired bank's question is gone; the other one is not.

@@ -54,6 +54,7 @@ import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.Gpsc2025PyqBank
 import com.example.data.seed.Gpsc2026PyqBank
 import com.example.data.seed.MicrothemeSeedData
+import com.example.data.seed.SubjectCatalogSeed
 import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
@@ -143,10 +144,11 @@ class AppRepository(
         const val MAINS_SYLLABUS_COPY_VERSION = 1
 
         /**
-         * Version of the one-time "empty syllabus" cleanup ([applySyllabusResetIfNeeded]).
-         * Bump only if the cleanup has to run again on every install.
+         * Version of the "empty syllabus" cleanup ([applySyllabusResetIfNeeded]).
+         * 1 deleted the Prelims rows; 2 also deletes the Mains copies (ids >=
+         * MAINS_SYLLABUS_ID_BASE), which version 1 missed because the Prelims-only reads hid them.
          */
-        const val SYLLABUS_RESET_VERSION = 1
+        const val SYLLABUS_RESET_VERSION = 2
     }
 
     private val syllabusDao = db.syllabusDao()
@@ -1144,7 +1146,8 @@ class AppRepository(
     /**
      * One-time "empty syllabus" cleanup, the user's own request (2026-12-27):
      *
-     *  * every subject and microtheme in the app is deleted (microthemes and their question
+     *  * every subject and microtheme in the app is deleted — Prelims and Mains alike
+     *    (microthemes and their question
      *    links cascade with the subject; decks, cards, tasks, mains answers, current affairs,
      *    library rows, time logs, OMR sheets and practice sessions keep their content but lose
      *    the reference — they simply show no subject);
@@ -1176,7 +1179,9 @@ class AppRepository(
         }
         // 2) Every subject (each delete cascades its microthemes and their question links,
         //    nulls the referencing rows it knows about, and tombstones a bundled seed id).
-        syllabusDao.getAllSubjectsSync().forEach { subject ->
+        //    Both stages: subject 1…15 are Prelims rows and 1_000_001… are their Mains copies,
+        //    and the Prelims-only read used to leave the Mains copies behind.
+        syllabusDao.getAllSubjectsAnyStageSync().forEach { subject ->
             runCatching { deleteSubject(subject) }
         }
         // 3) Sweep anything still pointing at an id that no longer exists, clear the written
@@ -1209,6 +1214,44 @@ class AppRepository(
         }
         preferencesRepository.updateSyllabusResetVersion(SYLLABUS_RESET_VERSION)
         true
+    }
+
+    /**
+     * Inserts the subject catalog the user asked for — their 21 subjects, each in **both**
+     * stages ([SubjectCatalogSeed]: Prelims rows + Mains copies of the same row). Runs once
+     * per install, right after [applySyllabusResetIfNeeded] emptied the old catalog, and is
+     * idempotent (existing ids are never overwritten), so a subject the user later renames,
+     * recolors, reorders or deletes stays exactly as they left it.
+     *
+     * @return how many subject rows were inserted (Prelims + Mains).
+     */
+    suspend fun ensureSubjectCatalogSeeded(): Int {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().subjectCatalogVersion >= SubjectCatalogSeed.VERSION) {
+                return 0
+            }
+            val existingIds = syllabusDao.getAllSubjectsAnyStageSync().map { it.id }.toSet()
+            val missing = SubjectCatalogSeed.allSubjects.filterNot { it.id in existingIds }
+            if (missing.isNotEmpty()) {
+                syllabusDao.insertSubjectsIgnore(missing)
+            }
+            // The dashboard tile must describe what is actually there: 21 subjects, and the
+            // microthemes still to be added (the cleanup had emptied the tile completely).
+            runCatching {
+                analyticsDao.getAllDashboardTilesSync()
+                    .firstOrNull { it.tileKey == "microthemes" && !it.isCustom }
+                    ?.let { tile ->
+                        analyticsDao.upsertDashboardTile(
+                            tile.copy(
+                                title = "માઇક્રોથીમ્સ",
+                                subtitle = "${SubjectCatalogSeed.prelimsSubjects.size} વિષયો • માઇક્રોથીમ ઉમેરો"
+                            )
+                        )
+                    }
+            }
+            preferencesRepository.updateSubjectCatalogVersion(SubjectCatalogSeed.VERSION)
+            return missing.size
+        }
     }
 
     private suspend fun ensureBundledSubjects(): Map<Long, Long> {
@@ -3948,7 +3991,9 @@ class AppRepository(
         ensureInitialSeedData()
         ensureUpscCsatPyqBank()
         // A factory reset starts from the app's own seed data, so the syllabus cleanup runs
-        // again — the app ships no subjects/microthemes any more.
+        // again (no built-in subjects/microthemes), and then the user's own 21-subject catalog
+        // is put back in both stages.
         applySyllabusResetIfNeeded()
+        ensureSubjectCatalogSeeded()
     }
 }
