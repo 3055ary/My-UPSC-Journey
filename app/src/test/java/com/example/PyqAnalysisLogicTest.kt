@@ -50,7 +50,9 @@ class PyqAnalysisLogicTest {
         examCategory: String = "UPSC",
         subjectId: Long? = 10L,
         source: String = "Bank.pdf",
-        qType: String = "MCQ"
+        qType: String = "MCQ",
+        paperLabel: String = "",
+        sourceBook: String = ""
     ) = PyqQuestionEntity(
         id = id,
         questionText = "Q$id",
@@ -61,6 +63,8 @@ class PyqAnalysisLogicTest {
         examYear = year,
         subjectId = subjectId,
         sourcePdfName = source,
+        paper = paperLabel,
+        sourceBook = sourceBook,
         examId = examId,
         examName = examName,
         examCategory = examCategory,
@@ -251,10 +255,13 @@ class PyqAnalysisLogicTest {
         val themes = listOf(micro(1, historical = 500))
         val links = (1L..4L).map { QuestionMicrothemeCrossRef(microthemeId = 1, questionId = it) }
         val questions = listOf(
-            q(1, year = 2020, examId = 1L, source = "Polity.pdf", qType = "MCQ"),
+            q(1, year = 2020, examId = 1L, source = "Polity.pdf", qType = "MCQ",
+                sourceBook = "NCERT Polity"),
             q(2, year = 2020, examId = 2L, examName = "GPSC", examCategory = "GPSC",
-                source = "Polity.pdf", qType = "STATEMENT"),
-            q(3, year = 2021, examId = 1L, source = "Laxmi.pdf", qType = "MCQ"),
+                source = "Polity.pdf", qType = "STATEMENT",
+                sourceBook = "NCERT Polity"),
+            q(3, year = 2021, examId = 1L, source = "Laxmi.pdf", qType = "MCQ",
+                paperLabel = "STI 2026 • Laxmi Publication"),
             q(4, year = 0, examId = 1L, source = "", qType = "")
         )
         val stat = PyqAnalysisLogic.buildStats(
@@ -263,7 +270,16 @@ class PyqAnalysisLogicTest {
 
         assertEquals(listOf(2020 to 2, 2021 to 1), stat.yearCounts) // year 0 excluded
         assertEquals(listOf("UPSC CSE" to 3, "GPSC" to 1), stat.examCounts)
-        assertEquals(listOf("Polity.pdf" to 2, "Laxmi.pdf" to 1, "અન્ય" to 1), stat.sourceCounts)
+        // Source buckets are what a question shows (written source / પેપર label), not the
+        // imported file name; a question with nothing written lands in the explicit empty bucket.
+        assertEquals(
+            listOf(
+                "NCERT Polity" to 2,
+                "Laxmi Publication" to 1,
+                com.example.data.db.NO_SOURCE_BUCKET to 1
+            ),
+            stat.sourceCounts
+        )
         assertEquals(listOf("MCQ" to 3, "STATEMENT" to 1), stat.typeCounts) // blank -> MCQ
         assertEquals(setOf(1L, 2L, 3L, 4L), stat.distinctQuestionIds)
     }
@@ -500,22 +516,26 @@ class PyqAnalysisLogicTest {
     }
 
     @Test
-    fun multiSourceQuestionsCountUnderEverySource() {
+    fun importedFileNamesAreNotChartSources() {
         val themes = listOf(micro(1, historical = 500))
         val links = listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 1))
+        // The old shape: the importer wrote the file name(s) into sourcePdfName. File names are
+        // never shown as a question's સોર્સ, so the chart must not invent them.
         val questions = listOf(q(1, year = 2020, source = "A.pdf, B.pdf"))
         val stat = PyqAnalysisLogic.buildStats(
             themes, listOf(subject), exams, links, questions, emptyMap()
         ).first()
-        // One question imported from two PDFs credits BOTH sources.
-        assertEquals(listOf("A.pdf" to 1, "B.pdf" to 1), stat.sourceCounts)
-        // Single-source rows behave exactly as before.
-        val single = PyqAnalysisLogic.buildStats(
+        assertEquals(listOf(com.example.data.db.NO_SOURCE_BUCKET to 1), stat.sourceCounts)
+
+        // A question that really does carry a visible source counts under that source only,
+        // even when a file name is also stored.
+        val withBook = PyqAnalysisLogic.buildStats(
             themes, listOf(subject), exams,
             listOf(QuestionMicrothemeCrossRef(microthemeId = 1, questionId = 2)),
-            listOf(q(2, year = 2020, source = "Solo.pdf")), emptyMap()
+            listOf(q(2, year = 2020, source = "Solo.pdf", sourceBook = "NCERT ભૂગોળ")),
+            emptyMap()
         ).first()
-        assertEquals(listOf("Solo.pdf" to 1), single.sourceCounts)
+        assertEquals(listOf("NCERT ભૂગોળ" to 1), withBook.sourceCounts)
     }
 
     @Test
