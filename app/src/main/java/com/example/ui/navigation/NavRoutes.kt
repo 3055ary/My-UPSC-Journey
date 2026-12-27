@@ -18,7 +18,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable object PyqHubRoute
 
-@Serializable data class PyqBankRoute(val preset: String = "LIST") // LIST | PAPERS | MISTAKES
+@Serializable object PyqBankRoute
 
 @Serializable data class PyqDetailRoute(val questionId: Long)
 
@@ -36,15 +36,17 @@ import kotlinx.serialization.Serializable
 
 @Serializable object LinkedPyqsRoute
 
+@Serializable object McqTestRoute
 
 @Serializable data class OmrSheetRoute(val sheetId: Long = -1L)
 
-@Serializable data class PlannerRoute(val tab: Int = 0) // 0 Calendar | 1 Box Planning | 2 Revisions
+@Serializable object PlannerRoute
 
+@Serializable object RevisionScheduleRoute
 
 @Serializable object MainsRoute
 
-@Serializable data class NotesRoute(val tab: Int = 0) // 0 CurrentAffairs | 1 Capsules
+@Serializable object CurrentAffairsRoute
 
 @Serializable object LibraryRoute
 
@@ -54,12 +56,17 @@ import kotlinx.serialization.Serializable
 
 @Serializable object MoreHubRoute
 
+@Serializable object CapsulesRoute
 
+@Serializable object PreviousPapersRoute
 
+@Serializable object SubjectQuizzesRoute
 
+@Serializable object ProfileRoute
 
 @Serializable object FocusTimerRoute
 
+@Serializable object MistakeNotebookRoute
 
 @Serializable object NotebookHubRoute
 
@@ -73,6 +80,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable object MindMapRoute
 
+@Serializable object StudyPlanningRoute
 
 @Serializable object PyqMicrothemeAnalysisRoute
 
@@ -86,12 +94,12 @@ import kotlinx.serialization.Serializable
     val wordLimit: Int = 250,
     val answer: String = "",
     val parentEvalId: String = "",
-    val pyqId: String = "",
-    val tab: String = "EVAL" // EVAL | HISTORY (merged evaluator + history screen)
+    val pyqId: String = ""
 )
 
 @Serializable data class MainsResultRoute(val evalId: String)
 
+@Serializable object MainsHistoryRoute
 
 @Serializable object MainsPyqRoute
 

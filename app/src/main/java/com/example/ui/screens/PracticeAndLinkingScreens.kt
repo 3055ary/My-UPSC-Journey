@@ -132,8 +132,7 @@ fun PyqPracticeScreen(
     annotations: Map<Long, com.example.data.db.QuestionAnnotationEntity> = emptyMap(),
     onSaveAnnotation: (com.example.data.db.QuestionAnnotationEntity) -> Unit = {},
     onDeleteAnnotation: (Long) -> Unit = {},
-    onSelectStage: (String) -> Unit = {},
-    onOpenTestMode: () -> Unit = {}
+    onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     val context = LocalContext.current
@@ -483,12 +482,6 @@ fun PyqPracticeScreen(
                                         }
                                     },
                                     modifier = Modifier.testTag("practice_mode_subject")
-                                )
-                                FilterPill(
-                                    label = "ટેસ્ટ મોડ (MCQ Test)",
-                                    selected = false,
-                                    onClick = onOpenTestMode,
-                                    modifier = Modifier.testTag("practice_mode_test")
                                 )
                             }
 

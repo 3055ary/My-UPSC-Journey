@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -463,9 +462,6 @@ fun PyqBankScreen(
     onRepairPyqs: (List<String>) -> Unit = {},
     onSetDuplicateOverride: (PyqQuestionEntity, Int) -> Unit = { _, _ -> },
     onSetDuplicateOverrideForIds: (List<Long>, Int) -> Unit = { _, _ -> },
-    onOpenImport: () -> Unit = {},
-    onStartPaperPractice: (Int, String, Long) -> Unit = { _, _, _ -> },
-    initialPreset: String = "LIST", // LIST | PAPERS | MISTAKES (merged PreviousPapers / MistakeNotebook)
     onSelectStage: (String) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
@@ -490,8 +486,7 @@ fun PyqBankScreen(
         selectedSubjectId = -1L
         selectedMicrothemeId = -1L
     }
-    var statusFilter by remember(initialPreset) { mutableStateOf(if (initialPreset == "MISTAKES") "INCORRECT" else "ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
-    var bankView by remember(initialPreset) { mutableStateOf(if (initialPreset == "PAPERS") "PAPERS" else "LIST") } // LIST | PAPERS (merged ગત વર્ષના પેપર view)
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, ATTEMPTED, UNATTEMPTED, CORRECT, INCORRECT, BOOKMARKED, NEEDS_REVIEW, OTHERS
     var showDuplicatesSeparately by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(false) }
     // "ક્ષેત્ર": show only ONE detail of every filtered question (બધું = the normal card).
@@ -582,14 +577,6 @@ fun PyqBankScreen(
     val stageQuestionCount = remember(state.questions, state.stageFilter) {
         state.questions.questionsForStage(state.stageFilter).size
     }
-    // Merged "ગત વર્ષના પેપર" view: stage-filtered questions grouped by year + paper.
-    val paperGroups = remember(state.questions, state.stageFilter) {
-        state.questions
-            .filter { PyqStage.matches(it.stage, setOf(state.stageFilter)) }
-            .groupBy { Triple(it.examYear, paperNameForQuestion(it), it.examId ?: -1L) }
-            .entries.sortedByDescending { it.key.first }
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -669,12 +656,6 @@ fun PyqBankScreen(
             )
 
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterPill("પ્રશ્નો યાદી", bankView == "LIST" && statusFilter != "INCORRECT", { bankView = "LIST"; statusFilter = "ALL" }, Modifier.testTag("pyq_bank_view_list"))
-                FilterPill("ગત પેપર્સ", bankView == "PAPERS", { bankView = "PAPERS" }, Modifier.testTag("pyq_bank_view_papers"))
-                FilterPill("ભૂલો (Mistakes)", bankView == "LIST" && statusFilter == "INCORRECT", { bankView = "LIST"; statusFilter = "INCORRECT" }, Modifier.testTag("pyq_bank_view_mistakes"))
-            }
-
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
                     "ALL" to "બધા",
                     "VERIFIED" to "✓ વેરિફાઇડ",
@@ -739,11 +720,7 @@ fun PyqBankScreen(
                     FilterPill(
                         label = field.label,
                         selected = selectedField == field,
-                        onClick = {
-                            selectedField = field
-                            // Field mode lists values per question, so leave the paper-group view.
-                            if (field.isField) bankView = "LIST"
-                        },
+                        onClick = { selectedField = field },
                         modifier = Modifier.testTag("pyq_field_${field.name.lowercase()}")
                     )
                 }
@@ -819,41 +796,7 @@ fun PyqBankScreen(
                     onAction = { editingPyq = null; showPyqEditor = true }
                 ) }
             } else {
-                if (bankView == "PAPERS") {
-                    item {
-                        DarkCard(onClick = onOpenImport) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.cyan)
-                                Spacer(Modifier.width(10.dp))
-                                Text("PDF માંથી નવા પ્રશ્નો ઉમેરો (Import)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    if (paperGroups.isEmpty()) {
-                        item {
-                            EmptyStateCard(
-                                icon = Icons.Default.Inbox,
-                                title = "કોઈ પેપર મળ્યા નથી",
-                                subtitle = "આ stage માં હજુ પ્રશ્નો નથી. પ્રશ્નો યાદી જુઓ અથવા PDF import કરો."
-                            )
-                        }
-                    } else {
-                        items(paperGroups, key = { "paper_${it.key.first}_${it.key.second}_${it.key.third}" }, contentType = { "pyq_paper_group" }) { entry ->
-                            val (paperYear, paperLabel, paperExamId) = entry.key
-                            DarkCard {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("$paperYear • $paperLabel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("${entry.value.size} પ્રશ્નો", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                                    }
-                                    TextButton(onClick = { selectedYear = paperYear; bankView = "LIST" }) { Text("યાદી") }
-                                    TextButton(onClick = { onStartPaperPractice(paperYear, paperLabel, paperExamId) }) { Text("પ્રેક્ટિસ શરૂ") }
-                                }
-                            }
-                        }
-                    }
-                }
-                items(if (bankView == "PAPERS") emptyList<PyqQuestionEntity>() else filtered, key = { it.id }, contentType = { "pyq_question" }) { q ->
+                items(filtered, key = { it.id }, contentType = { "pyq_question" }) { q ->
                         val subjName = remember(q.subjectId, subjectMap) { subjectMap[q.subjectId]?.name ?: "સામાન્ય" }
                         if (selectedField.isField) {
                             // "ક્ષેત્ર" mode: ONLY the selected detail of this question is drawn —
