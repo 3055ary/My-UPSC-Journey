@@ -124,7 +124,7 @@ class PyqFieldSearchTest {
         assertTrue(pyqFieldValue(question, PyqFieldOption.PAPER).contains("સામાન્ય"))
         assertEquals("ગુજરાતનો લોકજીવન", pyqFieldValue(question, PyqFieldOption.MICROTHEME))
         assertEquals("NCERT ભૂગોળ", pyqFieldValue(question, PyqFieldOption.SOURCE))
-        assertEquals("જોડાણ (Match)", pyqFieldValue(question, PyqFieldOption.QUESTION_TYPE))
+        assertEquals("2 કોલમ જોડકા એલીમીનેશન", pyqFieldValue(question, PyqFieldOption.QUESTION_TYPE))
         assertEquals("સ્મૃતિ યાદી બનાવો", pyqFieldValue(question, PyqFieldOption.SOLUTION))
     }
 

@@ -226,7 +226,7 @@ class PyqDetailViewLogicTest {
         assertTrue("topic", fields.matchesSearch(q, "મૂળભૂત", "GPSC", "પોલિટી"))
         assertTrue("source pdf", fields.matchesSearch(q, "gpsc-2023", "GPSC", "પોલિટી"))
         assertTrue("solution method", fields.matchesSearch(q, "કાઢીનાખવ", "GPSC", "પોલિટી"))
-        assertTrue("question type label", fields.matchesSearch(q, "નિવેદન", "GPSC", "પોલિટી"))
+        assertTrue("question type label", fields.matchesSearch(q, "વિધાન", "GPSC", "પોલિટી"))
         assertTrue("year", fields.matchesSearch(q, "2023", "GPSC", "પોલિટી"))
         assertTrue("exam label", fields.matchesSearch(q, "GPSC", "GPSC", "પોલિટી"))
         assertTrue("subject label", fields.matchesSearch(q, "પોલિટી", "GPSC", "પોલિટી"))

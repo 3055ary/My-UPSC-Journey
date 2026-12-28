@@ -1017,7 +1017,9 @@ object OfflinePyqParsers {
             statements.size == 3 -> {
                 val optionText = options.values.joinToString(" ").lowercase()
                 when {
-                    options.values.count { isPairOption(it) } >= 2 ->
+                    // Pair options may sit in the parsed option cells or, when the whole
+                    // question is one block of text, inline in the stem itself.
+                    options.values.count { isPairOption(it) } >= 2 || isPairOption(lower) ->
                         OfflineQuestionType.THREE_STATEMENT_PAIR_OPTIONS
                     isCountingOptions(optionText) ||
                         lower.contains("how many") || lower.contains("કેટલા") ->
