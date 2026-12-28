@@ -652,7 +652,8 @@ class PyqAnalysisLogicTest {
         val questions = listOf(
             q(id = 1, year = 2024),                                  // carries subject 10
             q(id = 2, year = 2024, subjectId = 99L),                  // reaches subject 10 via microtheme 11
-            q(id = 3, year = 2025, subjectId = 10 + MAINS_SYLLABUS_ID_BASE), // Mains copy of subject 10
+            // Mains copy of subject 10 — counts for the same subject, but only in મેઇન્સ.
+            q(id = 3, year = 2025, subjectId = 10 + MAINS_SYLLABUS_ID_BASE).copy(stage = PyqStage.MAINS),
             q(id = 4, year = 2025, subjectId = 99L).copy(stage = PyqStage.MAINS) // Mains question under a Mains microtheme
         )
         val links = listOf(
