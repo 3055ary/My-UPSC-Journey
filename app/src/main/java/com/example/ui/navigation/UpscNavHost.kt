@@ -1001,7 +1001,9 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenQuestionDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
                 onStartFilteredPractice = { sId, mId, yr, mode ->
-                    navController.navigate(PyqPracticeRoute(sId, mId, yr, mode))
+                    navController.navigate(
+                        PyqPracticeRoute(subjectId = sId, microthemeId = mId, year = yr, filterMode = mode)
+                    )
                 },
                 onToggleBookmark = pyqVm::updateQuestion,
                 onToggleVerify = pyqVm::updateQuestion,
