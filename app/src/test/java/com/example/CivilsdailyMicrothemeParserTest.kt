@@ -321,4 +321,48 @@ class CivilsdailyMicrothemeParserTest {
         assertFalse(isUsablePdfImage(1200, 30))
         assertFalse(isUsablePdfImage(200, 100))
     }
+
+    /**
+     * On the phone, PdfBox maps this PDF's Hindi font through a Gujarati ToUnicode table, so the
+     * answer word arrives as `ઉત્તર` (and sometimes `ઉȅત્તર`) instead of `उत्तर`. Every question must
+     * still be found — this was the bug that produced only 33 drafts out of ~250 questions.
+     */
+    @Test
+    fun `finds every question when the answer word arrives in gujarati letters`() {
+        val body = buildString {
+            append("[Prelims microthemes:- (Farming Techniques) / (कृषि तकनीकें) / (ખેતી તકનીકો)]\n")
+            for (n in 1..10) {
+                append("$n. [2020] પ્રશ્ન $n?\n")
+                append("(a) એક\n(b) બે\n(c) ત્રણ\n(d) ચાર\n")
+                append(if (n % 2 == 0) "ઉત્તર: (c)\n" else "ઉȅત્તર : (c)\n")
+                append("• સમજૂતી $n\n")
+            }
+        }
+        val doc = CivilsdailyMicrothemeParser.parse(listOf(1 to body))
+        assertEquals(10, doc.prelims.size)
+        assertTrue(doc.prelims.all { it.correctOption == "C" })
+        assertTrue(doc.prelims.all { it.hasAllOptions })
+        assertTrue(doc.prelims.all { it.explanation.contains("સમજૂતી") })
+        assertTrue(doc.prelims.all { it.microthemeEnglish == "Farming Techniques" })
+    }
+
+    @Test
+    fun `a question never swallows several pages of the document`() {
+        val page1 = buildString {
+            append("[Prelims microthemes:- (Farming Techniques) / (कृषि तकनीकें) / (ખેતી તકનીકો)]\n")
+            for (n in 1..40) append("આ પૃષ્ઠની ભરતી લીટી $n\n")
+        }
+        val page2 = buildString {
+            for (n in 1..40) append("બીજા પૃષ્ઠની ભરતી લીટી $n\n")
+            append("ખરો પ્રશ્ન?\n(a) એક\n(b) બે\n(c) ત્રણ\n(d) ચાર\nઉત્તર: (b)\n• સમજૂતી\n")
+        }
+        val page3 = "વધુ ભરતી\n".repeat(20)
+        val doc = CivilsdailyMicrothemeParser.parse(listOf(1 to page1, 2 to page2, 3 to page3))
+        assertEquals(1, doc.prelims.size)
+        val q = doc.prelims.first()
+        assertTrue(q.questionText.length < 700)
+        assertTrue(q.questionText.contains("ખરો પ્રશ્ન"))
+        assertFalse(q.questionText.contains("પૃષ્ઠની ભરતી લીટી 1\n"))
+        assertEquals("B", q.correctOption)
+    }
 }
