@@ -722,6 +722,8 @@ fun SubjectDetailScreen(
     onOpenMicrotheme: (Long) -> Unit,
     onOpenMicrothemesForSubject: (Long) -> Unit,
     onPracticeSubject: (Long) -> Unit,
+    /** Practices exactly these microthemes (a topic's own three, not the whole subject). */
+    onPracticeMicrothemes: (List<Long>) -> Unit = { onPracticeSubject(subjectId) },
     onSaveSubject: (SubjectEntity) -> Unit = {},
     onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
     onAddCustomMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
@@ -783,9 +785,18 @@ fun SubjectDetailScreen(
             .let { if (topicId > 0L) it.filter { m -> m.topicId == topicId } else it }
     }
     val visibleMicrothemeIds = remember(microthemes) { microthemes.map { it.id } }
-    val linkedPyqs = remember(state.pyqQuestions, subjectId, scopeData) {
+    val linkedPyqs = remember(state.pyqQuestions, subjectId, scopeData, topicId, visibleMicrothemeIds) {
         state.pyqQuestions.filter { it.subjectId == subjectId }
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
+            .let { rows ->
+                // A topic screen counts (and practises) only the questions of the microthemes it shows.
+                if (topicId > 0L) {
+                    val inTopic = PyqAnalysisLogic.questionIdsLinkedTo(visibleMicrothemeIds, state.questionMicrothemeLinks)
+                    rows.filter { it.id in inTopic }
+                } else {
+                    rows
+                }
+            }
     }
     var showSubjectEditor by remember { mutableStateOf(false) }
     var showSubjectDelete by remember { mutableStateOf(false) }
@@ -870,7 +881,16 @@ fun SubjectDetailScreen(
                         Button(onClick = { onOpenMicrothemesForSubject(subjectId) }, modifier = Modifier.weight(1f)) {
                             Text("માઇક્રોથીમ્સ (${microthemes.size})")
                         }
-                        OutlinedButton(onClick = { onPracticeSubject(subjectId) }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (topicId > 0L && visibleMicrothemeIds.isNotEmpty()) {
+                                    onPracticeMicrothemes(visibleMicrothemeIds)
+                                } else {
+                                    onPracticeSubject(subjectId)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text("PYQ પ્રેક્ટિસ")
                         }
                     }

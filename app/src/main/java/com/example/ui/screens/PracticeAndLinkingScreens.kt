@@ -106,6 +106,9 @@ private fun formatTimerSeconds(totalSec: Int): String {
 fun PyqPracticeScreen(
     initialSubjectId: Long,
     initialMicrothemeId: Long,
+    initialMicrothemeIdsCsv: String = "",
+    /** Topic name when this session was opened from a topic screen's PYQ પ્રેક્ટિસ button. */
+    scopeLabel: String = "",
     initialYear: Int,
     initialFilterMode: String,
     initialPracticeTab: String = "MIX",
@@ -143,8 +146,13 @@ fun PyqPracticeScreen(
         initialYear != -1 ||
         initialPaper.isNotBlank() ||
         initialExamId != -1L ||
+        initialMicrothemeIdsCsv.isNotBlank() ||
         initialFilterMode != "ALL"
 
+    // A topic screen passes all of its microthemes, so the pool is exactly that topic's questions.
+    val initialMicrothemeIds = remember(initialMicrothemeIdsCsv) {
+        initialMicrothemeIdsCsv.split(',').mapNotNull { it.trim().toLongOrNull() }
+    }
     val qMicroMap = remember(state.questionMicrothemeLinks) {
         state.questionMicrothemeLinks.groupBy({ it.questionId }, { it.microthemeId })
     }
@@ -167,6 +175,7 @@ fun PyqPracticeScreen(
         mutableStateOf(
             when {
                 initialMicrothemeId != -1L -> "SUBJECT"
+                initialMicrothemeIdsCsv.isNotBlank() -> "SUBJECT"
                 initialYear != -1 || initialPaper.isNotBlank() -> "YEAR"
                 initialSubjectId != -1L -> "SUBJECT"
                 else -> initialPracticeTab
@@ -222,15 +231,23 @@ fun PyqPracticeScreen(
 
     val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
 
+    val scopedQuestionIds = remember(initialMicrothemeIds, selectedMicrothemeId, state.questionMicrothemeLinks) {
+        val scopeIds = if (selectedMicrothemeId != -1L) listOf(selectedMicrothemeId) else initialMicrothemeIds
+        PyqAnalysisLogic.questionIdsLinkedTo(scopeIds, state.questionMicrothemeLinks)
+    }
     // Subject practice follows the syllabus tree (વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો):
     // a question counts for a subject when it carries the subject OR is linked to
     // one of the subject's microthemes, so every topic's questions practice together.
     val microthemeIdsBySubject = remember(state.allMicrothemes) {
         state.allMicrothemes.groupBy({ it.subjectId }, { it.id }).mapValues { it.value.toSet() }
     }
+    // The topic scope holds while the session stays inside the subject it came from.
+    val topicScopeActive = scopedQuestionIds.isNotEmpty() &&
+        (initialSubjectId == -1L || selectedSubjectId == initialSubjectId || selectedSubjectId == -1L)
 
     val candidatePool = remember(
         stageQuestions,
+        scopedQuestionIds,
         selectedExamId,
         selectedExamObj,
         selectedPaper,
@@ -264,7 +281,10 @@ fun PyqPracticeScreen(
                     initialSubjectId
                 )
             }
-            val mMicro = selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
+            val mMicro = when {
+                topicScopeActive -> q.id in scopedQuestionIds
+                else -> selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
+            }
             val mYear = when (practiceTab) {
                 "YEAR" -> selectedYear == -1 || q.examYear == selectedYear
                 else -> initialYear == -1 || q.examYear == initialYear
@@ -279,7 +299,7 @@ fun PyqPracticeScreen(
             }
             mExam && mPaper && mSubj && mMicro && mYear && mMode
         }
-        if (filtered.isNotEmpty() || selectedMicrothemeId == -1L) {
+        if (filtered.isNotEmpty() || (selectedMicrothemeId == -1L && !topicScopeActive)) {
             filtered
         } else {
             // Intelligent fallback: if a specific microtheme has no direct matches,
@@ -337,6 +357,7 @@ fun PyqPracticeScreen(
         val examPrefix = selectedExamObj?.let { "${it.shortCode.ifBlank { it.name }} " } ?: ""
         return when {
             targetMicro != null -> "$examPrefix${targetMicro.name} માઇક્રોથીમ પ્રેક્ટિસ"
+            scopeLabel.isNotBlank() && practiceTab != "YEAR" -> "$examPrefix$scopeLabel ટોપિક પ્રેક્ટિસ"
             practiceTab == "YEAR" -> if (selectedYear != -1) "${examPrefix.ifBlank { "PYQ " }}$selectedYear ${selectedPaper.ifBlank { "" }} વર્ષવાર પ્રેક્ટિસ" else "${examPrefix}બધા વર્ષ ${selectedPaper.ifBlank { "PYQ" }} પ્રેક્ટિસ"
             practiceTab == "SUBJECT" -> {
                 val sName = subjectMap[selectedSubjectId]?.name ?: "બધા વિષયો"
@@ -412,7 +433,10 @@ fun PyqPracticeScreen(
             UpscTopBar(
                 title = when (phase) {
                     "SETUP" -> "PYQ પ્રેક્ટિસ સેટઅપ"
-                    "PRACTICE" -> "PYQ પ્રેક્ટિસ (${activeQuestions.size})"
+                    "PRACTICE" -> {
+                        val base = if (scopeLabel.isNotBlank()) scopeLabel else "PYQ પ્રેક્ટિસ"
+                        "$base (${activeQuestions.size})"
+                    }
                     else -> "પ્રેક્ટિસ પરિણામ"
                 },
                 subtitle = when (phase) {
@@ -879,7 +903,11 @@ fun PyqPracticeScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Quiz,
                             title = "પ્રેક્ટિસ માટે કોઈ પ્રશ્ન મળ્યો નથી",
-                            subtitle = "પસંદ કરેલ મોડ કે ફિલ્ટર બદલીને ફરી પ્રયાસ કરો.",
+                            subtitle = if (initialMicrothemeIds.isNotEmpty()) {
+                                "આ ટોપિકની માઇક્રોથીમમાં આ પરીક્ષા/સ્ટેજ માટે કોઈ પ્રશ્ન જોડાયેલો નથી. સ્ટેજ કે ફિલ્ટર બદલીને ફરી પ્રયાસ કરો."
+                            } else {
+                                "પસંદ કરેલ મોડ કે ફિલ્ટર બદલીને ફરી પ્રયાસ કરો."
+                            },
                             actionLabel = "મોડ બદલો",
                             onAction = { phase = "SETUP" }
                         )

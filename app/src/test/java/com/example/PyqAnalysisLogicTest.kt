@@ -588,6 +588,25 @@ class PyqAnalysisLogicTest {
         assertTrue(scope.active)
         assertEquals(setOf(2L), scope.questionIds)
     }
+
+    @Test
+    fun topicPracticeCoversOnlyThatTopicsMicrothemes() {
+        // Topic "બજેટ, કર અને રાજકોષીય" owns microthemes 11 and 12; the subject has a third (13).
+        val links = listOf(
+            QuestionMicrothemeCrossRef(questionId = 1, microthemeId = 11),
+            QuestionMicrothemeCrossRef(questionId = 2, microthemeId = 12),
+            QuestionMicrothemeCrossRef(questionId = 3, microthemeId = 13),
+            QuestionMicrothemeCrossRef(questionId = 4, microthemeId = 11),
+            QuestionMicrothemeCrossRef(questionId = 5, microthemeId = 12)
+        )
+        assertEquals(setOf(1L, 2L, 4L, 5L), PyqAnalysisLogic.questionIdsLinkedTo(listOf(11L, 12L), links))
+        // The third microtheme's question stays out — that is the whole point of the topic scope.
+        assertFalse(PyqAnalysisLogic.questionIdsLinkedTo(listOf(11L, 12L), links).contains(3L))
+        // A single microtheme still works, and no microtheme means no scope at all.
+        assertEquals(setOf(3L), PyqAnalysisLogic.questionIdsLinkedTo(listOf(13L), links))
+        assertTrue(PyqAnalysisLogic.questionIdsLinkedTo(emptyList(), links).isEmpty())
+    }
+
     @Test
     fun subjectPracticeIncludesQuestionsLinkedToSubjectMicrothemes() {
         // q1 carries the subject directly; q2 only reaches it through a microtheme

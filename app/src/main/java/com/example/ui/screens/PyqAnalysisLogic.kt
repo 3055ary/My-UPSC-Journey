@@ -313,6 +313,22 @@ object PyqAnalysisLogic {
      * subjects that own either of them (a subject stays visible when it has
      * scoped questions even if no microtheme is linked).
      */
+    /**
+     * Questions that belong to any of [microthemeIds] through the question↔microtheme links. Used by
+     * a topic screen so its "PYQ પ્રેક્ટિસ" practises exactly that topic's microthemes.
+     */
+    fun questionIdsLinkedTo(
+        microthemeIds: Collection<Long>,
+        links: List<com.example.data.db.QuestionMicrothemeCrossRef>
+    ): Set<Long> {
+        if (microthemeIds.isEmpty()) return emptySet()
+        val wanted = microthemeIds.toSet()
+        return links.asSequence()
+            .filter { it.microthemeId in wanted }
+            .map { it.questionId }
+            .toSet()
+    }
+
     fun syllabusScope(
         questions: List<PyqQuestionEntity>,
         links: List<QuestionMicrothemeCrossRef>,

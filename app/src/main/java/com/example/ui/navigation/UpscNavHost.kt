@@ -859,6 +859,15 @@ private fun UpscNavGraph(
                 onOpenMicrotheme = { mId -> navController.navigate(MicrothemeDetailRoute(mId)) },
                 onOpenMicrothemesForSubject = { sId -> navController.navigate(MicrothemeListRoute(sId)) },
                 onPracticeSubject = { sId -> navController.navigate(PyqPracticeRoute(subjectId = sId)) },
+                onPracticeMicrothemes = { ids ->
+                    navController.navigate(
+                        PyqPracticeRoute(
+                            subjectId = args.subjectId,
+                            microthemeIdsCsv = ids.joinToString(","),
+                            topicId = args.topicId
+                        )
+                    )
+                },
                 onSaveSubject = homeVm::saveSubject,
                 onDeleteSubject = homeVm::deleteSubject,
                 onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
@@ -992,7 +1001,9 @@ private fun UpscNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenQuestionDetail = { qId -> navController.navigate(PyqDetailRoute(qId)) },
                 onStartFilteredPractice = { sId, mId, yr, mode ->
-                    navController.navigate(PyqPracticeRoute(sId, mId, yr, mode))
+                    navController.navigate(
+                        PyqPracticeRoute(subjectId = sId, microthemeId = mId, year = yr, filterMode = mode)
+                    )
                 },
                 onToggleBookmark = pyqVm::updateQuestion,
                 onToggleVerify = pyqVm::updateQuestion,
@@ -1028,10 +1039,16 @@ private fun UpscNavGraph(
 
         composable<PyqPracticeRoute> { entry ->
             val args = entry.toRoute<PyqPracticeRoute>()
+            val practiceTopicLabel = remember(args.topicId, homeState.topics, homeState.mainsTopics) {
+                if (args.topicId <= 0L) ""
+                else (homeState.topics + homeState.mainsTopics).find { it.id == args.topicId }?.name ?: ""
+            }
             val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
             PyqPracticeScreen(
                 initialSubjectId = args.subjectId,
                 initialMicrothemeId = args.microthemeId,
+                initialMicrothemeIdsCsv = args.microthemeIdsCsv,
+                scopeLabel = practiceTopicLabel,
                 initialYear = args.year,
                 initialFilterMode = args.filterMode,
                 initialPracticeTab = args.practiceTab,
