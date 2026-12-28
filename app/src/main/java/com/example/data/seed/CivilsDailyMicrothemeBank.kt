@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Bundled CivilsDaily "Microthemes PYQs Analysis" books (16 PDFs, 3,397 questions):
+ * Bundled CivilsDaily "Microthemes PYQs Analysis" books (21 PDFs, 4,016 questions):
  * every Prelims MCQ (Hindi stem/options/answer/explanation) and every Mains question
  * (English + Hindi + Gujarati) with its year, exam, marks tag and page, filed under the
  * microtheme the PDF itself names. Photos/diagrams/maps are bundled under
@@ -100,7 +100,13 @@ data class CivilsDailyMicrothemeBank(
             BookSpec("intlrelations", "pyq/microthemes/intlrelations.json"),
             BookSpec("modernhistory", "pyq/microthemes/modernhistory.json"),
             BookSpec("offtopic", "pyq/microthemes/offtopic.json"),
-            BookSpec("polity", "pyq/microthemes/polity.json")
+            BookSpec("polity", "pyq/microthemes/polity.json"),
+            // Third batch (5 more PDFs, 619 questions).
+            BookSpec("postindependence", "pyq/microthemes/postindependence.json"),
+            BookSpec("sciencetech", "pyq/microthemes/sciencetech.json"),
+            BookSpec("socialjustice", "pyq/microthemes/socialjustice.json"),
+            BookSpec("society", "pyq/microthemes/society.json"),
+            BookSpec("worldhistory", "pyq/microthemes/worldhistory.json")
         )
 
         private val json = Json { ignoreUnknownKeys = true }
