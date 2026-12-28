@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Bundled CivilsDaily "Microthemes PYQs Analysis" books (21 PDFs, 4,026 questions):
+ * Bundled CivilsDaily "Microthemes PYQs Analysis" books (21 PDFs, 4,086 questions):
  * every Prelims MCQ (Hindi stem/options/answer/explanation) and every Mains question
  * (English + Hindi + Gujarati) with its year, exam, marks tag and page, filed under the
  * microtheme the PDF itself names. Photos/diagrams/maps are bundled under
@@ -85,11 +85,11 @@ data class CivilsDailyMicrothemeBank(
         /** The first batch (11 books). Later batches append new specs; done keys are skipped. */
         val BOOKS: List<BookSpec> = listOf(
             BookSpec("agriculture", "pyq/microthemes/agriculture.json"),
-            BookSpec("art", "pyq/microthemes/art.json"),
+            BookSpec("art_v2", "pyq/microthemes/art.json"),
             BookSpec("disaster", "pyq/microthemes/disaster.json"),
-            BookSpec("ecodev", "pyq/microthemes/ecodev.json"),
-            BookSpec("environment", "pyq/microthemes/environment.json"),
-            BookSpec("essay", "pyq/microthemes/essay.json"),
+            BookSpec("ecodev_v2", "pyq/microthemes/ecodev.json"),
+            BookSpec("environment_v2", "pyq/microthemes/environment.json"),
+            BookSpec("essay_v2", "pyq/microthemes/essay.json"),
             BookSpec("ethics", "pyq/microthemes/ethics.json"),
             BookSpec("ethicscase", "pyq/microthemes/ethicscase.json"),
             BookSpec("geography", "pyq/microthemes/geography.json"),

@@ -1025,6 +1025,14 @@ class AppRepository(
      */
     suspend fun ensureCivilsDailyMicrothemeBank() {
         seedMutex.withLock {
+            // One-time correction for installs that imported the bundled JSON
+            // as shipped: the CSR-rules Prelims question is from the 2024
+            // paper (Q50, year printed in its stem) but was filed under 2025.
+            // Idempotent: matches nothing once the year is corrected.
+            pyqDao.retagExamYearByTextPrefix(
+                "भारत में निगमित सामाजिक उत्तरदायित्व (CSR) नियमों के संदर्भ में",
+                2025, 2024
+            )
             val imported = preferencesRepository.preferencesFlow.first()
                 .civilsDailyImportedBookKeys().toMutableSet()
             val pending = CivilsDailyMicrothemeBank.BOOKS.filter { it.key !in imported }
