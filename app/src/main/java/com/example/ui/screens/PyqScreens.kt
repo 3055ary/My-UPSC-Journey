@@ -1351,6 +1351,27 @@ fun PyqDetailScreen(
                             color = ext.textMuted
                         )
                     }
+                    // પ્રશ્નનું સ્વરૂપ: સ્થિર / મિક્સ — ઓટો-ચકાસણી ખોટી લાગે તો અહીંથી જાતે બદલો.
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "પ્રશ્નનું સ્વરૂપ (સ્થિર / મિક્સ):",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.textMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            com.example.ui.screens.PyqNature.STATIC,
+                            com.example.ui.screens.PyqNature.MIX,
+                            com.example.ui.screens.PyqNature.UNKNOWN
+                        ).forEach { nature ->
+                            FilterPill(
+                                label = com.example.ui.screens.PyqNature.label(nature),
+                                selected = question.questionNature == nature,
+                                onClick = { onUpdateQuestion(question.copy(questionNature = nature)) }
+                            )
+                        }
+                    }
                     if (question.originalText.isNotBlank() && question.originalText != question.questionText) {
                         Spacer(Modifier.height(6.dp))
                         FilterPill(

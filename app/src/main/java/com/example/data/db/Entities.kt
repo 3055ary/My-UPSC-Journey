@@ -200,7 +200,10 @@ data class PyqQuestionEntity(
     // 0 = automatic (text match decides), 1 = forced IN, 2 = forced OUT.
     val duplicateOverride: Int = 0,
     // v16: Prelims or Mains. Mains questions live in this same bank with stage = "MAINS".
-    val stage: String = "PRELIMS"
+    val stage: String = "PRELIMS",
+    // v20: પ્રશ્નનું સ્વરૂપ — "STATIC" (સિદ્ધાંત/તથ્ય આધારિત) કે "MIX" (કરંટ-લિંક્ડ).
+    // ખાલી = હજી અનિશ્ચિત; એવા પ્રશ્નો કોઈ પણ કોષ્ટકમાં સ્થિર/મિક્સ તરીકે ગણાતા નથી.
+    val questionNature: String = ""
 )
 
 /**

@@ -76,14 +76,16 @@ data class SubjectYearRow(
     val name: String,
     /** year -> questions of that subject in that year (years > 0 only). */
     val byYear: Map<Int, Int>,
-    /** જોડાયેલ: the question is filed under a syllabus microtheme. */
+    /** સ્થિર: સિદ્ધાંત/તથ્ય આધારિત પ્રશ્ન (NCERT-સ્ટાન્ડર્ડ બુકનો ભાગ). */
     val staticCount: Int,
-    /** જોડાણ બાકી: the question is not linked to any microtheme yet. */
+    /** મિક્સ: કરંટ અફેર્સ સાથે જોડાયેલો પ્રશ્ન. */
     val mixCount: Int,
+    /** અનિશ્ચિત: હજી ચકાસાયેલો નથી — કોઈ આંકડામાં ભેળવાતો નથી. */
+    val unknownCount: Int,
     /** Questions of this subject with no exam year — shown as the leftover line. */
     val noYearCount: Int
 ) {
-    val total: Int get() = staticCount + mixCount
+    val total: Int get() = staticCount + mixCount + unknownCount
 }
 
 /**
@@ -99,6 +101,7 @@ data class SubjectYearTable(
 ) {
     val staticTotal: Int get() = rows.sumOf { it.staticCount } + (unassigned?.staticCount ?: 0)
     val mixTotal: Int get() = rows.sumOf { it.mixCount } + (unassigned?.mixCount ?: 0)
+    val unknownTotal: Int get() = rows.sumOf { it.unknownCount } + (unassigned?.unknownCount ?: 0)
     val noYearTotal: Int get() = rows.sumOf { it.noYearCount } + (unassigned?.noYearCount ?: 0)
 }
 
@@ -106,6 +109,7 @@ data class SubjectYearTable(
 private class SubjectYearAcc {
     var statics: Int = 0
     var mix: Int = 0
+    var unknown: Int = 0
     var noYear: Int = 0
     val byYear: MutableMap<Int, Int> = mutableMapOf()
 }
@@ -360,18 +364,16 @@ object PyqAnalysisLogic {
 
     /**
      * Builds the subject × year table (the PDF-style કોષ્ટક): per-year counts for every
-     * subject plus the static (microtheme-linked) / mix (link pending) split and the
-     * leftovers. Subjects with no questions stay in the table with zeroes — the user asked
+     * subject plus the સ્થિર / મિક્સ / અનિશ્ચિત split (from each question's stored
+     * [PyqQuestionEntity.questionNature]) and the leftovers. Subjects with no questions stay in the table with zeroes — the user asked
      * for every subject of the app, not only the busy ones — and questions without a known
      * subject land in [SubjectYearTable.unassigned] instead of vanishing from the totals.
      */
     fun subjectYearTable(
         questions: List<PyqQuestionEntity>,
-        subjects: List<SubjectEntity>,
-        links: List<QuestionMicrothemeCrossRef>
+        subjects: List<SubjectEntity>
     ): SubjectYearTable {
         val subjectById = subjects.associateBy { canonicalId(it.id) }
-        val linkedQuestionIds = links.asSequence().map { it.questionId }.toHashSet()
         val years = questions.asSequence()
             .map { it.examYear }
             .filter { it > 0 }
@@ -388,7 +390,11 @@ object PyqAnalysisLogic {
                 ?.let { canonicalId(it) }
                 ?.takeIf { subjectById.containsKey(it) }
             val acc = accumulators.getOrPut(canonicalSubject) { SubjectYearAcc() }
-            if (question.id in linkedQuestionIds) acc.statics++ else acc.mix++
+            when (question.questionNature) {
+                PyqNature.STATIC -> acc.statics++
+                PyqNature.MIX -> acc.mix++
+                else -> acc.unknown++
+            }
             if (question.examYear > 0) acc.byYear[question.examYear] = (acc.byYear[question.examYear] ?: 0) + 1
             else acc.noYear++
         }
@@ -403,6 +409,7 @@ object PyqAnalysisLogic {
                 byYear = acc.byYear.toSortedMap(compareByDescending { it }),
                 staticCount = acc.statics,
                 mixCount = acc.mix,
+                unknownCount = acc.unknown,
                 noYearCount = acc.noYear
             )
         }

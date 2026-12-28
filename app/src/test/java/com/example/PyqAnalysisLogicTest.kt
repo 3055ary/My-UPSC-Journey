@@ -8,6 +8,7 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
 import com.example.ui.screens.PyqAnalysisLogic
+import com.example.ui.screens.PyqNature
 import com.example.ui.screens.PyqStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -688,24 +689,18 @@ class PyqAnalysisLogicTest {
             // No questions at all: the table must still list it (a real 0, not a hidden subject).
             SubjectEntity(id = 30, name = "ભૂગોળ", gujaratiName = "ભૂગોળ", paperTag = "GS-I", colorHex = "#D97706", sortOrder = 2)
         )
+        // The card counts the nature stored on each question (સ્થિર / મિક્સ / અનિશ્ચિત).
         val questions = listOf(
-            q(id = 1, year = 2024, subjectId = 10L),
-            q(id = 2, year = 2024, subjectId = 10L),
-            q(id = 3, year = 2025, subjectId = 10L),
-            q(id = 4, year = 2025, subjectId = 20L),
-            q(id = 5, year = 0, subjectId = 20L),                     // no year → leftover line
-            q(id = 6, year = 2024, subjectId = null),                 // no subject → unassigned row
+            q(id = 1, year = 2024, subjectId = 10L).copy(questionNature = PyqNature.STATIC),
+            q(id = 2, year = 2024, subjectId = 10L).copy(questionNature = PyqNature.MIX),
+            q(id = 3, year = 2025, subjectId = 10L).copy(questionNature = PyqNature.STATIC),
+            q(id = 4, year = 2025, subjectId = 20L).copy(questionNature = PyqNature.STATIC),
+            q(id = 5, year = 0, subjectId = 20L).copy(questionNature = PyqNature.MIX),   // no year → leftover
+            q(id = 6, year = 2024, subjectId = null).copy(questionNature = PyqNature.MIX), // no subject
             // A Mains copy of subject 10 counts for subject 10.
             q(id = 7, year = 2026, subjectId = 10L + MAINS_SYLLABUS_ID_BASE)
         )
-        // Only q1, q3, q4, q7 are filed under a microtheme → static; the rest await a link.
-        val links = listOf(
-            QuestionMicrothemeCrossRef(questionId = 1, microthemeId = 101),
-            QuestionMicrothemeCrossRef(questionId = 3, microthemeId = 102),
-            QuestionMicrothemeCrossRef(questionId = 4, microthemeId = 201),
-            QuestionMicrothemeCrossRef(questionId = 7, microthemeId = 103)
-        )
-        val table = PyqAnalysisLogic.subjectYearTable(questions, subjects, links)
+        val table = PyqAnalysisLogic.subjectYearTable(questions, subjects)
 
         assertEquals(listOf(2026, 2025, 2024), table.years)
         assertEquals(7, table.totalQuestions)
@@ -714,9 +709,10 @@ class PyqAnalysisLogicTest {
         val polity = table.rows.first { it.subjectId == 10L }
         assertEquals(4, polity.total)
         assertEquals(mapOf(2026 to 1, 2025 to 1, 2024 to 2), polity.byYear)
-        // q1, q3, q7 (filed under a Mains microtheme) are static; q2 awaits a link.
-        assertEquals(3, polity.staticCount)
+        // q1 + q3 are સ્થિર, q2 છે મિક્સ, અને q7 હજી અનિશ્ચિત — એ કોઈ પણ આંકડામાં ભેળવાયો નથી.
+        assertEquals(2, polity.staticCount)
         assertEquals(1, polity.mixCount)
+        assertEquals(1, polity.unknownCount)
         assertEquals(0, polity.noYearCount)
 
         val history = table.rows.first { it.subjectId == 20L }
@@ -730,14 +726,16 @@ class PyqAnalysisLogicTest {
         val unassigned = table.unassigned
         assertEquals(1, unassigned?.total)
         assertEquals(1, unassigned?.mixCount)
+        assertEquals(0, unassigned?.staticCount)
 
         // Everything adds up: no question is lost between the rows and the leftovers.
         assertEquals(
             table.totalQuestions,
             table.rows.sumOf { it.total } + (table.unassigned?.total ?: 0)
         )
-        assertEquals(4, table.staticTotal)
-        assertEquals(3, table.mixTotal)
+        assertEquals(3, table.staticTotal)   // q1, q3, q4
+        assertEquals(3, table.mixTotal)      // q2, q5, q6
+        assertEquals(1, table.unknownTotal)  // q7
         assertEquals(1, table.noYearTotal)
     }
 
@@ -748,13 +746,13 @@ class PyqAnalysisLogicTest {
             SubjectEntity(id = 20, name = "ઇતિહાસ", gujaratiName = "ઇતિહાસ", paperTag = "GS-I", colorHex = "#EF4444", sortOrder = 1)
         )
         val before = PyqAnalysisLogic.subjectYearTable(
-            listOf(q(id = 1, year = 2024, subjectId = 10L)), subjects, emptyList()
+            listOf(q(id = 1, year = 2024, subjectId = 10L)), subjects
         )
         assertEquals(1, before.rows.first { it.subjectId == 10L }.total)
         assertEquals(0, before.rows.first { it.subjectId == 20L }.total)
         // The user moves the question to ઇતિહાસ in the app; the card reads the live list.
         val after = PyqAnalysisLogic.subjectYearTable(
-            listOf(q(id = 1, year = 2024, subjectId = 20L)), subjects, emptyList()
+            listOf(q(id = 1, year = 2024, subjectId = 20L)), subjects
         )
         assertEquals(0, after.rows.first { it.subjectId == 10L }.total)
         assertEquals(1, after.rows.first { it.subjectId == 20L }.total)

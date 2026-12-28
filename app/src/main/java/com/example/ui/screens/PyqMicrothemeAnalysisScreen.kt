@@ -41,6 +41,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -84,7 +85,9 @@ fun PyqMicrothemeAnalysisScreen(
     state: PyqModuleUiState,
     onBack: () -> Unit,
     onOpenPracticeForMicrotheme: (Long) -> Unit,
-    onSelectStage: (String) -> Unit = {}
+    onSelectStage: (String) -> Unit = {},
+    /** પ્રશ્નોનું સ્થિર/મિક્સ સ્વરૂપ ઓટો-ચકાસીને પ્રશ્નમાં સાચવે. */
+    onAutoClassifyNatures: (Boolean) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var selectedTopFilter by remember { mutableStateOf("ALL") } // ALL, TOP10, TOP20, TOP30, TOP80
@@ -230,13 +233,14 @@ fun PyqMicrothemeAnalysisScreen(
     // leftovers. Derived from the live question list, so moving a question to another
     // subject in the app changes these numbers on the next recomposition.
     // (Mains copies fold onto their Prelims row, so the Prelims catalogue names every subject.)
-    val subjectYearTable = remember(chartScopeQuestions, state.subjects, state.questionMicrothemeLinks) {
+    val subjectYearTable = remember(chartScopeQuestions, state.subjects) {
         PyqAnalysisLogic.subjectYearTable(
             questions = chartScopeQuestions,
-            subjects = state.subjects,
-            links = state.questionMicrothemeLinks
+            subjects = state.subjects
         )
     }
+    // પહેલી વાર સ્ક્રીન ખુલે ત્યારે જે પ્રશ્નો હજી અનિશ્ચિત છે એમનું સ્વરૂપ ઓટો-ચકાસી લે.
+    LaunchedEffect(Unit) { onAutoClassifyNatures(false) }
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
     }
@@ -569,7 +573,11 @@ fun PyqMicrothemeAnalysisScreen(
             // PDF-style table of every subject's questions year by year, with the
             // static/mix split and the questions still left over (no subject / no year).
             item {
-                SubjectYearTableCard(table = subjectYearTable, testTag = "chart_subject_year_table")
+                SubjectYearTableCard(
+                    table = subjectYearTable,
+                    onAutoClassify = { onAutoClassifyNatures(true) },
+                    testTag = "chart_subject_year_table"
+                )
             }
 
             // Question-type donut: what kind of questions the selection contains.
@@ -1591,14 +1599,18 @@ private fun SubjectMatrixCard(
 
 /**
  * કોષ્ટક on the PDF's pattern: every subject of the app against each exam year, then the
- * subject's total with the static/mix split (static = filed under a syllabus microtheme,
- * mix = link still pending). Everything is counted from the questions the screen holds, so
- * moving a question to another subject updates the table immediately and nothing is
- * estimated. Questions the table cannot place (no known subject, no exam year) are listed
- * separately by subject instead of being dropped.
+ * subject's total with the user's own સ્થિર / મિક્સ split. Every number is counted from the
+ * questions the screen holds (each question's stored [PyqQuestionEntity.questionNature]), so
+ * moving a question to another subject updates the table immediately. Questions nobody has
+ * checked yet stay "અનિશ્ચિત" and are never folded into સ્થિર/મિક્સ — the card also lists the
+ * leftovers (no subject / no exam year) so nothing disappears from the totals.
  */
 @Composable
-private fun SubjectYearTableCard(table: SubjectYearTable, testTag: String) {
+private fun SubjectYearTableCard(
+    table: SubjectYearTable,
+    onAutoClassify: () -> Unit,
+    testTag: String
+) {
     val ext = LocalUpscColors.current
     DarkCard(modifier = Modifier.testTag(testTag)) {
         Column(
@@ -1624,12 +1636,31 @@ private fun SubjectYearTableCard(table: SubjectYearTable, testTag: String) {
                     color = ext.cyan
                 )
             }
-            Text(
-                text = "દરેક વિષયના પ્રશ્નો વર્ષ પ્રમાણે • સ્થિર = માઇક્રોથીમ સાથે જોડાયેલ, " +
-                    "મિક્સ = માઇક્રોથીમ સાથે જોડાણ બાકી",
-                style = MaterialTheme.typography.labelSmall,
-                color = ext.textMuted
-            )
+            // યુઝરની સમજ મુજબની વ્યાખ્યા — કોષ્ટકનો અર્થ સ્પષ્ટ રહે.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "સ્થિર = વિષયના મૂળભૂત સિદ્ધાંત/તથ્ય પર આધારિત પ્રશ્ન, જે સમય સાથે બદલાતો નથી " +
+                        "(NCERT અને સ્ટાન્ડર્ડ રેફરન્સ બુકનો ભાગ).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.emerald
+                )
+                Text(
+                    text = "મિક્સ = કરંટ અફેર્સની ઘટના/યોજના/કાયદા સાથે સ્થિર બેકગ્રાઉન્ડ જોડીને પૂછાયેલો પ્રશ્ન.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.coral
+                )
+                Text(
+                    text = "અનિશ્ચિત = હજી ચકાસાયો નથી — સ્થિર કે મિક્સ કોઈ આંકડામાં ભેળવાયો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            }
+            OutlinedButton(
+                onClick = onAutoClassify,
+                modifier = Modifier.testTag("auto_classify_natures_btn")
+            ) {
+                Text("ઓટો-ચકાસણી ચલાવો (${table.unknownTotal} અનિશ્ચિત)")
+            }
             if (table.totalQuestions == 0) {
                 Text(
                     text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
@@ -1646,6 +1677,7 @@ private fun SubjectYearTableCard(table: SubjectYearTable, testTag: String) {
                         TableCell("કુલ", 58.dp, ext.gold, bold = true, alignEnd = true)
                         TableCell("સ્થિર", 54.dp, ext.emerald, bold = true, alignEnd = true)
                         TableCell("મિક્સ", 54.dp, ext.coral, bold = true, alignEnd = true)
+                        TableCell("અનિશ્ચિત", 62.dp, ext.textMuted, bold = true, alignEnd = true)
                     }
                     table.rows.forEach { row ->
                         Row(
@@ -1673,6 +1705,7 @@ private fun SubjectYearTableCard(table: SubjectYearTable, testTag: String) {
                             TableCell("${row.total}", 58.dp, ext.gold, bold = true, alignEnd = true)
                             TableCell("${row.staticCount}", 54.dp, ext.emerald, bold = true, alignEnd = true)
                             TableCell("${row.mixCount}", 54.dp, ext.coral, bold = true, alignEnd = true)
+                            TableCell("${row.unknownCount}", 62.dp, ext.textMuted, bold = true, alignEnd = true)
                         }
                     }
                     // Footer: per-year totals + the grand total, so the table adds up exactly.
@@ -1695,6 +1728,7 @@ private fun SubjectYearTableCard(table: SubjectYearTable, testTag: String) {
                         TableCell("${table.totalQuestions}", 58.dp, ext.gold, bold = true, alignEnd = true)
                         TableCell("${table.staticTotal}", 54.dp, ext.emerald, bold = true, alignEnd = true)
                         TableCell("${table.mixTotal}", 54.dp, ext.coral, bold = true, alignEnd = true)
+                        TableCell("${table.unknownTotal}", 62.dp, ext.textMuted, bold = true, alignEnd = true)
                     }
                 }
 
