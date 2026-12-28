@@ -824,3 +824,15 @@ User (Gujarati, સ્ક્રીનશોટ સાથે): "તમે જુ�
 - **ઉકેલ 2 — સીમા** — પ્રશ્નનું લખાણ વધુમાં વધુ 25 લીટી અને વધુમાં વધુ એક પૃષ્ઠ-સીમા ઓળંગે; સમજૂતી 60 લીટી. એટલે એક પ્રશ્ન આખું પૃષ્ઠ કે આખી ફાઇલ ગળી ન જાય.
 - **ઉકેલ 3 — હિન્દી પાછું લાવવું** — માઇક્રોથીમ હેડરમાં હિન્દી નામ વચ્ચેના કૌંસમાં છે; જો એ જગ્યાએ દેવનાગરી નહીં પણ ગુજરાતી અક્ષરો આવે, તો સાબિત થાય કે આ PDF માં હિન્દી ખોટા યુનિકોડમાં આવ્યું છે. ત્યારે પ્રશ્ન/વિકલ્પ/સમજૂતીના ગુજરાતી-બ્લોક અક્ષરોને `−0x180` કરીને સાચા દેવનાગરીમાં ફેરવાય (ગુજરાતી અને દેવનાગરી બ્લોક બરાબર 0x180 અંતરે છે). સાચું હિન્દી (દેવનાગરી) ધરાવતી ફાઇલને અડવામાં આવતી નથી, અને સાચી ગુજરાતી ફાઇલ પણ જેમ છે તેમ રહે — બંને માટે ટેસ્ટ છે.
 - **Tests** — 4 નવા: ગુજરાતી `ઉત્તર`/`ઉȅત્તર` વાળી ફાઇલમાં 10/10 પ્રશ્નો મળે; પ્રશ્ન ક્યારેય 3 પૃષ્ઠ ન ગળે; ખોટા મેપિંગવાળું હિન્દી દેવનાગરીમાં પાછું આવે; સાચી ગુજરાતી ફાઇલ અકબંધ રહે.
+
+## 2026-12-28 — Subject stage: all topics' questions practice together
+
+User request (SubjectTopics screenshot, Modern History): “બધા ટોપિકના પ્રશ્નોની એકસાથે પ્રેક્ટિક થાય તેમ બનાવો… બધા વિષયોમાં આ સ્ટેજ પર આવું ગોઠવો.”
+
+Root cause found: the subject-level PYQ practice pool matched only questions whose own `subjectId` equals the subject. Questions filed through the syllabus tree (વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો) whose bank `subjectId` differs were silently left out, so “all topics together” never actually happened.
+
+- `PyqAnalysisLogic.questionBelongsToSubject` / `subjectPracticeQuestionIds`: a question belongs to a subject when it carries the subject OR is linked to any microtheme of that subject (any topic, plus untopiced microthemes).
+- Practice pool (`PracticeAndLinkingScreens`) uses it for both the prefiltered subject and the SUBJECT tab selection, fallback included — so SubjectTopics, SubjectDetail, SubjectQuizzes and PreviousPapers subject entries all practice every topic's questions together, deduped by question.
+- SubjectTopics card: button renamed “બધા ટોપિકની પ્રેક્ટિસ” with a live caption “બધા ટોપિકના મળીને કુલ X પ્રશ્નો એકસાથે પ્રેક્ટિસ થશે” (distinct union count), same arrangement on every subject because it is the shared screen.
+- No route/screen removed; per-topic and per-microtheme practice paths unchanged.
+- Test: `PyqAnalysisLogicTest.subjectPracticeIncludesQuestionsLinkedToSubjectMicrothemes`.

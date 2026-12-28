@@ -222,6 +222,13 @@ fun PyqPracticeScreen(
 
     val selectedExamObj = remember(selectedExamId, state.exams) { state.exams.find { it.id == selectedExamId } }
 
+    // Subject practice follows the syllabus tree (વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો):
+    // a question counts for a subject when it carries the subject OR is linked to
+    // one of the subject's microthemes, so every topic's questions practice together.
+    val microthemeIdsBySubject = remember(state.allMicrothemes) {
+        state.allMicrothemes.groupBy({ it.subjectId }, { it.id }).mapValues { it.value.toSet() }
+    }
+
     val candidatePool = remember(
         stageQuestions,
         selectedExamId,
@@ -229,6 +236,7 @@ fun PyqPracticeScreen(
         selectedPaper,
         practiceTab,
         selectedSubjectId,
+        microthemeIdsBySubject,
         selectedMicrothemeId,
         selectedYear,
         statusFilter,
@@ -243,8 +251,18 @@ fun PyqPracticeScreen(
                 q.examCategory.equals(selectedExamObj.name, ignoreCase = true)
             val mPaper = selectedPaper.isBlank() || paperNameForQuestion(q) == selectedPaper
             val mSubj = when (practiceTab) {
-                "SUBJECT" -> selectedSubjectId == -1L || q.subjectId == selectedSubjectId
-                else -> initialSubjectId == -1L || q.subjectId == initialSubjectId
+                "SUBJECT" -> selectedSubjectId == -1L || PyqAnalysisLogic.questionBelongsToSubject(
+                    q.subjectId,
+                    qMicroMap[q.id].orEmpty(),
+                    microthemeIdsBySubject[selectedSubjectId].orEmpty(),
+                    selectedSubjectId
+                )
+                else -> initialSubjectId == -1L || PyqAnalysisLogic.questionBelongsToSubject(
+                    q.subjectId,
+                    qMicroMap[q.id].orEmpty(),
+                    microthemeIdsBySubject[initialSubjectId].orEmpty(),
+                    initialSubjectId
+                )
             }
             val mMicro = selectedMicrothemeId == -1L || (qMicroMap[q.id]?.contains(selectedMicrothemeId) == true)
             val mYear = when (practiceTab) {
@@ -269,7 +287,14 @@ fun PyqPracticeScreen(
             val targetMicro = state.microthemes.find { it.id == selectedMicrothemeId }
             val fallbackSubjId = targetMicro?.subjectId ?: (if (selectedSubjectId != -1L) selectedSubjectId else initialSubjectId)
             if (fallbackSubjId != -1L) {
-                stageQuestions.filter { it.subjectId == fallbackSubjId }
+                stageQuestions.filter {
+                    PyqAnalysisLogic.questionBelongsToSubject(
+                        it.subjectId,
+                        qMicroMap[it.id].orEmpty(),
+                        microthemeIdsBySubject[fallbackSubjId].orEmpty(),
+                        fallbackSubjId
+                    )
+                }
             } else {
                 stageQuestions
             }
