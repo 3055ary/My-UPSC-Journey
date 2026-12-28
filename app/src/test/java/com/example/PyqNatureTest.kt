@@ -60,10 +60,10 @@ class PyqNatureTest {
                 question("તાજેતરમાં સરકારે જાહેર કરેલી નવી યોજના હેઠળ કયા લાભ મળે છે?")
             )
         )
+        // કરંટ-અફેર્સ શબ્દો (recently/launched/mission) → મિક્સ.
         assertEquals(
             PyqNature.MIX,
-            PyqNature.classify(question("Recently launched mission aims to improve which sector?")),
-            "current-affairs wording should land in મિક્સ"
+            PyqNature.classify(question("Recently launched mission aims to improve which sector?"))
         )
         assertEquals(
             PyqNature.MIX,
