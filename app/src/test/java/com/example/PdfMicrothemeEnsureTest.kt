@@ -105,9 +105,10 @@ class PdfMicrothemeEnsureTest {
                 AppRepository.PdfMicrothemeRequest("રાજ્યવ્યવસ્થા", "અલગ નામ", englishAlias = "Parliament X Procedures")
             )
         )
-        assertEquals(2, rows.size)
-        assertEquals(1, rows.map { it.id }.distinct().size)
-        assertEquals(501L, rows.first().id)
+        // Both requests name the same catalogue row (second one matches by its English alias), so a
+        // single row comes back and nothing is duplicated.
+        assertEquals(1, rows.size)
+        assertEquals(501L, rows.single().id)
 
         // running again creates nothing new
         val before = db.syllabusDao().getAllMicrothemesAnyStageSync().size
