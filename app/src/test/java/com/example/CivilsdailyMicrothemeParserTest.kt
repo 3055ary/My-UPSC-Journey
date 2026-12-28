@@ -4,6 +4,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
 import com.example.data.pyqimport.CivilsdailyMicrothemeImporter
+import com.example.data.pyqimport.isUsablePdfImage
 import com.example.data.pyqimport.CivilsdailyMicrothemeParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -283,5 +284,41 @@ class CivilsdailyMicrothemeParserTest {
         assertTrue(entity.additionalNotes.contains("15 અંક"))
         assertTrue(entity.questionText.contains("soil health"))
         assertEquals("test.pdf", entity.sourcePdfName)
+    }
+
+    @Test
+    fun `attaches the page's pictures to that page's questions`() {
+        val subject = SubjectEntity(
+            id = 3, name = "Agriculture", gujaratiName = "કૃષિ", paperTag = "GS3",
+            colorHex = "#00AA00", sortOrder = 1
+        )
+        val micro = MicrothemeEntity(
+            id = 5001, subjectId = 3, srNo = 1, name = "ખેતી તકનીકો",
+            historicalQuestionCount = 0, englishAlias = "Farming Techniques"
+        )
+        val report = CivilsdailyMicrothemeImporter.build(
+            pageTexts = pages(),
+            sourceName = "test.pdf",
+            subjects = listOf(subject),
+            microthemes = listOf(micro),
+            imagesByPage = mapOf(2 to listOf("/tmp/p2_1.jpg", "/tmp/p2_2.jpg"))
+        )
+
+        // Both Prelims questions were printed on page 2, so both carry that page's two pictures.
+        assertTrue(report.outcome.drafts.all { it.attachedImagePaths.size == 2 })
+        assertEquals("/tmp/p2_1.jpg", report.outcome.drafts.first().attachedImagePaths.first())
+
+        // The Mains block came from page 3, which had no pictures.
+        assertEquals("[]", report.mainsEntities.first().first.imagePathsJson)
+        assertTrue(report.outcome.statusMessage.contains("ચિત્ર"))
+    }
+
+    @Test
+    fun `only real pictures are kept, not logos or bullets`() {
+        assertTrue(isUsablePdfImage(1024, 768))
+        assertTrue(isUsablePdfImage(300, 200))
+        assertFalse(isUsablePdfImage(96, 96))
+        assertFalse(isUsablePdfImage(1200, 30))
+        assertFalse(isUsablePdfImage(200, 100))
     }
 }

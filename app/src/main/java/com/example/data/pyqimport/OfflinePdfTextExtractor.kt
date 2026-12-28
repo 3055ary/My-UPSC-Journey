@@ -8,12 +8,22 @@ import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import android.graphics.Bitmap
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import java.util.UUID
+
+/**
+ * A picture in a PYQ PDF worth keeping with its question: big enough to be a map, diagram, table
+ * or photograph. Company logos, separators and bullet glyphs fall below these thresholds.
+ */
+internal fun isUsablePdfImage(width: Int, height: Int): Boolean =
+    width >= 220 && height >= 140 && width.toLong() * height >= 45_000L
 
 class OfflinePdfTextExtractor(private val context: Context) {
 
@@ -92,6 +102,37 @@ class OfflinePdfTextExtractor(private val context: Context) {
             }
             return sb.toString()
         }
+    }
+
+    /** Page → saved image files, produced by [extractImagesFromUri]. */
+    data class PageImageScan(
+        val fileName: String,
+        val imagesByPage: Map<Int, List<String>>,
+        val totalImages: Int
+    )
+
+    /**
+     * Saves the meaningful pictures (maps, diagrams, tables-as-images, photos) of the requested
+     * pages into app-private storage so they can travel with the questions printed on that page.
+     */
+    suspend fun extractImagesFromUri(
+        uri: Uri,
+        startPage: Int = 1,
+        endPage: Int = Int.MAX_VALUE,
+        onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
+    ): PageImageScan = withContext(Dispatchers.IO) {
+        runCatching { PDFBoxResourceLoader.init(context.applicationContext) }
+        val fileName = resolveFileName(uri)
+        val pdfBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("PDF ફાઇલ ખોલી શકાઈ નહીં")
+        extractImagesFromBytes(
+            pdfBytes = pdfBytes,
+            sourceName = fileName,
+            startPage = startPage,
+            endPage = endPage,
+            onProgress = onProgress,
+            outputDir = File(context.filesDir, "pyq_pdf_images")
+        )
     }
 
     /** Raw per-page scan result, before any question parsing. */
@@ -286,6 +327,61 @@ class OfflinePdfTextExtractor(private val context: Context) {
                     subjects = subjects,
                     microthemes = microthemes,
                     existingQuestions = existingQuestions
+                )
+            } finally {
+                runCatching { doc.close() }
+            }
+        }
+
+        suspend fun extractImagesFromBytes(
+            pdfBytes: ByteArray,
+            sourceName: String,
+            startPage: Int = 1,
+            endPage: Int = Int.MAX_VALUE,
+            onProgress: suspend (Int, Int) -> Unit = { _, _ -> },
+            outputDir: File? = null
+        ): PageImageScan {
+            val doc = PDDocument.load(pdfBytes)
+            val byPage = linkedMapOf<Int, MutableList<String>>()
+            val seen = HashSet<String>()
+            var total = 0
+            try {
+                val totalDocPages = doc.numberOfPages.coerceAtLeast(1)
+                val first = startPage.coerceIn(1, totalDocPages)
+                val last = endPage.coerceIn(first, totalDocPages)
+                val totalToScan = (last - first + 1).coerceAtLeast(1)
+                val dir = outputDir ?: File(System.getProperty("java.io.tmpdir") ?: ".", "pyq_pdf_images")
+                for (pageNum in first..last) {
+                    onProgress(pageNum - first + 1, totalToScan)
+                    val resources = runCatching { doc.getPage(pageNum - 1).resources }.getOrNull() ?: continue
+                    val names = runCatching { resources.xObjectNames.toList() }.getOrDefault(emptyList())
+                    var perPage = 0
+                    for (name in names) {
+                        if (perPage >= 4) break
+                        val xobj = runCatching { resources.getXObject(name) as? PDImageXObject }.getOrNull() ?: continue
+                        val w = runCatching { xobj.width }.getOrDefault(0)
+                        val h = runCatching { xobj.height }.getOrDefault(0)
+                        if (!isUsablePdfImage(w, h)) continue
+                        if (!seen.add("${w}x$h")) continue
+                        val bitmap = runCatching { xobj.image }.getOrNull() ?: continue
+                        val targetDir = File(dir, "pdf_images").apply { mkdirs() }
+                        val out = File(targetDir, "p${pageNum}_${total + 1}.jpg")
+                        val ok = runCatching {
+                            out.outputStream().use { stream ->
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, stream)
+                            }
+                        }.getOrDefault(false)
+                        if (!bitmap.isRecycled) runCatching { bitmap.recycle() }
+                        if (!ok) continue
+                        byPage.getOrPut(pageNum) { mutableListOf() }.add(out.absolutePath)
+                        perPage++
+                        total++
+                    }
+                }
+                return PageImageScan(
+                    fileName = sourceName,
+                    imagesByPage = byPage.mapValues { it.value.toList() },
+                    totalImages = total
                 )
             } finally {
                 runCatching { doc.close() }

@@ -46,7 +46,8 @@ object CivilsdailyMicrothemeImporter {
         subjects: List<SubjectEntity> = emptyList(),
         microthemes: List<MicrothemeEntity> = emptyList(),
         topics: List<TopicEntity> = emptyList(),
-        existingQuestions: List<PyqQuestionEntity> = emptyList()
+        existingQuestions: List<PyqQuestionEntity> = emptyList(),
+        imagesByPage: Map<Int, List<String>> = emptyMap()
     ): ImportReport {
         val parsed = CivilsdailyMicrothemeParser.parse(pageTexts)
         val topicsById = topics.associateBy { it.id }
@@ -81,6 +82,7 @@ object CivilsdailyMicrothemeImporter {
                 else -> DraftStatus.SUCCESSFULLY_PARSED
             }
 
+            val pageImages = imagesByPage[q.pageNumber].orEmpty()
             val dupKey = normalize(stem)
             val duplicate = dupKey.isNotBlank() && existingKeys.contains(dupKey)
 
@@ -135,6 +137,7 @@ object CivilsdailyMicrothemeImporter {
                     importMode = "PDF_TEXT",
                     status = status,
                     statusReasons = missing,
+                    attachedImagePaths = pageImages,
                     isDuplicate = duplicate,
                     selected = !duplicate,
                     reviewedByUser = false
@@ -178,6 +181,9 @@ object CivilsdailyMicrothemeImporter {
                     originalLanguage = "MIXED",
                     originalText = q.questionText,
                     examCategory = if (examName == "GPSC") OfflineExamCategory.GPSC.code else OfflineExamCategory.UPSC.code,
+                    imagePathsJson = imagesByPage[q.pageNumber].orEmpty().let { paths ->
+                        if (paths.isEmpty()) "[]" else paths.joinToString(",", "[", "]") { "\"" + it.replace("\\", "\\\\") + "\"" }
+                    },
                     additionalNotes = buildString {
                         append(if (q.marks > 0) "${q.marks} અંક" else "Mains")
                         if (q.microthemeGujarati.isNotBlank()) append(" • માઇક્રોથીમ: ${q.microthemeGujarati}")
@@ -194,6 +200,8 @@ object CivilsdailyMicrothemeImporter {
             if (unmatched.isNotEmpty()) append(" • ${unmatched.size} માઇક્રોથીમ કેટલોગમાં ન મળી")
             if (parsed.mains.isNotEmpty()) append(" • ${mainsEntities.size} Mains પ્રશ્નો Mains બેંકમાં")
             if (mainsUnmatched > 0) append(" • $mainsUnmatched Mains પ્રશ્નોની માઇક્રોથીમ મળી નહીં")
+            val imageCount = imagesByPage.values.sumOf { it.size }
+            if (imageCount > 0) append(" • $imageCount ચિત્ર/ડાયાગ્રામ જોડાયા")
         }
 
         return ImportReport(
