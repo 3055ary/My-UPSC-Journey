@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
@@ -1170,25 +1171,38 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                 color = ext.textMuted
             )
             if (yearCounts.isNotEmpty()) {
+                val countColor = MaterialTheme.colorScheme.onBackground
                 Spacer(Modifier.height(10.dp))
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp)
+                        .height(182.dp)
                 ) {
                     val n = yearCounts.size
                     val labelStep = maxOf(1, (n + 11) / 12)
-                    val showCounts = n <= 16
                     val baseY = size.height - 18f
                     val slot = size.width / n
-                    val barW = slot * 0.62f
+                    val barW = (slot * 0.62f).coerceAtLeast(4f)
                     val maxCount = yearCounts.maxOf { it.second }.coerceAtLeast(1)
                     val labelStyle = TextStyle(color = ext.textMuted, fontSize = 9.sp)
                     val countStyle = TextStyle(
-                        color = ext.textMuted,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold
+                        color = countColor,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold
                     )
+                    // દરેક સ્તંભ પર એની સાચી સંખ્યા: પૂરતી જગ્યા હોય તો આડી, નહીં તો ઊભી લખાય
+                    // (19 વર્ષ જેવા લાંબા ગાળામાં 460 જેવા આંકડા પણ બધા દેખાય).
+                    val countLabels = yearCounts.map { (_, count) ->
+                        val measured = textMeasurer.measure(
+                            AnnotatedString(count.toString()),
+                            style = countStyle
+                        )
+                        val rotate = measured.size.width > slot - 1f
+                        val headroom = if (rotate) measured.size.width.toFloat() else measured.size.height.toFloat()
+                        Triple(measured, rotate, headroom)
+                    }
+                    val topPad = countLabels.maxOf { it.third } + 8f
+                    val barSpace = (baseY - topPad).coerceAtLeast(24f)
 
                     drawLine(
                         color = ext.textMuted.copy(alpha = 0.5f),
@@ -1197,7 +1211,7 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                         strokeWidth = 2f
                     )
                     yearCounts.forEachIndexed { i, (year, count) ->
-                        val barH = (count.toFloat() / maxCount) * (baseY - 24f)
+                        val barH = (count.toFloat() / maxCount) * barSpace
                         val left = i * slot + (slot - barW) / 2f
                         val barColor = if (count == maxCount) ext.cyan else ext.gold
                         drawRoundRect(
@@ -1206,16 +1220,21 @@ private fun YearDistributionCard(yearCounts: List<Pair<Int, Int>>) {
                             size = Size(barW, barH),
                             cornerRadius = CornerRadius(barW / 3f, barW / 3f)
                         )
-                        if (showCounts && barH > 16f) {
-                            val m = textMeasurer.measure(
-                                AnnotatedString(count.toString()),
-                                style = countStyle
-                            )
+                        val (label, rotate, _) = countLabels[i]
+                        if (rotate) {
+                            val pivot = Offset(left + barW / 2f, baseY - barH - 3f)
+                            withTransform({ rotate(degrees = -90f, pivot = pivot) }) {
+                                drawText(
+                                    label,
+                                    topLeft = Offset(pivot.x - label.size.width / 2f, pivot.y - label.size.height)
+                                )
+                            }
+                        } else {
                             drawText(
-                                m,
+                                label,
                                 topLeft = Offset(
-                                    left + (barW - m.size.width) / 2f,
-                                    baseY - barH - m.size.height - 2f
+                                    left + (barW - label.size.width) / 2f,
+                                    baseY - barH - label.size.height - 2f
                                 )
                             )
                         }
