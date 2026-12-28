@@ -267,15 +267,17 @@ fun SyllabusScreen(
     val totalHistorical = remember(catalogMicrothemes) { catalogMicrothemes.sumOf { it.historicalQuestionCount } }
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
     val microthemesBySubject = remember(catalogMicrothemes) { catalogMicrothemes.groupBy { it.subjectId } }
-    val pyqCountBySubject = remember(state.pyqQuestions) { state.pyqQuestions.groupingBy { it.subjectId }.eachCount() }
-
+    // પ્રિલિમ્સ / મેઇન્સ pill: only that stage's questions count anywhere on this screen.
+    val stageQuestions = remember(state.pyqQuestions, scope.stages) {
+        PyqStage.questionsFor(scope.stages, state.pyqQuestions)
+    }
     // Exam + year scope: when active, only this selection's questions/microthemes show.
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
+        stageQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
-            questions = state.pyqQuestions,
+            questions = stageQuestions,
             links = state.questionMicrothemeLinks,
             microthemes = state.microthemes + state.mainsMicrothemes,
             exams = state.exams,
@@ -284,23 +286,34 @@ fun SyllabusScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scopeData.active
+    // The stage itself never hides a subject, topic or microtheme — it only switches which
+    // stage's syllabus and questions are shown. Exam/year do narrow the lists.
+    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    val stageLabel = when {
+        PyqStage.PRELIMS in scope.stages && PyqStage.MAINS in scope.stages -> "પ્રિલિમ્સ + મેઇન્સ"
+        PyqStage.MAINS in scope.stages -> "મેઇન્સ"
+        PyqStage.PRELIMS in scope.stages -> "પ્રિલિમ્સ"
+        else -> ""
+    }
+    val scopedQuestions = remember(stageQuestions, scopeData, scopeActive) {
+        if (scopeActive) stageQuestions.filter { it.id in scopeData.questionIds } else stageQuestions
+    }
+    // "જોડાયેલ PYQs" per subject: direct questions + questions filed under its microthemes.
+    val linkedCountBySubject = remember(scopedQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes) {
+        PyqAnalysisLogic.questionCountsBySubject(
+            scopedQuestions,
+            state.questionMicrothemeLinks,
+            state.microthemes + state.mainsMicrothemes
+        )
+    }
     val scopedMicroCount = if (scopeActive) {
         catalogMicrothemes.count { twinIdIn(it.id, scopeData.microthemeIds) }
     } else {
         totalMicrothemes
     }
-    val scopedPyqCountBySubject = remember(state.pyqQuestions, scopeData) {
-        if (scopeActive) {
-            state.pyqQuestions.filter { it.id in scopeData.questionIds }
-                .groupingBy { it.subjectId }.eachCount()
-        } else {
-            emptyMap()
-        }
-    }
-    val scopeYearsAvailable = remember(state.pyqQuestions, state.preferences.customExamYearsCsv) {
+    val scopeYearsAvailable = remember(stageQuestions, state.preferences.customExamYearsCsv) {
         PyqAnalysisLogic.mergedYearOptions(
-            state.pyqQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } },
+            stageQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } },
             state.preferences.customExamYearList()
         )
     }
@@ -326,11 +339,15 @@ fun SyllabusScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("સિલેબસ & માઇક્રોથીમ્સ", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = if (scopeActive) {
-                                val visibleSubjects = visibleSubjectsList.size
-                                "$visibleSubjects વિષયો • $scopedMicroCount માઇક્રોથીમ્સ • ${scopeData.questionIds.size} પ્રશ્નો (પસંદગી મુજબ)"
-                            } else {
-                                "${catalogSubjects.size} વિષયો • $totalMicrothemes માઇક્રોથીમ્સ • $totalHistorical ઐતિહાસિક પ્રશ્નો"
+                            text = buildString {
+                                append("${visibleSubjectsList.size} વિષયો")
+                                append(" • $scopedMicroCount માઇક્રોથીમ્સ")
+                                append(" • ${scopedQuestions.size} પ્રશ્નો")
+                                if (stageLabel.isNotBlank()) {
+                                    append(" • $stageLabel")
+                                } else if (!scopeActive) {
+                                    append(" • $totalHistorical ઐતિહાસિક")
+                                }
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.cyan
@@ -469,11 +486,7 @@ fun SyllabusScreen(
             }
             // Progress tracks syllabus mastery — never distorted by the question scope.
             val masteredMicros = subjectMicrosAll.count { it.isMastered }
-            val actualLinkedPyqs = if (scopeActive) {
-                scopedPyqCountBySubject.twinCount(subject.id)
-            } else {
-                pyqCountBySubject.twinCount(subject.id)
-            }
+            val actualLinkedPyqs = linkedCountBySubject[PyqAnalysisLogic.canonicalId(subject.id)] ?: 0
             val historicalTotal = subjectMicrosAll.sumOf { it.historicalQuestionCount }
             val progress = if (subjectMicrosAll.isNotEmpty()) {
                 masteredMicros.toFloat() / subjectMicrosAll.size
@@ -520,11 +533,9 @@ fun SyllabusScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("${subjectMicros.size} Microthemes", style = MaterialTheme.typography.labelMedium, color = accent)
-                    if (!scopeActive) {
-                        Text("ઈતિહાસિક: $historicalTotal", style = MaterialTheme.typography.labelMedium, color = ext.gold)
-                    }
-                    Text("લિંક્ડ PYQs: $actualLinkedPyqs", style = MaterialTheme.typography.labelMedium, color = ext.emerald)
+                    Text("${subjectMicros.size} માઇક્રોથીમ", style = MaterialTheme.typography.labelMedium, color = accent)
+                    Text("ઈતિહાસિક: $historicalTotal", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                    Text("જોડાયેલ PYQs: $actualLinkedPyqs", style = MaterialTheme.typography.labelMedium, color = ext.emerald)
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(
@@ -751,13 +762,17 @@ fun SubjectDetailScreen(
     val ext = LocalUpscColors.current
     val context = LocalContext.current
     val subject = remember(state.subjects, state.mainsSubjects, subjectId) { state.allSubjects().find { it.id == subjectId } }
-    // Exam + year scope from the syllabus card: only its questions and microthemes.
+    // પ્રિલિમ્સ / મેઇન્સ pill: this subject is already one stage's row, so it only has to
+    // narrow the questions. Exam + year are what hide microthemes here.
+    val stageQuestions = remember(state.pyqQuestions, scope.stages) {
+        PyqStage.questionsFor(scope.stages, state.pyqQuestions)
+    }
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
+        stageQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
-            questions = state.pyqQuestions,
+            questions = stageQuestions,
             links = state.questionMicrothemeLinks,
             microthemes = state.allMicrothemes(),
             exams = state.exams,
@@ -766,7 +781,7 @@ fun SubjectDetailScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scopeData.active
+    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
     val subjectTopics = remember(state.topics, state.mainsTopics, subjectId) {
         (state.topics + state.mainsTopics)
             .filter { it.subjectId == subjectId }
@@ -785,8 +800,18 @@ fun SubjectDetailScreen(
             .let { if (topicId > 0L) it.filter { m -> m.topicId == topicId } else it }
     }
     val visibleMicrothemeIds = remember(microthemes) { microthemes.map { it.id } }
-    val linkedPyqs = remember(state.pyqQuestions, subjectId, scopeData, topicId, visibleMicrothemeIds) {
-        state.pyqQuestions.filter { it.subjectId == subjectId }
+    // A subject owns a question when the question carries the subject or is filed under one of
+    // its microthemes — the same rule subject practice uses, so the numbers agree.
+    val subjectQuestionIds = remember(stageQuestions, state.questionMicrothemeLinks, allSubjectMicrothemes, subjectId) {
+        PyqAnalysisLogic.subjectPracticeQuestionIds(
+            questions = stageQuestions,
+            links = state.questionMicrothemeLinks,
+            subjectId = subjectId,
+            subjectMicrothemeIds = allSubjectMicrothemes.map { it.id }.toSet()
+        )
+    }
+    val linkedPyqs = remember(stageQuestions, subjectQuestionIds, scopeActive, scopeData, topicId, visibleMicrothemeIds) {
+        stageQuestions.filter { it.id in subjectQuestionIds }
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
             .let { rows ->
                 // A topic screen counts (and practises) only the questions of the microthemes it shows.
@@ -1183,13 +1208,16 @@ fun MicrothemeListScreen(
 
     val subjectMap = remember(catalogSubjects, state.mainsSubjects) { state.allSubjects().associateBy { it.id } }
 
-    // Exam + year scope from the syllabus card: only its microthemes are listed.
+    // પ્રિલિમ્સ / મેઇન્સ pill picks the stage's questions; exam + year narrow the list itself.
+    val stageQuestions = remember(state.pyqQuestions, scope.stages) {
+        PyqStage.questionsFor(scope.stages, state.pyqQuestions)
+    }
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
+        stageQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
-            questions = state.pyqQuestions,
+            questions = stageQuestions,
             links = state.questionMicrothemeLinks,
             microthemes = state.allMicrothemes(),
             exams = state.exams,
@@ -1198,8 +1226,8 @@ fun MicrothemeListScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scopeData.active
-    val baseMicrothemes = remember(catalogMicrothemes, scopeData) {
+    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    val baseMicrothemes = remember(catalogMicrothemes, scopeData, scopeActive) {
         if (scopeActive) catalogMicrothemes.filter { twinIdIn(it.id, scopeData.microthemeIds) } else catalogMicrothemes
     }
 
@@ -1456,13 +1484,16 @@ fun MicrothemeDetailScreen(
     val linkedQuestionIds = remember(state.questionMicrothemeLinks, microthemeId) {
         state.questionMicrothemeLinks.filter { it.microthemeId == microthemeId }.map { it.questionId }.toSet()
     }
+    val stageQuestions = remember(state.pyqQuestions, scope.stages) {
+        PyqStage.questionsFor(scope.stages, state.pyqQuestions)
+    }
     // Exam + year scope from the syllabus card: only its questions are listed.
     val scopeData = remember(
-        state.pyqQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
+        stageQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
         scope.examIds, scope.years, scope.stages
     ) {
         PyqAnalysisLogic.syllabusScope(
-            questions = state.pyqQuestions,
+            questions = stageQuestions,
             links = state.questionMicrothemeLinks,
             microthemes = state.allMicrothemes(),
             exams = state.exams,
@@ -1471,9 +1502,9 @@ fun MicrothemeDetailScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scopeData.active
-    val linkedQuestions = remember(state.pyqQuestions, linkedQuestionIds, scopeData) {
-        state.pyqQuestions.filter { it.id in linkedQuestionIds }
+    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    val linkedQuestions = remember(stageQuestions, linkedQuestionIds, scopeActive, scopeData) {
+        stageQuestions.filter { it.id in linkedQuestionIds }
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
     }
     val linksByQuestion = remember(state.questionMicrothemeLinks) {
