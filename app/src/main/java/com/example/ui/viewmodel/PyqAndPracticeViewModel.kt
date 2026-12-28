@@ -40,6 +40,7 @@ import com.example.data.pyqimport.OfflineImportSavePolicy
 import com.example.data.pyqimport.OfflineImportTab
 import com.example.data.pyqimport.OfflinePdfTextExtractor
 import com.example.data.pyqimport.CivilsdailyMicrothemeImporter
+import com.example.data.pyqimport.CivilsdailyMicrothemeParser
 import com.example.data.pyqimport.OfflinePyqDraft
 import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
@@ -501,12 +502,28 @@ class PyqAndPracticeViewModel(
                             pdfExtractor.extractImagesFromUri(uri = uri, startPage = sPage, endPage = ePage)
                         }.getOrNull()?.imagesByPage.orEmpty()
                         val report = full?.let { scan ->
+                            // The PDF labels every question with its own microtheme. Use the catalogue
+                            // row when the user already has it, otherwise create it under the subject
+                            // the PDF itself files it under — nothing is filed under a guessed theme.
+                            val parsedThemes = runCatching {
+                                CivilsdailyMicrothemeImporter.themeRequests(
+                                    CivilsdailyMicrothemeParser.parse(scan.pageTexts)
+                                )
+                            }.getOrDefault(emptyList())
+                            val ensured = if (parsedThemes.isEmpty()) emptyList() else runCatching {
+                                repository.ensurePdfMicrothemes(parsedThemes)
+                            }.getOrDefault(emptyList())
+                            val mergedMicros = if (ensured.isEmpty()) microthemes
+                            else (microthemes + ensured).distinctBy { it.id }
+                            if (ensured.isNotEmpty()) {
+                                messages.add("${pdfItem.displayName}: ${ensured.size} નવી માઇક્રોથીમ ઉમેરાઈ")
+                            }
                             CivilsdailyMicrothemeImporter.build(
                                 pageTexts = scan.pageTexts,
                                 sourceName = pdfItem.displayName,
                                 examCategory = slice.pdfExamCategory,
                                 subjects = subjects,
-                                microthemes = microthemes,
+                                microthemes = mergedMicros,
                                 topics = allTopics,
                                 existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
                                 imagesByPage = pageImages

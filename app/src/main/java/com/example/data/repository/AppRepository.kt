@@ -2235,6 +2235,89 @@ class AppRepository(
      * stages. Nothing is created unless the user asks for it: blanks are ignored and no default
      * topic is ever inserted.
      */
+    /**
+     * A microtheme named by the user's PDFs before it exists in their catalogue. [name] is the name
+     * the app will show (the PDF's Gujarati word when it has one), [englishAlias] is what the PDF
+     * header calls it, and [subjectName] is the catalogue subject the PDF files it under.
+     */
+    data class PdfMicrothemeRequest(
+        val subjectName: String,
+        val name: String,
+        val hindiName: String = "",
+        val englishAlias: String = ""
+    )
+
+    /**
+     * Makes sure every microtheme a PDF names exists in the user's catalogue, without touching the
+     * ones that already do: a name already used in that subject (as name or English alias) is reused,
+     * a genuinely new one is created under that subject with its Mains twin
+     * (`id + MAINS_SYLLABUS_ID_BASE`, exactly like the seed does).
+     *
+     * The PDF's own header is the authority here — the user asked for "દરેક પ્રશ્ન તેની માઇક્રોથીમમાં",
+     * and inventing a mapping onto an unrelated catalogue entry would file questions wrongly.
+     * Returns only Prelims rows; callers pair them with their Mains twin by adding the base.
+     */
+    suspend fun ensurePdfMicrothemes(requests: List<PdfMicrothemeRequest>): List<MicrothemeEntity> =
+        db.withTransaction {
+            if (requests.isEmpty()) return@withTransaction emptyList()
+            val subjects = syllabusDao.getAllSubjectsAnyStageSync()
+            val allMicros = syllabusDao.getAllMicrothemesAnyStageSync().toMutableList()
+            val usedIds = allMicros.map { it.id }.toMutableSet()
+            var nextId = ((allMicros.filterNot { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 0L) + 1L)
+            val result = LinkedHashMap<Long, MicrothemeEntity>()
+
+            fun resolveSubject(name: String): SubjectEntity? {
+                val target = name.trim()
+                if (target.isBlank()) return null
+                val prelims = subjects.filterNot { isMainsSyllabusId(it.id) }
+                return prelims.firstOrNull { it.name.trim().equals(target, true) }
+                    ?: prelims.firstOrNull { it.englishAlias.trim().equals(target, true) }
+                    ?: prelims.firstOrNull { it.name.contains(target, true) || target.contains(it.name, true) }
+            }
+
+            for (request in requests) {
+                val subject = resolveSubject(request.subjectName) ?: continue
+                val wantedAlias = request.englishAlias.trim()
+                val wantedName = request.name.trim()
+                val existing = allMicros.firstOrNull {
+                    it.subjectId == subject.id && (
+                        it.name.trim().equals(wantedName, true) ||
+                            (wantedAlias.isNotBlank() && it.englishAlias.trim().equals(wantedAlias, true))
+                        )
+                }
+                if (existing != null) {
+                    result[existing.id] = existing
+                    continue
+                }
+                while (usedIds.contains(nextId) || nextId >= MAINS_SYLLABUS_ID_BASE) nextId++
+                val id = nextId++
+                val srNo = (allMicros.filter { it.subjectId == subject.id }.maxOfOrNull { it.srNo } ?: 0) + 1
+                val row = MicrothemeEntity(
+                    id = id,
+                    subjectId = subject.id,
+                    srNo = srNo,
+                    name = wantedName,
+                    historicalQuestionCount = 0,
+                    isCustom = true,
+                    englishAlias = wantedAlias
+                )
+                syllabusDao.upsertMicrotheme(row)
+                allMicros.add(row)
+                usedIds.add(id)
+                result[id] = row
+
+                val mainsSubject = subjects.firstOrNull { it.id == subject.id + MAINS_SYLLABUS_ID_BASE }
+                val mainsId = id + MAINS_SYLLABUS_ID_BASE
+                if (mainsSubject != null && !usedIds.contains(mainsId)) {
+                    val twin = row.copy(id = mainsId, subjectId = mainsSubject.id, isCustom = true)
+                    syllabusDao.upsertMicrotheme(twin)
+                    allMicros.add(twin)
+                    usedIds.add(mainsId)
+                }
+            }
+            result.values.toList()
+        }
+
     /** Both stages' topic rows — used by the Microthemes-PDF importer to name the topic of a question. */
     suspend fun getAllTopicsAnyStage(): List<TopicEntity> = syllabusDao.getAllTopicsAnyStageSync()
 
