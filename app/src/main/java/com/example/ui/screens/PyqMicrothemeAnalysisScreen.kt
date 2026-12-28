@@ -229,10 +229,11 @@ fun PyqMicrothemeAnalysisScreen(
     // Subject × year table (PDF-style કોષ્ટક): per-year counts, static/mix split and the
     // leftovers. Derived from the live question list, so moving a question to another
     // subject in the app changes these numbers on the next recomposition.
-    val subjectYearTable = remember(chartScopeQuestions, state.subjects, state.mainsSubjects, state.questionMicrothemeLinks) {
+    // (Mains copies fold onto their Prelims row, so the Prelims catalogue names every subject.)
+    val subjectYearTable = remember(chartScopeQuestions, state.subjects, state.questionMicrothemeLinks) {
         PyqAnalysisLogic.subjectYearTable(
             questions = chartScopeQuestions,
-            subjects = state.subjects + state.mainsSubjects,
+            subjects = state.subjects,
             links = state.questionMicrothemeLinks
         )
     }
