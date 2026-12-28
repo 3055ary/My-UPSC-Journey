@@ -5,6 +5,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
+import com.example.data.repository.AppRepository
 import java.util.UUID
 
 /**
@@ -35,6 +36,69 @@ object CivilsdailyMicrothemeImporter {
         val mainsEntities: List<Pair<PyqQuestionEntity, List<Long>>> = emptyList(),
         val mainsWithoutMicrotheme: Int = 0
     )
+
+    /**
+     * The PDF's own subject tags (`[SCIENCE & TECH]`, `[POLITY]`, …) → the subject names of the
+     * user's catalogue. Only the subjects their list actually has; anything else is left out and the
+     * question keeps "ચકાસણી જરૂરી" instead of being filed somewhere wrong.
+     */
+    val SUBJECT_BY_TAG: Map<String, String> = mapOf(
+        "SCIENCE & TECH" to "વિજ્ઞાન અને ટેકનોલોજી",
+        "SCIENCE AND TECH" to "વિજ્ઞાન અને ટેકનોલોજી",
+        "ARTS & CULTURE" to "કલા અને સંસ્કૃતિ",
+        "ART & CULTURE" to "કલા અને સંસ્કૃતિ",
+        "MODERN HISTORY" to "આધુનિક ઇતિહાસ",
+        "ANCIENT HISTORY" to "કલા અને સંસ્કૃતિ",
+        "POLITY" to "રાજ્યવ્યવસ્થા",
+        "GOVERNANCE" to "શાસન વ્યવસ્થા",
+        "INT. RELATIONS" to "આંતરરાષ્ટ્રીય સંબંધો",
+        "INTERNATIONAL RELATIONS" to "આંતરરાષ્ટ્રીય સંબંધો",
+        "ECONOMICS" to "આર્થિક વિકાસ",
+        "ECONOMY" to "આર્થિક વિકાસ",
+        "AGRICULTURE" to "કૃષિ",
+        "ENVIRONMENT" to "પર્યાવરણ",
+        "GEOGRAPHY" to "ભૂગોળ",
+        "SOCIETY" to "સમાજ",
+        "SOCIAL JUSTICE" to "સામાજિક ન્યાય",
+        "ETHICS" to "નીતિશાસ્ત્ર",
+        "INTERNAL SECURITY" to "આંતરિક સુરક્ષા",
+        "DISASTER MANAGEMENT" to "આપત્તિ વ્યવસ્થાપન",
+        "WORLD HISTORY" to "વિશ્વ ઇતિહાસ",
+        "POST INDEPENDENCE" to "સ્વતંત્રતા પછીનું ભારત",
+        "OFF TOPIC" to "વિવિધ",
+        "MISCELLANEOUS" to "વિવિધ"
+    )
+
+    /** Best display name for a PDF microtheme: its Gujarati word, else Hindi, else English. */
+    fun displayName(q: CivilsdailyMicrothemeParser.ParsedQuestion): String =
+        q.microthemeGujarati.ifBlank { q.microthemeHindi }.ifBlank { q.microthemeEnglish }.trim()
+
+    /**
+     * Every microtheme the PDF names, with the subject the PDF itself files it under, ready for
+     * `AppRepository.ensurePdfMicrothemes`. Questions with no usable name are skipped.
+     */
+    fun themeRequests(
+        parsed: CivilsdailyMicrothemeParser.ParsedDocument,
+        fallbackSubject: String = ""
+    ): List<AppRepository.PdfMicrothemeRequest> {
+        val out = LinkedHashMap<String, AppRepository.PdfMicrothemeRequest>()
+        for (q in parsed.questions) {
+            if (q.stage != CivilsdailyMicrothemeParser.STAGE_PRELIMS) continue
+            val name = displayName(q)
+            if (name.isBlank()) continue
+            val subject = SUBJECT_BY_TAG[q.subjectTag.trim().uppercase()] ?: fallbackSubject
+            if (subject.isBlank()) continue
+            val key = subject + "|" + name.lowercase()
+            if (out.containsKey(key)) continue
+            out[key] = AppRepository.PdfMicrothemeRequest(
+                subjectName = subject,
+                name = name,
+                hindiName = q.microthemeHindi,
+                englishAlias = q.microthemeEnglish
+            )
+        }
+        return out.values.toList()
+    }
 
     fun looksLikeMicrothemeDocument(pages: List<Pair<Int, String>>): Boolean =
         CivilsdailyMicrothemeParser.looksLikeMicrothemeDocument(pages)
