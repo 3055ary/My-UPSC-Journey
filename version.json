@@ -1,8 +1,8 @@
 
 {
-  "versionCode": 20,
-  "versionName": "1.0.20",
+  "versionCode": 236,
+  "versionName": "1.0.236",
   "apkUrl": "https://github.com/3055ary/My-UPSC-Journey/releases/latest/download/app-release.apk",
-  "releaseNotes": "My UPSC Journey app update",
+  "releaseNotes": "13-type UPSC Prelims MCQ taxonomy applied to all Prelims questions, with automatic year-wise type ANALYSIS",
   "minimumSupportedVersion": 1
 }
