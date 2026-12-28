@@ -81,11 +81,12 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 2,418 PDF questions minus the 2 genuine repeats (same text+options printed
-        // twice) that the bank's unique content hash keeps as one row each.
-        assertEquals(2416, rows.size)
-        assertEquals(1129, rows.count { it.stage == "PRELIMS" })
-        assertEquals(1287, rows.count { it.stage == "MAINS" })
+        // 3,397 PDF questions minus the 2 genuine first-batch repeats (same
+        // text+options printed twice) that the bank's unique content hash keeps
+        // as one row each.
+        assertEquals(3395, rows.size)
+        assertEquals(1680, rows.count { it.stage == "PRELIMS" })
+        assertEquals(1715, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
