@@ -1021,7 +1021,7 @@ object OfflinePyqParsers {
                     // question is one block of text, inline in the stem itself.
                     options.values.count { isPairOption(it) } >= 2 || isPairOption(lower) ->
                         OfflineQuestionType.THREE_STATEMENT_PAIR_OPTIONS
-                    isCountingOptions(optionText) ||
+                    isCountingOptions(optionText) || isCountingOptions(lower) ||
                         lower.contains("how many") || lower.contains("કેટલા") ->
                         OfflineQuestionType.THREE_STATEMENT_HOW_MANY_CORRECT
                     else -> OfflineQuestionType.THREE_STATEMENT_ELIMINATION
