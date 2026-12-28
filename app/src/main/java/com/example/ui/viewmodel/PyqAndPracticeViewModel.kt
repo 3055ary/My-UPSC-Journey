@@ -496,6 +496,10 @@ class PyqAndPracticeViewModel(
                         val full = runCatching {
                             pdfExtractor.extractPageTextsFromUri(uri = uri, startPage = sPage, endPage = ePage)
                         }.getOrNull()
+                        // Maps / diagrams / photos printed on a page travel with that page's questions.
+                        val pageImages = runCatching {
+                            pdfExtractor.extractImagesFromUri(uri = uri, startPage = sPage, endPage = ePage)
+                        }.getOrNull()?.imagesByPage.orEmpty()
                         val report = full?.let { scan ->
                             CivilsdailyMicrothemeImporter.build(
                                 pageTexts = scan.pageTexts,
@@ -504,7 +508,8 @@ class PyqAndPracticeViewModel(
                                 subjects = subjects,
                                 microthemes = microthemes,
                                 topics = allTopics,
-                                existingQuestions = existing + allDrafts.map { draftToStubEntity(it) }
+                                existingQuestions = existing + allDrafts.map { draftToStubEntity(it) },
+                                imagesByPage = pageImages
                             )
                         }
                         if (report != null && full != null) {
