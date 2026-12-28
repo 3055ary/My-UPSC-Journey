@@ -93,14 +93,16 @@ class CivilsDailyMicrothemeBankTest {
         assertTrue(prelims.all { it.correctOption in setOf("A", "B", "C", "D") })
         assertTrue(prelims.all { it.originalLanguage == "HI" && it.originalText.isNotBlank() })
 
-        // Regression guard for the full-text hash: many distinct PYQs share the generic
-        // Hindi stem below and differ only in their numbered statements (kept inline in
-        // questionText) — they must survive as separate rows, not collapse into one.
-        val genericStem = "निम्नलिखित कथनों पर विचार कीजिए: उपयुक्त कथनों में से कौन-सा/कौन-से सही है/हैं?"
-        assertTrue(rows.count { it.questionText.startsWith(genericStem) } >= 10)
+        // Regression guard for the full-text hash: 239 distinct PYQs open with the same
+        // generic Hindi sentence and differ only in their numbered statements (kept
+        // inline in questionText) — they must survive as separate rows, not collapse.
+        assertTrue(
+            "generic-stem questions collapsed: ${rows.count { it.questionText.contains("निम्नलिखित कथनों पर विचार कीजिए") }}",
+            rows.count { it.questionText.contains("निम्नलिखित कथनों पर विचार कीजिए") } >= 200
+        )
 
         val topics = repository.topicsFlow.first().associateBy { it.id }
-        val microthemes = repository.microthemesFlow.first()
+        val microthemes = db.syllabusDao().getAllMicrothemesAnyStageSync()
         val microById = microthemes.associateBy { it.id }
         val links = repository.questionMicrothemeLinksFlow.first()
         assertTrue(links.isNotEmpty())
