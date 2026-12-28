@@ -94,7 +94,13 @@ data class CivilsDailyMicrothemeBank(
             BookSpec("ethicscase", "pyq/microthemes/ethicscase.json"),
             BookSpec("geography", "pyq/microthemes/geography.json"),
             BookSpec("geoprelims", "pyq/microthemes/geoprelims.json"),
-            BookSpec("governance", "pyq/microthemes/governance.json")
+            BookSpec("governance", "pyq/microthemes/governance.json"),
+            // Second batch (5 more PDFs, 979 questions).
+            BookSpec("internalsecurity", "pyq/microthemes/internalsecurity.json"),
+            BookSpec("intlrelations", "pyq/microthemes/intlrelations.json"),
+            BookSpec("modernhistory", "pyq/microthemes/modernhistory.json"),
+            BookSpec("offtopic", "pyq/microthemes/offtopic.json"),
+            BookSpec("polity", "pyq/microthemes/polity.json")
         )
 
         private val json = Json { ignoreUnknownKeys = true }

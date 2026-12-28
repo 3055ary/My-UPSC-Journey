@@ -73,7 +73,7 @@ class CivilsDailyMicrothemeBankTest {
             total += bank.questions.size
         }
         // 2,418 questions across the 11 first-batch PDFs.
-        assertEquals(2418, total)
+        assertEquals(3397, total)
     }
 
     @Test
@@ -150,6 +150,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(2416, repository.getAllPyqQuestionsSync().size)
+        assertEquals(3395, repository.getAllPyqQuestionsSync().size)
     }
 }
