@@ -923,16 +923,12 @@ fun SubjectDetailScreen(
             }
 
             item {
+                // ટોપિક/વિષયનું નામ ઉપરના ટોપ-બારમાં જ દેખાય છે, તેથી સૂચિના આગળનું પુનરાવર્તિત શીર્ષક દૂર કરેલું છે.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        if (currentTopic != null) "${currentTopic.name} ની માઇક્રોથીમ (${microthemes.size})"
-                        else "આ વિષયની માઇક્રોથીમ્સ (${microthemes.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
                     TextButton(onClick = { editingMicro = null; showMicroEditor = true }) {
                         Text("+ માઇક્રોથીમ ઉમેરો")
                     }
