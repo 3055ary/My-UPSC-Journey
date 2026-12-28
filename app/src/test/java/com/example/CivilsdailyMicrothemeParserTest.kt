@@ -365,4 +365,46 @@ class CivilsdailyMicrothemeParserTest {
         assertFalse(q.questionText.contains("પૃષ્ઠની ભરતી લીટી 1\n"))
         assertEquals("B", q.correctOption)
     }
+
+    @Test
+    fun `hindi text mis-mapped to gujarati letters is restored`() {
+        // What the phone's PdfBox gives us: the header's Hindi slot and the body are Gujarati letters,
+        // but the words themselves are Hindi (shifted by 0x180).
+        val body = """
+            [Prelims microthemes:- (Farming Techniques) / (ખેતી તકનીકો) / (ખેતી તકનીકો)]
+            1. [2020] આ પ્રશ્ન હિન્દીમાં છે પણ ગુજરાતી અક્ષરોમાં આવ્યો છે?
+            (a) વિકલ્પ એક
+            (b) વિકલ્પ બે
+            (c) વિકલ્પ ત્રણ
+            (d) વિકલ્પ ચાર
+            ઉત્તર: (c)
+            • સમજૂતી
+        """.trimIndent()
+        val doc = CivilsdailyMicrothemeParser.parse(listOf(1 to body))
+        val q = doc.prelims.single()
+        assertEquals("उत्तर", CivilsdailyMicrothemeParser.shiftToDevanagari("ઉત્તર"))
+        assertTrue(q.questionText.any { it in '\u0900'..'\u097F' })
+        assertFalse(q.questionText.any { it in '\u0A80'..'\u0AFF' })
+        assertFalse(q.optionA.any { it in '\u0A80'..'\u0AFF' })
+        // The answer letter is script-independent and must survive the repair.
+        assertEquals("C", q.correctOption)
+    }
+
+    @Test
+    fun `a genuinely gujarati document is left as it is`() {
+        val body = """
+            [Prelims microthemes:- (Farming Techniques) / (कृषि तकनीकें) / (ખેતી તકનીકો)]
+            1. [2020] આ સાચો ગુજરાતી પ્રશ્ન છે?
+            (a) વિકલ્પ એક
+            (b) વિકલ્પ બે
+            (c) વિકલ્પ ત્રણ
+            (d) વિકલ્પ ચાર
+            ઉત્તર: (c)
+            • સમજૂતી
+        """.trimIndent()
+        val doc = CivilsdailyMicrothemeParser.parse(listOf(1 to body))
+        val q = doc.prelims.single()
+        assertTrue(q.questionText.any { it in '\u0A80'..'\u0AFF' })
+        assertTrue(q.optionA.any { it in '\u0A80'..'\u0AFF' })
+    }
 }

@@ -152,6 +152,7 @@ object CivilsdailyMicrothemeParser {
         val subjectAt = arrayOfNulls<String>(n)
         val isMarker = BooleanArray(n)
         val headings = LinkedHashSet<String>()
+        val markerTriples = ArrayList<Triple<String, String, String>>()
 
         // ---- pass A: microtheme / subject context for every line, independent of parsing
         var curMicro = Triple("", "", "")
@@ -171,6 +172,7 @@ object CivilsdailyMicrothemeParser {
                 val triple = parseMarker(joined.toString())
                 if (triple != null) {
                     curMicro = triple
+                    markerTriples.add(triple)
                     if (triple.first.isNotBlank()) headings.add(triple.first)
                     for (k in i..minOf(j, n - 1)) {
                         isMarker[k] = true
@@ -381,9 +383,23 @@ object CivilsdailyMicrothemeParser {
             m = j
         }
 
+        // On the phone the Hindi font is exposed through a Gujarati-shaped Unicode table, so a Hindi
+        // question arrives as Gujarati letters (e.g. "ઉત્તર" instead of "उत्तर"). The document itself
+        // proves it: each microtheme header lists the Hindi name in the middle slot, so if that slot
+        // carries Gujarati letters and no Devanagari at all, every Hindi run in this PDF is mis-mapped
+        // and is shifted back by 0x180. A PDF whose headers are really Devanagari is left untouched.
+        val misMappedHindi = markerTriples.any {
+            it.second.isNotBlank() && devanagariCount(it.second) == 0 && gujaratiCount(it.second) >= 2
+        }
+        val repaired = if (!misMappedHindi) {
+            questions + mains
+        } else {
+            (questions + mains).map { q -> repairScript(q) }
+        }
+
         val mainsOnly = if (questions.isEmpty()) mains.size else 0
         return ParsedDocument(
-            questions = questions + mains,
+            questions = repaired,
             microthemeHeadings = headings.toList(),
             mainsOnlyChapters = mainsOnly
         )
@@ -448,6 +464,42 @@ object CivilsdailyMicrothemeParser {
             x--
         }
         return a
+    }
+
+
+    // ---------------------------------------------------------------- script repair
+
+    private fun isDevanagari(c: Char) = c in '\u0900'..'\u097F'
+    private fun isGujarati(c: Char) = c in '\u0A80'..'\u0AFF'
+
+    /** Gujarati and Devanagari blocks are exactly 0x180 apart; that is why a mis-mapped Hindi
+     *  font shows up as Gujarati look-alike letters instead of squares. */
+    private const val GUJARATI_TO_DEVANAGARI = 0x180
+
+    internal fun devanagariCount(text: String) = text.count { isDevanagari(it) }
+    internal fun gujaratiCount(text: String) = text.count { isGujarati(it) }
+
+    internal fun shiftToDevanagari(text: String): String =
+        text.map { c -> if (isGujarati(c)) (c - GUJARATI_TO_DEVANAGARI) else c }.joinToString("")
+
+
+
+    private fun repairScript(q: ParsedQuestion): ParsedQuestion {
+        fun convert(text: String): String {
+            if (text.isBlank()) return text
+            if (devanagariCount(text) > 0) return text
+            if (gujaratiCount(text) < 3) return text
+            return shiftToDevanagari(text)
+        }
+        return q.copy(
+            questionText = convert(q.questionText),
+            statements = q.statements.map { convert(it) },
+            optionA = convert(q.optionA),
+            optionB = convert(q.optionB),
+            optionC = convert(q.optionC),
+            optionD = convert(q.optionD),
+            explanation = convert(q.explanation)
+        )
     }
 
     private fun parseMarker(marker: String): Triple<String, String, String>? {
