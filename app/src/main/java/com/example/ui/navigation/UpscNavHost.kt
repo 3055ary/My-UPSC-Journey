@@ -1621,7 +1621,8 @@ private fun UpscNavGraph(
                 onOpenPracticeForMicrotheme = { microId: Long ->
                     navController.navigate(PyqPracticeRoute(microthemeId = microId))
                 },
-                onSelectStage = selectStageAppWide
+                onSelectStage = selectStageAppWide,
+                onAutoClassifyNatures = { announce -> pyqVm.autoClassifyQuestionNatures(announce) }
             )
         }
 

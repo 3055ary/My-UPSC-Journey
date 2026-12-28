@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -228,6 +229,16 @@ interface PyqDao {
 
     @Update
     suspend fun updateQuestion(question: PyqQuestionEntity)
+
+    /** પ્રશ્નનું સ્વરૂપ (સ્થિર/મિક્સ) — બાકીના ખેતરોને અડ્યા વગર, એટલે edit-ઇતિહાસ ન બને. */
+    @Query("UPDATE pyq_questions SET questionNature = :nature WHERE id = :id")
+    suspend fun updateQuestionNature(id: Long, nature: String)
+
+    /** ઘણા પ્રશ્નોનું સ્વરૂપ એક જ ટ્રાન્ઝેક્શનમાં (ઓટો-ચકાસણી એક હજાર પ્રશ્નો પણ ઝડપથી લખે). */
+    @Transaction
+    suspend fun updateQuestionNatures(updates: Map<Long, String>) {
+        updates.forEach { (id, nature) -> updateQuestionNature(id, nature) }
+    }
 
     /**
      * Moves one bundled paper's label (e.g. "STI ADV 28/2024-25") out of sourcePdfName

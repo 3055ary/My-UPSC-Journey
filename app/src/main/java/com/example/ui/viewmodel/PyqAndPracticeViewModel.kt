@@ -51,6 +51,7 @@ import com.example.data.pyqimport.VerbatimMainsQuestionDraft
 import com.example.data.pyqimport.VerbatimPageCache
 import com.example.data.pyqimport.VerbatimPdfPyqService
 import com.example.data.repository.AppRepository
+import com.example.ui.screens.PyqNature
 import com.example.ui.screens.PyqStage
 import com.example.ui.screens.microthemesForStage
 import com.example.ui.screens.questionsForStage
@@ -1837,6 +1838,46 @@ class PyqAndPracticeViewModel(
 
     fun updateQuestion(question: PyqQuestionEntity) = launchSafe {
         repository.updateQuestionPreservingHistory(question)
+    }
+
+    /**
+     * ઓટો-ચકાસણી: દરેક પ્રશ્નનું સ્વરૂપ (સ્થિર / મિક્સ) પ્રશ્નના શબ્દો અને સ્રોત પરથી ગણીને
+     * સાચવે. ફક્ત એ પ્રશ્નો માટે જે હજી અનિશ્ચિત છે — યુઝરે જાતે નક્કી કરેલું ક્યારેય બદલાતું નથી.
+     * સ્પષ્ટ સંકેત ન હોય તો પ્રશ્ન અનિશ્ચિત જ રહે, એટલે કોષ્ટક ખોટો આંકડો ન બતાવે.
+     */
+    fun autoClassifyQuestionNatures(announce: Boolean = true) = launchSafe(Dispatchers.IO) {
+        val questions = repository.getAllPyqQuestionsSync()
+        var statics = 0
+        var mixes = 0
+        var stillUnknown = 0
+        val updates = HashMap<Long, String>()
+        questions.forEach { question ->
+            if (question.questionNature.isNotBlank()) return@forEach
+            when (PyqNature.classify(question)) {
+                PyqNature.STATIC -> {
+                    updates[question.id] = PyqNature.STATIC
+                    statics++
+                }
+                PyqNature.MIX -> {
+                    updates[question.id] = PyqNature.MIX
+                    mixes++
+                }
+                else -> stillUnknown++
+            }
+        }
+        if (updates.isNotEmpty()) repository.setQuestionNatures(updates)
+        if (announce) {
+            statusMsg.value = if (statics + mixes == 0) {
+                "બધા પ્રશ્નો પહેલેથી ચકાસાયેલા છે • $stillUnknown અનિશ્ચિત રહ્યા."
+            } else {
+                "ઓટો-ચકાસણી: $statics સ્થિર • $mixes મિક્સ • $stillUnknown અનિશ્ચિત (જાતે બદલી શકાય)"
+            }
+        }
+    }
+
+    /** એક પ્રશ્નનું સ્વરૂપ યુઝર જાતે નક્કી કરે ("" = અનિશ્ચિત). */
+    fun setQuestionNature(questionId: Long, nature: String) = launchSafe {
+        repository.setQuestionNature(questionId, nature)
     }
 
     /** Manual "🔁 ફક્ત ડુપ્લિકેટ" override for one question. */

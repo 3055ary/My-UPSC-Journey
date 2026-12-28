@@ -831,6 +831,18 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * v19 → v20: the question's nature (સ્થિર / મિક્સ). Existing rows start blank = અનિશ્ચિત,
+     * so nothing is guessed for questions the user has not classified or checked yet.
+     */
+    val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            if (!tableColumnNames(db, "pyq_questions").contains("questionNature")) {
+                db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `questionNature` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -849,7 +861,8 @@ object DatabaseMigrations {
         MIGRATION_15_16,
         MIGRATION_16_17,
         MIGRATION_17_18,
-        MIGRATION_18_19
+        MIGRATION_18_19,
+        MIGRATION_19_20
     )
 }
 
@@ -908,7 +921,7 @@ object TopicSchemaSql {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

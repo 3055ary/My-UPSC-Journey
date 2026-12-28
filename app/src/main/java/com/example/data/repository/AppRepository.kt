@@ -3472,6 +3472,12 @@ class AppRepository(
 
     suspend fun getAllPyqQuestionsSync(): List<PyqQuestionEntity> = getAllQuestionsSync()
 
+    /** પ્રશ્નનું સ્વરૂપ (સ્થિર/મિક્સ) સાચવે — edit-ઇતિહાસ બનાવ્યા વગર. */
+    suspend fun setQuestionNature(id: Long, nature: String) = pyqDao.updateQuestionNature(id, nature)
+
+    /** ઘણા પ્રશ્નોનું સ્વરૂપ એક જ ટ્રાન્ઝેક્શનમાં સાચવે (ઓટો-ચકાસણી). */
+    suspend fun setQuestionNatures(updates: Map<Long, String>) = pyqDao.updateQuestionNatures(updates)
+
     /**
      * Catalog rows for the optional "AI ઓટો વિષય અને પ્રશ્ન પ્રકાર" pass. Read from the database
      * rather than the UI state flow: a scan that runs while the Import Center is not on screen
