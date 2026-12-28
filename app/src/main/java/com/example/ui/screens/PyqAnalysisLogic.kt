@@ -64,6 +64,52 @@ object PyqStage {
         if (selected.isEmpty()) questions else questions.filter { matches(it.stage, selected) }
 }
 
+/**
+ * One row of the subject × year table: the subject's questions per exam year, plus the
+ * static/mix split the analysis card shows. Nothing here is estimated — every count comes
+ * from the questions the screen was given, so moving a question to another subject in the
+ * app immediately moves the count.
+ */
+data class SubjectYearRow(
+    /** Canonical (Prelims) subject id; null for questions that carry no known subject. */
+    val subjectId: Long?,
+    val name: String,
+    /** year -> questions of that subject in that year (years > 0 only). */
+    val byYear: Map<Int, Int>,
+    /** જોડાયેલ: the question is filed under a syllabus microtheme. */
+    val staticCount: Int,
+    /** જોડાણ બાકી: the question is not linked to any microtheme yet. */
+    val mixCount: Int,
+    /** Questions of this subject with no exam year — shown as the leftover line. */
+    val noYearCount: Int
+) {
+    val total: Int get() = staticCount + mixCount
+}
+
+/**
+ * The whole table: [years] newest first, real subjects in [rows] (busiest first, empty
+ * subjects last) and the questions without a known subject in [unassigned] so they are
+ * never silently dropped. [totalQuestions] is the row sum, i.e. everything passed in.
+ */
+data class SubjectYearTable(
+    val years: List<Int>,
+    val rows: List<SubjectYearRow>,
+    val unassigned: SubjectYearRow?,
+    val totalQuestions: Int
+) {
+    val staticTotal: Int get() = rows.sumOf { it.staticCount } + (unassigned?.staticCount ?: 0)
+    val mixTotal: Int get() = rows.sumOf { it.mixCount } + (unassigned?.mixCount ?: 0)
+    val noYearTotal: Int get() = rows.sumOf { it.noYearCount } + (unassigned?.noYearCount ?: 0)
+}
+
+/** Mutable tally used while [PyqAnalysisLogic.subjectYearTable] walks the questions. */
+private class SubjectYearAcc {
+    var statics: Int = 0
+    var mix: Int = 0
+    var noYear: Int = 0
+    val byYear: MutableMap<Int, Int> = mutableMapOf()
+}
+
 object PyqAnalysisLogic {
 
     /** Display name for a question's exam: linked exam's name, else the row's label. */
@@ -311,6 +357,67 @@ object PyqAnalysisLogic {
     /** A Prelims id stays as is; a Mains copy folds onto its Prelims (canonical) id. */
     fun canonicalId(id: Long): Long =
         if (isMainsSyllabusId(id)) id - com.example.data.db.MAINS_SYLLABUS_ID_BASE else id
+
+    /**
+     * Builds the subject × year table (the PDF-style કોષ્ટક): per-year counts for every
+     * subject plus the static (microtheme-linked) / mix (link pending) split and the
+     * leftovers. Subjects with no questions stay in the table with zeroes — the user asked
+     * for every subject of the app, not only the busy ones — and questions without a known
+     * subject land in [SubjectYearTable.unassigned] instead of vanishing from the totals.
+     */
+    fun subjectYearTable(
+        questions: List<PyqQuestionEntity>,
+        subjects: List<SubjectEntity>,
+        links: List<QuestionMicrothemeCrossRef>
+    ): SubjectYearTable {
+        val subjectById = subjects.associateBy { canonicalId(it.id) }
+        val linkedQuestionIds = links.asSequence().map { it.questionId }.toHashSet()
+        val years = questions.asSequence()
+            .map { it.examYear }
+            .filter { it > 0 }
+            .distinct()
+            .sortedDescending()
+            .toList()
+
+        val accumulators = LinkedHashMap<Long?, SubjectYearAcc>()
+        // Every known subject gets a row, so the table can honestly show a 0.
+        subjectById.keys.forEach { accumulators[it] = SubjectYearAcc() }
+        questions.forEach { question ->
+            val canonicalSubject = question.subjectId
+                ?.takeIf { it > 0L }
+                ?.let { canonicalId(it) }
+                ?.takeIf { subjectById.containsKey(it) }
+            val acc = accumulators.getOrPut(canonicalSubject) { SubjectYearAcc() }
+            if (question.id in linkedQuestionIds) acc.statics++ else acc.mix++
+            if (question.examYear > 0) acc.byYear[question.examYear] = (acc.byYear[question.examYear] ?: 0) + 1
+            else acc.noYear++
+        }
+
+        fun rowOf(id: Long?, acc: SubjectYearAcc, fallbackName: String): SubjectYearRow {
+            val subject = id?.let { subjectById[it] }
+            val name = subject?.let { it.gujaratiName.ifBlank { it.name } }?.takeIf { it.isNotBlank() }
+                ?: fallbackName
+            return SubjectYearRow(
+                subjectId = id,
+                name = name,
+                byYear = acc.byYear.toSortedMap(compareByDescending { it }),
+                staticCount = acc.statics,
+                mixCount = acc.mix,
+                noYearCount = acc.noYear
+            )
+        }
+
+        val unassignedAcc = accumulators.remove(null)
+        val rows = accumulators
+            .map { (id, acc) -> rowOf(id, acc, "અન્ય") }
+            .sortedWith(compareByDescending<SubjectYearRow> { it.total }.thenBy { it.name })
+        return SubjectYearTable(
+            years = years,
+            rows = rows,
+            unassigned = unassignedAcc?.let { rowOf(null, it, "વિષય વગરના") },
+            totalQuestions = questions.size
+        )
+    }
 
     /**
      * Questions per subject, counted through both ways a question reaches a subject: its own
