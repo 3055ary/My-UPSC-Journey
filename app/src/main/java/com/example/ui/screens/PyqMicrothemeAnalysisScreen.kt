@@ -187,11 +187,7 @@ fun PyqMicrothemeAnalysisScreen(
             selectedYears = selectedYears
         )
     }
-    val chartExamById = remember(state.exams) { state.exams.associateBy { it.id } }
     val chartSubjectById = remember(state.subjects) { state.subjects.associateBy { it.id } }
-    val chartExamCounts = remember(chartScopeQuestions, chartExamById) {
-        PyqAnalysisLogic.countsBy(chartScopeQuestions) { PyqAnalysisLogic.examLabel(it, chartExamById) }
-    }
     val chartSubjectCounts = remember(chartScopeQuestions, chartSubjectById) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) {
             it.subjectId?.let { id -> chartSubjectById[id]?.name } ?: "અન્ય"
@@ -229,6 +225,16 @@ fun PyqMicrothemeAnalysisScreen(
                     compareByDescending<Pair<String, Map<String, Int>>> { it.first.toIntOrNull() ?: Int.MIN_VALUE }
                 }
             )
+    }
+    // Subject × year table (PDF-style કોષ્ટક): per-year counts, static/mix split and the
+    // leftovers. Derived from the live question list, so moving a question to another
+    // subject in the app changes these numbers on the next recomposition.
+    val subjectYearTable = remember(chartScopeQuestions, state.subjects, state.mainsSubjects, state.questionMicrothemeLinks) {
+        PyqAnalysisLogic.subjectYearTable(
+            questions = chartScopeQuestions,
+            subjects = state.subjects + state.mainsSubjects,
+            links = state.questionMicrothemeLinks
+        )
     }
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
@@ -528,17 +534,6 @@ fun PyqMicrothemeAnalysisScreen(
                 YearDistributionCard(yearCounts = yearCounts)
             }
 
-            // Exam-wise horizontal bars: which exams contribute how many questions.
-            item {
-                AnalysisBarsCard(
-                    title = "પરીક્ષા પ્રમાણે પ્રશ્નો",
-                    subtitle = "દરેક પરીક્ષામાંથી કેટલા પ્રશ્નો (પસંદગી મુજબ)",
-                    rows = chartExamCounts,
-                    total = chartScopeQuestions.size,
-                    testTag = "chart_exam_bars"
-                )
-            }
-
             // Year trend line graph: the same yearly load as a readable trend.
             item {
                 YearTrendLineCard(yearCounts = yearCounts)
@@ -567,6 +562,13 @@ fun PyqMicrothemeAnalysisScreen(
                         testTag = "chart_subject_matrix"
                     )
                 }
+            }
+
+            // Subject × year કોષ્ટક, exactly under the [વિષય × પરીક્ષા / વર્ષ] card: the
+            // PDF-style table of every subject's questions year by year, with the
+            // static/mix split and the questions still left over (no subject / no year).
+            item {
+                SubjectYearTableCard(table = subjectYearTable, testTag = "chart_subject_year_table")
             }
 
             // Question-type donut: what kind of questions the selection contains.
@@ -1584,6 +1586,167 @@ private fun SubjectMatrixCard(
             }
         }
     }
+}
+
+/**
+ * કોષ્ટક on the PDF's pattern: every subject of the app against each exam year, then the
+ * subject's total with the static/mix split (static = filed under a syllabus microtheme,
+ * mix = link still pending). Everything is counted from the questions the screen holds, so
+ * moving a question to another subject updates the table immediately and nothing is
+ * estimated. Questions the table cannot place (no known subject, no exam year) are listed
+ * separately by subject instead of being dropped.
+ */
+@Composable
+private fun SubjectYearTableCard(table: SubjectYearTable, testTag: String) {
+    val ext = LocalUpscColors.current
+    DarkCard(modifier = Modifier.testTag(testTag)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "વિષય × વર્ષ — સ્થિર / મિક્સ કોષ્ટક",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${table.totalQuestions} પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
+            }
+            Text(
+                text = "દરેક વિષયના પ્રશ્નો વર્ષ પ્રમાણે • સ્થિર = માઇક્રોથીમ સાથે જોડાયેલ, " +
+                    "મિક્સ = માઇક્રોથીમ સાથે જોડાણ બાકી",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            if (table.totalQuestions == 0) {
+                Text(
+                    text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            } else {
+                Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TableCell("વિષય", 138.dp, ext.textMuted, bold = true)
+                        table.years.forEach { year ->
+                            TableCell("$year", 46.dp, ext.textMuted, bold = true, alignEnd = true)
+                        }
+                        TableCell("કુલ", 58.dp, ext.gold, bold = true, alignEnd = true)
+                        TableCell("સ્થિર", 54.dp, ext.emerald, bold = true, alignEnd = true)
+                        TableCell("મિક્સ", 54.dp, ext.coral, bold = true, alignEnd = true)
+                    }
+                    table.rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = row.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(138.dp)
+                            )
+                            table.years.forEach { year ->
+                                val count = row.byYear[year] ?: 0
+                                TableCell(
+                                    if (count > 0) "$count" else "–",
+                                    46.dp,
+                                    if (count > 0) MaterialTheme.colorScheme.onBackground else ext.textMuted,
+                                    bold = count > 0,
+                                    alignEnd = true
+                                )
+                            }
+                            TableCell("${row.total}", 58.dp, ext.gold, bold = true, alignEnd = true)
+                            TableCell("${row.staticCount}", 54.dp, ext.emerald, bold = true, alignEnd = true)
+                            TableCell("${row.mixCount}", 54.dp, ext.coral, bold = true, alignEnd = true)
+                        }
+                    }
+                    // Footer: per-year totals + the grand total, so the table adds up exactly.
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "કુલ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.gold,
+                            modifier = Modifier.width(138.dp)
+                        )
+                        val visibleRows = table.rows + listOfNotNull(table.unassigned)
+                        table.years.forEach { year ->
+                            val yearTotal = visibleRows.sumOf { it.byYear[year] ?: 0 }
+                            TableCell("$yearTotal", 46.dp, ext.cyan, bold = true, alignEnd = true)
+                        }
+                        TableCell("${table.totalQuestions}", 58.dp, ext.gold, bold = true, alignEnd = true)
+                        TableCell("${table.staticTotal}", 54.dp, ext.emerald, bold = true, alignEnd = true)
+                        TableCell("${table.mixTotal}", 54.dp, ext.coral, bold = true, alignEnd = true)
+                    }
+                }
+
+                // બાકી રહેલા પ્રશ્નો: વિષય પ્રમાણે અલગથી, જેથી કંઈ પણ છુપાય નહીં.
+                val leftovers = buildList {
+                    table.unassigned?.let { add(it.name to it.total) }
+                    table.rows.filter { it.noYearCount > 0 }.forEach {
+                        add("${it.name} (વર્ષ વગરના)" to it.noYearCount)
+                    }
+                    table.unassigned?.takeIf { it.noYearCount > 0 }?.let {
+                        add("${it.name} (વર્ષ વગરના)" to it.noYearCount)
+                    }
+                }
+                if (leftovers.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "બાકી રહેલા પ્રશ્નો (વિષય પ્રમાણે)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.gold
+                    )
+                    leftovers.forEach { (label, count) ->
+                        Text(
+                            text = "• $label: $count પ્રશ્નો",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One fixed-width cell of [SubjectYearTableCard]. */
+@Composable
+private fun TableCell(
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    color: Color,
+    bold: Boolean = false,
+    alignEnd: Boolean = false
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+        modifier = Modifier.width(width)
+    )
 }
 
 /** Donut chart + legend: share of each value inside the current scope. */
