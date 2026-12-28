@@ -186,6 +186,15 @@ class HomeAndSyllabusViewModel(
         scopeStages = emptySet()
     }
 
+    /**
+     * App-wide stage switch. The PYQ screens' stage selector and the syllabus card's
+     * પ્રિલિમ્સ / મેઇન્સ pills both land here, so the syllabus tree and every question
+     * list follow the same stage.
+     */
+    fun setStageScope(stage: String) {
+        scopeStages = if (stage == "MAINS") setOf("MAINS") else setOf("PRELIMS")
+    }
+
     fun updateUserName(name: String) = launchSafe {
         repository.preferencesRepository.updateUserName(name)
     }

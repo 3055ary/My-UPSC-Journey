@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.db.ExamEntity
 import com.example.data.db.LatestQuestionAttemptRow
+import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
@@ -631,4 +632,51 @@ class PyqAnalysisLogicTest {
         assertFalse(PyqAnalysisLogic.questionBelongsToSubject(null, emptyList(), setOf(5L), 10L))
     }
 
+
+    @Test
+    fun subjectCardsCountQuestionsFiledUnderTheSubjectsMicrothemes() {
+        // A subject card must show the questions a subject really owns: the ones carrying the
+        // subject id plus the ones filed under its microthemes (that is how PDF imports land),
+        // with the Mains copies folded onto the same subject.
+        val microthemes = listOf(
+            MicrothemeEntity(id = 11, subjectId = 10, srNo = 0, name = "બજેટ", historicalQuestionCount = 0),
+            MicrothemeEntity(id = 12, subjectId = 10, srNo = 1, name = "કર", historicalQuestionCount = 0),
+            MicrothemeEntity(
+                id = 11 + MAINS_SYLLABUS_ID_BASE,
+                subjectId = 10 + MAINS_SYLLABUS_ID_BASE,
+                srNo = 0,
+                name = "બજેટ",
+                historicalQuestionCount = 0
+            )
+        )
+        val questions = listOf(
+            q(id = 1, year = 2024),                                  // carries subject 10
+            q(id = 2, year = 2024, subjectId = 99L),                  // reaches subject 10 via microtheme 11
+            // Mains copy of subject 10 — counts for the same subject, but only in મેઇન્સ.
+            q(id = 3, year = 2025, subjectId = 10 + MAINS_SYLLABUS_ID_BASE).copy(stage = PyqStage.MAINS),
+            q(id = 4, year = 2025, subjectId = 99L).copy(stage = PyqStage.MAINS) // Mains question under a Mains microtheme
+        )
+        val links = listOf(
+            QuestionMicrothemeCrossRef(questionId = 2, microthemeId = 11),
+            QuestionMicrothemeCrossRef(questionId = 4, microthemeId = 11 + MAINS_SYLLABUS_ID_BASE)
+        )
+        val counts = PyqAnalysisLogic.questionCountsBySubject(questions, links, microthemes)
+        assertEquals(4, counts[10L])
+        // One question never counts twice for the same subject (subject id and link coincide).
+        val bothRoutes = PyqAnalysisLogic.questionCountsBySubject(
+            listOf(q(id = 5, year = 2024)),
+            listOf(QuestionMicrothemeCrossRef(questionId = 5, microthemeId = 11)),
+            microthemes
+        )
+        assertEquals(1, bothRoutes[10L])
+        // A subject with no questions/links is simply absent, not zero-filled.
+        assertEquals(null, counts[77L])
+        // Stage filtering is what the પ્રિલિમ્સ / મેઇન્સ pills do before counting.
+        val prelimsOnly = PyqStage.questionsFor(setOf(PyqStage.PRELIMS), questions)
+        assertEquals(setOf(1L, 2L), prelimsOnly.map { it.id }.toSet())
+        assertEquals(2, PyqAnalysisLogic.questionCountsBySubject(prelimsOnly, links, microthemes)[10L])
+        val mainsOnly = PyqStage.questionsFor(setOf(PyqStage.MAINS), questions)
+        assertEquals(setOf(3L, 4L), mainsOnly.map { it.id }.toSet())
+        assertEquals(2, PyqAnalysisLogic.questionCountsBySubject(mainsOnly, links, microthemes)[10L])
+    }
 }

@@ -6,6 +6,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.mains.MainsPyqRecord
 
 data class MicrothemePyqStat(
@@ -305,6 +306,36 @@ object PyqAnalysisLogic {
             }
             .map { it.id }
             .toSet()
+    }
+
+    /** A Prelims id stays as is; a Mains copy folds onto its Prelims (canonical) id. */
+    fun canonicalId(id: Long): Long =
+        if (isMainsSyllabusId(id)) id - com.example.data.db.MAINS_SYLLABUS_ID_BASE else id
+
+    /**
+     * Questions per subject, counted through both ways a question reaches a subject: its own
+     * subjectId and the microthemes it is filed under. Ids fold onto the canonical (Prelims)
+     * subject id, so a Mains copy's questions count for the same syllabus subject — this is
+     * what the subject cards show ("જોડાયેલ PYQs").
+     */
+    fun questionCountsBySubject(
+        questions: List<PyqQuestionEntity>,
+        links: List<QuestionMicrothemeCrossRef>,
+        microthemes: List<MicrothemeEntity>
+    ): Map<Long, Int> {
+        if (questions.isEmpty()) return emptyMap()
+        val subjectByMicrotheme = microthemes.associate { it.id to canonicalId(it.subjectId) }
+        val microsByQuestion = links.groupBy({ it.questionId }, { it.microthemeId })
+        val counts = HashMap<Long, Int>()
+        questions.forEach { question ->
+            val owners = HashSet<Long>(2)
+            question.subjectId?.let { owners.add(canonicalId(it)) }
+            microsByQuestion[question.id].orEmpty().forEach { microthemeId ->
+                subjectByMicrotheme[microthemeId]?.let { owners.add(it) }
+            }
+            owners.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+        }
+        return counts
     }
 
     /**
