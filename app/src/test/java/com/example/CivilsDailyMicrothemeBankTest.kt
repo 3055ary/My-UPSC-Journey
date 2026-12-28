@@ -144,9 +144,12 @@ class CivilsDailyMicrothemeBankTest {
         assertTrue(cloudburst.originalText.contains("cloudburst", ignoreCase = true))
         assertTrue(cloudburst.questionText.contains("ભારતીય ઉપખંડ"))
 
-        // Photos/diagrams travelled with their questions.
+        // Photos/diagrams travelled with their questions — and every question, including
+        // the picture-based ones, was auto-classified into one of the 13 PDF-taxonomy
+        // MCQ types (the old MAP_BASED/DIAGRAM_BASED codes no longer exist).
         assertTrue(rows.any { it.richMediaJson.contains("microtheme_images") })
-        assertTrue(rows.any { it.questionType == "DIAGRAM_BASED" || it.questionType == "MAP_BASED" })
+        val typeCodes = com.example.data.pyqimport.OfflineQuestionType.entries.mapTo(setOf()) { it.code }
+        assertTrue(rows.all { it.questionType in typeCodes })
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()

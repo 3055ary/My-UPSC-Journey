@@ -106,7 +106,7 @@ class OfflinePyqImportCenterTest {
         assertEquals(3, drafts.size)
         assertEquals("C", drafts[0].correctOption)
         assertEquals(2, drafts[0].statements.size)
-        assertEquals(OfflineQuestionType.MATCH_FOLLOWING.code, drafts[1].questionType)
+        assertEquals(OfflineQuestionType.TWO_COLUMN_ELIMINATION.code, drafts[1].questionType)
         assertEquals("A", drafts[1].correctOption)
         assertEquals("HI", drafts[2].detectedLanguage)
         assertEquals("B", drafts[2].correctOption)

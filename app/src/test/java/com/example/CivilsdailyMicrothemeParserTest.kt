@@ -182,7 +182,7 @@ class CivilsdailyMicrothemeParserTest {
         assertNotNull(report.outcome.statusMessage)
 
         // second question had numbered statements → statement-based draft
-        assertEquals("STATEMENT_BASED", report.outcome.drafts[1].questionType)
+        assertEquals("TWO_STATEMENT_STANDARD", report.outcome.drafts[1].questionType)
         assertEquals(2, report.outcome.drafts[1].statements.size)
     }
 

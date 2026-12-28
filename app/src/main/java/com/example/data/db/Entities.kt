@@ -173,7 +173,7 @@ data class PyqQuestionEntity(
     val examName: String = "UPSC",
     val paper: String = "",
     val topicName: String = "",
-    val questionType: String = "MCQ", // MCQ, STATEMENT, MATCH_FOLLOWING, MAP_BASED, DIAGRAM_BASED
+    val questionType: String = "MCQ", // one of the 13 "UPSC Prelims MCQ Types" codes (see OfflineQuestionType)
     val originalLanguage: String = "AUTO", // GU, EN, HI, MIXED
     val originalText: String = "",
     @ColumnInfo(name = "translatedText")

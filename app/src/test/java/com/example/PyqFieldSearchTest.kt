@@ -37,7 +37,7 @@ class PyqFieldSearchTest {
         explanation: String = "ઈંઢોણી ખેતીના સિંચાઈ માટે વપરાય છે.",
         paper: String = "સામાન્ય",
         topic: String = "ગુજરાતનો લોકજીવન",
-        type: String = "MATCH_FOLLOWING",
+        type: String = "TWO_COLUMN_ELIMINATION",
         solution: String = "સ્મૃતિ યાદી બનાવો",
         stage: String = "PRELIMS",
         extraOptions: String = "[]",
@@ -81,7 +81,7 @@ class PyqFieldSearchTest {
         assertTrue(pyqMatchesSearch(hay, "પાણી ખેંચવા"))     // answer text (option B)
         assertTrue(pyqMatchesSearch(hay, "સિંચાઈ"))          // explanation
         assertTrue(pyqMatchesSearch(hay, "સામાન્ય"))         // paper
-        assertTrue(pyqMatchesSearch(hay, "જોડાણ"))           // question type label
+        assertTrue(pyqMatchesSearch(hay, "કોલમ"))           // question type label
         assertTrue(pyqMatchesSearch(hay, "સ્મૃતિ"))          // how to solve it
         assertTrue(pyqMatchesSearch(hay, "NCERT"))           // source
         assertTrue(pyqMatchesSearch(hay, "2026"))            // year

@@ -94,7 +94,7 @@ internal object DraftAutoClassification {
         appendLine("1. Answer with JSON only: {\"assignments\":[{\"index\":1,\"subject\":\"\",\"microthemes\":[\"\"],\"topic\":\"\",\"questionType\":\"\"}]} — one entry per question, index exactly as given above.")
         appendLine("2. subject / microthemes MUST be copied character-for-character from the lists above. NEVER invent, translate or shorten a name. Use \"\" / [] when nothing in the list fits.")
         appendLine("3. topic: a short topic label in the SAME language as the question (2-5 words), e.g. \"બંધારણીય કલમો\".")
-        appendLine("4. questionType MUST be one of the codes above (STANDARD_MCQ when the question has no special structure).")
+        appendLine("4. questionType MUST be one of the codes above (DIRECT_SINGLE_STATEMENT when the question has no special structure).")
         appendLine("5. Judge only from the question's content. Never use the file name, page number or exam name to pick a subject.")
     }
 

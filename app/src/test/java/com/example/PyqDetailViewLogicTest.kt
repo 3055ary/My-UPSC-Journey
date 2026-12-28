@@ -31,7 +31,7 @@ class PyqDetailViewLogicTest {
         topic: String = "મૂળભૂત અધિકારો",
         sourcePdf: String = "gpsc-2023.pdf",
         sourceBook: String = "",
-        questionType: String = "STATEMENT_BASED",
+        questionType: String = "TWO_STATEMENT_STANDARD",
         solutionMethod: String = "કાઢીનાખવાની રીત",
         examName: String = "GPSC",
         examCategory: String = "GPSC",
@@ -179,7 +179,7 @@ class PyqDetailViewLogicTest {
             fields.valueOf(PyqDetailField.SOURCE, q, "GPSC", "પોલિટી", emptyList())
         )
         assertEquals(
-            "નિવેદન આધારિત",
+            "સ્ટેન્ડર્ડ 2 વિધાન (ફક્ત 1, ફક્ત 2, બંને, એકપણ નહીં)",
             fields.valueOf(PyqDetailField.QUESTION_TYPE, q, "GPSC", "પોલિટી", emptyList())
         )
         assertEquals("2023", fields.valueOf(PyqDetailField.YEAR, q, "GPSC", "પોલિટી", emptyList()))

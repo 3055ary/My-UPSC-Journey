@@ -68,7 +68,7 @@ class BulkPyqEditLogicTest {
         val patch = BulkPyqPatch(
             examYear = 2024,
             paper = "GPSC Prelims • GPSC 240/2024-25",
-            questionType = "STATEMENT_BASED",
+            questionType = "TWO_STATEMENT_STANDARD",
             solutionMethod = "કાઢીનાખવાની રીત",
             sourcePdfName = "my-import.pdf",
             explanation = "નવી સમજૂતી",
@@ -82,7 +82,7 @@ class BulkPyqEditLogicTest {
         updated.forEach { q ->
             assertEquals(2024, q.examYear)
             assertEquals("GPSC Prelims • GPSC 240/2024-25", q.paper)
-            assertEquals("STATEMENT_BASED", q.questionType)
+            assertEquals("TWO_STATEMENT_STANDARD", q.questionType)
             assertEquals("કાઢીનાખવાની રીત", q.solutionMethod)
             assertEquals("my-import.pdf", q.sourcePdfName)
             assertEquals("નવી સમજૂતી", q.explanation)

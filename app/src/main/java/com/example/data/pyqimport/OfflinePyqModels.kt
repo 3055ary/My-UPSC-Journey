@@ -16,19 +16,89 @@ enum class OfflineExamCategory(val code: String, val label: String) {
     OTHER("OTHER", "Other")
 }
 
-enum class OfflineQuestionType(val code: String, val label: String) {
-    STANDARD_MCQ("STANDARD_MCQ", "Standard MCQ"),
-    STATEMENT_BASED("STATEMENT_BASED", "Statement-Based"),
-    MULTIPLE_STATEMENTS("MULTIPLE_STATEMENTS", "Multiple Statements"),
-    CORRECT_INCORRECT_STATEMENTS("CORRECT_INCORRECT_STATEMENTS", "Correct / Incorrect Statements"),
-    MATCH_FOLLOWING("MATCH_FOLLOWING", "Match the Following"),
-    CHRONOLOGY_SEQUENCE("CHRONOLOGY_SEQUENCE", "Chronology / Sequence"),
-    ASSERTION_REASON("ASSERTION_REASON", "Assertion & Reason"),
-    CODE_BASED("CODE_BASED", "Code-Based"),
-    MULTIPLE_CORRECT_OPTIONS("MULTIPLE_CORRECT_OPTIONS", "Multiple Correct Options"),
-    PASSAGE_BASED("PASSAGE_BASED", "Passage-Based"),
-    MAP_DIAGRAM_BASED("MAP_DIAGRAM_BASED", "Map / Diagram-Based"),
-    MULTILINGUAL_PYQ("MULTILINGUAL_PYQ", "Multilingual (GU / HI / EN)")
+/**
+ * The 13 MCQ question types of the UPSC Prelims (GS Paper-1) taxonomy defined in the
+ * reference PDF "UPSC_Prelims_MCQ_Types_2020_2025" (વર્ષ 2020–2025 માટે પ્રશ્ન પ્રકારોનું
+ * બહુભાષી સંદર્ભ ચાર્ટ). Every Prelims question of every exam in the app — UPSC, GPSC,
+ * DY.SO., STI… — is auto-classified into exactly one of these, in the same order as the
+ * PDF, with the same Gujarati + English wording. The PDF's UPSC-only table is applied to
+ * the app's whole Prelims bank; no question is left without one of these types.
+ *
+ * Order mirrors the PDF rows 1–13:
+ *  1. 3-Statement Assertion-Reasoning          2. 5 or More Statements
+ *  3. 3-Column — How many pairs correct?       4. 3-Column elimination
+ *  5. 2-Column — How many pairs correct?       6. 4-Statement elimination
+ *  7. 3-Statement elimination                  8. 3-Statement "How many are correct?"
+ *  9. 3-Statement pair options                 10. 2-Statement Assertion-Reasoning
+ *  11. Standard 2-Statement                    12. Direct / Single-Statement one-liner
+ *  13. 2-Column elimination
+ */
+enum class OfflineQuestionType(val code: String, val label: String, val labelGu: String) {
+    THREE_STATEMENT_ASSERT_REASON(
+        "THREE_STATEMENT_ASSERT_REASON",
+        "3-Statement Assertion-Reasoning (Statement-I, II, III)",
+        "3 વિધાન દાવો-કારણ (વિધાન 1, 2, 3)"
+    ),
+    FIVE_OR_MORE_STATEMENTS(
+        "FIVE_OR_MORE_STATEMENTS",
+        "5 or More Statements (Elimination-based options)",
+        "5 અથવા તેનાથી વધારે વિધાન"
+    ),
+    THREE_COLUMN_HOW_MANY_CORRECT(
+        "THREE_COLUMN_HOW_MANY_CORRECT",
+        "3-Column Matching — 'How many pairs are correct?'",
+        "3 જોડકા (કોલમ) — કેટલા સાચા છે?"
+    ),
+    THREE_COLUMN_ELIMINATION(
+        "THREE_COLUMN_ELIMINATION",
+        "3-Column Matching (Elimination-based options)",
+        "3 જોડકા (કોલમ) — એલીમીનેશન"
+    ),
+    TWO_COLUMN_HOW_MANY_CORRECT(
+        "TWO_COLUMN_HOW_MANY_CORRECT",
+        "2-Column Matching — 'How many pairs are correct?'",
+        "2 કોલમ જોડકા — કેટલા સાચા છે?"
+    ),
+    FOUR_STATEMENT_ELIMINATION(
+        "FOUR_STATEMENT_ELIMINATION",
+        "4-Statement (Elimination-based options)",
+        "4 વિધાન એલીમીનેશન"
+    ),
+    THREE_STATEMENT_ELIMINATION(
+        "THREE_STATEMENT_ELIMINATION",
+        "3-Statement (Elimination-based options)",
+        "3 વિધાન એલીમીનેશન"
+    ),
+    THREE_STATEMENT_HOW_MANY_CORRECT(
+        "THREE_STATEMENT_HOW_MANY_CORRECT",
+        "3-Statement 'How many are correct?' (Only one/two/all/none)",
+        "કેટલા વિધાન સાચા — એક/બે/બધા/કોઈ નહીં"
+    ),
+    THREE_STATEMENT_PAIR_OPTIONS(
+        "THREE_STATEMENT_PAIR_OPTIONS",
+        "3-Statement Pair Options (1&2, 2&3, 1&3, All)",
+        "3 વિધાન જોડકા વિકલ્પ (1&2, 2&3, 1&3, બધા)"
+    ),
+    TWO_STATEMENT_ASSERT_REASON(
+        "TWO_STATEMENT_ASSERT_REASON",
+        "2-Statement Assertion-Reasoning (Statement-I & II)",
+        "2 વિધાન દાવો-કારણ (વિધાન 1, 2)"
+    ),
+    TWO_STATEMENT_STANDARD(
+        "TWO_STATEMENT_STANDARD",
+        "Standard 2-Statement (1 only, 2 only, Both, Neither)",
+        "સ્ટેન્ડર્ડ 2 વિધાન (ફક્ત 1, ફક્ત 2, બંને, એકપણ નહીં)"
+    ),
+    DIRECT_SINGLE_STATEMENT(
+        "DIRECT_SINGLE_STATEMENT",
+        "Direct / Single-Statement One-Liner (A, B, C, D)",
+        "સીધો એકલું વિધાન (A, B, C, D)"
+    ),
+    TWO_COLUMN_ELIMINATION(
+        "TWO_COLUMN_ELIMINATION",
+        "2-Column Matching (Traditional elimination options)",
+        "2 કોલમ જોડકા એલીમીનેશન"
+    )
 }
 
 enum class DraftStatus(val labelGu: String, val labelEn: String) {
@@ -74,7 +144,7 @@ data class OfflinePyqDraft(
     val subjectName: String = "",
     val topicName: String = "",
     val suggestedMicrothemeIds: List<Long> = emptyList(),
-    val questionType: String = OfflineQuestionType.STANDARD_MCQ.code,
+    val questionType: String = OfflineQuestionType.DIRECT_SINGLE_STATEMENT.code,
     val solutionMethod: String = "",
     val questionText: String,
     val statements: List<String> = emptyList(),
