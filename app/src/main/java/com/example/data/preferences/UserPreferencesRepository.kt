@@ -125,6 +125,10 @@ data class UserPreferences(
     fun deletedBundledSubjectIdSet(): Set<Long> =
         deletedBundledSubjectIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
 
+    /** Book keys of the bundled CivilsDaily microtheme banks already imported. */
+    fun civilsDailyImportedBookKeys(): Set<String> =
+        civilsDailyImportedBooksCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+
     fun customExamYearList(): List<Int> =
         customExamYearsCsv.split(",").mapNotNull { it.trim().toIntOrNull() }
             .filter { it > 0 }.distinct().sortedDescending()
@@ -437,10 +441,6 @@ class UserPreferencesRepository internal constructor(
     suspend fun updateDeletedBundledSubjectIds(ids: Set<Long>) {
         prefsEdit { it[Keys.DELETED_BUNDLED_SUBJECT_IDS] = ids.sorted().joinToString(",") }
     }
-
-    /** Book keys of the bundled CivilsDaily microtheme banks already imported. */
-    fun civilsDailyImportedBookKeys(): Set<String> =
-        civilsDailyImportedBooksCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
 
     suspend fun updateCivilsDailyImportedBookKeys(keys: Collection<String>) {
         prefsEdit {
