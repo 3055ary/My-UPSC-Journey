@@ -51,7 +51,7 @@ import com.example.data.db.mergeSourceLabelIntoPaper
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
-import com.example.data.pyqimport.OfflineQuestionType
+import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.QuestionHashes
 import com.example.data.pyqimport.QuestionTypeBackfill
 import com.example.data.pyqimport.QuestionSourceExtractor
@@ -126,6 +126,9 @@ My UPSC Journey — પૂર્ણ Clone Pack
 // Keep each Room result cursor small. PYQ rows contain complete Gujarati text, options and
 // explanations, so an unbounded SELECT * can exceed Android's CursorWindow budget.
 private const val PYQ_QUERY_PAGE_SIZE = 50
+
+/** [com.example.data.db.PyqQuestionEntity.stage] value for Mains rows (not MCQs). */
+private const val STAGE_MAINS = "MAINS"
 
 data class LibraryPdfImportResult(
     val savedFile: LibraryFileEntity?,
@@ -374,9 +377,12 @@ class AppRepository(
     }
 
     /**
-     * Gives every stored PYQ that still has no question type (blank or the legacy "MCQ"
-     * default) the type its text reads as: statement, match, passage, code, assertion-reason…
-     * Rows that already carry a type are never touched. Runs once per
+     * Rewrites every stored Prelims PYQ that does not yet carry one of the 13
+     * "UPSC Prelims MCQ Types (2020–2025)" taxonomy codes with the type its text reads as
+     * (assertion-reason, column match, 2/3/4/5+ statement, single-statement one-liner…).
+     * Rows already typed in the current system are never touched, and the auto-detection
+     * fallback guarantees a type for every Prelims question — none is left untyped.
+     * Mains rows are not MCQs and keep their stored value. Runs once per
      * [QuestionTypeBackfill.VERSION]; a later bump re-runs it. Returns the rows changed.
      */
     suspend fun backfillQuestionTypesIfNeeded(): Int {
@@ -386,6 +392,7 @@ class AppRepository(
         var changed = 0
         db.withTransaction {
             pyqDao.getAllQuestionsSync().forEach { q ->
+                if (q.stage == STAGE_MAINS) return@forEach
                 val code = QuestionTypeBackfill.inferCode(
                     q.questionType, q.questionText, q.optionA, q.optionB, q.optionC, q.optionD
                 ) ?: return@forEach
@@ -883,7 +890,6 @@ class AppRepository(
                         basePaper.trim()
                     }
                     val resolvedSource = ""
-                    val hasVisuals = q.richMediaJson.isNotBlank() && q.richMediaJson != "{}"
                     entitiesToInsert.add(
                         PyqQuestionEntity(
                             questionText = q.questionText,
@@ -906,7 +912,15 @@ class AppRepository(
                             examName = bank.exam.ifBlank { "UPSC" },
                             paper = resolvedPaper,
                             topicName = q.topicName,
-                            questionType = if (hasVisuals) "DIAGRAM_BASED" else "MCQ",
+                            questionType = OfflinePyqParsers.detectQuestionType(
+                                stem = q.questionText,
+                                statements = OfflinePyqParsers.extractStatementsFromStem(q.questionText),
+                                options = mapOf(
+                                    "A" to q.optionA, "B" to q.optionB,
+                                    "C" to q.optionC, "D" to q.optionD
+                                ),
+                                detectedLanguage = ""
+                            ).code,
                             originalLanguage = q.originalLanguage.ifBlank { "HI" },
                             originalText = q.questionText,
                             // Store the source only when the question writes one (NCERT/BOOK/
@@ -1254,14 +1268,21 @@ class AppRepository(
                 }
                 hashToFirstIndex[hash] = idx
 
-                val isMapTheme = q.microtheme.contains("નકશા") ||
-                    q.microthemeEn.contains("map", true)
                 val questionType = when {
-                    q.questionImages.isNotEmpty() && isMapTheme -> "MAP_BASED"
-                    q.questionImages.isNotEmpty() -> "DIAGRAM_BASED"
+                    // Mains rows are not Prelims MCQs — keep the non-type marker.
                     isMains -> "MAINS"
-                    q.statements.size >= 2 -> OfflineQuestionType.STATEMENT_BASED.code
-                    else -> OfflineQuestionType.STANDARD_MCQ.code
+                    // The 13-type "UPSC Prelims MCQ Types" taxonomy, auto-detected from
+                    // the question's structure (map/diagram questions fall into the
+                    // single-statement type, like every other one-liner).
+                    else -> OfflinePyqParsers.detectQuestionType(
+                        stem = questionText,
+                        statements = q.statements,
+                        options = mapOf(
+                            "A" to q.optionA, "B" to q.optionB,
+                            "C" to q.optionC, "D" to q.optionD
+                        ),
+                        detectedLanguage = ""
+                    ).code
                 }
                 val richMediaJson = PyqRichMediaCodec.encode(
                     PyqRichMediaConfig(
@@ -1539,6 +1560,18 @@ class AppRepository(
                         paper = if (source.isBlank()) "$exam Prelims" else "$exam Prelims • $source",
                         originalText = q.question,
                         originalLanguage = "GU",
+                        // Auto-classify into the 13-type PDF taxonomy at insert time —
+                        // this bank seeds after the one-time type backfill, so rows must
+                        // carry their type the moment they are stored.
+                        questionType = OfflinePyqParsers.detectQuestionType(
+                            stem = q.question,
+                            statements = OfflinePyqParsers.extractStatementsFromStem(q.question),
+                            options = mapOf(
+                                "A" to q.optionA, "B" to q.optionB,
+                                "C" to q.optionC, "D" to q.optionD
+                            ),
+                            detectedLanguage = ""
+                        ).code,
                         // Store the source only when the question writes one
                         // (NCERT/BOOK/other); otherwise the field stays blank.
                         sourceBook = QuestionSourceExtractor.extractSource(q.question, q.explanation)
@@ -3585,7 +3618,25 @@ class AppRepository(
                 originalText = question.originalText.ifBlank { question.questionText },
                 examId = resolvedExam?.id ?: question.examId,
                 examName = resolvedExam?.name ?: question.examName.ifBlank { "UPSC" },
-                examCategory = resolvedExam?.shortCode?.ifBlank { resolvedExam.name } ?: question.examCategory.ifBlank { "UPSC" }
+                examCategory = resolvedExam?.shortCode?.ifBlank { resolvedExam.name } ?: question.examCategory.ifBlank { "UPSC" },
+                // A manually added Prelims question gets its type from the 13-type PDF
+                // taxonomy automatically when it does not carry one yet — no question
+                // ever lands in the bank without one of the 13 types.
+                questionType = if (question.stage != STAGE_MAINS &&
+                    question.questionType !in QuestionTypeBackfill.TYPE_CODES
+                ) {
+                    OfflinePyqParsers.detectQuestionType(
+                        stem = question.questionText,
+                        statements = OfflinePyqParsers.extractStatementsFromStem(question.questionText),
+                        options = mapOf(
+                            "A" to question.optionA, "B" to question.optionB,
+                            "C" to question.optionC, "D" to question.optionD
+                        ),
+                        detectedLanguage = ""
+                    ).code
+                } else {
+                    question.questionType
+                }
             )
             val newId = pyqDao.insertQuestionIgnore(toInsert)
             if (newId > 0L) {

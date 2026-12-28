@@ -170,8 +170,15 @@ object CivilsdailyMicrothemeImporter {
                     subjectName = subject?.englishAlias?.ifBlank { subject.name } ?: q.subjectTag,
                     topicName = topic?.englishAlias?.ifBlank { topic.name } ?: "",
                     suggestedMicrothemeIds = listOfNotNull(micro?.id),
-                    questionType = if (statements.size >= 2) OfflineQuestionType.STATEMENT_BASED.code
-                    else OfflineQuestionType.STANDARD_MCQ.code,
+                    questionType = OfflinePyqParsers.detectQuestionType(
+                        stem = stem,
+                        statements = statements,
+                        options = mapOf(
+                            "A" to q.optionA, "B" to q.optionB,
+                            "C" to q.optionC, "D" to q.optionD
+                        ),
+                        detectedLanguage = ""
+                    ).code,
                     questionText = stem,
                     statements = statements
                         .map { it.replace(NUMBERED_SUB, "").trim() }

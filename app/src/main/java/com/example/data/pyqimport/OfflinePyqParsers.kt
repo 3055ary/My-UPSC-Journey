@@ -837,7 +837,11 @@ object OfflinePyqParsers {
         if (crossedPageBoundary) {
             extraReasons.add("પૃષ્ઠ સીમા પર વિભાજિત પ્રશ્ન — કૃપા કરીને ચકાસો")
         }
-        if (qType == OfflineQuestionType.MAP_DIAGRAM_BASED) {
+        if (stem.lowercase().contains("shown in the map") || stem.lowercase().contains("given map") ||
+            stem.lowercase().contains("diagram") || stem.lowercase().contains("figure above") ||
+            stem.lowercase().contains("નકશા") || stem.lowercase().contains("આકૃતિ") ||
+            stem.lowercase().contains("मानचित्र") || stem.lowercase().contains("चित्र में")
+        ) {
             extraReasons.add("નકશા / ડાયાગ્રામ સંદર્ભ — જરૂર મુજબ છબી જોડી શકો છો")
         }
 
@@ -968,7 +972,9 @@ object OfflinePyqParsers {
     }
 
     fun extractStatementsFromStem(stem: String): List<String> {
-        val stmtRegex = Regex("(?m)^\\s*(?:([1-9])\\.|(I{1,3}|IV|V|VI)\\.)\\s+(.+)$")
+        // ASCII + Gujarati + Devanagari digits, or Roman numerals, each own line:
+        // "1. …" / "૧. …" / "९. …" / "I." …
+        val stmtRegex = Regex("(?m)^\\s*(?:([1-9૧-૯०-९])\\.|(I{1,3}|IV|V|VI)\\.)\\s+(.+)$")
         return stmtRegex.findAll(stem).map { m ->
             val prefix = m.groupValues[1].ifBlank { m.groupValues[2] }
             "$prefix. ${m.groupValues[3].trim()}"
@@ -983,51 +989,116 @@ object OfflinePyqParsers {
     ): OfflineQuestionType {
         val lower = "$stem ${options.values.joinToString(" ")}".lowercase()
         return when {
-            lower.contains("assertion") && lower.contains("reason") ||
-                lower.contains("અભિકથન") && lower.contains("કારણ") ||
-                lower.contains("कथन (a)") && lower.contains("कारण (r)") ->
-                OfflineQuestionType.ASSERTION_REASON
+            // 1–5. Column matching: 2 or 3 columns × (how-many-pairs / elimination).
+            isColumnMatch(lower) -> when {
+                hasThreeColumns(lower) && isHowManyPairsCorrect(lower) ->
+                    OfflineQuestionType.THREE_COLUMN_HOW_MANY_CORRECT
+                hasThreeColumns(lower) ->
+                    OfflineQuestionType.THREE_COLUMN_ELIMINATION
+                isHowManyPairsCorrect(lower) ->
+                    OfflineQuestionType.TWO_COLUMN_HOW_MANY_CORRECT
+                else ->
+                    OfflineQuestionType.TWO_COLUMN_ELIMINATION
+            }
 
-            lower.contains("list-i") || lower.contains("list i") ||
-                lower.contains("match the following") || lower.contains("how many of the above pairs") ||
-                lower.contains("સૂચિ") || lower.contains("જોડકાં") || lower.contains("सूची") ->
-                OfflineQuestionType.MATCH_FOLLOWING
+            // 6–10. Assertion-Reason: 3 statements vs 2 statements.
+            isAssertionReason(lower) -> when {
+                statements.size >= 3 -> OfflineQuestionType.THREE_STATEMENT_ASSERT_REASON
+                else -> OfflineQuestionType.TWO_STATEMENT_ASSERT_REASON
+            }
 
-            lower.contains("chronological") || lower.contains("correct sequence") ||
-                lower.contains("ascending order") || lower.contains("કાળક્રમ") || lower.contains("कालानुक्रम") ->
-                OfflineQuestionType.CHRONOLOGY_SEQUENCE
+            // 11. Five or more numbered statements.
+            statements.size >= 5 -> OfflineQuestionType.FIVE_OR_MORE_STATEMENTS
 
-            lower.contains("passage") || lower.contains("ગદ્યખંડ") || lower.contains("परिच्छेद") ->
-                OfflineQuestionType.PASSAGE_BASED
+            // 12. Four numbered statements — always elimination-style options.
+            statements.size == 4 -> OfflineQuestionType.FOUR_STATEMENT_ELIMINATION
 
-            lower.contains("shown in the map") || lower.contains("given map") || lower.contains("diagram") ||
-                lower.contains("figure above") || lower.contains("નકશા") || lower.contains("આકૃતિ") ||
-                lower.contains("मानचित्र") || lower.contains("चित्र में") ->
-                OfflineQuestionType.MAP_DIAGRAM_BASED
+            // 13–15. Three numbered statements: pair options → counting options → elimination.
+            statements.size == 3 -> {
+                val optionText = options.values.joinToString(" ").lowercase()
+                when {
+                    options.values.count { isPairOption(it) } >= 2 ->
+                        OfflineQuestionType.THREE_STATEMENT_PAIR_OPTIONS
+                    isCountingOptions(optionText) ||
+                        lower.contains("how many") || lower.contains("કેટલા") ->
+                        OfflineQuestionType.THREE_STATEMENT_HOW_MANY_CORRECT
+                    else -> OfflineQuestionType.THREE_STATEMENT_ELIMINATION
+                }
+            }
 
-            lower.contains("using the code") || lower.contains("કૂટ") || lower.contains("कूट") ->
-                OfflineQuestionType.CODE_BASED
+            // 16. Two numbered statements — standard 2-statement options.
+            statements.size == 2 -> OfflineQuestionType.TWO_STATEMENT_STANDARD
 
-            (lower.contains("statement") || lower.contains("વિધાન") || lower.contains("कथन")) &&
-                (lower.contains("incorrect") || lower.contains("not correct") || lower.contains("correct") ||
-                    lower.contains("સાચા") || lower.contains("ખોટા") || lower.contains("સત્ય") ||
-                    lower.contains("सही") || lower.contains("गलत")) ->
-                OfflineQuestionType.CORRECT_INCORRECT_STATEMENTS
-
-            options.values.any { Regex("(?i)\\b(?:1\\s*(?:and|&|અને|और)\\s*2|both\\s*1|only\\s*1)\\b").containsMatchIn(it) } ->
-                OfflineQuestionType.MULTIPLE_CORRECT_OPTIONS
-
-            statements.size >= 2 ->
-                OfflineQuestionType.MULTIPLE_STATEMENTS
-
-            lower.contains("consider the following") || lower.contains("વિધાનો ધ્યાનમાં") || lower.contains("कथनों पर विचार") ->
-                OfflineQuestionType.STATEMENT_BASED
-
-            detectedLanguage in listOf("GU", "HI", "MIXED") ->
-                OfflineQuestionType.MULTILINGUAL_PYQ
-
-            else -> OfflineQuestionType.STANDARD_MCQ
+            // 17. One statement or no statements at all — the direct one-liner.
+            else -> OfflineQuestionType.DIRECT_SINGLE_STATEMENT
         }
+    }
+
+    /** True when the text is a column/list matching question (List-I/List-II…, જોડકાં, match). */
+    private fun isColumnMatch(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("match the following") || lower.contains("match list") ||
+            lower.contains("list-i") || lower.contains("list i") || lower.contains("list-ii") ||
+            lower.contains("list ii") || lower.contains("list-iii") || lower.contains("list iii") ||
+            lower.contains("જોડકાં") || lower.contains("જોડકા") || lower.contains("જોડો") ||
+            lower.contains("સૂચિ") || lower.contains("सूची") ||
+            lower.contains("how many pairs") || lower.contains("how many of the above pairs") ||
+            lower.contains("how many of these pairs") || lower.contains("pairs are correct") ||
+            lower.contains("pair is correct") || lower.contains("pair are correct") ||
+            lower.contains("કેટલા જોડકાં") || lower.contains("કેટલી જોડી") ||
+            lower.contains("કેટલા જોડા")
+    }
+
+    /** True when the matching question uses three columns (List-I, List-II and List-III). */
+    private fun hasThreeColumns(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("list-iii") || lower.contains("list iii") ||
+            lower.contains("list i, list ii") || lower.contains("list i,list ii") ||
+            lower.contains("three column") || lower.contains("3 column") ||
+            lower.contains("ત્રણ કોલમ") || lower.contains("3 કોલમ")
+    }
+
+    /** True when the matching question asks "how many pairs are correct?" instead of elimination. */
+    private fun isHowManyPairsCorrect(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("how many pairs") || lower.contains("how many of the above pairs") ||
+            lower.contains("how many of these pairs") || lower.contains("how many of the pairs") ||
+            lower.contains("pairs are correct") || lower.contains("pair are correct") ||
+            lower.contains("pair is correct") ||
+            lower.contains("કેટલા જોડકાં સાચા") || lower.contains("કેટલી જોડી સાચી") ||
+            lower.contains("કેટલા જોડા સાચા")
+    }
+
+    /** True when the question is an Assertion–Reason (અભિકથન-કારણ) pair. */
+    private fun isAssertionReason(text: String): Boolean {
+        val lower = text.lowercase()
+        return (lower.contains("assertion") && lower.contains("reason")) ||
+            (lower.contains("અભિકથન") && lower.contains("કારણ")) ||
+            (lower.contains("कथन (a)") && lower.contains("कारण (r)")) ||
+            (lower.contains("assertion (a)") && lower.contains("reason (r)")) ||
+            (lower.contains("અભિકથન (a)") && lower.contains("કારણ (r)")) ||
+            (lower.contains("અભિકથન") && lower.contains("કારણ ("))
+    }
+
+    /** True when an option is a *pair* of statements ("1 & 2", "2 and 3", "1 અને 3" — two different). */
+    private fun isPairOption(text: String): Boolean {
+        val lower = text.lowercase()
+        val pairPattern = Regex(
+            "\\b(?:1\\s*(?:&|and|અને|और)\\s*[23]|2\\s*(?:&|and|અને|और)\\s*[13]|" +
+                "3\\s*(?:&|and|અને|और)\\s*[12]|[23]\\s*(?:&|and|અને|और)\\s*1|" +
+                "[13]\\s*(?:&|and|અને|और)\\s*2|[12]\\s*(?:&|and|અને|और)\\s*3)\\b"
+        )
+        return pairPattern.containsMatchIn(lower)
+    }
+
+    /** True when options are the "only one / only two / all three / none" counting style. */
+    private fun isCountingOptions(text: String): Boolean {
+        val lower = text.lowercase()
+        return Regex(
+            "\\b(?:only\\s*(?:one|two|three|1|2|3)|(?:one|two|three)\\s*only|" +
+                "all\\s*(?:three|1,\\s*2,\\s*3)|none|neither|both)\\b"
+        ).containsMatchIn(lower) ||
+            Regex("ફક્ત\\s*(?:એક|બે|ત્રણ|1|2|3)|એકપણ\\s*નહીં|બંને|બધા\\s*વિધાન|ત્રણેય").containsMatchIn(lower)
     }
 
     private fun extractDetachedAnswerKey(text: String): Triple<String, Map<String, String>, Map<String, String>> {

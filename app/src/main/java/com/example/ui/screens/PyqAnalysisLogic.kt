@@ -122,26 +122,169 @@ object PyqAnalysisLogic {
             ?: question.examName.ifBlank { "UPSC" }
 
     /**
-     * Gujarati display label for a stored questionType code. Unknown codes (types the
-     * user added themselves in the editor) pass through unchanged so custom types stay
-     * readable. Legacy aliases (MCQ/STATEMENT/…) map alongside the current enum codes.
+     * Gujarati display label for a stored questionType code — the 13 types of the
+     * "UPSC Prelims MCQ Types (2020–2025)" taxonomy, labelled exactly as the reference
+     * PDF. Unknown codes (types the user added themselves in the editor) pass through
+     * unchanged so custom types stay readable. Legacy codes from the previous taxonomy
+     * map to their closest PDF-type label so old rows still read sensibly until the
+     * one-time type backfill (v2) rewrites them.
      */
     fun questionTypeLabel(code: String): String = when (code) {
-        "STANDARD_MCQ", "MCQ" -> "સામાન્ય MCQ"
-        "STATEMENT_BASED", "STATEMENT" -> "નિવેદન આધારિત"
-        "MULTIPLE_STATEMENTS" -> "અનેક નિવેદનો"
-        "CORRECT_INCORRECT_STATEMENTS" -> "સાચા/ખોટા નિવેદનો"
-        "MATCH_FOLLOWING" -> "જોડાણ (Match)"
-        "CHRONOLOGY_SEQUENCE" -> "કાલક્રમ"
-        "ASSERTION_REASON" -> "દાવો-કારણ"
-        "CODE_BASED" -> "કોડ આધારિત"
-        "MULTIPLE_CORRECT_OPTIONS" -> "અનેક સાચા વિકલ્પ"
-        "PASSAGE_BASED" -> "ગદ્યાંશ આધારિત"
-        "MAP_DIAGRAM_BASED" -> "નકશો/આકૃતિ"
-        "MAP_BASED" -> "નકશા આધારિત"
-        "DIAGRAM_BASED" -> "આકૃતિ આધારિત"
-        "MULTILINGUAL_PYQ" -> "બહુભાષી PYQ"
+        "THREE_STATEMENT_ASSERT_REASON" ->
+            com.example.data.pyqimport.OfflineQuestionType.THREE_STATEMENT_ASSERT_REASON.labelGu
+        "FIVE_OR_MORE_STATEMENTS" ->
+            com.example.data.pyqimport.OfflineQuestionType.FIVE_OR_MORE_STATEMENTS.labelGu
+        "THREE_COLUMN_HOW_MANY_CORRECT" ->
+            com.example.data.pyqimport.OfflineQuestionType.THREE_COLUMN_HOW_MANY_CORRECT.labelGu
+        "THREE_COLUMN_ELIMINATION" ->
+            com.example.data.pyqimport.OfflineQuestionType.THREE_COLUMN_ELIMINATION.labelGu
+        "TWO_COLUMN_HOW_MANY_CORRECT" ->
+            com.example.data.pyqimport.OfflineQuestionType.TWO_COLUMN_HOW_MANY_CORRECT.labelGu
+        "FOUR_STATEMENT_ELIMINATION" ->
+            com.example.data.pyqimport.OfflineQuestionType.FOUR_STATEMENT_ELIMINATION.labelGu
+        "THREE_STATEMENT_ELIMINATION" ->
+            com.example.data.pyqimport.OfflineQuestionType.THREE_STATEMENT_ELIMINATION.labelGu
+        "THREE_STATEMENT_HOW_MANY_CORRECT" ->
+            com.example.data.pyqimport.OfflineQuestionType.THREE_STATEMENT_HOW_MANY_CORRECT.labelGu
+        "THREE_STATEMENT_PAIR_OPTIONS" ->
+            com.example.data.pyqimport.OfflineQuestionType.THREE_STATEMENT_PAIR_OPTIONS.labelGu
+        "TWO_STATEMENT_ASSERT_REASON" ->
+            com.example.data.pyqimport.OfflineQuestionType.TWO_STATEMENT_ASSERT_REASON.labelGu
+        "TWO_STATEMENT_STANDARD" ->
+            com.example.data.pyqimport.OfflineQuestionType.TWO_STATEMENT_STANDARD.labelGu
+        "DIRECT_SINGLE_STATEMENT" ->
+            com.example.data.pyqimport.OfflineQuestionType.DIRECT_SINGLE_STATEMENT.labelGu
+        "TWO_COLUMN_ELIMINATION" ->
+            com.example.data.pyqimport.OfflineQuestionType.TWO_COLUMN_ELIMINATION.labelGu
+        // Legacy aliases (previous taxonomy / plain default) → closest PDF-type labels.
+        "STANDARD_MCQ", "MCQ" -> "સીધો એકલું વિધાન (A, B, C, D)"
+        "STATEMENT_BASED", "MULTIPLE_STATEMENTS", "CORRECT_INCORRECT_STATEMENTS" ->
+            "3 વિધાન એલીમીનેશન"
+        "MATCH_FOLLOWING", "CHRONOLOGY_SEQUENCE" -> "2 કોલમ જોડકા — એલીમીનેશન"
+        "ASSERTION_REASON" -> "2 વિધાન દાવો-કારણ (વિધાન 1, 2)"
+        "CODE_BASED", "MULTIPLE_CORRECT_OPTIONS" -> "3 વિધાન એલીમીનેશન"
+        "PASSAGE_BASED" -> "3 વિધાન એલીમીનેશન"
+        "MAP_DIAGRAM_BASED", "MAP_BASED", "DIAGRAM_BASED" -> "સીધો એકલું વિધાન (A, B, C, D)"
+        "MULTILINGUAL_PYQ" -> "સીધો એકલું વિધાન (A, B, C, D)"
         else -> code
+    }
+
+    /** English label of a stored questionType code (for the bilingual analysis table). */
+    fun questionTypeLabelEn(code: String): String =
+        com.example.data.pyqimport.OfflineQuestionType.entries
+            .firstOrNull { it.code == code }?.label ?: code
+
+    /** True when [code] is one of the 13 PDF-taxonomy types. */
+    fun isMcqType(code: String): Boolean =
+        code in com.example.data.pyqimport.OfflineQuestionType.entries.mapTo(setOf()) { it.code }
+
+    /** One row of the PDF-style MCQ-type × year table: one of the 13 types with its year cells. */
+    data class McqTypeYearRow(
+        val type: String,
+        /** year -> questions of this type in that year (only years > 0). */
+        val byYear: Map<Int, Int>,
+        /** Total of this type across all years (reported total, like the PDF's "Total" column). */
+        val total: Int
+    )
+
+    /** One exam's share of the analysis: its year range, question count and type distribution. */
+    data class McqExamSummary(
+        val examLabel: String,
+        /** "2014–2024" style range of the years present (or "–" when none). */
+        val yearRange: String,
+        val total: Int,
+        /** questionType code -> count (desc) — the exam's own type distribution. */
+        val typeCounts: List<Pair<String, Int>>
+    )
+
+    /**
+     * The complete "UPSC Prelims MCQ Types" ANALYSIS, mirroring the reference PDF's
+     * year-wise table: one row per type (PDF order 1–13), one column per year, per-year
+     * totals and the grand total — plus a per-exam breakdown, because the app's Prelims
+     * bank holds every exam (UPSC, GPSC, DY.SO., STI…), not UPSC alone. Pure computation
+     * over the stored questions, so any edit to a question's type or year changes the
+     * table on the next computation — nothing here is a static copy of a PDF.
+     */
+    data class McqTypeAnalysis(
+        /** Years present in the scoped questions, ascending (the PDF's column order). */
+        val years: List<Int>,
+        /** All 13 types in PDF order; types with zero questions keep their row (count 0). */
+        val rows: List<McqTypeYearRow>,
+        /** Sum of every row = questions in scope carrying one of the 13 types. */
+        val totalQuestions: Int,
+        /** Scoped questions whose stored type is not one of the 13 (should be 0 after backfill). */
+        val untypedCount: Int,
+        /** Per-exam summary, busiest exam first — every exam of the app is represented. */
+        val examSummaries: List<McqExamSummary>
+    ) {
+        /** Per-year totals across all type rows (the PDF's column sums). */
+        val yearTotals: Map<Int, Int>
+            get() = rows.fold(mutableMapOf<Int, Int>()) { acc, row ->
+                row.byYear.forEach { (year, count) -> acc[year] = (acc[year] ?: 0) + count }
+                acc
+            }
+    }
+
+    /**
+     * Builds the PDF-style MCQ-type × year ANALYSIS for the scoped Prelims questions.
+     * [questions] must already be the Prelims scope (see [scopeQuestions]); exam and year
+     * selection is applied the same way as the other analysis cards.
+     */
+    fun mcqTypeAnalysis(
+        questions: List<PyqQuestionEntity>,
+        exams: List<ExamEntity>
+    ): McqTypeAnalysis {
+        val examById = exams.associateBy { it.id }
+        val scoped = questions.filter {
+            it.examYear > 0 && matchesExam(it, exams, emptySet())
+        }
+        val years = scoped.asSequence()
+            .map { it.examYear }
+            .distinct()
+            .sorted()
+            .toList()
+
+        // Every one of the 13 rows is present, in PDF order — even a type with 0 questions.
+        val rows = com.example.data.pyqimport.OfflineQuestionType.entries.map { type ->
+            val byYear = scoped.asSequence()
+                .filter { it.questionType == type.code }
+                .map { it.examYear }
+                .groupingBy { it }
+                .eachCount()
+                .toMap()
+            McqTypeYearRow(
+                type = type.code,
+                byYear = byYear,
+                total = byYear.values.sum()
+            )
+        }
+
+        val typedTotal = rows.sumOf { it.total }
+        val untyped = scoped.count { !isMcqType(it.questionType) }
+
+        val examSummaries = scoped
+            .groupBy { examLabel(it, examById) }
+            .map { (exam, qs) ->
+                val ys = qs.asSequence().map { it.examYear }.distinct().sorted().toList()
+                McqExamSummary(
+                    examLabel = exam,
+                    yearRange = if (ys.isEmpty()) "–" else "${ys.first()}–${ys.last()}",
+                    total = qs.size,
+                    typeCounts = qs.groupingBy { it.questionType }
+                        .eachCount()
+                        .toList()
+                        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+                )
+            }
+            .sortedWith(compareByDescending<McqExamSummary> { it.total }.thenBy { it.examLabel })
+
+        return McqTypeAnalysis(
+            years = years,
+            rows = rows,
+            totalQuestions = typedTotal,
+            untypedCount = untyped,
+            examSummaries = examSummaries
+        )
     }
 
     /**

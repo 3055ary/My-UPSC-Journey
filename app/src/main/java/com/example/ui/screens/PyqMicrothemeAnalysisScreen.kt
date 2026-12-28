@@ -241,6 +241,21 @@ fun PyqMicrothemeAnalysisScreen(
     }
     // પહેલી વાર સ્ક્રીન ખુલે ત્યારે જે પ્રશ્નો હજી અનિશ્ચિત છે એમનું સ્વરૂપ ઓટો-ચકાસી લે.
     LaunchedEffect(Unit) { onAutoClassifyNatures(false) }
+    // PDF-style MCQ-type × year ANALYSIS: the 13 "UPSC Prelims MCQ Types (2020–2025)"
+    // of the reference PDF, counted year by year over every Prelims question of the
+    // app (all exams — UPSC, GPSC, DY.SO., STI…), regardless of the stage toggle.
+    // Pure computation over the stored questions: change a question's type or year
+    // in the app and this table updates on the next recomposition — like the PDF,
+    // but automatic.
+    val mcqTypeAnalysis = remember(state.questions, state.exams, selectedExamIds, selectedYears) {
+        val prelimsScope = state.questions
+            .questionsForStage(PyqStage.PRELIMS)
+            .filter { q ->
+                PyqAnalysisLogic.matchesExam(q, state.exams, selectedExamIds) &&
+                    (selectedYears.isEmpty() || q.examYear in selectedYears)
+            }
+        PyqAnalysisLogic.mcqTypeAnalysis(questions = prelimsScope, exams = state.exams)
+    }
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
     }
@@ -578,6 +593,13 @@ fun PyqMicrothemeAnalysisScreen(
                     onAutoClassify = { onAutoClassifyNatures(true) },
                     testTag = "chart_subject_year_table"
                 )
+            }
+
+            // MCQ-type × year ANALYSIS: the 13 "UPSC Prelims MCQ Types (2020–2025)"
+            // table of the reference PDF, for every Prelims question of the app,
+            // all exams and years — automatic, like the PDF's own counts.
+            item {
+                McqTypeAnalysisCard(analysis = mcqTypeAnalysis, testTag = "chart_mcq_type_analysis")
             }
 
             // Question-type donut: what kind of questions the selection contains.
@@ -1757,6 +1779,149 @@ private fun SubjectYearTableCard(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The "UPSC Prelims MCQ Types (2020–2025)" ANALYSIS card: one row per type (the PDF's
+ * 13 types, in the PDF's order), one column per year, per-year totals and the grand
+ * total — mirroring the reference PDF's table. Counts come from the stored questions,
+ * so the table is always current: edit a question's type in the app and it changes here
+ * automatically. Below the table, every exam of the app gets its own year-range summary.
+ */
+@Composable
+private fun McqTypeAnalysisCard(analysis: PyqAnalysisLogic.McqTypeAnalysis, testTag: String) {
+    val ext = LocalUpscColors.current
+    DarkCard(modifier = Modifier.testTag(testTag)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "પ્રિલિમ્સ MCQ પ્રકાર × વર્ષ — સંપૂર્ણ એનાલિસિસ",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${analysis.totalQuestions} પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.cyan
+                )
+            }
+            Text(
+                text = "UPSC Prelims MCQ Types (2020–2025) ચાર્ટની જેમ 13 પ્રકારો, એપની બધી પ્રિલિમ પરીક્ષાઓના " +
+                    "વર્ષો પ્રમાણે • પ્રશ્નોમાં ફેરફાર થાય તે ત્યારે અહીં સ્વયં થાય છે",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+            if (analysis.totalQuestions == 0) {
+                Text(
+                    text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            } else {
+                Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TableCell("પ્રકાર", 190.dp, ext.textMuted, bold = true)
+                        analysis.years.forEach { year ->
+                            TableCell("$year", 46.dp, ext.textMuted, bold = true, alignEnd = true)
+                        }
+                        TableCell("કુલ", 58.dp, ext.gold, bold = true, alignEnd = true)
+                    }
+                    analysis.rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.width(190.dp)) {
+                                Text(
+                                    text = PyqAnalysisLogic.questionTypeLabel(row.type),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = PyqAnalysisLogic.questionTypeLabelEn(row.type),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = ext.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            analysis.years.forEach { year ->
+                                val count = row.byYear[year] ?: 0
+                                TableCell(
+                                    if (count > 0) "$count" else "–",
+                                    46.dp,
+                                    if (count > 0) MaterialTheme.colorScheme.onBackground else ext.textMuted,
+                                    bold = count > 0,
+                                    alignEnd = true
+                                )
+                            }
+                            TableCell("${row.total}", 58.dp, ext.gold, bold = true, alignEnd = true)
+                        }
+                    }
+                    // Footer: per-year totals + the grand total, so the table adds up exactly.
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "કુલ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.gold,
+                            modifier = Modifier.width(190.dp)
+                        )
+                        analysis.years.forEach { year ->
+                            val yearTotal = analysis.yearTotals[year] ?: 0
+                            TableCell("$yearTotal", 46.dp, ext.cyan, bold = true, alignEnd = true)
+                        }
+                        TableCell("${analysis.totalQuestions}", 58.dp, ext.gold, bold = true, alignEnd = true)
+                    }
+                }
+
+                // Every exam of the app: its year range, count and type distribution.
+                if (analysis.examSummaries.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "પરીક્ષા પ્રમાણે",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ext.gold
+                    )
+                    analysis.examSummaries.forEach { exam ->
+                        val top = exam.typeCounts.take(3)
+                            .joinToString(" • ") { "${PyqAnalysisLogic.questionTypeLabel(it.first)}(${it.second})" }
+                        val rest = if (exam.typeCounts.size > 3)
+                            " • +${exam.typeCounts.size - 3} અન્ય" else ""
+                        Text(
+                            text = "• ${exam.examLabel} (${exam.yearRange}): ${exam.total} પ્રશ્નો — $top$rest",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+                // Honest line when any question still carries no PDF-taxonomy type.
+                if (analysis.untypedCount > 0) {
+                    Text(
+                        text = "⚠ ${analysis.untypedCount} પ્રશ્નોનો પ્રકાર હજુ લખાયો નથી — કોઈ પણ પ્રશ્ન બાકી ન રહે તે મુજબ સ્વયં લખાશે.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.coral
+                    )
                 }
             }
         }

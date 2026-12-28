@@ -503,18 +503,90 @@ class PyqAnalysisLogicTest {
 
     @Test
     fun questionTypeLabelTranslatesKnownCodesAndPassesCustomOnes() {
-        // Current enum codes + legacy bank aliases -> Gujarati labels.
-        assertEquals("સામાન્ય MCQ", PyqAnalysisLogic.questionTypeLabel("STANDARD_MCQ"))
-        assertEquals("સામાન્ય MCQ", PyqAnalysisLogic.questionTypeLabel("MCQ"))
-        assertEquals("નિવેદન આધારિત", PyqAnalysisLogic.questionTypeLabel("STATEMENT_BASED"))
-        assertEquals("અનેક નિવેદનો", PyqAnalysisLogic.questionTypeLabel("MULTIPLE_STATEMENTS"))
-        assertEquals("જોડાણ (Match)", PyqAnalysisLogic.questionTypeLabel("MATCH_FOLLOWING"))
-        assertEquals("ગદ્યાંશ આધારિત", PyqAnalysisLogic.questionTypeLabel("PASSAGE_BASED"))
-        assertEquals("નકશો/આકૃતિ", PyqAnalysisLogic.questionTypeLabel("MAP_DIAGRAM_BASED"))
-        assertEquals("નકશા આધારિત", PyqAnalysisLogic.questionTypeLabel("MAP_BASED"))
-        assertEquals("આકૃતિ આધારિત", PyqAnalysisLogic.questionTypeLabel("DIAGRAM_BASED"))
+        // The 13 "UPSC Prelims MCQ Types" codes -> the reference PDF's Gujarati labels.
+        assertEquals("3 વિધાન દાવો-કારણ (વિધાન 1, 2, 3)", PyqAnalysisLogic.questionTypeLabel("THREE_STATEMENT_ASSERT_REASON"))
+        assertEquals("5 અથવા તેનાથી વધારે વિધાન", PyqAnalysisLogic.questionTypeLabel("FIVE_OR_MORE_STATEMENTS"))
+        assertEquals("3 જોડકા (કોલમ) — કેટલા સાચા છે?", PyqAnalysisLogic.questionTypeLabel("THREE_COLUMN_HOW_MANY_CORRECT"))
+        assertEquals("3 જોડકા (કોલમ) — એલીમીનેશન", PyqAnalysisLogic.questionTypeLabel("THREE_COLUMN_ELIMINATION"))
+        assertEquals("2 કોલમ જોડકા — કેટલા સાચા છે?", PyqAnalysisLogic.questionTypeLabel("TWO_COLUMN_HOW_MANY_CORRECT"))
+        assertEquals("4 વિધાન એલીમીનેશન", PyqAnalysisLogic.questionTypeLabel("FOUR_STATEMENT_ELIMINATION"))
+        assertEquals("3 વિધાન એલીમીનેશન", PyqAnalysisLogic.questionTypeLabel("THREE_STATEMENT_ELIMINATION"))
+        assertEquals("કેટલા વિધાન સાચા — એક/બે/બધા/કોઈ નહીં", PyqAnalysisLogic.questionTypeLabel("THREE_STATEMENT_HOW_MANY_CORRECT"))
+        assertEquals("3 વિધાન જોડકા વિકલ્પ (1&2, 2&3, 1&3, બધા)", PyqAnalysisLogic.questionTypeLabel("THREE_STATEMENT_PAIR_OPTIONS"))
+        assertEquals("2 વિધાન દાવો-કારણ (વિધાન 1, 2)", PyqAnalysisLogic.questionTypeLabel("TWO_STATEMENT_ASSERT_REASON"))
+        assertEquals("સ્ટેન્ડર્ડ 2 વિધાન (ફક્ત 1, ફક્ત 2, બંને, એકપણ નહીં)", PyqAnalysisLogic.questionTypeLabel("TWO_STATEMENT_STANDARD"))
+        assertEquals("સીધો એકલું વિધાન (A, B, C, D)", PyqAnalysisLogic.questionTypeLabel("DIRECT_SINGLE_STATEMENT"))
+        assertEquals("2 કોલમ જોડકા એલીમીનેશન", PyqAnalysisLogic.questionTypeLabel("TWO_COLUMN_ELIMINATION"))
+        // English labels come from the same taxonomy.
+        assertEquals("Direct / Single-Statement One-Liner (A, B, C, D)", PyqAnalysisLogic.questionTypeLabelEn("DIRECT_SINGLE_STATEMENT"))
         // A type the user added themselves must display exactly as typed.
         assertEquals("મારો નવો પ્રકાર", PyqAnalysisLogic.questionTypeLabel("મારો નવો પ્રકાર"))
+    }
+
+    @Test
+    fun mcqTypeAnalysisCountsTheThirteenTypesYearByYearLikeThePdf() {
+        // Three Prelims questions of two types across two years + one exam-less row.
+        val questions = listOf(
+            q(1, year = 2020, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L),
+            q(2, year = 2020, qType = "TWO_STATEMENT_STANDARD", examId = 1L),
+            q(3, year = 2021, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L),
+            q(4, year = 2021, qType = "TWO_STATEMENT_STANDARD", examId = 2L, examName = "GPSC"),
+            q(5, year = 0, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L) // no year -> excluded
+        )
+        val analysis = PyqAnalysisLogic.mcqTypeAnalysis(questions, listOf(upsc, gpsc))
+
+        // All 13 rows present, in PDF order.
+        assertEquals(13, analysis.rows.size)
+        assertEquals(
+            listOf(
+                "THREE_STATEMENT_ASSERT_REASON", "FIVE_OR_MORE_STATEMENTS",
+                "THREE_COLUMN_HOW_MANY_CORRECT", "THREE_COLUMN_ELIMINATION",
+                "TWO_COLUMN_HOW_MANY_CORRECT", "FOUR_STATEMENT_ELIMINATION",
+                "THREE_STATEMENT_ELIMINATION", "THREE_STATEMENT_HOW_MANY_CORRECT",
+                "THREE_STATEMENT_PAIR_OPTIONS", "TWO_STATEMENT_ASSERT_REASON",
+                "TWO_STATEMENT_STANDARD", "DIRECT_SINGLE_STATEMENT",
+                "TWO_COLUMN_ELIMINATION"
+            ),
+            analysis.rows.map { it.type }
+        )
+
+        // Years ascending like the PDF's columns; questions without a year are excluded.
+        assertEquals(listOf(2020, 2021), analysis.years)
+
+        // DIRECT_SINGLE_STATEMENT: 2020→1, 2021→1; TWO_STATEMENT_STANDARD: 2020→1, 2021→1.
+        val direct = analysis.rows.first { it.type == "DIRECT_SINGLE_STATEMENT" }
+        assertEquals(mapOf(2020 to 1, 2021 to 1), direct.byYear)
+        assertEquals(2, direct.total)
+        val standard = analysis.rows.first { it.type == "TWO_STATEMENT_STANDARD" }
+        assertEquals(mapOf(2020 to 1, 2021 to 1), standard.byYear)
+        // Zero-question types keep their row.
+        assertEquals(0, analysis.rows.first { it.type == "FIVE_OR_MORE_STATEMENTS" }.total)
+
+        // Column sums and the grand total add up exactly.
+        assertEquals(mapOf(2020 to 2, 2021 to 2), analysis.yearTotals)
+        assertEquals(4, analysis.totalQuestions)
+
+        // Every exam of the app appears with its own type distribution.
+        assertEquals(2, analysis.examSummaries.size)
+        val upscSummary = analysis.examSummaries.first { it.examLabel == "UPSC CSE" }
+        assertEquals("2020–2021", upscSummary.yearRange)
+        assertEquals(3, upscSummary.total)
+        assertEquals(listOf("DIRECT_SINGLE_STATEMENT" to 2, "TWO_STATEMENT_STANDARD" to 1), upscSummary.typeCounts)
+
+        // Every typed question is in the taxonomy: nothing untyped.
+        assertEquals(0, analysis.untypedCount)
+    }
+
+    @Test
+    fun mcqTypeAnalysisReportsRowsStillMissingAType() {
+        val questions = listOf(
+            q(1, year = 2020, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L),
+            q(2, year = 2020, qType = "MCQ", examId = 1L),        // legacy default
+            q(3, year = 2020, qType = "My custom", examId = 1L)   // user-added
+        )
+        val analysis = PyqAnalysisLogic.mcqTypeAnalysis(questions, listOf(upsc))
+        assertEquals(1, analysis.totalQuestions)
+        assertEquals(2, analysis.untypedCount)
     }
 
     @Test

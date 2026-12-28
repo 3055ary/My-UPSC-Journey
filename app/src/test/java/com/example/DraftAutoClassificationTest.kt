@@ -48,21 +48,21 @@ class DraftAutoClassificationTest {
     fun copiedCatalogNamesBecomeRealSubjectAndMicrothemeIds() {
         val batch = listOf(draft("કમ્પ્યુટર નેટવર્કમાં રાઉટર કઈ સ્તરે કામ કરે છે?"))
         val assignments = DraftAutoClassification.parseAssignments(
-            """{"assignments":[{"index":1,"subject":"વિજ્ઞાન અને ટેક્નોલોજી","microthemes":["કમ્પ્યુટર અને ICT"],"topic":"નેટવર્કિંગ","questionType":"STANDARD_MCQ"}]}"""
+            """{"assignments":[{"index":1,"subject":"વિજ્ઞાન અને ટેક્નોલોજી","microthemes":["કમ્પ્યુટર અને ICT"],"topic":"નેટવર્કિંગ","questionType":"DIRECT_SINGLE_STATEMENT"}]}"""
         )
         val out = DraftAutoClassification.merge(batch, assignments, subjects, microthemes).single()
         assertEquals(10L, out.subjectId)
         assertEquals("વિજ્ઞાન અને ટેક્નોલોજી", out.subjectName)
         assertEquals(listOf(1001L), out.suggestedMicrothemeIds)
         assertEquals("નેટવર્કિંગ", out.topicName)
-        assertEquals("STANDARD_MCQ", out.questionType)
+        assertEquals("DIRECT_SINGLE_STATEMENT", out.questionType)
     }
 
     @Test
     fun englishAliasAndCaseDontBreakTheMapping() {
         val batch = listOf(draft("Which article deals with the Fundamental Rights?"))
         val assignments = DraftAutoClassification.parseAssignments(
-            """{"assignments":[{"index":1,"subject":"polity","microthemes":["fundamental rights"],"topic":"Fundamental Rights","questionType":"STANDARD_MCQ"}]}"""
+            """{"assignments":[{"index":1,"subject":"polity","microthemes":["fundamental rights"],"topic":"Fundamental Rights","questionType":"DIRECT_SINGLE_STATEMENT"}]}"""
         )
         val out = DraftAutoClassification.merge(batch, assignments, subjects, microthemes).single()
         assertEquals(1L, out.subjectId)
@@ -73,20 +73,20 @@ class DraftAutoClassificationTest {
     fun aHallucinatedNameIsDroppedAndLocalPassFillsTheGap() {
         val batch = listOf(draft("Which article deals with the Fundamental Rights of citizens?"))
         val assignments = DraftAutoClassification.parseAssignments(
-            """{"assignments":[{"index":1,"subject":"કાલ્પનિક વિષય","microthemes":["બનાવેલી થીમ"],"topic":"","questionType":"STANDARD_MCQ"}]}"""
+            """{"assignments":[{"index":1,"subject":"કાલ્પનિક વિષય","microthemes":["બનાવેલી થીમ"],"topic":"","questionType":"DIRECT_SINGLE_STATEMENT"}]}"""
         )
         val out = DraftAutoClassification.merge(batch, assignments, subjects, microthemes).single()
         // Nothing invented is stored: the subject came from the keyword pass instead.
         assertEquals(1L, out.subjectId)
         assertTrue(out.suggestedMicrothemeIds.none { it !in microthemes.map { m -> m.id } })
-        assertEquals("STANDARD_MCQ", out.questionType)
+        assertEquals("DIRECT_SINGLE_STATEMENT", out.questionType)
     }
 
     @Test
     fun microthemesAreScopedToTheChosenSubject() {
         val batch = listOf(draft("સંસદ દ્વારા પસાર થતું બિલ"))
         val assignments = DraftAutoClassification.parseAssignments(
-            """{"assignments":[{"index":1,"subject":"ભારતીય રાજવ્યવસ્થા","microthemes":["કમ્પ્યુટર અને ICT","સંસદ"],"topic":"","questionType":"STANDARD_MCQ"}]}"""
+            """{"assignments":[{"index":1,"subject":"ભારતીય રાજવ્યવસ્થા","microthemes":["કમ્પ્યુટર અને ICT","સંસદ"],"topic":"","questionType":"DIRECT_SINGLE_STATEMENT"}]}"""
         )
         val out = DraftAutoClassification.merge(batch, assignments, subjects, microthemes).single()
         assertEquals(1L, out.subjectId)
@@ -124,14 +124,14 @@ class DraftAutoClassificationTest {
     @Test
     fun theAnswerIsReadEvenWhenItIsFencedOrIndexedFromZero() {
         val fenced = DraftAutoClassification.parseAssignments(
-            "```json\n{\"assignments\":[{\"index\":0,\"subject\":\"Polity\",\"microthemes\":\"સંસદ\",\"topic\":\"સંસદ\",\"type\":\"STANDARD_MCQ\"}]}\n```"
+            "```json\n{\"assignments\":[{\"index\":0,\"subject\":\"Polity\",\"microthemes\":\"સંસદ\",\"topic\":\"સંસદ\",\"type\":\"DIRECT_SINGLE_STATEMENT\"}]}\n```"
         ).single()
         assertEquals("Polity", fenced.subject)
         assertEquals(listOf("સંસદ"), fenced.microthemes)
-        assertEquals("STANDARD_MCQ", fenced.questionType)
+        assertEquals("DIRECT_SINGLE_STATEMENT", fenced.questionType)
         // A bare array is accepted too.
         val bare = DraftAutoClassification.parseAssignments(
-            """[{"index":1,"subject":"Polity","microthemes":["સંસદ"],"topic":"સંસદ","questionType":"STANDARD_MCQ"}]"""
+            """[{"index":1,"subject":"Polity","microthemes":["સંસદ"],"topic":"સંસદ","questionType":"DIRECT_SINGLE_STATEMENT"}]"""
         )
         assertEquals(1, bare.size)
     }
@@ -146,7 +146,7 @@ class DraftAutoClassificationTest {
         assertTrue(prompt.contains("ભારતીય રાજવ્યવસ્થા"))
         assertTrue(prompt.contains("કમ્પ્યુટર અને ICT"))
         assertTrue(prompt.contains("કમ્પ્યુટર વાયરસ શું છે?"))
-        assertTrue(prompt.contains("STANDARD_MCQ"))
+        assertTrue(prompt.contains("DIRECT_SINGLE_STATEMENT"))
     }
 
     // ---------- the imported file name is never the question's સોર્સ ----------

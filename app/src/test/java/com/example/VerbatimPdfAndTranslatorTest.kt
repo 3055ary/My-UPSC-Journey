@@ -119,7 +119,7 @@ class VerbatimPdfAndTranslatorTest {
 
         val mcq = batch.mcqDrafts.first()
         assertEquals("12", mcq.questionNumber)
-        assertEquals(OfflineQuestionType.STATEMENT_BASED.code, mcq.questionType)
+        assertEquals(OfflineQuestionType.TWO_STATEMENT_STANDARD.code, mcq.questionType)
         assertEquals("C", mcq.correctOption)
         assertEquals(2, mcq.statements.size)
         assertEquals("Polity", mcq.subjectName)
@@ -950,7 +950,7 @@ class VerbatimPdfAndTranslatorTest {
         assertEquals("0", mcq.optionC)
         assertEquals("42", mcq.optionD)
         assertTrue(mcq.correctOption.isBlank())
-        assertEquals(OfflineQuestionType.STATEMENT_BASED.code, mcq.questionType)
+        assertEquals(OfflineQuestionType.FIVE_OR_MORE_STATEMENTS.code, mcq.questionType)
     }
 
     @Test
