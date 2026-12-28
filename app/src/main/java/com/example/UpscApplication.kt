@@ -258,6 +258,12 @@ class UpscApplication : Application() {
                         )
                     }
                 }
+                // …and the bundled CivilsDaily microtheme PYQ books (11 PDFs): every question
+                // filed under the microtheme its PDF names, inside its topic. Runs after the
+                // catalogue above (it files into those subjects/topics) and once per book.
+                guarded("the CivilsDaily microtheme question books") {
+                    repository.ensureCivilsDailyMicrothemeBank()
+                }
             }
             // ---- Gate opens HERE (no-op when the fast path already opened it). ----
             publish(3, "એપ તૈયાર છે…")
