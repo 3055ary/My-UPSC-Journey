@@ -845,3 +845,14 @@ Root cause found: the subject-level PYQ practice pool matched only questions who
 - SubjectTopics card: button renamed “બધા ટોપિકની પ્રેક્ટિસ” with a live caption “બધા ટોપિકના મળીને કુલ X પ્રશ્નો એકસાથે પ્રેક્ટિસ થશે” (distinct union count), same arrangement on every subject because it is the shared screen.
 - No route/screen removed; per-topic and per-microtheme practice paths unchanged.
 - Test: `PyqAnalysisLogicTest.subjectPracticeIncludesQuestionsLinkedToSubjectMicrothemes`.
+
+## 2026-12-25 (10) — ટોપિકની "PYQ પ્રેક્ટિસ" હવે ફક્ત એ ટોપિકની માઇક્રોથીમના પ્રશ્નો લે
+
+User (ટોપિક સ્ક્રીનનો સ્ક્રીનશોટ): "આ ટોપિકની જ ફક્ત અહીં જેટલી માઇક્રોથીમ છે તેના જ પ્રશ્નોની પ્રેક્ટિસ કરી શકાય તેવું અહીં બનાવો. આવી રીતે બધા ટોપિક માં ગોઠવો."
+
+- **સમસ્યા** — વિષય → ટોપિક સ્ક્રીન પરનું "PYQ પ્રેક્ટિસ" આખા વિષયના પ્રશ્નો ખોલતું (ટોપિકની 3 માઇક્રોથીમ હોવા છતાં 301), અને એ જ સ્ક્રીનનો "વાસ્તવિક આયાત કરેલ PYQs" આંકડો પણ આખા વિષયનો હતો.
+- **`PyqAnalysisLogic.questionIdsLinkedTo()`** (નવું) — માઇક્રોથીમ આઈડીની યાદી → એ માઇક્રોથીમ સાથે જોડાયેલા પ્રશ્નોના આઈડી. ટોપિક સ્ક્રીન પોતાની દેખાતી માઇક્રોથીમની આઈડી આપે, એટલે ગણતરી અને પ્રેક્ટિસ બંને એ જ સેટ પર.
+- **પ્રેક્ટિસ સ્કોપ** — `PyqPracticeRoute` માં `microthemeIdsCsv` + `topicId`; `PyqPracticeScreen` એ યાદીને સ્કોપ તરીકે વાપરે (વચ્ચે એક માઇક્રોથીમ પસંદ કરો તો સ્કોપ એક જ રહે, અને બીજો વિષય પસંદ કરો તો ટોપિક-સ્કોપ છૂટી જાય). સ્કોપમાં પ્રશ્ન ન મળે તો બીજા ટોપિકના પ્રશ્નો નહીં, પણ "આ ટોપિકની માઇક્રોથીમમાં આ પરીક્ષા/સ્ટેજ માટે કોઈ પ્રશ્ન જોડાયેલો નથી" કહે.
+- **હેડર** — પ્રેક્ટિસ હેડર અને સેશનનું નામ હવે ટોપિકનું નામ દેખાડે (દા.ત. "બજેટ, કર અને રાજકોષીય નીતિ… ટોપિક પ્રેક્ટિસ").
+- **બધા ટોપિક** — એક જ ટોપિક સ્ક્રીન બધા ટોપિક માટે વપરાય છે, એટલે આ વર્તન દરેક ટોપિકમાં આપોઆપ.
+- **Tests** — `PyqAnalysisLogicTest.topicPracticeCoversOnlyThatTopicsMicrothemes`: ટોપિકની બે માઇક્રોથીમના પ્રશ્નો જ આવે, વિષયની ત્રીજી માઇક્રોથીમનો પ્રશ્ન બહાર રહે, એક માઇક્રોથીમનો સ્કોપ ચાલે, ખાલી સ્કોપ કંઈ ન રોકે.
