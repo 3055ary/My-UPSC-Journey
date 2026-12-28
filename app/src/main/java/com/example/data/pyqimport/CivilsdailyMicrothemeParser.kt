@@ -29,6 +29,10 @@ package com.example.data.pyqimport
  */
 object CivilsdailyMicrothemeParser {
 
+    /** Guards against a missed boundary swallowing a whole page into one question. */
+    private const val MAX_QUESTION_LINES = 25
+    private const val MAX_EXPLANATION_LINES = 60
+
     const val STAGE_PRELIMS = "PRELIMS"
     const val STAGE_MAINS = "MAINS"
 
@@ -75,8 +79,15 @@ object CivilsdailyMicrothemeParser {
     private val Q_START = Regex("""^(\d{1,3})\s*[.)]\s*\[(\d{4})]\s*(.*)$""")
     private val MAINS_START = Regex("""\[(UPSC|GPSC)\s*(\d{4})\s*[·•.\-]?\s*(\d{1,3})\s*अंक]""")
     private val OPTION = Regex("""^\(([a-dA-D])\)\s*(.*)$""")
-    private val ANSWER_COLON = Regex("""^उत्तर\s*[:：]\s*\(?([a-dA-D])\)?\s*(.*)$""")
-    private val ANSWER_BARE = Regex("""^उत्तर\s*\(([a-dA-D])\)\s*(.*)$""")
+    /**
+     * The answer marker is written `उत्तर: (c)` in the PDF's own text layer, but the on-device
+     * extractor (PdfBox) maps this Hindi font through a Gujarati-shaped ToUnicode table, so the very
+     * same line arrives as `ઉત્તર: (c)` — and with the odd stray vowel sign as `ઉȅત્તર`. Recognising
+     * only the Devanagari spelling silently dropped ~85% of the questions, so the word's first letter
+     * is accepted in both scripts and the rest of the word is only loosely constrained.
+     */
+    private val ANSWER_COLON = Regex("""^([\u0909\u0A89uU])[^\s:：()]{0,8}\s*[:：]\s*\(?([a-dA-D])\)?\s*(.*)$""")
+    private val ANSWER_BARE = Regex("""^([\u0909\u0A89uU])[^\s:：()]{0,8}\s*\(([a-dA-D])\)\s*(.*)$""")
     private val NUMBERED_SUB = Regex("""^\(?(\d{1,2}|[ivxIVX]{1,4})[).]\s+.+$""")
     private val BULLET = Regex("""^[•▪\-–]""")
     private val TAG_LINE = Regex("""^\[([^\[\]]{2,60})]$""")
@@ -110,7 +121,10 @@ object CivilsdailyMicrothemeParser {
         var mainsTags = 0
         for ((_, text) in pages) {
             if (text.contains("microthemes", ignoreCase = true)) markers++
-            if (text.contains("उत्तर:") || text.contains("उत्तर :")) answers++
+            if (ANSWER_COLON.containsMatchIn(text) || text.contains("उत्तर:") ||
+                text.contains("ઉત્તર:") || text.contains("ઉત્તર :")
+            ) answers++
+
             if (MAINS_START.containsMatchIn(text)) mainsTags++
         }
         if (markers >= 2) return true
@@ -138,6 +152,7 @@ object CivilsdailyMicrothemeParser {
         val subjectAt = arrayOfNulls<String>(n)
         val isMarker = BooleanArray(n)
         val headings = LinkedHashSet<String>()
+        val markerTriples = ArrayList<Triple<String, String, String>>()
 
         // ---- pass A: microtheme / subject context for every line, independent of parsing
         var curMicro = Triple("", "", "")
@@ -157,6 +172,7 @@ object CivilsdailyMicrothemeParser {
                 val triple = parseMarker(joined.toString())
                 if (triple != null) {
                     curMicro = triple
+                    markerTriples.add(triple)
                     if (triple.first.isNotBlank()) headings.add(triple.first)
                     for (k in i..minOf(j, n - 1)) {
                         isMarker[k] = true
@@ -261,12 +277,12 @@ object CivilsdailyMicrothemeParser {
                 val colon = ANSWER_COLON.matchEntire(t)
                 val bare = ANSWER_BARE.matchEntire(t)
                 if (colon != null) {
-                    if (answer.isBlank()) answer = colon.groupValues[1].uppercase()
-                    val rest = colon.groupValues[2].trim()
+                    if (answer.isBlank()) answer = colon.groupValues[2].uppercase()
+                    val rest = colon.groupValues[3].trim()
                     if (label.isBlank() && rest.isNotEmpty() && rest.length <= 220) label = rest
                 } else if (bare != null) {
-                    if (answer.isBlank()) answer = bare.groupValues[1].uppercase()
-                    val rest = bare.groupValues[2].trim()
+                    if (answer.isBlank()) answer = bare.groupValues[2].uppercase()
+                    val rest = bare.groupValues[3].trim()
                     if (label.isBlank() && rest.isNotEmpty() && rest.length <= 220) label = rest
                 }
             }
@@ -278,12 +294,15 @@ object CivilsdailyMicrothemeParser {
                 n
             }
             val explanation = StringBuilder()
+            var explLines = 0
             for (x in (group.last() + 1) until explanationEnd) {
+                if (explLines >= MAX_EXPLANATION_LINES) break
                 if (isMarker[x]) continue
                 val t = lines[x].text
                 if (TAG_LINE.matches(t)) continue
                 if (explanation.isNotEmpty()) explanation.append('\n')
                 explanation.append(t)
+                explLines++
             }
 
             val qText = qTextLines.joinToString("\n").trim()
@@ -364,9 +383,23 @@ object CivilsdailyMicrothemeParser {
             m = j
         }
 
+        // On the phone the Hindi font is exposed through a Gujarati-shaped Unicode table, so a Hindi
+        // question arrives as Gujarati letters (e.g. "ઉત્તર" instead of "उत्तर"). The document itself
+        // proves it: each microtheme header lists the Hindi name in the middle slot, so if that slot
+        // carries Gujarati letters and no Devanagari at all, every Hindi run in this PDF is mis-mapped
+        // and is shifted back by 0x180. A PDF whose headers are really Devanagari is left untouched.
+        val misMappedHindi = markerTriples.any {
+            it.second.isNotBlank() && devanagariCount(it.second) == 0 && gujaratiCount(it.second) >= 2
+        }
+        val repaired = if (!misMappedHindi) {
+            questions + mains
+        } else {
+            (questions + mains).map { q -> repairScript(q) }
+        }
+
         val mainsOnly = if (questions.isEmpty()) mains.size else 0
         return ParsedDocument(
-            questions = questions + mains,
+            questions = repaired,
             microthemeHeadings = headings.toList(),
             mainsOnlyChapters = mainsOnly
         )
@@ -379,14 +412,26 @@ object CivilsdailyMicrothemeParser {
      */
     private fun findQuestionTextStart(lines: List<Line>, isMarker: BooleanArray, optStart: Int): Int {
         var start = optStart
+        val basePage = lines[optStart].page
+        var crossedPages = 0
+        var taken = 0
         while (start - 1 >= 0) {
-            val prev = lines[start - 1].text
-            if (isMarker[start - 1]) break
+            if (taken >= MAX_QUESTION_LINES) break
+            val idx = start - 1
+            val prev = lines[idx].text
+            if (isMarker[idx]) break
             if (BULLET.containsMatchIn(prev)) break
             if (ANSWER_COLON.containsMatchIn(prev) || ANSWER_BARE.containsMatchIn(prev)) break
             if (EXPLANATION_LABEL.containsMatchIn(prev)) break
             if (TAG_LINE.matches(prev)) break
+            if (lines[idx].page != basePage) {
+                crossedPages++
+                // A stem may start on the previous page, but it never runs through three pages:
+                // that is the signature of a missed question boundary.
+                if (crossedPages > 1) break
+            }
             start--
+            taken++
         }
         return start
     }
@@ -419,6 +464,42 @@ object CivilsdailyMicrothemeParser {
             x--
         }
         return a
+    }
+
+
+    // ---------------------------------------------------------------- script repair
+
+    private fun isDevanagari(c: Char) = c in '\u0900'..'\u097F'
+    private fun isGujarati(c: Char) = c in '\u0A80'..'\u0AFF'
+
+    /** Gujarati and Devanagari blocks are exactly 0x180 apart; that is why a mis-mapped Hindi
+     *  font shows up as Gujarati look-alike letters instead of squares. */
+    private const val GUJARATI_TO_DEVANAGARI = 0x180
+
+    internal fun devanagariCount(text: String) = text.count { isDevanagari(it) }
+    internal fun gujaratiCount(text: String) = text.count { isGujarati(it) }
+
+    internal fun shiftToDevanagari(text: String): String =
+        text.map { c -> if (isGujarati(c)) (c - GUJARATI_TO_DEVANAGARI) else c }.joinToString("")
+
+
+
+    private fun repairScript(q: ParsedQuestion): ParsedQuestion {
+        fun convert(text: String): String {
+            if (text.isBlank()) return text
+            if (devanagariCount(text) > 0) return text
+            if (gujaratiCount(text) < 3) return text
+            return shiftToDevanagari(text)
+        }
+        return q.copy(
+            questionText = convert(q.questionText),
+            statements = q.statements.map { convert(it) },
+            optionA = convert(q.optionA),
+            optionB = convert(q.optionB),
+            optionC = convert(q.optionC),
+            optionD = convert(q.optionD),
+            explanation = convert(q.explanation)
+        )
     }
 
     private fun parseMarker(marker: String): Triple<String, String, String>? {
