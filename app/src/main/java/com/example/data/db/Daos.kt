@@ -220,6 +220,9 @@ interface PyqDao {
     @Query("SELECT id, contentHash FROM pyq_questions WHERE contentHash IN (:hashes)")
     suspend fun getQuestionIdsByContentHashes(hashes: List<String>): List<QuestionIdHashRow>
 
+    @Query("UPDATE pyq_questions SET examYear = :toYear WHERE examYear = :fromYear AND questionText LIKE :textPrefix || '%'")
+    suspend fun retagExamYearByTextPrefix(textPrefix: String, fromYear: Int, toYear: Int): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionIgnore(question: PyqQuestionEntity): Long
 
