@@ -31,6 +31,10 @@ import kotlinx.serialization.Serializable
 @Serializable data class PyqPracticeRoute(
     val subjectId: Long = -1L,
     val microthemeId: Long = -1L,
+    /** Comma separated microtheme ids — a topic practises exactly its own microthemes. */
+    val microthemeIdsCsv: String = "",
+    /** The topic whose microthemes are being practised (for the header / session title). */
+    val topicId: Long = -1L,
     val year: Int = -1,
     val filterMode: String = "ALL", // ALL, UNATTEMPTED, INCORRECT, BOOKMARKED, NEEDS_REVIEW
     val practiceTab: String = "MIX", // MIX, YEAR, SUBJECT
