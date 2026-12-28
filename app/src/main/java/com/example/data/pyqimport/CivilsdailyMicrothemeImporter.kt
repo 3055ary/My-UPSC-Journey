@@ -70,7 +70,7 @@ object CivilsdailyMicrothemeImporter {
     )
 
     /** Best display name for a PDF microtheme: its Gujarati word, else Hindi, else English. */
-    fun displayName(q: ParsedQuestion): String =
+    fun displayName(q: CivilsdailyMicrothemeParser.ParsedQuestion): String =
         q.microthemeGujarati.ifBlank { q.microthemeHindi }.ifBlank { q.microthemeEnglish }.trim()
 
     /**
