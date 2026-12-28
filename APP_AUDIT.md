@@ -834,3 +834,14 @@ User (Gujarati): "આ ઉમેરી દો … બધું એક સાથ�
 - **વિષય ક્યાંથી** — PDF ના પોતાના `[POLITY]`, `[SCIENCE & TECH]`, `[ECONOMICS]` … ટૅગ પરથી, `CivilsdailyMicrothemeImporter.SUBJECT_BY_TAG` દ્વારા યુઝરના 20 વિષયો પર મેપ; અજાણ્યો વિષય હોય તો માઇક્રોથીમ બનતી નથી (ખોટી જગ્યાએ ફાઈલ ન થાય). `[2010]` જેવા વર્ષ-કૌંસને વિષય ન ગણે.
 - **ડ્રાફ્ટનું નામ** — PDF હેડરનું ગુજરાતી નામ પહેલું, પછી હિન્દી, પછી English; English નામ alias તરીકે સચવાય એટલે આગલી વખતે એ જ નામ ઓળખાય.
 - **Tests** — નવો `PdfMicrothemeEnsureTest` (4): સાચા વિષય નીચે બને + Mains જોડિયું; નામ કે alias પહેલેથી હોય તો ડુપ્લિકેટ નહીં અને ફરી ચલાવવા પર કંઈ નવું નહીં; અજાણ્યો વિષય ચૂપચાપ છોડી દે; `themeRequests()` PDF ટૅગ પ્રમાણે વિષય લે અને વર્ષ-કૌંસને વિષય ન ગણે.
+## 2026-12-28 — Subject stage: all topics' questions practice together
+
+User request (SubjectTopics screenshot, Modern History): “બધા ટોપિકના પ્રશ્નોની એકસાથે પ્રેક્ટિક થાય તેમ બનાવો… બધા વિષયોમાં આ સ્ટેજ પર આવું ગોઠવો.”
+
+Root cause found: the subject-level PYQ practice pool matched only questions whose own `subjectId` equals the subject. Questions filed through the syllabus tree (વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો) whose bank `subjectId` differs were silently left out, so “all topics together” never actually happened.
+
+- `PyqAnalysisLogic.questionBelongsToSubject` / `subjectPracticeQuestionIds`: a question belongs to a subject when it carries the subject OR is linked to any microtheme of that subject (any topic, plus untopiced microthemes).
+- Practice pool (`PracticeAndLinkingScreens`) uses it for both the prefiltered subject and the SUBJECT tab selection, fallback included — so SubjectTopics, SubjectDetail, SubjectQuizzes and PreviousPapers subject entries all practice every topic's questions together, deduped by question.
+- SubjectTopics card: button renamed “બધા ટોપિકની પ્રેક્ટિસ” with a live caption “બધા ટોપિકના મળીને કુલ X પ્રશ્નો એકસાથે પ્રેક્ટિસ થશે” (distinct union count), same arrangement on every subject because it is the shared screen.
+- No route/screen removed; per-topic and per-microtheme practice paths unchanged.
+- Test: `PyqAnalysisLogicTest.subjectPracticeIncludesQuestionsLinkedToSubjectMicrothemes`.

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.backup.BackupJsonCodec
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -32,7 +33,10 @@ import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PracticeSessionEntity
 import com.example.data.db.PyqImportReportEntity
 import com.example.data.db.PyqLinkEntity
+import com.example.data.db.MediaSlot
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.PyqRichMediaCodec
+import com.example.data.db.PyqRichMediaConfig
 import com.example.data.db.QuestionAnnotationEntity
 import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
@@ -47,10 +51,12 @@ import com.example.data.db.mergeSourceLabelIntoPaper
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.pyqimport.OfflineQuestionType
 import com.example.data.pyqimport.QuestionHashes
 import com.example.data.pyqimport.QuestionTypeBackfill
 import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.seed.BundledSeedHashes
+import com.example.data.seed.CivilsDailyMicrothemeBank
 import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.Gpsc2025PyqBank
 import com.example.data.seed.Gpsc2026PyqBank
@@ -1005,6 +1011,359 @@ class AppRepository(
         }
     }
 
+
+    /**
+     * Imports the bundled CivilsDaily "Microthemes PYQs Analysis" books
+     * ([CivilsDailyMicrothemeBank]): every Prelims MCQ and Mains question of the 11 PDFs,
+     * filed under the microtheme the PDF names, inside that microtheme's topic
+     * (વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો). Runs once per book (preferences-gated) so user
+     * edits and deletions are never overwritten; a question already in the bank (same
+     * content hash) is re-filed with a microtheme link instead of being duplicated.
+     *
+     * Must run after the syllabus cleanup and the topic catalogue seed (it files into the
+     * seeded subjects/topics/microthemes), hence its place near the end of startup.
+     */
+    suspend fun ensureCivilsDailyMicrothemeBank() {
+        seedMutex.withLock {
+            val imported = preferencesRepository.preferencesFlow.first()
+                .civilsDailyImportedBookKeys().toMutableSet()
+            val pending = CivilsDailyMicrothemeBank.BOOKS.filter { it.key !in imported }
+            if (pending.isEmpty()) return
+            for (spec in pending) {
+                val bank = CivilsDailyMicrothemeBank.parse(
+                    context.assets.open(spec.assetPath).bufferedReader().use { it.readText() }
+                )
+                importCivilsDailyBook(bank)
+                imported += spec.key
+                preferencesRepository.updateCivilsDailyImportedBookKeys(imported)
+            }
+        }
+    }
+
+    private suspend fun importCivilsDailyBook(bank: CivilsDailyMicrothemeBank) {
+        if (bank.questions.isEmpty()) return
+        db.withTransaction {
+            val subjectRef = bank.subjects.firstOrNull()
+            val subjectsAny = syllabusDao.getAllSubjectsAnyStageSync()
+            fun subjectMatchesAlias(subject: SubjectEntity, alias: String): Boolean {
+                val wanted = alias.trim().lowercase()
+                if (wanted.isBlank()) return false
+                if (subject.englishAlias.split(",").any { it.trim().lowercase() == wanted }) return true
+                if (subject.englishAlias.trim().lowercase() == wanted) return true
+                return subject.gujaratiName.trim().lowercase() == wanted ||
+                    subject.name.trim().lowercase() == wanted
+            }
+            val prelimsSubject = subjectsAny.filterNot { isMainsSyllabusId(it.id) }.firstOrNull { s ->
+                (subjectRef != null && subjectMatchesAlias(s, subjectRef.englishAlias)) ||
+                    (subjectRef != null && subjectRef.name.isNotBlank() &&
+                        (s.gujaratiName.trim().equals(subjectRef.name.trim(), true) ||
+                            s.name.trim().equals(subjectRef.name.trim(), true)))
+            } ?: return@withTransaction
+            val mainsSubject = subjectsAny.firstOrNull { it.id == prelimsSubject.id + MAINS_SYLLABUS_ID_BASE }
+
+            // Exams (find or create, same convention as the CSAT bank).
+            val examIds = HashMap<String, Long>()
+            syllabusDao.getAllExamsSync().forEach { examIds[it.name.lowercase()] = it.id; examIds[it.shortCode.lowercase()] = it.id }
+            suspend fun examIdFor(name: String): Long {
+                val label = name.trim().ifBlank { "UPSC" }
+                val key = label.lowercase()
+                examIds[key]?.let { return it }
+                val exams = syllabusDao.getAllExamsSync()
+                val id = syllabusDao.upsertExam(
+                    ExamEntity(
+                        name = label,
+                        shortCode = label,
+                        colorHex = if (label.contains("GPSC", true)) "#F59E0B" else "#0EA5E9",
+                        sortOrder = exams.size + 1
+                    )
+                )
+                examIds[key] = id
+                return id
+            }
+
+            fun normTopic(s: String): String = s.trim().replace(Regex("\\s+"), " ").lowercase()
+            fun loose(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+            val topicsAny = syllabusDao.getAllTopicsAnyStageSync().toMutableList()
+            fun topicOf(subjectId: Long, topicName: String): TopicEntity? {
+                val wanted = normTopic(topicName)
+                if (wanted.isBlank()) return null
+                return topicsAny.firstOrNull { it.subjectId == subjectId && normTopic(it.name) == wanted }
+            }
+
+            val microsAny = syllabusDao.getAllMicrothemesAnyStageSync().toMutableList()
+            val usedMicroIds = microsAny.map { it.id }.toMutableSet()
+            var nextMicroId = maxOf(
+                30001L,
+                (microsAny.filterNot { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 30000L) + 1L
+            )
+            fun allocatePrelimsMicroId(): Long {
+                var id = nextMicroId
+                while (id in usedMicroIds || (id + MAINS_SYLLABUS_ID_BASE) in usedMicroIds) id++
+                usedMicroIds.add(id)
+                nextMicroId = id + 1
+                return id
+            }
+            fun allocateTwinMicroId(prelimsId: Long): Long {
+                var id = prelimsId + MAINS_SYLLABUS_ID_BASE
+                while (id in usedMicroIds) id++
+                usedMicroIds.add(id)
+                return id
+            }
+            fun nextSrNo(subjectId: Long): Int =
+                (microsAny.filter { it.subjectId == subjectId }.maxOfOrNull { it.srNo } ?: 0) + 1
+
+            val microRefByName = bank.microthemes.associateBy { it.name.trim().lowercase() }
+            val microCache = HashMap<String, MicrothemeEntity>()
+
+            suspend fun resolveMicrotheme(
+                stageSubjectId: Long,
+                guName: String,
+                enAlias: String,
+                topicName: String
+            ): MicrothemeEntity? {
+                val cacheKey = stageSubjectId.toString() + "|" + guName.trim().lowercase()
+                microCache[cacheKey]?.let { return it }
+                val siblings = microsAny.filter { it.subjectId == stageSubjectId }
+                val wantedGu = guName.trim()
+                val wantedLoose = listOf(loose(guName), loose(enAlias)).filter { it.length >= 3 }
+                var found = siblings.firstOrNull { it.name.trim().equals(wantedGu, true) }
+                if (found == null && enAlias.isNotBlank()) {
+                    found = siblings.firstOrNull { s ->
+                        s.englishAlias.split(",").any { it.trim().equals(enAlias.trim(), true) }
+                    }
+                }
+                if (found == null) {
+                    found = siblings.firstOrNull { s ->
+                        val names = listOf(loose(s.name)) + s.englishAlias.split(",").map { loose(it) }
+                        names.any { it.isNotBlank() && it in wantedLoose }
+                    }
+                }
+                if (found == null) {
+                    val hits = siblings.filter { s ->
+                        val names = listOf(loose(s.name)) + s.englishAlias.split(",").map { loose(it) }
+                        names.any { n ->
+                            n.length >= 6 && wantedLoose.any { w -> w.length >= 6 && (n.contains(w) || w.contains(n)) }
+                        }
+                    }
+                    if (hits.size == 1) found = hits.first()
+                }
+                if (found != null) {
+                    // File it under its topic when the catalogue left it directly under the subject.
+                    if (found.topicId == null) {
+                        val topic = topicOf(stageSubjectId, topicName)
+                        if (topic != null) {
+                            val filed = found.copy(topicId = topic.id)
+                            syllabusDao.updateMicrotheme(filed)
+                            val idx = microsAny.indexOf(found)
+                            if (idx >= 0) microsAny[idx] = filed
+                            found = filed
+                        }
+                    }
+                    microCache[cacheKey] = found
+                    return found
+                }
+                // Not in the catalogue: create the Prelims row and its Mains twin under the topic.
+                val prelimsTopic = topicOf(prelimsSubject.id, topicName)
+                val mainsTopic = mainsSubject?.let { topicOf(it.id, topicName) }
+                val prelimsId = allocatePrelimsMicroId()
+                val row = MicrothemeEntity(
+                    id = prelimsId,
+                    subjectId = prelimsSubject.id,
+                    srNo = nextSrNo(prelimsSubject.id),
+                    name = wantedGu,
+                    historicalQuestionCount = 0,
+                    isCustom = true,
+                    englishAlias = enAlias.trim(),
+                    topicId = prelimsTopic?.id
+                )
+                val rows = mutableListOf(row)
+                if (mainsSubject != null) {
+                    rows.add(
+                        row.copy(
+                            id = allocateTwinMicroId(prelimsId),
+                            subjectId = mainsSubject.id,
+                            srNo = nextSrNo(mainsSubject.id),
+                            topicId = mainsTopic?.id
+                        )
+                    )
+                }
+                syllabusDao.insertMicrothemesIgnore(rows)
+                microsAny.addAll(rows)
+                val wanted = if (isMainsSyllabusId(stageSubjectId)) rows.last() else row
+                microCache[cacheKey] = wanted
+                microCache[prelimsSubject.id.toString() + "|" + guName.trim().lowercase()] = row
+                if (mainsSubject != null) {
+                    microCache[mainsSubject.id.toString() + "|" + guName.trim().lowercase()] = rows.last()
+                }
+                return wanted
+            }
+
+            val baseTimestamp = System.currentTimeMillis()
+            val entitiesToInsert = ArrayList<PyqQuestionEntity>()
+            val entityMeta = ArrayList<Pair<String, Long>>() // hash -> microthemeId
+            val hashToFirstIndex = HashMap<String, Int>()
+            val pendingLinks = ArrayList<Pair<String, Long>>() // hash -> microthemeId (existing/duplicate rows)
+            val hashes = ArrayList<String>(bank.questions.size)
+
+            bank.questions.forEachIndexed { idx, q ->
+                val isMains = q.stage.equals("MAINS", true)
+                val stageSubject = if (isMains) mainsSubject else prelimsSubject
+                val topicName = microRefByName[q.microtheme.trim().lowercase()]?.topic ?: ""
+                val micro = if (stageSubject != null && q.microtheme.isNotBlank()) {
+                    resolveMicrotheme(stageSubject.id, q.microtheme, q.microthemeEn, topicName)
+                } else null
+                val stageTopic = micro?.topicId?.let { tid ->
+                    topicsAny.firstOrNull { it.id == tid }
+                }
+
+                val questionText: String
+                val originalText: String
+                val originalLanguage: String
+                if (isMains) {
+                    questionText = listOf(q.gu, q.hi).filter { it.isNotBlank() }
+                        .joinToString("\n\n").ifBlank { q.en }
+                    originalText = q.en
+                    originalLanguage = "MIXED"
+                } else {
+                    // Full Hindi text (stem + numbered statements inline), NOT the stem alone:
+                    // thousands of PYQs share the generic stem "निम्नलिखित कथनों पर विचार
+                    // कीजिए…" with generic options, so stem-only text would collide in the
+                    // bank's unique content hash and silently drop distinct questions. The
+                    // split statements still go to statementsJson for statement-based display.
+                    questionText = q.hi.ifBlank { q.stemHi }
+                    originalText = q.hi
+                    originalLanguage = "HI"
+                }
+                val hash = computeQuestionHash(questionText, q.optionA, q.optionB)
+                hashes.add(hash)
+                val microId = micro?.id
+                if (hash in hashToFirstIndex) {
+                    // Same text+options repeated in the PDF (e.g. asked in two years):
+                    // the bank's unique content hash keeps one row; link it here too.
+                    if (microId != null) pendingLinks.add(hash to microId)
+                    return@forEachIndexed
+                }
+                hashToFirstIndex[hash] = idx
+
+                val isMapTheme = q.microtheme.contains("નકશા") ||
+                    q.microthemeEn.contains("map", true)
+                val questionType = when {
+                    q.questionImages.isNotEmpty() && isMapTheme -> "MAP_BASED"
+                    q.questionImages.isNotEmpty() -> "DIAGRAM_BASED"
+                    isMains -> "MAINS"
+                    q.statements.size >= 2 -> OfflineQuestionType.STATEMENT_BASED.code
+                    else -> OfflineQuestionType.STANDARD_MCQ.code
+                }
+                val richMediaJson = PyqRichMediaCodec.encode(
+                    PyqRichMediaConfig(
+                        questionMedia = MediaSlot(imagePath = q.questionImages.joinToString("|")),
+                        explanationMedia = MediaSlot(imagePath = q.explanationImages.joinToString("|"))
+                    )
+                )
+                val notesText = buildString {
+                    if (q.notes.startsWith("Marks:")) {
+                        val marks = q.notes.removePrefix("Marks:").trim()
+                        if (marks.isNotBlank()) append(marks).append(" અંક")
+                    }
+                    if (q.notes.startsWith("Tag:")) {
+                        val tagText = q.notes.removePrefix("Tag:").trim()
+                        if (tagText.isNotBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append(tagText)
+                        }
+                    }
+                    if (q.page > 0) {
+                        if (isNotEmpty()) append(" • ")
+                        append("PDF પૃષ્ઠ ").append(q.page)
+                    }
+                }
+                entitiesToInsert.add(
+                    PyqQuestionEntity(
+                        questionText = questionText,
+                        optionA = q.optionA,
+                        optionB = q.optionB,
+                        optionC = q.optionC,
+                        optionD = q.optionD,
+                        correctOption = q.answer,
+                        explanation = q.explanation,
+                        examYear = q.examYear,
+                        subjectId = stageSubject?.id,
+                        sourcePdfName = q.sourcePdf,
+                        sourcePageNumber = q.page,
+                        verificationStatus = "VERIFIED",
+                        needsReview = false,
+                        contentHash = hash,
+                        createdAt = baseTimestamp + idx,
+                        examName = q.exam.ifBlank { "UPSC" },
+                        paper = q.paper.ifBlank { if (isMains) "Mains" else "Prelims" },
+                        topicName = stageTopic?.name ?: topicName,
+                        questionType = questionType,
+                        originalLanguage = originalLanguage,
+                        originalText = originalText,
+                        examCategory = q.exam.ifBlank { "UPSC" },
+                        statementsJson = if (q.statements.isEmpty()) "[]" else Json.encodeToString(q.statements),
+                        additionalNotes = notesText,
+                        examId = examIdFor(q.exam.ifBlank { "UPSC" }),
+                        imagePathsJson = Json.encodeToString(q.questionImages + q.explanationImages),
+                        richMediaJson = richMediaJson,
+                        stage = if (isMains) "MAINS" else "PRELIMS"
+                    )
+                )
+                entityMeta.add(hash to (microId ?: -1L))
+            }
+
+            // Rows already in the bank (same hash): re-file, never duplicate.
+            val existingIdsByHash = HashMap<String, Long>()
+            hashes.distinct().chunked(100).forEach { chunk ->
+                pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
+                    existingIdsByHash[row.contentHash] = row.id
+                }
+            }
+            val idByHash = HashMap<String, Long>()
+            idByHash.putAll(existingIdsByHash)
+            val linksToInsert = ArrayList<QuestionMicrothemeCrossRef>()
+            val linkSeen = HashSet<Pair<Long, Long>>()
+            fun queueLink(hash: String, microId: Long) {
+                val qId = idByHash[hash] ?: return
+                if (microId > 0L && linkSeen.add(qId to microId)) {
+                    linksToInsert.add(QuestionMicrothemeCrossRef(questionId = qId, microthemeId = microId))
+                }
+            }
+
+            if (entitiesToInsert.isNotEmpty()) {
+                entitiesToInsert.indices.chunked(100).forEach { indices ->
+                    val insertedIds = pyqDao.insertQuestionsIgnore(indices.map { entitiesToInsert[it] })
+                    indices.forEachIndexed { pos, origIdx ->
+                        val (hash, microId) = entityMeta[origIdx]
+                        val insertedId = insertedIds.getOrNull(pos) ?: 0L
+                        if (insertedId > 0L) idByHash[hash] = insertedId
+                        queueLink(hash, microId)
+                    }
+                }
+            }
+            pendingLinks.forEach { (hash, microId) -> queueLink(hash, microId) }
+
+            // Light, non-destructive repair of pre-existing rows we re-file.
+            val plannedByHash = entitiesToInsert.associateBy { it.contentHash }
+            existingIdsByHash.forEach { (hash, qId) ->
+                val entity = plannedByHash[hash] ?: return@forEach
+                val old = pyqDao.getQuestionById(qId) ?: return@forEach
+                var repaired = old
+                if (repaired.subjectId == null && entity.subjectId != null) {
+                    repaired = repaired.copy(subjectId = entity.subjectId)
+                }
+                if (repaired.topicName.isBlank() && entity.topicName.isNotBlank()) {
+                    repaired = repaired.copy(topicName = entity.topicName)
+                }
+                if (repaired != old) pyqDao.updateQuestion(repaired)
+            }
+
+            linksToInsert.chunked(200).forEach { chunk ->
+                pyqDao.insertQuestionMicrothemeLinks(chunk)
+            }
+        }
+    }
 
     private suspend fun insertGpsc2025Bank(bank: Gpsc2025PyqBank) = insertPyqBank(
         exam = bank.exam,

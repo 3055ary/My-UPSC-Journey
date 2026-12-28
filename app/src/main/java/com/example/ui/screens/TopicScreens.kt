@@ -89,6 +89,16 @@ fun SubjectTopicsScreen(
         }
     }
     val untopiced = remember(microthemes) { microthemes.filter { it.topicId == null } }
+    // Every question filed anywhere under this subject (all topics together):
+    // direct subject questions plus those linked to any of its microthemes.
+    val totalPracticeQuestions = remember(state.pyqQuestions, state.questionMicrothemeLinks, subjectId, microthemes) {
+        PyqAnalysisLogic.subjectPracticeQuestionIds(
+            questions = state.pyqQuestions,
+            links = state.questionMicrothemeLinks,
+            subjectId = subjectId,
+            subjectMicrothemeIds = microthemes.map { it.id }.toSet()
+        ).size
+    }
 
     var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
     var showTopicEditor by remember { mutableStateOf(false) }
@@ -131,9 +141,15 @@ fun SubjectTopicsScreen(
                             Text("બધી માઇક્રોથીમ (${microthemes.size})")
                         }
                         OutlinedButton(onClick = { onPracticeSubject(subjectId) }, modifier = Modifier.weight(1f)) {
-                            Text("PYQ પ્રેક્ટિસ")
+                            Text("બધા ટોપિકની પ્રેક્ટિસ")
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "બધા ટોપિકના મળીને કુલ $totalPracticeQuestions પ્રશ્નો એકસાથે પ્રેક્ટિસ થશે",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted
+                    )
                 }
             }
 

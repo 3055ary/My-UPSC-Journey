@@ -106,7 +106,10 @@ data class UserPreferences(
     val deletedBundledSubjectIdsCsv: String = "",
     /** User-added exam years (added on the Syllabus screen, shown in every
      *  year filter even before any question uses them). CSV of ints, "" = none. */
-    val customExamYearsCsv: String = ""
+    val customExamYearsCsv: String = "",
+    /** CivilsDaily microtheme book keys already imported into the bank, CSV, "" = none.
+     *  Each book imports once so user edits/deletions are never overwritten. */
+    val civilsDailyImportedBooksCsv: String = ""
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -121,6 +124,10 @@ data class UserPreferences(
 
     fun deletedBundledSubjectIdSet(): Set<Long> =
         deletedBundledSubjectIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
+
+    /** Book keys of the bundled CivilsDaily microtheme banks already imported. */
+    fun civilsDailyImportedBookKeys(): Set<String> =
+        civilsDailyImportedBooksCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
 
     fun customExamYearList(): List<Int> =
         customExamYearsCsv.split(",").mapNotNull { it.trim().toIntOrNull() }
@@ -191,6 +198,7 @@ class UserPreferencesRepository internal constructor(
         val DRIVE_BACKUP_FILE_URI = stringPreferencesKey("drive_backup_file_uri")
         val DELETED_BUNDLED_SUBJECT_IDS = stringPreferencesKey("deleted_bundled_subject_ids")
         val CUSTOM_EXAM_YEARS = stringPreferencesKey("custom_exam_years")
+        val CIVILSDAILY_IMPORTED_BOOKS = stringPreferencesKey("civilsdaily_imported_books")
     }
 
     /**
@@ -256,7 +264,8 @@ class UserPreferencesRepository internal constructor(
             driveFolderUri = prefs[Keys.DRIVE_FOLDER_URI] ?: "",
             driveBackupFileUri = prefs[Keys.DRIVE_BACKUP_FILE_URI] ?: "",
             deletedBundledSubjectIdsCsv = prefs[Keys.DELETED_BUNDLED_SUBJECT_IDS] ?: "",
-            customExamYearsCsv = prefs[Keys.CUSTOM_EXAM_YEARS] ?: ""
+            customExamYearsCsv = prefs[Keys.CUSTOM_EXAM_YEARS] ?: "",
+            civilsDailyImportedBooksCsv = prefs[Keys.CIVILSDAILY_IMPORTED_BOOKS] ?: ""
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -431,6 +440,13 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateDeletedBundledSubjectIds(ids: Set<Long>) {
         prefsEdit { it[Keys.DELETED_BUNDLED_SUBJECT_IDS] = ids.sorted().joinToString(",") }
+    }
+
+    suspend fun updateCivilsDailyImportedBookKeys(keys: Collection<String>) {
+        prefsEdit {
+            it[Keys.CIVILSDAILY_IMPORTED_BOOKS] =
+                keys.map { k -> k.trim() }.filter { k -> k.isNotBlank() }.distinct().joinToString(",")
+        }
     }
 
     suspend fun addCustomExamYear(year: Int) {

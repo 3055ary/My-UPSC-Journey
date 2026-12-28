@@ -606,4 +606,29 @@ class PyqAnalysisLogicTest {
         assertEquals(setOf(3L), PyqAnalysisLogic.questionIdsLinkedTo(listOf(13L), links))
         assertTrue(PyqAnalysisLogic.questionIdsLinkedTo(emptyList(), links).isEmpty())
     }
+
+    @Test
+    fun subjectPracticeIncludesQuestionsLinkedToSubjectMicrothemes() {
+        // q1 carries the subject directly; q2 only reaches it through a microtheme
+        // link (as topic-filed questions do); q3 belongs to another subject.
+        val questions = listOf(
+            q(id = 1, year = 2024),
+            q(id = 2, year = 2024, subjectId = 99L),
+            q(id = 3, year = 2024, subjectId = 20L)
+        )
+        val links = listOf(
+            QuestionMicrothemeCrossRef(questionId = 2, microthemeId = 5),
+            QuestionMicrothemeCrossRef(questionId = 3, microthemeId = 6)
+        )
+        assertEquals(
+            setOf(1L, 2L),
+            PyqAnalysisLogic.subjectPracticeQuestionIds(
+                questions, links, subjectId = 10L, subjectMicrothemeIds = setOf(5L)
+            )
+        )
+        assertTrue(PyqAnalysisLogic.questionBelongsToSubject(99L, listOf(5L), setOf(5L), 10L))
+        assertFalse(PyqAnalysisLogic.questionBelongsToSubject(20L, listOf(6L), setOf(5L), 10L))
+        assertFalse(PyqAnalysisLogic.questionBelongsToSubject(null, emptyList(), setOf(5L), 10L))
+    }
+
 }

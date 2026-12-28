@@ -272,6 +272,42 @@ object PyqAnalysisLogic {
         (questionYears + customYears).filter { it > 0 }.distinct().sortedDescending()
 
     /**
+     * Whether a question belongs to a subject for practice: either it carries the
+     * subject directly, or it is linked to one of the subject's microthemes (i.e.
+     * filed under one of its topics). The syllabus tree is વિષય → ટોપિક →
+     * માઇક્રોથીમ → પ્રશ્નો, so subject practice must follow the links, not only
+     * the question's own subject id.
+     */
+    fun questionBelongsToSubject(
+        questionSubjectId: Long?,
+        linkedMicrothemeIds: Collection<Long>,
+        subjectMicrothemeIds: Set<Long>,
+        subjectId: Long
+    ): Boolean =
+        questionSubjectId == subjectId || linkedMicrothemeIds.any { it in subjectMicrothemeIds }
+
+    /** Distinct ids of every question belonging to [subjectId] (see [questionBelongsToSubject]). */
+    fun subjectPracticeQuestionIds(
+        questions: List<PyqQuestionEntity>,
+        links: List<QuestionMicrothemeCrossRef>,
+        subjectId: Long,
+        subjectMicrothemeIds: Set<Long>
+    ): Set<Long> {
+        val linksByQuestion = links.groupBy({ it.questionId }, { it.microthemeId })
+        return questions
+            .filter {
+                questionBelongsToSubject(
+                    it.subjectId,
+                    linksByQuestion[it.id].orEmpty(),
+                    subjectMicrothemeIds,
+                    subjectId
+                )
+            }
+            .map { it.id }
+            .toSet()
+    }
+
+    /**
      * Derives the syllabus scope from the current selection: the questions that
      * match exam + year, the microthemes linked to those questions, and the
      * subjects that own either of them (a subject stays visible when it has
