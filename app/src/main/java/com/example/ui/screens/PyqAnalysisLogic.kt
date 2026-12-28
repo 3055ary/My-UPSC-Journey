@@ -176,7 +176,7 @@ object PyqAnalysisLogic {
 
     /** True when [code] is one of the 13 PDF-taxonomy types. */
     fun isMcqType(code: String): Boolean =
-        code in com.example.data.pyqimport.OfflineQuestionType.entries.mapTo(setOf()) { it.code }
+        com.example.data.pyqimport.OfflineQuestionType.entries.any { it.code == code }
 
     /** One row of the PDF-style MCQ-type × year table: one of the 13 types with its year cells. */
     data class McqTypeYearRow(
