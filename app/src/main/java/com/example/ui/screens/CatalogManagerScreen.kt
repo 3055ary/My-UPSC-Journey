@@ -352,6 +352,19 @@ fun CatalogManagerScreen(
                 }
             }
 
+            if (activeTab == 1 || activeTab == 2) {
+                Text(
+                    text = if (state.stageFilter == "MAINS") {
+                        "મેન્સ વિભાગના વિષયો/માઇક્રોથીમ્સ દેખાય છે — અહીંના ફેરફારો ફક્ત મેન્સમાં જ થશે"
+                    } else {
+                        "પ્રિલિમ્સ વિભાગના વિષયો/માઇક્રોથીમ્સ દેખાય છે — અહીંના ફેરફારો ફક્ત પ્રિલિમ્સમાં જ થશે"
+                    },
+                    color = ext.textMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
             // Bulk actions stay pinned while the list scrolls: they are the reason multi-select
             // exists, so they must never slide away with the filter block.
             if ((activeTab == 3 || (activeTab == 4 && pyqSource == "LOCAL")) &&
