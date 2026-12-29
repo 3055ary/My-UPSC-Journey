@@ -130,7 +130,8 @@ import com.example.ui.screens.PyqDetailScreen
 import com.example.ui.screens.PyqHubScreen
 import com.example.ui.screens.PyqImportScreen
 import com.example.ui.screens.PyqMicrothemeAnalysisScreen
-import com.example.ui.screens.PyqPracticeAndTestScreen
+import com.example.ui.screens.McqTestScreen
+import com.example.ui.screens.PyqPracticeScreen
 import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
@@ -1056,8 +1057,7 @@ private fun UpscNavGraph(
                 else (homeState.topics + homeState.mainsTopics).find { it.id == args.topicId }?.name ?: ""
             }
             val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
-            PyqPracticeAndTestScreen(
-                initialMode = "PRACTICE",
+            PyqPracticeScreen(
                 initialSubjectId = args.subjectId,
                 initialMicrothemeId = args.microthemeId,
                 initialMicrothemeIdsCsv = args.microthemeIdsCsv,
@@ -1084,15 +1084,14 @@ private fun UpscNavGraph(
 
         composable<McqTestRoute> {
             val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
-            PyqPracticeAndTestScreen(
-                initialMode = "TEST",
+            McqTestScreen(
                 state = pyqState,
                 annotations = mcqAnnotations,
                 onSaveAnnotation = pyqVm::saveQuestionAnnotation,
                 onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
                 onBack = { navController.popBackStack() },
-                onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
-                    pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}
+                onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
+                    pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}
                 },
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onSelectStage = selectStageAppWide
