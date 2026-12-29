@@ -249,6 +249,13 @@ class UpscApplication : Application() {
                         Log.i(TAG, "CSAT plan: 52 themes filed in Prelims and Mains, other microthemes removed")
                     }
                 }
+                // One-time, targeted: brings back CSAT #50 "વિધાન અને તર્ક" and its one bank question
+                // (deleted by the user). Runs after the plan above, which would otherwise remove it.
+                guarded("the restored CSAT microtheme #50") {
+                    if (repository.restoreDeletedCsatStatementAndArgumentIfNeeded()) {
+                        Log.i(TAG, "Restored CSAT microtheme #50 and its bank question")
+                    }
+                }
                 // …and the topic → microtheme catalogue the user sent: the topics they named, and
                 // inside each one their microthemes, in Prelims and Mains both. Runs once.
                 guarded("the topic and microtheme catalogue") {
