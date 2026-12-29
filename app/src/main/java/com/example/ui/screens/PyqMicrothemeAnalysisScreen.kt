@@ -241,20 +241,27 @@ fun PyqMicrothemeAnalysisScreen(
     }
     // પહેલી વાર સ્ક્રીન ખુલે ત્યારે જે પ્રશ્નો હજી અનિશ્ચિત છે એમનું સ્વરૂપ ઓટો-ચકાસી લે.
     LaunchedEffect(Unit) { onAutoClassifyNatures(false) }
-    // PDF-style MCQ-type × year ANALYSIS: the 13 "UPSC Prelims MCQ Types (2020–2025)"
-    // of the reference PDF, counted year by year over every Prelims question of the
-    // app (all exams — UPSC, GPSC, DY.SO., STI…), regardless of the stage toggle.
-    // Pure computation over the stored questions: change a question's type or year
-    // in the app and this table updates on the next recomposition — like the PDF,
-    // but automatic.
-    val mcqTypeAnalysis = remember(state.questions, state.exams, selectedExamIds, selectedYears) {
-        val prelimsScope = state.questions
-            .questionsForStage(PyqStage.PRELIMS)
-            .filter { q ->
-                PyqAnalysisLogic.matchesExam(q, state.exams, selectedExamIds) &&
-                    (selectedYears.isEmpty() || q.examYear in selectedYears)
-            }
-        PyqAnalysisLogic.mcqTypeAnalysis(questions = prelimsScope, exams = state.exams)
+    // GPSC પ્રશ્ન-પ્રકાર અને સાચા વિકલ્પ વિશ્લેષણ: the reference PDF's DySO/STI chart,
+    // recomputed live from the app's own Prelims questions in the current exam + year +
+    // subject selection. Pure computation over the stored questions — change a
+    // question's subject, options or solved answer in the app and this table changes
+    // on the next recomposition, like the PDF but automatic.
+    val gpscPatternAnalysis = remember(
+        state.questions, state.subjects, state.exams,
+        selectedExamIds, selectedSubjectIds, selectedYears
+    ) {
+        val prelimsScope = PyqAnalysisLogic.scopeQuestions(
+            questions = state.questions.questionsForStage(PyqStage.PRELIMS),
+            exams = state.exams,
+            selectedExamIds = selectedExamIds,
+            selectedSubjectIds = selectedSubjectIds,
+            selectedYears = selectedYears
+        )
+        PyqAnalysisLogic.gpscQuestionPatternAnalysis(
+            questions = prelimsScope,
+            subjects = state.subjects,
+            exams = state.exams
+        )
     }
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
@@ -595,19 +602,13 @@ fun PyqMicrothemeAnalysisScreen(
                 )
             }
 
-            // MCQ-type × year ANALYSIS: the 13 "UPSC Prelims MCQ Types (2020–2025)"
-            // table of the reference PDF, for every Prelims question of the app,
-            // all exams and years — automatic, like the PDF's own counts.
+            // GPSC question-pattern ANALYSIS: the DySO/STI reference PDF's table —
+            // subject group × exam series × question format × correct option — counted
+            // live from the app's own Prelims questions (see gpscPatternAnalysis).
             item {
-                McqTypeAnalysisCard(analysis = mcqTypeAnalysis, testTag = "chart_mcq_type_analysis")
-            }
-
-            // Question-type donut: what kind of questions the selection contains.
-            item {
-                AnalysisDonutCard(
-                    title = "પ્રશ્ન પ્રકાર મિશ્રણ",
-                    rows = chartTypeCounts.map { PyqAnalysisLogic.questionTypeLabel(it.first) to it.second },
-                    testTag = "chart_type_donut"
+                GpscQuestionPatternCard(
+                    analysis = gpscPatternAnalysis,
+                    testTag = "chart_gpsc_question_pattern"
                 )
             }
 
@@ -1786,15 +1787,26 @@ private fun SubjectYearTableCard(
 }
 
 /**
- * The "UPSC Prelims MCQ Types (2020–2025)" ANALYSIS card: one row per type (the PDF's
- * 13 types, in the PDF's order), one column per year, per-year totals and the grand
- * total — mirroring the reference PDF's table. Counts come from the stored questions,
- * so the table is always current: edit a question's type in the app and it changes here
- * automatically. Below the table, every exam of the app gets its own year-range summary.
+ * The GPSC question-pattern ANALYSIS card, mirroring the reference PDF
+ * "GPSC પરીક્ષા પ્રશ્ન-પ્રકાર અને સાચા વિકલ્પ વિશ્લેષણ ચાર્ટ (DySO 1-8 & STI 1-27)":
+ * subject groups across the top (DySO / STI per group), the nine question formats
+ * as row groups with their correct-option sub-rows, a "કુલ" column per exam bucket
+ * (with its share inside the group) and the "મહાકુલ" group totals — exactly the
+ * PDF's layout. Every cell is coloured by the PDF's legend tiers (green ≥6, yellow
+ * 3–5, orange 1–2, red 0) and computed live from the app's questions, so the table
+ * is always accurate and changes by itself when a question changes. Questions the
+ * table cannot place (no solved answer, unclear correct option) are listed under
+ * the table instead of being silently dropped.
  */
 @Composable
-private fun McqTypeAnalysisCard(analysis: PyqAnalysisLogic.McqTypeAnalysis, testTag: String) {
+private fun GpscQuestionPatternCard(
+    analysis: PyqAnalysisLogic.GpscPatternAnalysis,
+    testTag: String
+) {
     val ext = LocalUpscColors.current
+    val labelWidth = 168.dp
+    val subjectCellWidth = 48.dp
+    val totalCellWidth = 62.dp
     DarkCard(modifier = Modifier.testTag(testTag)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -1806,123 +1818,360 @@ private fun McqTypeAnalysisCard(analysis: PyqAnalysisLogic.McqTypeAnalysis, test
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "પ્રિલિમ્સ MCQ પ્રકાર × વર્ષ — સંપૂર્ણ એનાલિસિસ",
+                    text = "GPSC પ્રશ્ન-પ્રકાર અને સાચા વિકલ્પ વિશ્લેષણ",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "${analysis.totalQuestions} પ્રશ્નો",
+                    text = "${analysis.classifiedCount} પ્રશ્નો",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = ext.cyan
                 )
             }
             Text(
-                text = "UPSC Prelims MCQ Types (2020–2025) ચાર્ટની જેમ 13 પ્રકારો, એપની બધી પ્રિલિમ પરીક્ષાઓના " +
-                    "વર્ષો પ્રમાણે • પ્રશ્નોમાં ફેરફાર થાય તે ત્યારે અહીં સ્વયં થાય છે",
+                text = "DySO 1-8 અને STI 1-27 ના PDF ચાર્ટ મુજબ — વિષય × પરીક્ષા × પ્રશ્નસ્વરૂપ" +
+                    " × સાચો વિકલ્પ • એપના પ્રશ્નોમાં ફેરફાર થાય ત્યારે અહીં સ્વયં બદલાય",
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.textMuted
             )
-            if (analysis.totalQuestions == 0) {
+            Text(
+                text = "વિષય મેળવણી: કૃષિ → અર્થતંત્ર • શાસન + આંતરરાષ્ટ્રીય સંબંધો → બંધારણ • " +
+                    "તર્ક + CSAT → ગણિત • બાકીના વિષયો → અન્ય વિષયો",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = ext.textMuted
+            )
+            if (analysis.scopedCount == 0) {
                 Text(
-                    text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
+                    text = "પસંદગીમાં બતાવવા જેટલા પ્રિલિમ્સ પ્રશ્નો નથી.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
+            } else if (analysis.classifiedCount == 0) {
+                Text(
+                    text = "પસંદગીના પ્રશ્નોમાં કોષ્ટકમાં મૂકવા જેટલો સાચો વિકલ્પ નથી — નીચે બાકીની વિગત જુઓ.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textMuted
                 )
             } else {
                 Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    // Header row 1: subject groups spanning their exam buckets, then કુલ / મહાકુલ.
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TableCell("પ્રકાર", 190.dp, ext.textMuted, bold = true)
-                        analysis.years.forEach { year ->
-                            TableCell("$year", 46.dp, ext.textMuted, bold = true, alignEnd = true)
-                        }
-                        TableCell("કુલ", 58.dp, ext.gold, bold = true, alignEnd = true)
-                    }
-                    analysis.rows.forEach { row ->
-                        Row(
-                            modifier = Modifier.padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.width(190.dp)) {
+                        GpscPatternHeaderText("વિષય →", labelWidth)
+                        analysis.subjectGroups.forEach { subject ->
+                            Box(
+                                modifier = Modifier
+                                    .width(subjectCellWidth * analysis.examBuckets.size)
+                                    .height(34.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = PyqAnalysisLogic.questionTypeLabel(row.type),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                    text = "${subject.labelGu} (${subject.labelEn})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.gold,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = PyqAnalysisLogic.questionTypeLabelEn(row.type),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = ext.textMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
-                            analysis.years.forEach { year ->
-                                val count = row.byYear[year] ?: 0
-                                TableCell(
-                                    if (count > 0) "$count" else "–",
-                                    46.dp,
-                                    if (count > 0) MaterialTheme.colorScheme.onBackground else ext.textMuted,
-                                    bold = count > 0,
-                                    alignEnd = true
-                                )
-                            }
-                            TableCell("${row.total}", 58.dp, ext.gold, bold = true, alignEnd = true)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(totalCellWidth * analysis.examBuckets.size)
+                                .height(34.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "કુલ (Total)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.gold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(totalCellWidth * analysis.examBuckets.size)
+                                .height(34.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "મહાકુલ",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.cyan,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
-                    // Footer: per-year totals + the grand total, so the table adds up exactly.
+                    // Header row 2: the exam bucket under every column.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GpscPatternHeaderText("GPSC પ્રશ્ન પ્રકાર અને વિકલ્પ", labelWidth)
+                        analysis.subjectGroups.forEach {
+                            analysis.examBuckets.forEach { bucket ->
+                                GpscPatternHeaderText(bucket.shortLabel, subjectCellWidth, alignEnd = true)
+                            }
+                        }
+                        analysis.examBuckets.forEach { bucket ->
+                            GpscPatternHeaderText(bucket.shortLabel, totalCellWidth, alignEnd = true)
+                        }
+                        analysis.examBuckets.forEach { bucket ->
+                            GpscPatternHeaderText(bucket.shortLabel, totalCellWidth, alignEnd = true)
+                        }
+                    }
+
+                    analysis.groups.forEach { group ->
+                        // Group header row: the format title + the PDF's મહાકુલ totals.
+                        Row(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = group.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.gold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(labelWidth)
+                            )
+                            analysis.subjectGroups.forEach {
+                                analysis.examBuckets.forEach {
+                                    Spacer(Modifier.width(subjectCellWidth).height(1.dp))
+                                }
+                            }
+                            analysis.examBuckets.forEach {
+                                Spacer(Modifier.width(totalCellWidth).height(1.dp))
+                            }
+                            analysis.examBuckets.forEach { bucket ->
+                                GpscPatternTotalCell(group.total(bucket), null, totalCellWidth, strong = true)
+                            }
+                        }
+                        group.rows.forEach { row ->
+                            Row(
+                                modifier = Modifier.padding(top = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = row.rowLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(labelWidth).padding(start = 10.dp)
+                                )
+                                analysis.subjectGroups.forEach { subject ->
+                                    analysis.examBuckets.forEach { bucket ->
+                                        GpscPatternCountCell(row.count(subject, bucket), subjectCellWidth)
+                                    }
+                                }
+                                // કુલ: the sub-row across subjects, with its share of the group.
+                                analysis.examBuckets.forEach { bucket ->
+                                    val rowTotal = row.rowTotal(bucket)
+                                    val groupTotal = group.total(bucket)
+                                    val share = if (groupTotal > 0) {
+                                        (rowTotal * 100 + groupTotal / 2) / groupTotal
+                                    } else {
+                                        null
+                                    }
+                                    GpscPatternTotalCell(rowTotal, share, totalCellWidth, strong = false)
+                                }
+                                analysis.examBuckets.forEach { bucket ->
+                                    Spacer(Modifier.width(totalCellWidth).height(1.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Footer: TOTAL row, so every column adds up exactly like the PDF's.
                     Row(
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier.padding(top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "કુલ",
+                            text = "TOTAL",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = ext.gold,
-                            modifier = Modifier.width(190.dp)
+                            modifier = Modifier.width(labelWidth)
                         )
-                        analysis.years.forEach { year ->
-                            val yearTotal = analysis.yearTotals[year] ?: 0
-                            TableCell("$yearTotal", 46.dp, ext.cyan, bold = true, alignEnd = true)
+                        analysis.subjectGroups.forEach { subject ->
+                            analysis.examBuckets.forEach { bucket ->
+                                GpscPatternCountCell(
+                                    analysis.subjectExamTotal(subject, bucket),
+                                    subjectCellWidth
+                                )
+                            }
                         }
-                        TableCell("${analysis.totalQuestions}", 58.dp, ext.gold, bold = true, alignEnd = true)
+                        analysis.examBuckets.forEach { bucket ->
+                            GpscPatternTotalCell(analysis.examTotal(bucket), null, totalCellWidth, strong = true)
+                        }
+                        analysis.examBuckets.forEach { bucket ->
+                            GpscPatternTotalCell(analysis.examTotal(bucket), null, totalCellWidth, strong = true)
+                        }
                     }
                 }
 
-                // Every exam of the app: its year range, count and type distribution.
-                if (analysis.examSummaries.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "પરીક્ષા પ્રમાણે",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ext.gold
-                    )
-                    analysis.examSummaries.forEach { exam ->
-                        val top = exam.typeCounts.take(3)
-                            .joinToString(" • ") { "${PyqAnalysisLogic.questionTypeLabel(it.first)}(${it.second})" }
-                        val rest = if (exam.typeCounts.size > 3)
-                            " • +${exam.typeCounts.size - 3} અન્ય" else ""
-                        Text(
-                            text = "• ${exam.examLabel} (${exam.yearRange}): ${exam.total} પ્રશ્નો — $top$rest",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                GpscPatternLegend()
+                Text(
+                    text = "રંગ સંકેત (PDF મુજબ): લીલો = સૌથી વધુ સંભાવના • પીળો = વધુ આવૃત્તિ • " +
+                        "કેસરી = ઓછી આવૃત્તિ • લાલ = એકપણ નહીં • ચિહ્ન: '–' = 0 પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = ext.textMuted
+                )
+            }
+
+            // Leftovers: questions the table could not place, by reason — never hidden.
+            val leftoverLines = buildList {
+                if (analysis.missingAnswerCount > 0) {
+                    add(PyqAnalysisLogic.gpscPatternUnclassifiedLabel("MISSING_ANSWER") to
+                        analysis.missingAnswerCount)
+                }
+                analysis.unclassifiedCounts.entries
+                    .sortedByDescending { it.value }
+                    .forEach { (reason, count) ->
+                        add(PyqAnalysisLogic.gpscPatternUnclassifiedLabel(reason) to count)
                     }
-                }
-                // Honest line when any question still carries no PDF-taxonomy type.
-                if (analysis.untypedCount > 0) {
+            }
+            if (leftoverLines.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "કોષ્ટક બહાર રહેલા પ્રશ્નો",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ext.gold
+                )
+                leftoverLines.forEach { (label, count) ->
                     Text(
-                        text = "⚠ ${analysis.untypedCount} પ્રશ્નોનો પ્રકાર હજુ લખાયો નથી — કોઈ પણ પ્રશ્ન બાકી ન રહે તે મુજબ સ્વયં લખાશે.",
+                        text = "• $label: $count પ્રશ્નો",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ext.coral
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Fixed-width header label of [GpscQuestionPatternCard]. */
+@Composable
+private fun GpscPatternHeaderText(
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    alignEnd: Boolean = false,
+    bold: Boolean = true
+) {
+    val ext = LocalUpscColors.current
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        color = ext.textMuted,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+        modifier = Modifier.width(width).padding(end = 4.dp)
+    )
+}
+
+/** PDF legend tiers: green ≥6, yellow 3–5, orange 1–2, red 0 (pastel fill, dark text). */
+private fun gpscPatternTierColors(count: Int): Pair<Color, Color> = when {
+    count <= 0 -> Color(0xFFFECACA) to Color(0xFF7F1D1D)
+    count <= 2 -> Color(0xFFFED7AA) to Color(0xFF7C2D12)
+    count <= 5 -> Color(0xFFFDE68A) to Color(0xFF713F12)
+    else -> Color(0xFFBBF7D0) to Color(0xFF14532D)
+}
+
+/** One coloured count cell of [GpscQuestionPatternCard]; 0 shows the PDF's "–". */
+@Composable
+private fun GpscPatternCountCell(count: Int, width: androidx.compose.ui.unit.Dp) {
+    val (background, foreground) = gpscPatternTierColors(count)
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(32.dp)
+            .padding(end = 3.dp)
+            .background(background, RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (count > 0) "$count" else "–",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = foreground,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/** One "કુલ" / "મહાકુલ" total cell: the count, plus its in-group share % when given. */
+@Composable
+private fun GpscPatternTotalCell(
+    count: Int,
+    sharePct: Int?,
+    width: androidx.compose.ui.unit.Dp,
+    strong: Boolean
+) {
+    val ext = LocalUpscColors.current
+    Column(
+        modifier = Modifier.width(width).height(34.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (strong) ext.cyan else ext.gold,
+            textAlign = TextAlign.Center
+        )
+        if (sharePct != null) {
+            Text(
+                text = "$sharePct%",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = ext.textMuted,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/** The PDF's colour legend with the app's count thresholds. */
+@Composable
+private fun GpscPatternLegend() {
+    val items = listOf(
+        Color(0xFF22C55E) to "≥6 લીલો",
+        Color(0xFFEAB308) to "3–5 પીળો",
+        Color(0xFFF97316) to "1–2 કેસરી",
+        Color(0xFFEF4444) to "0 લાલ"
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { (color, label) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1947,131 +2196,6 @@ private fun TableCell(
         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
         modifier = Modifier.width(width)
     )
-}
-
-/** Donut chart + legend: share of each value inside the current scope. */
-@Composable
-private fun AnalysisDonutCard(title: String, rows: List<Pair<String, Int>>, testTag: String) {
-    val ext = LocalUpscColors.current
-    val total = rows.sumOf { it.second }
-    DarkCard(modifier = Modifier.testTag(testTag)) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "$total પ્રશ્નો",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = ext.cyan
-                )
-            }
-            if (rows.isEmpty()) {
-                Text(
-                    text = "પસંદગીમાં પ્રશ્નો નથી.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.textMuted
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.size(124.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.size(124.dp)) {
-                            val strokeW = 20.dp.toPx()
-                            val arcSize = Size(size.minDimension - strokeW, size.minDimension - strokeW)
-                            val arcTopLeft = Offset(strokeW / 2f, strokeW / 2f)
-                            drawArc(
-                                color = Color.White.copy(alpha = 0.16f),
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = arcTopLeft,
-                                size = arcSize,
-                                style = Stroke(width = strokeW)
-                            )
-                            var startAngle = -90f
-                            rows.forEachIndexed { index, (_, count) ->
-                                val sweep = (count * 360f) / total
-                                drawArc(
-                                    color = analysisChartPalette[index % analysisChartPalette.size],
-                                    startAngle = startAngle,
-                                    sweepAngle = (sweep - 2f).coerceAtLeast(1f),
-                                    useCenter = false,
-                                    topLeft = arcTopLeft,
-                                    size = arcSize,
-                                    style = Stroke(width = strokeW)
-                                )
-                                startAngle += sweep
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "$total",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = "પ્રશ્નો",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.textMuted
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        rows.forEachIndexed { index, (label, value) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(analysisChartPalette[index % analysisChartPalette.size])
-                                )
-                                Spacer(Modifier.width(7.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                val share = (value * 100 + total / 2) / total
-                                Text(
-                                    text = "$value • $share%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = analysisChartPalette[index % analysisChartPalette.size]
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /**
