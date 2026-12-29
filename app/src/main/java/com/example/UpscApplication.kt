@@ -256,6 +256,14 @@ class UpscApplication : Application() {
                         Log.i(TAG, "Restored CSAT microtheme #50 and its bank question")
                     }
                 }
+                // One-time CSAT link repair: re-files CSAT questions under their classified
+                // themes (e.g. #52 lost its Prelims links when its Mains copy was deleted).
+                // Insert-only; questions themselves are never touched.
+                guarded("the CSAT microtheme link repair") {
+                    if (repository.restoreCsatQuestionLinksIfNeeded()) {
+                        Log.i(TAG, "Restored missing CSAT microtheme links")
+                    }
+                }
                 // …and the topic → microtheme catalogue the user sent: the topics they named, and
                 // inside each one their microthemes, in Prelims and Mains both. Runs once.
                 guarded("the topic and microtheme catalogue") {

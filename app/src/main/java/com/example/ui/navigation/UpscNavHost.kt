@@ -737,6 +737,11 @@ private fun UpscNavGraph(
         val filter = homeState.preferences.syllabusStageFilter
         if (filter == "PRELIMS" || filter == "MAINS") {
             pyqVm.setStageFilter(filter)
+        } else {
+            // ALL shows the Prelims catalogue (see SyllabusStageView): keep the PYQ
+            // module's subject/microtheme lists on that same stage, so an edit or
+            // delete there can never land on the other stage's rows by surprise.
+            pyqVm.setStageFilter("PRELIMS")
         }
     }
     val syllabusScopeUi = SyllabusScopeUi(

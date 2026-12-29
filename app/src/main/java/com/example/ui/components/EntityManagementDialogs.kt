@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.db.ExamEntity
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.ui.theme.LocalUpscColors
@@ -625,6 +626,15 @@ fun MicrothemeDeleteDialog(
         title = { Text("\"${microtheme.name}\" ડિલીટ કરો?", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (isMainsSyllabusId(microtheme.subjectId)) {
+                        "આ મેન્સ વિભાગની માઇક્રોથીમ છે — ફક્ત મેન્સમાંથી જ ડિલીટ થશે. પ્રિલિમ્સ વિભાગની કોપી અને તેના પ્રશ્નો-લિંક્સ પર કોઈ અસર નહીં થાય."
+                    } else {
+                        "આ પ્રિલિમ્સ વિભાગની માઇક્રોથીમ છે — ફક્ત પ્રિલિમ્સમાંથી જ ડિલીટ થશે. મેન્સ વિભાગની કોપી અને તેના પ્રશ્નો-લિંક્સ પર કોઈ અસર નહીં થાય."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text(
                     "આ માઇક્રોથીમ સાથે લિંક થયેલા PYQs નું શું કરવું?",
                     style = MaterialTheme.typography.bodySmall,
