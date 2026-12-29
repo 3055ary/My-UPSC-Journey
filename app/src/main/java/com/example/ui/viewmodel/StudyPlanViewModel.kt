@@ -12,6 +12,7 @@ import com.example.data.studyplan.isoToEpochDay
 import com.example.data.studyplan.studyDaysAfterBuffer
 import com.example.data.studyplan.todayEpochDay
 import com.example.data.db.SubjectEntity
+import com.example.ui.screens.STAGE_FILTER_MAINS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +51,13 @@ class StudyPlanViewModel(
         // during ViewModel construction, i.e. inside the first frame.
         launchSafe(Dispatchers.IO) {
             val boxes = store.load()
-            val subjects = repository.subjectsFlow.first()
+            // The app-wide પ્રિલિમ્સ / મેઇન્સ switch picks the stage's subjects here too.
+            val prefs = repository.preferencesRepository.preferencesFlow.first()
+            val subjects = if (prefs.syllabusStageFilter == STAGE_FILTER_MAINS) {
+                repository.mainsSubjectsFlow.first()
+            } else {
+                repository.subjectsFlow.first()
+            }
             _state.update {
                 it.copy(
                     loading = false,

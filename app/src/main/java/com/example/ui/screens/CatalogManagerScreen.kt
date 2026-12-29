@@ -1355,6 +1355,7 @@ fun CatalogManagerScreen(
             known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             defaultSubjectId = filterSubjectId,
             defaultExamId = filterExamId,
+            defaultStage = state.stageFilter,
             onDismiss = { showPyqEditor = false },
             onSave = onSaveFullPyq
         )

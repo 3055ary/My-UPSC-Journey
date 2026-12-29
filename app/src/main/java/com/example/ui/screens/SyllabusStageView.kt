@@ -8,10 +8,38 @@ import com.example.data.db.isMainsSyllabusId
 import com.example.ui.viewmodel.HomeSyllabusUiState
 
 /**
- * Prelims and Mains share one syllabus list. The list shows the Prelims rows; a Prelims row
- * and its Mains copy (id + [MAINS_SYLLABUS_ID_BASE]) are the same syllabus item. The only
- * exception is a Mains-only selection, which shows the Mains copies themselves.
+ * Prelims and Mains keep separate copies of every subject and microtheme in the
+ * same tables. Prelims rows keep ids below [MAINS_SYLLABUS_ID_BASE]; a Mains copy
+ * is the Prelims row's id + [MAINS_SYLLABUS_ID_BASE]. The id ranges never overlap,
+ * so editing, moving or deleting a Mains row can never touch its Prelims twin.
+ *
+ * Which stage's rows the app shows is the persisted stage filter (see
+ * [com.example.data.preferences.UserPreferences.syllabusStageFilter]): "ALL" shows the
+ * Prelims catalogue (and both stages' questions), "PRELIMS" and "MAINS" scope every
+ * screen — subjects, topics, microthemes and questions — to that stage only.
  */
+internal const val STAGE_FILTER_ALL = "ALL"
+internal const val STAGE_FILTER_PRELIMS = "PRELIMS"
+internal const val STAGE_FILTER_MAINS = "MAINS"
+
+/** The set of [PyqStage] values a persisted stage filter stands for (empty = both). */
+internal fun stagesForStageFilter(filter: String): Set<String> = when (filter) {
+    STAGE_FILTER_MAINS -> setOf(PyqStage.MAINS)
+    STAGE_FILTER_PRELIMS -> setOf(PyqStage.PRELIMS)
+    else -> emptySet()
+}
+
+/** The persisted filter a [PyqStage] selection stands for. */
+internal fun stageFilterForStages(stages: Set<String>): String = when {
+    PyqStage.MAINS in stages && PyqStage.PRELIMS !in stages -> STAGE_FILTER_MAINS
+    PyqStage.PRELIMS in stages && PyqStage.MAINS !in stages -> STAGE_FILTER_PRELIMS
+    else -> STAGE_FILTER_ALL
+}
+
+/** True when a question with [questionStage] belongs to the persisted stage filter. */
+internal fun questionMatchesStageFilter(questionStage: String, filter: String): Boolean =
+    filter == STAGE_FILTER_ALL || questionStage.equals(filter, ignoreCase = true)
+
 internal fun isMainsOnlyScope(stages: Set<String>): Boolean =
     PyqStage.MAINS in stages && PyqStage.PRELIMS !in stages
 
@@ -24,10 +52,12 @@ internal fun Map<Long?, Int>.twinCount(id: Long): Int =
     (this[id] ?: 0) + (this[id + MAINS_SYLLABUS_ID_BASE] ?: 0)
 
 /** Every subject, Prelims rows first, then Mains copies (ids never overlap). */
-internal fun HomeSyllabusUiState.allSubjects(): List<SubjectEntity> = subjects + mainsSubjects
+internal fun HomeSyllabusUiState.allSubjects(): List<SubjectEntity> =
+    (subjects + mainsSubjects).distinctBy { it.id }
 
 /** Every microtheme, Prelims rows first, then Mains copies. */
-internal fun HomeSyllabusUiState.allMicrothemes(): List<MicrothemeEntity> = microthemes + mainsMicrothemes
+internal fun HomeSyllabusUiState.allMicrothemes(): List<MicrothemeEntity> =
+    (microthemes + mainsMicrothemes).distinctBy { it.id }
 
 /** The subject list of the same stage as [id] (Mains copies for Mains ids). */
 internal fun HomeSyllabusUiState.subjectsLike(id: Long): List<SubjectEntity> =

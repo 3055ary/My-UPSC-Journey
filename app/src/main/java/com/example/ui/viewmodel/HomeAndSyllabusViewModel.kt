@@ -23,6 +23,9 @@ import com.example.data.diagnostics.StartupTimings
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
 import com.example.data.seed.MicrothemeSeedData
+import com.example.ui.screens.STAGE_FILTER_ALL
+import com.example.ui.screens.questionMatchesStageFilter
+import com.example.ui.screens.stagesForStageFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -121,18 +124,35 @@ class HomeAndSyllabusViewModel(
         repository.examsFlow,
         mainsCatalogFlow
     ) { b, plan, bank, examList, mains ->
+        // The persisted app-wide stage switch (સિલેબસ card's પ્રિલિમ્સ / મેઇન્સ pills):
+        // PRELIMS shows only Prelims rows, MAINS only the Mains copies, ALL everything.
+        // The lists below drive every screen that renders syllabus data, so the whole
+        // app follows the same stage.
+        val stageFilter = b.preferences.syllabusStageFilter
+        val mainsCatalog = stageFilter == "MAINS"
+        val scopedQuestions = if (stageFilter == STAGE_FILTER_ALL) {
+            bank.pyqQuestions
+        } else {
+            bank.pyqQuestions.filter { questionMatchesStageFilter(it.stage, stageFilter) }
+        }
+        val scopedQuestionIds = scopedQuestions.mapTo(HashSet(scopedQuestions.size)) { it.id }
+        val scopedLinks = if (stageFilter == STAGE_FILTER_ALL) {
+            bank.questionMicrothemeLinks
+        } else {
+            bank.questionMicrothemeLinks.filter { it.questionId in scopedQuestionIds }
+        }
         HomeSyllabusUiState(
             preferences = b.preferences,
             exams = examList,
-            subjects = b.subjects,
-            topics = mains.topics,
-            microthemes = b.microthemes,
+            subjects = if (mainsCatalog) mains.subjects else b.subjects,
+            topics = if (mainsCatalog) mains.mainsTopics else mains.topics,
+            microthemes = if (mainsCatalog) mains.microthemes else b.microthemes,
             mainsSubjects = mains.subjects,
             mainsTopics = mains.mainsTopics,
             mainsMicrothemes = mains.microthemes,
             microthemeStats = bank.microthemeStats.associateBy { it.microthemeId },
-            pyqQuestions = bank.pyqQuestions,
-            questionMicrothemeLinks = bank.questionMicrothemeLinks,
+            pyqQuestions = scopedQuestions,
+            questionMicrothemeLinks = scopedLinks,
             tasks = plan.tasks,
             targetExams = plan.targetExams,
             flashcards = plan.flashcards,
@@ -159,8 +179,20 @@ class HomeAndSyllabusViewModel(
     // microtheme detail all show the same selection's questions and microthemes.
     var scopeExamIds by mutableStateOf(setOf<Long>())
     var scopeYears by mutableStateOf(setOf<Int>())
-    // Prelims / Mains selection (PyqStage values; empty = both).
+    // Prelims / Mains selection (PyqStage values; empty = both). Mirrors the persisted
+    // syllabusStageFilter preference, so the whole app follows one stage switch.
     var scopeStages by mutableStateOf(setOf<String>())
+        private set
+
+    init {
+        // The persisted stage filter wins on startup, and every later preference
+        // change (e.g. a restore) keeps this mirror in step.
+        viewModelScope.launch {
+            repository.preferencesFlow.collect { prefs ->
+                scopeStages = stagesForStageFilter(prefs.syllabusStageFilter)
+            }
+        }
+    }
 
     fun toggleScopeExam(examId: Long) {
         scopeExamIds = if (examId in scopeExamIds) scopeExamIds - examId else scopeExamIds + examId
@@ -178,12 +210,18 @@ class HomeAndSyllabusViewModel(
         scopeYears = emptySet()
     }
 
+    /**
+     * Prelims / Mains pills: picking a stage scopes the whole app to it. Clicking the
+     * already-picked stage goes back to બધા (both stages). The selection persists, and
+     * one stage's edits can never touch the other stage's subjects, topics,
+     * microthemes or questions.
+     */
     fun toggleScopeStage(stage: String) {
-        scopeStages = if (stage in scopeStages) scopeStages - stage else scopeStages + stage
+        setStageScope(stage, toggleIfAlreadyPicked = true)
     }
 
     fun clearScopeStages() {
-        scopeStages = emptySet()
+        setStageFilterInternal(STAGE_FILTER_ALL)
     }
 
     /**
@@ -191,8 +229,24 @@ class HomeAndSyllabusViewModel(
      * પ્રિલિમ્સ / મેઇન્સ pills both land here, so the syllabus tree and every question
      * list follow the same stage.
      */
-    fun setStageScope(stage: String) {
-        scopeStages = if (stage == "MAINS") setOf("MAINS") else setOf("PRELIMS")
+    fun setStageScope(stage: String, toggleIfAlreadyPicked: Boolean = false) {
+        val filter = when (stage) {
+            "MAINS" -> "MAINS"
+            else -> "PRELIMS"
+        }
+        if (toggleIfAlreadyPicked && scopeStages == setOf(filter)) {
+            setStageFilterInternal(STAGE_FILTER_ALL)
+        } else {
+            setStageFilterInternal(filter)
+        }
+    }
+
+    private fun setStageFilterInternal(filter: String) {
+        // Immediate UI feedback; the persisted flow then re-emits the same value.
+        scopeStages = stagesForStageFilter(filter)
+        launchSafe {
+            repository.preferencesRepository.updateSyllabusStageFilter(filter)
+        }
     }
 
     fun updateUserName(name: String) = launchSafe {
@@ -312,8 +366,14 @@ class HomeAndSyllabusViewModel(
         repository.deleteExam(exam, moveContentToExamId)
     }
 
-    fun saveSubject(subject: SubjectEntity) = launchSafe {
-        repository.addOrUpdateSubject(subject)
+    /**
+     * Adds or edits a subject. A NEW subject is created only in the stage the user is
+     * working in ([mainsTarget]): adding while the મેઇન્સ pill is picked creates a
+     * Mains subject and leaves Prelims untouched, and vice versa — one stage's
+     * catalogue changes never appear in the other stage.
+     */
+    fun saveSubject(subject: SubjectEntity, mainsTarget: Boolean = false) = launchSafe {
+        repository.addOrUpdateSubject(subject, mainsTarget)
     }
 
     fun moveSubjectOrder(subject: SubjectEntity, delta: Int) = launchSafe {

@@ -109,7 +109,15 @@ data class UserPreferences(
     val customExamYearsCsv: String = "",
     /** CivilsDaily microtheme book keys already imported into the bank, CSV, "" = none.
      *  Each book imports once so user edits/deletions are never overwritten. */
-    val civilsDailyImportedBooksCsv: String = ""
+    val civilsDailyImportedBooksCsv: String = "",
+    /**
+     * App-wide Prelims/Mains switch the user picks on the Syllabus card's
+     * સ્ટેજ પસંદગી pills (also the PYQ screens' stage selector). "ALL" = both stages,
+     * "PRELIMS" = only the Prelims subjects/topics/microthemes/questions everywhere in
+     * the app, "MAINS" = only the Mains ones. Persisted so the choice survives
+     * restarts, and every screen follows the same stage.
+     */
+    val syllabusStageFilter: String = "ALL"
 ) {
     fun parsedRevisionIntervals(): List<Int> {
         return revisionIntervalsCsv.split(",")
@@ -199,6 +207,7 @@ class UserPreferencesRepository internal constructor(
         val DELETED_BUNDLED_SUBJECT_IDS = stringPreferencesKey("deleted_bundled_subject_ids")
         val CUSTOM_EXAM_YEARS = stringPreferencesKey("custom_exam_years")
         val CIVILSDAILY_IMPORTED_BOOKS = stringPreferencesKey("civilsdaily_imported_books")
+        val SYLLABUS_STAGE_FILTER = stringPreferencesKey("syllabus_stage_filter")
     }
 
     /**
@@ -265,7 +274,8 @@ class UserPreferencesRepository internal constructor(
             driveBackupFileUri = prefs[Keys.DRIVE_BACKUP_FILE_URI] ?: "",
             deletedBundledSubjectIdsCsv = prefs[Keys.DELETED_BUNDLED_SUBJECT_IDS] ?: "",
             customExamYearsCsv = prefs[Keys.CUSTOM_EXAM_YEARS] ?: "",
-            civilsDailyImportedBooksCsv = prefs[Keys.CIVILSDAILY_IMPORTED_BOOKS] ?: ""
+            civilsDailyImportedBooksCsv = prefs[Keys.CIVILSDAILY_IMPORTED_BOOKS] ?: "",
+            syllabusStageFilter = prefs[Keys.SYLLABUS_STAGE_FILTER] ?: "ALL"
         )
     }
         .onEach { lastKnownPreferences.set(it) }
@@ -289,6 +299,19 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateUserName(name: String) {
         prefsEdit { it[Keys.USER_NAME] = name.trim().ifEmpty { "વિદ્યાર્થી" } }
+    }
+
+    /**
+     * Persists the app-wide Prelims/Mains switch. Anything other than the two
+     * stage names falls back to "ALL" so a corrupt value can never hide both
+     * stages' data at once.
+     */
+    suspend fun updateSyllabusStageFilter(stage: String) {
+        val safe = when (stage) {
+            "PRELIMS", "MAINS" -> stage
+            else -> "ALL"
+        }
+        prefsEdit { it[Keys.SYLLABUS_STAGE_FILTER] = safe }
     }
 
     suspend fun updateLanguageMode(mode: String) {
