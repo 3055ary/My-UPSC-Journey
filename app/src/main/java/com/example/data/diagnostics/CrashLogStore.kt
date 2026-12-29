@@ -240,10 +240,23 @@ object CrashLogStore {
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("System: reason ${exit.reason} • status ${exit.status} • importance ${exit.importance} • pid ${exit.pid}")
             appendLine("---")
+            mainThreadStack(trace)?.let { stack ->
+                appendLine("Main thread stack (what the app was doing when it stopped responding):")
+                appendLine(stack)
+                appendLine("---")
+            }
             appendLine(trace.ifBlank { "(no trace provided by the system)" })
         }
         writeCrashFiles(context, "crash_${exit.timestamp}_$kind.txt", text)
         prune(context)
+    }
+
+    /** The main thread's frames from a system trace, or null when absent. */
+    private fun mainThreadStack(trace: String): String? {
+        val lines = trace.lines()
+        val start = lines.indexOfFirst { it.startsWith("\"main\"") }
+        if (start < 0) return null
+        return lines.drop(start).takeWhile { it.isNotBlank() }.take(60).joinToString("\n")
     }
 
     /**
