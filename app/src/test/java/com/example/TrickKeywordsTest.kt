@@ -109,4 +109,22 @@ class TrickKeywordsTest {
         assertEquals(1, s.hitQuestions)
         assertEquals(1, s.missQuestions)
     }
+
+    @Test
+    fun single_pass_analyze_matches_stats_and_summary() {
+        val qs = listOf(
+            q("केवल एक आंकड़े सही हैं"),
+            q("any figures are binding", tags = "[{\"k\":\"k03\",\"r\":\"T\"}]"),
+            q("कोई भी नियम लागू नहीं")
+        )
+        val a = TrickKeywordLogic.analyze(qs, keywords)
+        assertEquals(TrickKeywordLogic.buildStats(qs, keywords).map { it.questionCount }, a.stats.map { it.questionCount })
+        assertEquals(TrickKeywordLogic.summary(qs, keywords), a.summary)
+    }
+
+    @Test
+    fun whitespace_normalisation_still_matches_across_newlines() {
+        val hits = TrickKeywordMatcher.detect("आंकड़ों\n   नहीं", keywords)
+        assertTrue(hits.contains("k01"))
+    }
 }
