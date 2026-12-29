@@ -2995,7 +2995,13 @@ class AppRepository(
         absolutePosition: Int?,
         visibleIds: Collection<Long>
     ) {
-        val all = syllabusDao.getAllSubjectsSync().sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        // Order within the stage the subject belongs to. Prelims (id < MAINS_SYLLABUS_ID_BASE)
+        // and Mains copies are numbered separately; reading only Prelims rows made the arrows
+        // and the "#N" jump silently do nothing on a Mains subject.
+        val inMains = isMainsSyllabusId(subjectId)
+        val all = syllabusDao.getAllSubjectsAnyStageSync()
+            .filter { isMainsSyllabusId(it.id) == inMains }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
         if (all.none { it.id == subjectId }) return
         val newOrder = reorderedIds(all.map { it.id }, subjectId, delta, absolutePosition, visibleIds) ?: return
         val byId = all.associateBy { it.id }
