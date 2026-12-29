@@ -173,6 +173,10 @@ class AppRepository(
          * MAINS_SYLLABUS_ID_BASE), which version 1 missed because the Prelims-only reads hid them.
          */
         const val SYLLABUS_RESET_VERSION = 2
+        /** One-time CSAT #50 restore (see restoreDeletedCsatStatementAndArgumentIfNeeded). */
+        const val CSAT_RESTORE_PREFS = "csat_restore_flags"
+        const val CSAT_RESTORE_KEY = "statement_and_argument_1550_v1"
+        const val CSAT_RESTORE_MICRO_ID = 1550L
 
         /**
          * Version of the one-time "CSAT themes only" plan
@@ -1969,6 +1973,128 @@ class AppRepository(
         }
         preferencesRepository.updateCsatCatalogVersion(MicrothemeSeedData.CSAT_CATALOG_VERSION)
         return csatSubjectId
+    }
+
+    /**
+     * One-time, targeted restore (2026-12-29, the user's request): CSAT Prelims microtheme
+     * #50 "વિધાન અને તર્ક (Statement and Argument)" (seed id [CSAT_RESTORE_MICRO_ID]) and the
+     * one bank question that names it were deleted. This brings back exactly that theme and
+     * exactly those bank questions. Nothing else is re-inserted, so the user's other
+     * deletions stay deleted. Runs once per install (SharedPreferences flag).
+     *
+     * @return true when something was restored in this run.
+     */
+    suspend fun restoreDeletedCsatStatementAndArgumentIfNeeded(): Boolean = seedMutex.withLock {
+        val flags = context.getSharedPreferences(CSAT_RESTORE_PREFS, Context.MODE_PRIVATE)
+        if (flags.getBoolean(CSAT_RESTORE_KEY, false)) return@withLock false
+        val seedMicro = MicrothemeSeedData.csatMicrothemes
+            .firstOrNull { it.id == CSAT_RESTORE_MICRO_ID } ?: return@withLock false
+        val seedBase = seedMicro.name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+        fun baseOf(name: String): String =
+            name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+
+        val restored = db.withTransaction {
+            val subjects = syllabusDao.getAllSubjectsSync()
+            val csatSubject = subjects.firstOrNull {
+                it.id == MicrothemeSeedData.CSAT_SUBJECT_ID && isCsatSubject(it)
+            } ?: subjects.firstOrNull { isCsatSubject(it) }
+            // No CSAT subject at all: leave the flag unset and try again on a later launch.
+            if (csatSubject == null) return@withTransaction false
+
+            val allMicros = syllabusDao.getAllMicrothemesSync()
+            val csatMicros = allMicros.filter { it.subjectId == csatSubject.id }
+            val alreadyThere = csatMicros.any { baseOf(it.name) == seedBase }
+
+            var restoredTheme: MicrothemeEntity? = null
+            if (!alreadyThere) {
+                val usedIds = allMicros.mapTo(HashSet()) { it.id }
+                val newId = if (seedMicro.id !in usedIds) seedMicro.id else {
+                    var c = maxOf(allMicros.maxOfOrNull { it.id } ?: 0L, 2000L) + 1L
+                    while (c in usedIds) c++
+                    c
+                }
+                val usedSrNos = csatMicros.mapTo(HashSet()) { it.srNo }
+                val srNo = if (seedMicro.srNo !in usedSrNos) seedMicro.srNo
+                else (csatMicros.maxOfOrNull { it.srNo } ?: 0) + 1
+                val row = seedMicro.copy(id = newId, subjectId = csatSubject.id, srNo = srNo, isCustom = false)
+                syllabusDao.insertMicrothemesIgnore(listOf(row))
+                restoredTheme = row
+            }
+            val themeId = restoredTheme?.id ?: csatMicros.first { baseOf(it.name) == seedBase }.id
+
+            // The bank questions that name this theme (the same rule the importer uses).
+            val bank = UpscCsatPyqBank.parse(
+                context.assets.open(UpscCsatPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            val matching = bank.questions.filter { q ->
+                val refs = if (q.microthemes.isNotEmpty()) q.microthemes.map { it.name }
+                else listOf(q.topicName)
+                refs.any { baseOf(it) == seedBase }
+            }
+            val exams = syllabusDao.getAllExamsSync()
+            val upscExamId = exams.find { it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true) }?.id
+            var restoredQuestions = 0
+            matching.forEach { q ->
+                val hash = computeQuestionHash(q.questionText, q.optionA, q.optionB)
+                val existingId = pyqDao.getQuestionIdsByContentHashes(listOf(hash)).firstOrNull()?.id
+                val qId = existingId ?: run {
+                    val basePaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
+                    val rawSource = q.sourcePdfName.trim().ifBlank { q.sourceBook.trim() }
+                    val entity = PyqQuestionEntity(
+                        questionText = q.questionText,
+                        optionA = q.optionA,
+                        optionB = q.optionB,
+                        optionC = q.optionC,
+                        optionD = q.optionD,
+                        correctOption = q.correctOption,
+                        explanation = q.explanation,
+                        examYear = q.year,
+                        subjectId = csatSubject.id,
+                        sourcePdfName = "",
+                        sourcePageNumber = q.page,
+                        verificationStatus = q.verificationStatus.ifBlank { "NOT_VERIFIED" },
+                        isBookmarked = false,
+                        needsReview = q.needsReview,
+                        personalNotes = "",
+                        contentHash = hash,
+                        createdAt = System.currentTimeMillis(),
+                        examName = bank.exam.ifBlank { "UPSC" },
+                        paper = if (rawSource.isNotBlank()) mergeSourceLabelIntoPaper(basePaper, rawSource) else basePaper.trim(),
+                        topicName = q.topicName,
+                        questionType = OfflinePyqParsers.detectQuestionType(
+                            stem = q.questionText,
+                            statements = OfflinePyqParsers.extractStatementsFromStem(q.questionText),
+                            options = mapOf("A" to q.optionA, "B" to q.optionB, "C" to q.optionC, "D" to q.optionD),
+                            detectedLanguage = ""
+                        ).code,
+                        originalLanguage = q.originalLanguage.ifBlank { "HI" },
+                        originalText = q.questionText,
+                        sourceBook = QuestionSourceExtractor.extractSource(q.questionText, q.explanation),
+                        examCategory = bank.exam.ifBlank { "UPSC" },
+                        imagePathsJson = "[]",
+                        richMediaJson = q.richMediaJson.ifBlank { "{}" },
+                        examId = upscExamId
+                    )
+                    val inserted = pyqDao.insertQuestionIgnore(entity)
+                    if (inserted > 0L) {
+                        restoredQuestions++
+                        inserted
+                    } else null
+                } ?: return@forEach
+                // Link to every theme the bank names that exists in the CSAT subject.
+                val refNames = if (q.microthemes.isNotEmpty()) q.microthemes.map { it.name } else listOf(q.topicName)
+                val linkIds = refNames.mapNotNull { n ->
+                    val b = baseOf(n)
+                    if (b == seedBase) themeId else csatMicros.firstOrNull { baseOf(it.name) == b }?.id
+                }.distinct()
+                linkIds.forEach { mId ->
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId = qId, microthemeId = mId))
+                }
+            }
+            restoredTheme != null || restoredQuestions > 0
+        }
+        flags.edit().putBoolean(CSAT_RESTORE_KEY, true).apply()
+        restored
     }
 
     /**
