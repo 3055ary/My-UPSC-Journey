@@ -58,6 +58,8 @@ import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.BundledTextRepair
 import com.example.data.seed.BundledTextRepairs
+import com.example.data.seed.BundledQuestionDeletions
+import com.example.data.seed.BundledQuestionRelinks
 import com.example.data.seed.CivilsDailyMicrothemeBank
 import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.Gpsc2025PyqBank
@@ -1077,6 +1079,31 @@ class AppRepository(
 
     /** Applies [BundledTextRepairs] by old content hash; no-op once applied. */
     private suspend fun repairBundledQuestionTexts() {
+        // One-time cleanup from the full PDF re-audit: essay questions that
+        // never existed in the source PDF are deleted, and questions re-filed
+        // to a corrected microtheme lose their stale link (the book re-import
+        // below queues the correct one). Matched by content hash, so copies
+        // the user edited are untouched. Idempotent.
+        val deletionHashes = BundledQuestionDeletions.HASHES
+        if (deletionHashes.isNotEmpty()) {
+            deletionHashes.chunked(100).forEach { chunk ->
+                pyqDao.deleteQuestionsByContentHashes(chunk)
+            }
+        }
+        val relinks = BundledQuestionRelinks.ALL
+        if (relinks.isNotEmpty()) {
+            val microsByName = syllabusDao.getAllMicrothemesAnyStageSync()
+                .groupBy { it.name.trim().lowercase() }
+            val relinkIds = relinks.map { it.contentHash }.distinct().chunked(100)
+                .flatMap { chunk -> pyqDao.getQuestionIdsByContentHashes(chunk) }
+                .associate { it.contentHash to it.id }
+            relinks.forEach { relink ->
+                val qId = relinkIds[relink.contentHash] ?: return@forEach
+                microsByName[relink.oldMicrothemeGu.trim().lowercase()].orEmpty().forEach { micro ->
+                    pyqDao.deleteQuestionMicrothemeLink(qId, micro.id)
+                }
+            }
+        }
         val repairs = BundledTextRepairs.ALL
         if (repairs.isEmpty()) return
         val byOldHash: Map<String, BundledTextRepair> = repairs.associateBy { it.oldHash }
