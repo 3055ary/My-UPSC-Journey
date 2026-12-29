@@ -79,7 +79,7 @@ fun PyqPracticeAndTestScreen(
             color = MaterialTheme.colorScheme.surface
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterPill(
