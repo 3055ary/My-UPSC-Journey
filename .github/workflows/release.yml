@@ -114,7 +114,7 @@ jobs:
       # Robolectric fetches android-all jars from Maven Central into ~/.m2 at
       # test runtime; cache them so later runs skip the network entirely.
       - name: Cache Robolectric android-all jars
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-m2-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
