@@ -113,7 +113,9 @@ class AppSelfRepair(
                 context,
                 result.summary(),
                 now,
-                hadProblems = totalFixes > 0 || lines.any { it.startsWith("⚠") }
+                // Only real fixes count as event-log noise; a 0-fix run is not a warning.
+                // Genuine failures are already logged by recordNonFatal above.
+                hadProblems = totalFixes > 0
             )
             result
         }
