@@ -53,6 +53,12 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.isCorrectPyqOption
 import com.example.data.db.isDualAnswerKey
 import com.example.ui.theme.LocalUpscColors
+import com.example.data.tricks.TrickKeywordMatcher
+import com.example.data.tricks.TrickKeywordRegistry
+import com.example.data.tricks.TrickTag
+import com.example.data.tricks.TrickTagCodec
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
@@ -201,6 +207,46 @@ fun PyqEditorDialog(
     var notes by remember(initial) { mutableStateOf(initial?.personalNotes?.ifBlank { initial.additionalNotes } ?: initial?.additionalNotes.orEmpty()) }
     var verified by remember(initial) { mutableStateOf(initial?.verificationStatus == "VERIFIED") }
 
+    // [ટ્રીક] કી-વર્ડ: ઓટો-શોધ (લખાણ) + યુઝરની પસંદગી + ✓ પડ્યો / × પડ્યો નોંધ.
+    val trickContext = LocalContext.current
+    remember(trickContext) { TrickKeywordRegistry.ensureLoaded(trickContext) }
+    val userTrickKeywords by TrickKeywordRegistry.userKeywords.collectAsState()
+    val trickKeywords = remember(userTrickKeywords) { TrickKeywordRegistry.all() }
+    val storedTricks = remember(initial) {
+        initial?.let { TrickTagCodec.parse(it.trickTagsJson) }.orEmpty()
+    }
+    // k -> "T" / "F" / "" : યુઝરે પસંદ કરેલા (કે જેમાં ✓/× નોંધ હોઈ શકે)
+    var trickSelected by remember(initial) {
+        mutableStateOf(
+            storedTricks.filter { !it.off }.associate { it.k to (if (it.r == "T" || it.r == "F") it.r else "") }
+        )
+    }
+    // યુઝરે ઓટો-મળેલા છતાં કાઢી નાખેલા કી-વર્ડ
+    var trickDeselected by remember(initial) {
+        mutableStateOf(storedTricks.filter { it.off }.map { it.k }.toSet())
+    }
+    val trickDetected = remember(questionText, statementsText, trickKeywords) {
+        TrickKeywordMatcher.detect(
+            (listOf(questionText) + statementsText.lines()).joinToString("\n"),
+            trickKeywords
+        )
+    }
+    val trickEffective = (trickDetected + trickSelected.keys) - trickDeselected
+    fun toggleTrick(id: String) {
+        if (id in trickEffective) {
+            trickSelected = trickSelected - id
+            trickDeselected = trickDeselected + id
+        } else {
+            trickDeselected = trickDeselected - id
+            trickSelected = trickSelected + (id to trickSelected[id].orEmpty())
+        }
+    }
+    fun setTrickOutcome(id: String, r: String) {
+        val current = trickSelected[id].orEmpty()
+        trickDeselected = trickDeselected - id
+        trickSelected = trickSelected + (id to (if (current == r) "" else r))
+    }
+
     var richMedia by remember(initial) {
         mutableStateOf(PyqRichMediaCodec.parse(initial?.richMediaJson))
     }
@@ -311,6 +357,23 @@ fun PyqEditorDialog(
                             label = { Text("વિધાનો (Statements - દરેક અલગ લાઇનમાં)") },
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth()
+                        )
+
+                        TrickKeywordSection(
+                            keywords = trickKeywords,
+                            selected = trickEffective,
+                            detected = trickDetected,
+                            outcomes = trickSelected,
+                            onToggle = { toggleTrick(it) },
+                            onOutcome = { id, r -> setTrickOutcome(id, r) },
+                            onAdd = { label, expectTrue, aliases ->
+                                TrickKeywordRegistry.add(trickContext, label, expectTrue, aliases)
+                            },
+                            onRemove = { id ->
+                                TrickKeywordRegistry.remove(trickContext, id)
+                                trickSelected = trickSelected - id
+                                trickDeselected = trickDeselected - id
+                            }
                         )
 
                         // --- OPTIONS A..E ---
@@ -695,6 +758,16 @@ fun PyqEditorDialog(
                         extraOptionsJson = extraOptsJson,
                         richMediaJson = encodedMedia,
                         questionType = questionType.trim().ifBlank { "MCQ" },
+                        trickTagsJson = run {
+                            val knownIds = trickKeywords.map { it.id }.toSet()
+                            TrickTagCodec.encode(
+                                trickEffective.filter { it in knownIds }
+                                    .map { TrickTag(it, trickSelected[it].orEmpty()) } +
+                                    trickDeselected
+                                        .filter { it in trickDetected && it in knownIds }
+                                        .map { TrickTag(it, off = true) }
+                            )
+                        },
                         solutionMethod = solutionMethod.trim(),
                         // Picked chips + free-text field, comma-joined. The default
                         // "Manual Entry" placeholder only survives when nothing else was chosen.

@@ -75,6 +75,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.DarkCard
+import com.example.ui.components.TrickKeywordAccuracyCard
+import com.example.data.tricks.TrickKeywordLogic
+import com.example.data.tricks.TrickKeywordRegistry
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.FilterPill
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
@@ -262,6 +267,17 @@ fun PyqMicrothemeAnalysisScreen(
             subjects = state.subjects,
             exams = state.exams
         )
+    }
+    // [ટ્રીક] કી-વર્ડ સચોટતા: પ્રશ્નોમાંથી ઓટો ગણાય (ઍડિટ કરો એટલે આંકડા બદલાય).
+    val trickContext = LocalContext.current
+    remember(trickContext) { TrickKeywordRegistry.ensureLoaded(trickContext) }
+    val userTrickKeywords by TrickKeywordRegistry.userKeywords.collectAsState()
+    val trickKeywords = remember(userTrickKeywords) { TrickKeywordRegistry.all() }
+    val trickStats = remember(chartScopeQuestions, trickKeywords) {
+        TrickKeywordLogic.buildStats(chartScopeQuestions, trickKeywords)
+    }
+    val trickSummary = remember(chartScopeQuestions, trickKeywords) {
+        TrickKeywordLogic.summary(chartScopeQuestions, trickKeywords)
     }
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
@@ -609,6 +625,15 @@ fun PyqMicrothemeAnalysisScreen(
                 GpscQuestionPatternCard(
                     analysis = gpscPatternAnalysis,
                     testTag = "chart_gpsc_question_pattern"
+                )
+            }
+
+            // [ટ્રીક] કી-વર્ડ સચોટતા કાર્ડ (PDF ના શબ્દો/નિશાનીઓ, પ્રશ્ન-આધારિત આંકડા).
+            item {
+                TrickKeywordAccuracyCard(
+                    stats = trickStats,
+                    summary = trickSummary,
+                    testTag = "chart_trick_keyword_accuracy"
                 )
             }
 

@@ -869,6 +869,15 @@ object DatabaseMigrations {
         }
     }
 
+    /** v21 → v22: [ટ્રીક] કી-વર્ડ નોંધ માટે pyq_questions માં નવો કૉલમ. */
+    val MIGRATION_21_22: Migration = object : Migration(21, 22) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            if (!tableColumnNames(db, "pyq_questions").contains("trickTagsJson")) {
+                db.execSQL("ALTER TABLE `pyq_questions` ADD COLUMN `trickTagsJson` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -889,7 +898,8 @@ object DatabaseMigrations {
         MIGRATION_17_18,
         MIGRATION_18_19,
         MIGRATION_19_20,
-        MIGRATION_20_21
+        MIGRATION_20_21,
+        MIGRATION_21_22
     )
 }
 
@@ -948,7 +958,7 @@ object TopicSchemaSql {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
