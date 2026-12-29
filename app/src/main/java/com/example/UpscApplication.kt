@@ -144,6 +144,9 @@ class UpscApplication : Application() {
         // FIRST: record why the process died, so a crash can be diagnosed from the phone
         // (Settings → ડાયગ્નોસ્ટિક્સ) instead of guessed at.
         CrashLogStore.install(this)
+        // Native crashes, ANRs and low-memory kills bypass the Java handler; pick them up
+        // from the system's exit history (off the main thread, once per death).
+        applicationScope.launch { CrashLogStore.recordHistoricalExits(this@UpscApplication) }
         // Start the launch stopwatch before anything else touches the database.
         StartupTimings.markProcessStart()
         // Track whether the app is visible so background tasks know when to post completion notifications.
