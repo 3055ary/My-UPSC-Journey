@@ -1076,7 +1076,9 @@ class AppRepository(
         val repairs = BundledTextRepairs.ALL
         if (repairs.isEmpty()) return
         val byOldHash: Map<String, BundledTextRepair> = repairs.associateBy { it.oldHash }
-        val matches = pyqDao.getQuestionIdsByContentHashes(repairs.map { it.oldHash })
+        // Chunked: SQLite caps bound parameters (999 on this device), and the repair list is longer.
+        val matches = repairs.map { it.oldHash }.distinct().chunked(100)
+            .flatMap { chunk -> pyqDao.getQuestionIdsByContentHashes(chunk) }
             .mapNotNull { row -> byOldHash[row.contentHash]?.let { row.id to it } }
         if (matches.isEmpty()) return
         db.withTransaction {
