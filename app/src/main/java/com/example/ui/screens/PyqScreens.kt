@@ -42,11 +42,16 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -492,6 +497,18 @@ fun PyqBankScreen(
     var sortAscending by remember { mutableStateOf(false) }
     // "ક્ષેત્ર": show only ONE detail of every filtered question (બધું = the normal card).
     var selectedField by remember { mutableStateOf(PyqFieldOption.ALL) }
+    // Field mode groups: values whose questions are expanded (tap a value to open it;
+    // in select mode tapping a value selects all its questions at once).
+    var expandedFieldGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(selectedField) { expandedFieldGroups = emptySet() }
+    val clipboard = LocalClipboardManager.current
+    var fieldCopyMessage by remember { mutableStateOf("") }
+    LaunchedEffect(fieldCopyMessage) {
+        if (fieldCopyMessage.isNotBlank()) {
+            kotlinx.coroutines.delay(3000)
+            fieldCopyMessage = ""
+        }
+    }
 
     // Multi-select bulk mode
     var selectionMode by remember { mutableStateOf(false) }
@@ -575,6 +592,22 @@ fun PyqBankScreen(
     val duplicateIds = remember(baseFiltered, duplicateKeys) { pyqDuplicateIds(baseFiltered, duplicateKeys) }
     val showDupSection = showDuplicatesSeparately && duplicateIds.isNotEmpty()
     val filtered = pyqDuplicateOnly(baseFiltered, duplicateIds, showDuplicatesSeparately)
+    // Field mode: one group per distinct detail value (blank last), so tapping a value
+    // shows every filtered question carrying it — ready to select / bulk-edit / copy.
+    val fieldGroups = remember(filtered, selectedField, qMicroMap, microNameMap, subjectMap) {
+        if (selectedField.isField) {
+            pyqFieldGroups(
+                questions = filtered,
+                field = selectedField,
+                microNamesByQuestion = { q ->
+                    qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name }
+                },
+                subjectNameByQuestion = { q -> subjectMap[q.subjectId]?.name ?: "સામાન્ય" }
+            )
+        } else {
+            emptyList()
+        }
+    }
     val stageQuestionCount = remember(state.questions, state.stageFilter) {
         state.questions.questionsForStage(state.stageFilter).size
     }
@@ -712,7 +745,7 @@ fun PyqBankScreen(
 
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "ક્ષેત્ર (એક પસંદ કરો — નીચે ફક્ત એ જ માહિતી દેખાશે)",
+                text = "ક્ષેત્ર (એક પસંદ કરો — નીચે તે વિગતના પ્રશ્નો જૂથમાં દેખાશે)",
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.textMuted
             )
@@ -757,7 +790,36 @@ fun PyqBankScreen(
                     },
                     onDuplicateIn = { onSetDuplicateOverrideForIds(selectedIds.toList(), PyqDuplicateOverride.FORCE_IN) },
                     onDuplicateOut = { onSetDuplicateOverrideForIds(selectedIds.toList(), PyqDuplicateOverride.FORCE_OUT) },
-                    showDuplicateActions = true
+                    showDuplicateActions = true,
+                    // Field mode: copy the selected questions' detail values (distinct, one per line).
+                    onCopy = if (selectedField.isField) {
+                        {
+                            val values = state.questions.filter { it.id in selectedIds }
+                                .map { q ->
+                                    pyqFieldValue(
+                                        q = q,
+                                        field = selectedField,
+                                        microNames = qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name },
+                                        subjectName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
+                                    ).trim()
+                                }
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                            if (values.isEmpty()) {
+                                fieldCopyMessage = "પસંદ કરેલા પ્રશ્નોમાં આ વિગત નથી"
+                            } else {
+                                clipboard.setText(AnnotatedString(values.joinToString("\n")))
+                                fieldCopyMessage = "✓ ${values.size} વિગત કોપી થઈ"
+                            }
+                        }
+                    } else null
+                )
+            }
+            if (fieldCopyMessage.isNotBlank()) {
+                Text(
+                    fieldCopyMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.emerald
                 )
             }
 
@@ -796,36 +858,140 @@ fun PyqBankScreen(
                     actionLabel = "+ નવો PYQ ઉમેરો",
                     onAction = { editingPyq = null; showPyqEditor = true }
                 ) }
+            } else if (selectedField.isField) {
+                // Field mode: one card per distinct detail value. Tapping a value opens all
+                // its questions; in select mode tapping it (or its checkbox) selects the
+                // whole group at once — then એડિટ / કોપી apply to the entire selection.
+                items(
+                    fieldGroups,
+                    key = { "fgrp_${selectedField.name}_${it.first.hashCode()}" },
+                    contentType = { "pyq_field_group" }
+                ) { (value, groupQs) ->
+                    val groupKey = "${selectedField.name}|${value.hashCode()}"
+                    val expanded = groupKey in expandedFieldGroups
+                    val groupIds = remember(groupQs) { groupQs.map { it.id }.toSet() }
+                    val selectedInGroup = groupIds.intersect(selectedIds).size
+                    val allInGroup = groupIds.isNotEmpty() && selectedInGroup == groupIds.size
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DarkCard(
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedIds = if (allInGroup) selectedIds - groupIds else selectedIds + groupIds
+                                    if (!allInGroup) expandedFieldGroups = expandedFieldGroups + groupKey
+                                } else {
+                                    expandedFieldGroups = if (expanded) expandedFieldGroups - groupKey else expandedFieldGroups + groupKey
+                                }
+                            },
+                            accentBorder = if (selectionMode && selectedInGroup > 0) ext.cyan.copy(alpha = 0.7f) else null,
+                            modifier = Modifier.testTag("pyq_field_group_${value.hashCode()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (selectionMode) {
+                                    Checkbox(
+                                        checked = allInGroup,
+                                        onCheckedChange = {
+                                            selectedIds = if (allInGroup) selectedIds - groupIds else selectedIds + groupIds
+                                            if (!allInGroup) expandedFieldGroups = expandedFieldGroups + groupKey
+                                        }
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = selectedField.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.cyan
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = value.ifBlank { "— (આ પ્રશ્નોમાં આ માહિતી નથી)" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (value.isBlank()) ext.textMuted else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 3
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "${groupQs.size} પ્રશ્નો" +
+                                            if (selectionMode && selectedInGroup > 0) " • $selectedInGroup પસંદ" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.gold
+                                    )
+                                }
+                                if (value.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(value))
+                                            fieldCopyMessage = "✓ આ વિગત કોપી થઈ"
+                                        },
+                                        modifier = Modifier.testTag("pyq_field_copy_${value.hashCode()}")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.ContentCopy,
+                                            contentDescription = "આ વિગત કોપી કરો",
+                                            tint = ext.cyan,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (expanded) "બંધ કરો" else "ખોલો",
+                                    tint = ext.textMuted
+                                )
+                            }
+                        }
+                        if (expanded) {
+                            groupQs.forEach { q ->
+                                val isSelectedRow = q.id in selectedIds
+                                val subjName = subjectMap[q.subjectId]?.name ?: "સામાન્ય"
+                                DarkCard(
+                                    onClick = {
+                                        if (selectionMode) {
+                                            selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                        } else {
+                                            onOpenQuestionDetail(q.id)
+                                        }
+                                    },
+                                    accentBorder = if (isSelectedRow) ext.cyan.copy(alpha = 0.7f) else null,
+                                    modifier = Modifier.padding(start = 12.dp).testTag("pyq_field_item_${q.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (selectionMode) {
+                                            Checkbox(
+                                                checked = isSelectedRow,
+                                                onCheckedChange = {
+                                                    selectedIds = if (isSelectedRow) selectedIds - q.id else selectedIds + q.id
+                                                }
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = q.questionText.trim(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = "${q.examName.ifBlank { q.examCategory }} ${if (q.examYear > 0) q.examYear else "N/A"} • $subjName • પૃ. ${q.sourcePageNumber}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ext.gold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 items(filtered, key = { it.id }, contentType = { "pyq_question" }) { q ->
                         val subjName = remember(q.subjectId, subjectMap) { subjectMap[q.subjectId]?.name ?: "સામાન્ય" }
-                        if (selectedField.isField) {
-                            // "ક્ષેત્ર" mode: ONLY the selected detail of this question is drawn —
-                            // complete (no maxLines), no badges, no metadata, no action icons.
-                            val microNames = remember(q.id, qMicroMap, microNameMap) {
-                                qMicroMap[q.id].orEmpty().mapNotNull { microNameMap[it]?.name }
-                            }
-                            val value = pyqFieldValue(
-                                q = q,
-                                field = selectedField,
-                                microNames = microNames,
-                                subjectName = subjName
-                            )
-                            DarkCard(modifier = Modifier.testTag("pyq_field_item_${q.id}")) {
-                                Text(
-                                    text = selectedField.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.cyan
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = value.ifBlank { "— (આ પ્રશ્નમાં આ માહિતી નથી)" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (value.isBlank()) ext.textMuted else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            return@items
-                        }
                         val attempt = state.latestAttemptMap[q.id]
                         val isSelectedRow = q.id in selectedIds
                         val linkedMicroNames = remember(q.id, qMicroMap, microNameMap) {

@@ -7,6 +7,7 @@ import com.example.ui.screens.PyqFieldOption
 import com.example.ui.screens.PyqStage
 import com.example.ui.screens.filterPyqBank
 import com.example.ui.screens.pyqAnswerText
+import com.example.ui.screens.pyqFieldGroups
 import com.example.ui.screens.pyqFieldValue
 import com.example.ui.screens.pyqMatchesSearch
 import com.example.ui.screens.pyqSearchHaystack
@@ -65,6 +66,30 @@ class PyqFieldSearchTest {
         sourceBook = "NCERT ભૂગોળ",
         sourcePageNumber = 2
     )
+
+    // ---------------------------------------------------------------- field grouping
+
+    @Test
+    fun fieldGroupsOneGroupPerValueLargestFirstBlankLast() {
+        val qs = listOf(
+            q(id = 1, solution = "રીત A"),
+            q(id = 2, solution = "રીત B"),
+            q(id = 3, solution = "રીત A"),
+            q(id = 4, solution = "")
+        )
+        val groups = pyqFieldGroups(qs, PyqFieldOption.SOLUTION, { emptyList() }) { "વિષય" }
+        assertEquals(3, groups.size)
+        assertEquals("રીત A", groups[0].first)
+        assertEquals(2, groups[0].second.size)
+        assertEquals("રીત B", groups[1].first)
+        assertEquals("", groups[2].first)
+        assertEquals(1, groups[2].second.size)
+    }
+
+    @Test
+    fun fieldGroupsAllFieldReturnsEmpty() {
+        assertTrue(pyqFieldGroups(listOf(q()), PyqFieldOption.ALL, { emptyList() }) { "વિષય" }.isEmpty())
+    }
 
     // ---------------------------------------------------------------- search over every detail
 
