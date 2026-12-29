@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -101,6 +103,10 @@ class UpscComprehensiveRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_syllabus").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        // The stage-explainer note makes the header tall; scroll the list so the
+        // all-microthemes entry comes into the viewport before asserting it.
+        composeRule.onNodeWithTag("syllabus_list").performTouchInput { swipeUp() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("open_all_microthemes_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
