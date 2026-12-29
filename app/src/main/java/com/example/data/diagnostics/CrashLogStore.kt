@@ -47,8 +47,6 @@ object CrashLogStore {
     private const val EVENT_FILE = "event_log.txt"
     private const val REPAIR_FILE = "last_auto_repair.txt"
     private const val SESSION_FILE = "session.txt"
-    /** Bookkeeping files in the crash folder — never crash reports. */
-    private val META_FILES = setOf(BACKGROUND_FILE, EVENT_FILE, REPAIR_FILE, SESSION_FILE)
     private const val EXIT_PREFS = "crash_diagnostics"
     private const val EXIT_SEEN_KEY = "exit_seen_up_to"
     private const val STAGE_STARTED = "STARTED"
@@ -355,9 +353,7 @@ object CrashLogStore {
     fun clear(context: Context) {
         runCatching {
             crashDirs(context).forEach { directory ->
-                directory.listFiles()
-                    ?.filter { it.isFile && it.name !in META_FILES }
-                    ?.forEach { it.delete() }
+                directory.listFiles()?.forEach { it.delete() }
             }
         }.onFailure { error -> Log.w(TAG, "Unable to clear crash logs", error) }
     }
