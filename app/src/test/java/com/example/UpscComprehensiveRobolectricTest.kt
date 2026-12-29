@@ -102,7 +102,9 @@ class UpscComprehensiveRobolectricTest {
         composeRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_syllabus").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("open_all_microthemes_btn").assertIsDisplayed()
+        // The scope card grew with the Prelims/Mains stage selector, pushing
+        // this button below the fold — scroll it into view before asserting.
+        composeRule.onNodeWithTag("open_all_microthemes_btn").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("open_pyq_bank_btn"))
