@@ -47,6 +47,8 @@ object CrashLogStore {
     private const val EVENT_FILE = "event_log.txt"
     private const val REPAIR_FILE = "last_auto_repair.txt"
     private const val SESSION_FILE = "session.txt"
+    private const val EXIT_PREFS = "crash_diagnostics"
+    private const val EXIT_SEEN_KEY = "exit_seen_up_to"
     private const val STAGE_STARTED = "STARTED"
     private const val STAGE_READY = "READY"
     private const val MAX_EVENT_LINES = 80
@@ -192,6 +194,59 @@ object CrashLogStore {
     }
 
     /**
+     * Records process deaths the Java handler can never see: native crashes, ANRs
+     * (app frozen > 5 s) and low-memory kills. Android 11+ keeps them in
+     * [ActivityManager.getHistoricalProcessExitReasons]. Java crashes are skipped here
+     * because [RecordingHandler] already wrote them. Each death is recorded once
+     * (timestamp watermark in SharedPreferences). Never throws.
+     */
+    fun recordHistoricalExits(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching { recordHistoricalExitsApi30(context) }
+            .onFailure { error -> Log.w(TAG, "Unable to read process exit history", error) }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun recordHistoricalExitsApi30(context: Context) {
+        val prefs = context.getSharedPreferences(EXIT_PREFS, Context.MODE_PRIVATE)
+        val seenUpTo = prefs.getLong(EXIT_SEEN_KEY, 0L)
+        val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return
+        val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 20)
+        var newest = seenUpTo
+        exits.sortedBy { it.timestamp }.forEach { exit ->
+            if (exit.timestamp <= seenUpTo) return@forEach
+            newest = maxOf(newest, exit.timestamp)
+            val kind = when (exit.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "NativeCrash"
+                android.app.ApplicationExitInfo.REASON_ANR -> "ANR"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "LowMemoryKill"
+                android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "InitFailure"
+                else -> null
+            } ?: return@forEach
+            writeExitEntry(context, exit, kind)
+        }
+        prefs.edit().putLong(EXIT_SEEN_KEY, newest).apply()
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun writeExitEntry(context: Context, exit: android.app.ApplicationExitInfo, kind: String) {
+        val trace = runCatching {
+            exit.traceInputStream?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull().orEmpty().take(MAX_DETAIL_CHARS)
+        val text = buildString {
+            appendLine("CRASH: $kind: ${exit.description.orEmpty().take(300).ifBlank { "system recorded this process death" }}")
+            appendLine(stamp(exit.timestamp))
+            appendLine("App : v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) (installed version now)")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("System: reason ${exit.reason} • status ${exit.status} • importance ${exit.importance} • pid ${exit.pid}")
+            appendLine("---")
+            appendLine(trace.ifBlank { "(no trace provided by the system)" })
+        }
+        writeCrashFiles(context, "crash_${exit.timestamp}_$kind.txt", text)
+        prune(context)
+    }
+
+    /**
      * Non-fatal failures (a background coroutine that failed but did not kill the app).
      * Kept separately and shown next to the crash list — these are the "something broke
      * silently" clues.
@@ -202,7 +257,7 @@ object CrashLogStore {
             val text = buildString {
                 appendLine("${stamp(now)} • $tag")
                 appendLine("v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • ${Build.MODEL} • Android ${Build.VERSION.RELEASE}")
-                appendLine(error.javaClass.name + ": " + error.message)
+                appendLine(error.javaClass.name + ": " + (error.message ?: "(no message)"))
                 appendLine(error.stackTraceToString().take(MAX_DETAIL_CHARS))
             }
             File(dir(context), BACKGROUND_FILE).writeText(text)
@@ -242,11 +297,19 @@ object CrashLogStore {
     }.getOrNull()
 
     /** Persists the latest auto-repair outcome so the report/UI can show it. */
-    fun recordRepair(context: Context, summary: String, timestampMs: Long = System.currentTimeMillis()) {
+    fun recordRepair(
+        context: Context,
+        summary: String,
+        timestampMs: Long = System.currentTimeMillis(),
+        hadProblems: Boolean = true
+    ) {
         runCatching {
             File(dir(context), REPAIR_FILE).writeText("$timestampMs\n$summary")
-            val oneLine = summary.replace("\n", " ").lineSequence().first().take(300)
-            appendEventLine(context, "${stamp(timestampMs)} • AutoRepair • $oneLine")
+            // A clean run is not a warning: keep it out of the "recent warnings" list.
+            if (hadProblems) {
+                val oneLine = summary.replace("\n", " ").lineSequence().first().take(300)
+                appendEventLine(context, "${stamp(timestampMs)} • AutoRepair • $oneLine")
+            }
         }
     }
 

@@ -109,7 +109,12 @@ class AppSelfRepair(
                 lines += "કોઈ ખામી મળી નહીં ✓ બધું બરાબર છે"
             }
             val result = RepairResult(lines, totalFixes)
-            CrashLogStore.recordRepair(context, result.summary(), now)
+            CrashLogStore.recordRepair(
+                context,
+                result.summary(),
+                now,
+                hadProblems = totalFixes > 0 || lines.any { it.startsWith("⚠") }
+            )
             result
         }
 
