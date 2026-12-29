@@ -46,13 +46,13 @@ class CrashLogDiagnosticsTest {
         )
         assertTrue(events.contains("Sync") && events.contains("Translate"))
 
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
         assertEquals(null, CrashLogStore.eventLog(context))
     }
 
     @Test
     fun fullReportContainsSectionsAndProblems() {
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
         CrashLogStore.recordNonFatal("Sync", IllegalStateException("offline write failed"))
         CrashLogStore.recordNonFatal("Sync", IllegalStateException("timeout"))
         CrashLogStore.recordNonFatal("Sync", IllegalStateException("timeout again"))
@@ -87,7 +87,7 @@ class CrashLogDiagnosticsTest {
 
     @Test
     fun fullReportSurfacesWarningFactsAsProblems() {
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
         val report = CrashLogStore.buildFullReport(
             context,
             appFacts = listOf(
@@ -104,7 +104,7 @@ class CrashLogDiagnosticsTest {
 
     @Test
     fun crashRecordIsMirroredAndListed() {
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
         CrashLogStore.record(context, Thread.currentThread(), IllegalStateException("boom-test"))
         assertTrue(CrashLogStore.entries(context).any { it.headline.contains("boom-test") })
 
@@ -114,12 +114,12 @@ class CrashLogDiagnosticsTest {
         primary!!.delete()
         assertTrue(CrashLogStore.entries(context).any { it.headline.contains("boom-test") })
 
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
     }
 
     @Test
     fun sessionDeathIsSynthesizedExactlyOnce() {
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
         val t0 = 1_700_000_000_000L
 
         // Session 1 starts but never becomes ready (died during startup).
@@ -135,7 +135,7 @@ class CrashLogDiagnosticsTest {
         assertEquals(1, synthesized)
         assertTrue(CrashLogStore.lastSessionSummary(context).orEmpty().contains("STARTED"))
 
-        CrashLogStore.clear(context)
+        CrashLogStore.resetAll(context)
     }
 
     private fun deleteRecursively(file: File) {

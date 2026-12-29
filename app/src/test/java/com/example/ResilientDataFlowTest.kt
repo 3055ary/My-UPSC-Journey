@@ -111,7 +111,7 @@ class ResilientDataFlowTest {
     @Test
     fun `crash log records the reason, keeps only the newest entries and clears`() = runTest {
         val app = RuntimeEnvironment.getApplication()
-        CrashLogStore.clear(app)
+        CrashLogStore.resetAll(app)
         assertNull(CrashLogStore.latest(app))
         assertTrue(CrashLogStore.entries(app).isEmpty())
 
@@ -124,8 +124,9 @@ class ResilientDataFlowTest {
         CrashLogStore.recordBackgroundError(app, "startup/test", IOException("seed failed"))
         assertTrue(CrashLogStore.backgroundError(app)!!.contains("seed failed"))
 
+        // clear() removes only saved crash reports; the warnings list is kept.
         CrashLogStore.clear(app)
         assertTrue(CrashLogStore.entries(app).isEmpty())
-        assertNull(CrashLogStore.backgroundError(app))
+        assertNotNull(CrashLogStore.backgroundError(app))
     }
 }

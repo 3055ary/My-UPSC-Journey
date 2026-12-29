@@ -82,7 +82,8 @@ fun DiagnosticsSectionCard() {
         entries = loaded
         backgroundError = loadedBackgroundError
         eventLogText = loadedEvents
-        if (lastRepairText == null) lastRepairText = loadedRepair
+        // Always refresh: a background auto-repair may have written a newer result.
+        lastRepairText = loadedRepair
     }
 
     LaunchedEffect(Unit) { loadAll() }
@@ -287,10 +288,8 @@ fun DiagnosticsSectionCard() {
                 onClick = {
                     scope.launchSafe {
                         withContext(Dispatchers.IO) { CrashLogStore.clear(context) }
-                        entries = emptyList()
-                        backgroundError = null
-                        eventLogText = null
-                        reportCopied = false
+                        // Only the saved crash reports are removed (see CrashLogStore.clear).
+                        loadAll()
                         expanded = false
                         copied = false
                     }
@@ -344,8 +343,7 @@ fun DiagnosticsSectionCard() {
                 onClick = {
                     scope.launchSafe {
                         withContext(Dispatchers.IO) { CrashLogStore.clearOldWarnings(context) }
-                        eventLogText = null
-                        backgroundError = null
+                        loadAll()
                     }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("diagnostics_clear_old_btn")

@@ -363,13 +363,31 @@ object CrashLogStore {
         }.onFailure { error -> Log.w(TAG, "Unable to clear old warnings", error) }
     }
 
+    /**
+     * Deletes saved crash reports only. The warnings list, last background error,
+     * auto-repair history and session breadcrumb are bookkeeping and are kept.
+     */
     fun clear(context: Context) {
+        runCatching {
+            crashDirs(context).forEach { directory ->
+                directory.listFiles()
+                    ?.filter { it.isFile && !isBookkeepingFile(it.name) }
+                    ?.forEach { it.delete() }
+            }
+        }.onFailure { error -> Log.w(TAG, "Unable to clear crash logs", error) }
+    }
+
+    /** Deletes every crash-log file, including bookkeeping. Used by tests to reset state. */
+    internal fun resetAll(context: Context) {
         runCatching {
             crashDirs(context).forEach { directory ->
                 directory.listFiles()?.forEach { it.delete() }
             }
-        }.onFailure { error -> Log.w(TAG, "Unable to clear crash logs", error) }
+        }
     }
+
+    private fun isBookkeepingFile(name: String): Boolean =
+        name == BACKGROUND_FILE || name == EVENT_FILE || name == REPAIR_FILE || name == SESSION_FILE
 
     /** Human-readable, share-ready text for one entry (used by the copy button). */
     fun forClipboard(entry: CrashLogEntry): String =
