@@ -10,6 +10,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
+import com.example.ui.screens.STAGE_FILTER_MAINS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,13 +65,31 @@ class FlashcardViewModel(
         Quad(prefs, decks, cards, hist)
     }
 
-    private val metaFlow = combine(
+    /** Both stages' catalogue rows, so the app-wide stage switch can pick either side. */
+    private val stageCatalogFlow = combine(
         repository.subjectsFlow,
+        repository.mainsSubjectsFlow,
         repository.microthemesFlow,
+        repository.mainsMicrothemesFlow
+    ) { subjects, mainsSubjects, microthemes, mainsMicrothemes ->
+        StageCatalog(subjects, mainsSubjects, microthemes, mainsMicrothemes)
+    }
+
+    private val metaFlow = combine(
+        stageCatalogFlow,
+        repository.preferencesFlow,
         undoSnapshot,
         statusMsgFlow
-    ) { subjects, microthemes, undo, msg ->
-        Quad(subjects, microthemes, undo, msg)
+    ) { catalog, prefs, undo, msg ->
+        // The app-wide પ્રિલિમ્સ / મેઇન્સ switch decides which stage's catalogue the
+        // flashcards screens show; ALL keeps the Prelims rows (as before).
+        val mainsCatalog = prefs.syllabusStageFilter == STAGE_FILTER_MAINS
+        Quad(
+            if (mainsCatalog) catalog.mainsSubjects else catalog.subjects,
+            if (mainsCatalog) catalog.mainsMicrothemes else catalog.microthemes,
+            undo,
+            msg
+        )
     }
 
     val uiState: StateFlow<FlashcardsUiState> = combine(coreFlow, metaFlow) { core, meta ->
@@ -247,4 +266,12 @@ private data class Quad<A, B, C, D>(
     val second: B,
     val third: C,
     val fourth: D
+)
+
+/** Both stages' subject/microtheme rows, kept apart so the stage switch can pick one. */
+private data class StageCatalog(
+    val subjects: List<SubjectEntity>,
+    val mainsSubjects: List<SubjectEntity>,
+    val microthemes: List<MicrothemeEntity>,
+    val mainsMicrothemes: List<MicrothemeEntity>
 )

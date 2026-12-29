@@ -126,6 +126,8 @@ fun PyqEditorDialog(
     initialLinkedMicroIds: List<Long>,
     defaultSubjectId: Long? = null,
     defaultExamId: Long? = null,
+    /** Stage a NEW question starts in — callers with stage context pass the app-wide pick. */
+    defaultStage: String = "PRELIMS",
     known: PyqEditorKnownOptions = PyqEditorKnownOptions.Empty,
     initialTab: Int = 0, // 0 = Content & Photos, 1 = Exam/Subject/Links
     onDismiss: () -> Unit,
@@ -149,7 +151,18 @@ fun PyqEditorDialog(
     }
     var paper by remember(initial) { mutableStateOf(initial?.paper ?: "Prelims") }
     // Prelims or Mains. Mains questions live in the same PYQ bank with stage = MAINS.
-    var stage by remember(initial) { mutableStateOf(if (initial?.stage == "MAINS") "MAINS" else "PRELIMS") }
+    // A NEW question starts in the stage the caller passes (the app-wide પ્રિલિમ્સ /
+    // મેઇન્સ pick), so a question added while મેઇન્સ is selected is a Mains question.
+    var stage by remember(initial) {
+        mutableStateOf(
+            when {
+                initial?.stage == "MAINS" -> "MAINS"
+                initial?.stage == "PRELIMS" -> "PRELIMS"
+                defaultStage.equals("MAINS", true) -> "MAINS"
+                else -> "PRELIMS"
+            }
+        )
+    }
     var topicName by remember(initial) { mutableStateOf(initial?.topicName.orEmpty()) }
     var sourceName by remember(initial) { mutableStateOf(initial?.sourcePdfName ?: "Manual Entry") }
     // Multi-select sources: the chips hold picked known sources; the text field above

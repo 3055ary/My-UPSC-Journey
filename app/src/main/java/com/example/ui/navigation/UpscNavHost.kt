@@ -97,6 +97,7 @@ import com.example.data.firebase.signOutUser
 import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.mainsBankRecords
+import com.example.data.db.isMainsSyllabusId
 import com.example.ui.components.AppStartupScreen
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
@@ -723,10 +724,20 @@ private fun UpscNavGraph(
     val bankMainsPyqs = remember(pyqState.questions) { pyqState.questions.mainsBankRecords() }
     val scope = rememberCoroutineScope()
     // Shared exam + year scope for the syllabus card and the screens it opens.
-    // Stage is app-wide: the syllabus card and the PYQ screens' stage selectors write here.
+    // Stage is app-wide and persisted: the syllabus card's પ્રિલિમ્સ / મેઇન્સ pills and the
+    // PYQ screens' stage selector both write the same switch, and every screen of the
+    // app — subjects, topics, microthemes, questions — follows it.
     val selectStageAppWide: (String) -> Unit = { stage ->
         pyqVm.setStageFilter(stage)
         homeVm.setStageScope(stage)
+    }
+    // Keep the PYQ module's own filter in step with the persisted app-wide switch
+    // (it defaults to PRELIMS on a cold start).
+    LaunchedEffect(homeState.preferences.syllabusStageFilter) {
+        val filter = homeState.preferences.syllabusStageFilter
+        if (filter == "PRELIMS" || filter == "MAINS") {
+            pyqVm.setStageFilter(filter)
+        }
     }
     val syllabusScopeUi = SyllabusScopeUi(
         examIds = homeVm.scopeExamIds,
@@ -737,8 +748,9 @@ private fun UpscNavGraph(
         clearExams = homeVm::clearScopeExams,
         clearYears = homeVm::clearScopeYears,
         toggleStage = { stage ->
+            // Exclusive stage switch, persisted; one stage's data never leaks into the
+            // other. The PYQ module follows through the LaunchedEffect above.
             homeVm.toggleScopeStage(stage)
-            // A single stage selection drives the PYQ module too; "બધા" leaves it alone.
             val picked = homeVm.scopeStages
             if (picked.size == 1) {
                 val only = picked.first()
@@ -822,7 +834,10 @@ private fun UpscNavGraph(
                 scope = syllabusScopeUi,
                 onOpenSubject = { subjId -> navController.navigate(SubjectTopicsRoute(subjId)) },
                 onOpenAllMicrothemes = { navController.navigate(MicrothemeListRoute(-1L)) },
-                onSaveSubject = homeVm::saveSubject,
+                onSaveSubject = { subject ->
+                    // New subjects land only in the stage the user is working in.
+                    homeVm.saveSubject(subject, homeState.preferences.syllabusStageFilter == "MAINS")
+                },
                 onDeleteSubject = homeVm::deleteSubject,
                 onReorderSubject = homeVm::reorderSubject,
                 onSetSubjectPosition = homeVm::setSubjectPosition,
@@ -881,7 +896,15 @@ private fun UpscNavGraph(
                         )
                     )
                 },
-                onSaveSubject = homeVm::saveSubject,
+                onSaveSubject = { subject ->
+                    // Edits stay on the row; a NEW subject follows the stage of the
+                    // subject detail screen it was opened from.
+                    homeVm.saveSubject(
+                        subject,
+                        isMainsSyllabusId(args.subjectId) ||
+                            homeState.preferences.syllabusStageFilter == "MAINS"
+                    )
+                },
                 onDeleteSubject = homeVm::deleteSubject,
                 onAddCustomMicrotheme = homeVm::addCustomMicrotheme,
                 onAddCustomMicrothemeInTopic = { sId, name, hist, notes, topicId ->

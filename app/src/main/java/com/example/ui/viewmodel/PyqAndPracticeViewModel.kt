@@ -1785,7 +1785,9 @@ class PyqAndPracticeViewModel(
     }
 
     fun saveSubject(subject: SubjectEntity) = launchSafe {
-        repository.addOrUpdateSubject(subject)
+        // A NEW subject is created only in the stage this module is scoped to
+        // (પ્રિલિમ્સ / મેઇન્સ), so one stage's catalogue never changes the other's.
+        repository.addOrUpdateSubject(subject, mainsTarget = _stageFilter.value == PyqStage.MAINS)
         statusMsg.value = if (subject.id == 0L) "નવો વિષય ઉમેરાયો!" else "વિષય સમગ્ર એપમાં અપડેટ થયો!"
     }
 
