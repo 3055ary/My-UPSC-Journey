@@ -2597,10 +2597,11 @@ class AppRepository(
 
     // --- Topics: વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો -------------------------------------
     /**
-     * Creates or renames a topic under a subject. A new Prelims topic gets its Mains twin
-     * straight away (same rule as subjects and microthemes), so the tree looks the same in both
-     * stages. Nothing is created unless the user asks for it: blanks are ignored and no default
-     * topic is ever inserted.
+     * Creates or renames a topic under a subject. The topic belongs **only to the stage
+     * of the subject it is filed under** (a Mains subject's id is above
+     * [MAINS_SYLLABUS_ID_BASE]): no twin copy is created in the other stage, so the two
+     * stages' topic trees stay fully independent. Nothing is created unless the user asks
+     * for it: blanks are ignored and no default topic is ever inserted.
      */
     /**
      * A microtheme named by the user's PDFs before it exists in their catalogue. [name] is the name
@@ -2711,17 +2712,6 @@ class AppRepository(
                 isCustom = true
             )
             syllabusDao.upsertTopic(resolved)
-            if (topic.id <= 0L && !isMainsSyllabusId(topic.subjectId)) {
-                val twinSubjectId = topic.subjectId + MAINS_SYLLABUS_ID_BASE
-                val twinId = resolvedId + MAINS_SYLLABUS_ID_BASE
-                if (all.none { it.id == twinId } &&
-                    syllabusDao.getAllSubjectsAnyStageSync().any { it.id == twinSubjectId }
-                ) {
-                    syllabusDao.upsertTopic(
-                        resolved.copy(id = twinId, subjectId = twinSubjectId)
-                    )
-                }
-            }
             resolvedId
         }
     }
@@ -2745,15 +2735,28 @@ class AppRepository(
         syllabusDao.upsertMicrotheme(microtheme.copy(topicId = target))
     }
 
-    suspend fun addOrUpdateSubject(subject: SubjectEntity): Long {
+    /**
+     * Creates or renames a subject. A NEW subject is created **only in the stage the
+     * user asked for**: [mainsTarget] = true files it as a Mains subject
+     * (ids >= [MAINS_SYLLABUS_ID_BASE]), otherwise as a Prelims one. No twin copy is
+     * made on either side — the user's own requirement is that adding, editing or
+     * deleting inside one stage (પ્રિલિમ્સ or મેઇન્સ) never changes the other stage's
+     * subjects, topics, microthemes or questions. Renames stay on the row itself, so
+     * they are equally stage-local.
+     */
+    suspend fun addOrUpdateSubject(subject: SubjectEntity, mainsTarget: Boolean = false): Long {
         val cleanName = subject.name.trim()
         if (cleanName.isBlank()) return 0L
         return db.withTransaction {
-            val all = syllabusDao.getAllSubjectsSync()
+            val all = syllabusDao.getAllSubjectsAnyStageSync()
+            val mainsMode = mainsTarget || isMainsSyllabusId(subject.id)
             val resolvedId = if (subject.id > 0L) {
                 subject.id
+            } else if (mainsMode) {
+                (all.filter { isMainsSyllabusId(it.id) }.maxOfOrNull { it.id }
+                    ?: (MAINS_SYLLABUS_ID_BASE + 2000L)) + 1L
             } else {
-                (all.maxOfOrNull { it.id } ?: 100L) + 1L
+                (all.filter { !isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 100L) + 1L
             }
             val nextOrder = if (subject.sortOrder > 0) subject.sortOrder else (all.maxOfOrNull { it.sortOrder } ?: 0) + 1
             val finalSubject = subject.copy(
@@ -2765,13 +2768,6 @@ class AppRepository(
                 isCustom = true
             )
             upsertSubjectRow(finalSubject)
-            // A new Prelims subject gets its Mains twin straight away (same rule as the startup copy).
-            if (subject.id <= 0L && !isMainsSyllabusId(resolvedId)) {
-                val twin = finalSubject.copy(id = resolvedId + MAINS_SYLLABUS_ID_BASE)
-                if (syllabusDao.getAllSubjectsAnyStageSync().none { it.id == twin.id }) {
-                    syllabusDao.upsertSubject(twin)
-                }
-            }
             resolvedId
         }
     }
@@ -2992,6 +2988,8 @@ class AppRepository(
         topicId: Long? = null
     ): Long {
         // Prelims and Mains copies share the tables; each stage gets its own id range.
+        // The new row belongs only to the stage of [subjectId] — no twin is created in
+        // the other stage, so a stage's catalogue changes never leak across stages.
         val all = syllabusDao.getAllMicrothemesAnyStageSync()
         val existing = all.filter { it.subjectId == subjectId }
         val nextSr = (existing.maxOfOrNull { it.srNo } ?: 0) + 1
@@ -3010,25 +3008,7 @@ class AppRepository(
             isCustom = true,
             topicId = topicId?.takeIf { it > 0L }
         )
-        val rowId = syllabusDao.upsertMicrotheme(created)
-        // A new Prelims microtheme gets its Mains twin when the Mains subject exists and the id is free.
-        if (!isMainsSyllabusId(subjectId)) {
-            val twinId = nextId + MAINS_SYLLABUS_ID_BASE
-            val twinSubjectId = subjectId + MAINS_SYLLABUS_ID_BASE
-            if (all.none { it.id == twinId } &&
-                syllabusDao.getAllSubjectsAnyStageSync().any { it.id == twinSubjectId }
-            ) {
-                // The topic also has a Mains twin (id + base), so the copy keeps its place.
-                syllabusDao.upsertMicrotheme(
-                    created.copy(
-                        id = twinId,
-                        subjectId = twinSubjectId,
-                        topicId = created.topicId?.let { it + MAINS_SYLLABUS_ID_BASE }
-                    )
-                )
-            }
-        }
-        return rowId
+        return syllabusDao.upsertMicrotheme(created)
     }
 
     suspend fun moveMicrothemeToSubject(
@@ -3419,6 +3399,42 @@ class AppRepository(
     fun computeQuestionHash(questionText: String, optionA: String, optionB: String): String =
         QuestionHashes.compute(questionText, optionA, optionB)
 
+    /**
+     * Makes sure every microtheme id in [mainsMicroIds] has a real Mains row: a Prelims
+     * row without its Mains copy (id + [MAINS_SYLLABUS_ID_BASE]) gets one, copied with
+     * fresh progress and its Mains subject/topic ids — exactly like the one-time stage
+     * copy. Idempotent, and it never touches rows that already exist.
+     */
+    private suspend fun ensureMainsMicrothemeTwins(mainsMicroIds: Collection<Long>) {
+        if (mainsMicroIds.isEmpty()) return
+        db.withTransaction {
+            val all = syllabusDao.getAllMicrothemesAnyStageSync()
+            val byId = all.associateBy { it.id }
+            val existingIds = all.mapTo(HashSet()) { it.id }
+            val subjects = syllabusDao.getAllSubjectsAnyStageSync().associateBy { it.id }
+            val topics = syllabusDao.getAllTopicsAnyStageSync().associateBy { it.id }
+            mainsMicroIds.forEach { mainsId ->
+                if (mainsId in existingIds) return@forEach
+                val prelimsId = mainsId - MAINS_SYLLABUS_ID_BASE
+                val prelims = byId[prelimsId] ?: return@forEach
+                val mainsSubjectId = prelims.subjectId.takeIf { !isMainsSyllabusId(it) }
+                    ?.plus(MAINS_SYLLABUS_ID_BASE) ?: prelims.subjectId
+                if (subjects[mainsSubjectId] == null) return@forEach
+                val twin = prelims.copy(
+                    id = mainsId,
+                    subjectId = mainsSubjectId,
+                    isBookmarked = false,
+                    isMastered = false,
+                    topicId = prelims.topicId
+                        ?.takeIf { !isMainsSyllabusId(it) && topics.containsKey(it + MAINS_SYLLABUS_ID_BASE) }
+                        ?.plus(MAINS_SYLLABUS_ID_BASE)
+                )
+                syllabusDao.upsertMicrotheme(twin)
+                existingIds.add(mainsId)
+            }
+        }
+    }
+
     suspend fun importValidatedPyqs(
         questionsWithMicrothemes: List<Pair<PyqQuestionEntity, List<Long>>>,
         sourcePdfName: String,
@@ -3433,6 +3449,20 @@ class AppRepository(
         val existingHashes = existingMap.keys.toMutableSet()
         var duplicateCount = 0
         var importedCount = 0
+
+        // Mains questions are filed under Mains microtheme rows (id + MAINS_SYLLABUS_ID_BASE).
+        // The stages' catalogues are now fully independent, so a Mains import may name a
+        // microtheme whose Prelims row exists but whose Mains copy was never created. Create
+        // the missing twins here — never in the user's catalogue edits — so the link always
+        // points at a real row and the other stage's data stays untouched otherwise.
+        val missingMainsMicroIds = questionsWithMicrothemes
+            .filter { it.first.stage.equals("MAINS", true) }
+            .flatMap { it.second }
+            .filter { isMainsSyllabusId(it) }
+            .distinct()
+        if (missingMainsMicroIds.isNotEmpty()) {
+            ensureMainsMicrothemeTwins(missingMainsMicroIds)
+        }
 
         db.withTransaction {
             for ((q, microIds) in questionsWithMicrothemes) {

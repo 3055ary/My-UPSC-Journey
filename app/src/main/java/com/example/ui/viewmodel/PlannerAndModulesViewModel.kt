@@ -24,6 +24,7 @@ import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.AppRepository
 import com.example.data.backup.FolderPermissionLostException
+import com.example.ui.screens.STAGE_FILTER_MAINS
 import java.io.IOException
 import com.example.data.repository.DuplicatePdfPolicy
 import com.example.ui.theme.DarkThemeStyle
@@ -82,13 +83,30 @@ class PlannerAndModulesViewModel(
     /** True while a manual Drive backup/restore from Home is running. */
     val driveSyncInProgress: StateFlow<Boolean> = _driveSyncInProgress
 
+    /** Both stages' catalogue rows, kept apart so the app-wide stage switch can pick one. */
+    private val stageCatalogFlow = combine(
+        repository.subjectsFlow,
+        repository.mainsSubjectsFlow,
+        repository.microthemesFlow,
+        repository.mainsMicrothemesFlow
+    ) { subj, mainsSubj, micro, mainsMicro ->
+        MainsCatalog(subj, mainsSubj, micro, mainsMicro)
+    }
+
     private val partA = combine(
         repository.preferencesFlow,
-        repository.subjectsFlow,
-        repository.microthemesFlow,
+        stageCatalogFlow,
         repository.pyqQuestionsFlow
-    ) { prefs, subj, micro, pyq ->
-        M4(prefs, subj, micro, pyq)
+    ) { prefs, catalog, pyq ->
+        // The app-wide પ્રિલિમ્સ / મેઇન્સ switch scopes the planner, library and
+        // current-affairs screens to one stage's catalogue; ALL keeps Prelims rows.
+        val mainsCatalog = prefs.syllabusStageFilter == STAGE_FILTER_MAINS
+        M4(
+            prefs,
+            if (mainsCatalog) catalog.mainsSubjects else catalog.subjects,
+            if (mainsCatalog) catalog.mainsMicrothemes else catalog.microthemes,
+            pyq
+        )
     }
 
     private val partB = combine(
@@ -715,6 +733,14 @@ private data class M4<A, B, C, D>(
     val b: B,
     val c: C,
     val d: D
+)
+
+/** Both stages' subject/microtheme rows, kept apart so the stage switch can pick one. */
+private data class MainsCatalog(
+    val subjects: List<SubjectEntity>,
+    val mainsSubjects: List<SubjectEntity>,
+    val microthemes: List<MicrothemeEntity>,
+    val mainsMicrothemes: List<MicrothemeEntity>
 )
 
 private data class M5<A, B, C, D, E>(

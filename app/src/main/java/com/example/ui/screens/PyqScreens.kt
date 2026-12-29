@@ -395,6 +395,7 @@ fun PyqHubScreen(
             subjects = state.subjects,
             microthemes = state.microthemes,
             initialLinkedMicroIds = emptyList(),
+            defaultStage = state.stageFilter,
             known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             onDismiss = { showAddPyqDialog = false },
             onSave = onAddManualPyq

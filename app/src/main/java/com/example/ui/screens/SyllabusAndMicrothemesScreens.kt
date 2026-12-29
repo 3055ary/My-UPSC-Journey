@@ -78,6 +78,7 @@ import com.example.data.db.LibraryFolderEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.mains.MainsPyqRecord
 import com.example.data.repository.DuplicatePdfPolicy
@@ -426,7 +427,9 @@ fun SyllabusScreen(
                         modifier = Modifier.testTag("syllabus_add_year_btn")
                     )
                 }
-                // Prelims / Mains: same pill behaviour as exam and year.
+                // Prelims / Mains: same pill behaviour as exam and year. The picked
+                // stage scopes the WHOLE app — its subjects, topics, microthemes and
+                // questions — and edits in one stage never touch the other stage.
                 Text(
                     text = "સ્ટેજ પસંદગી (પ્રિલિમ્સ / મેઇન્સ):",
                     style = MaterialTheme.typography.labelMedium,
@@ -456,6 +459,11 @@ fun SyllabusScreen(
                         modifier = Modifier.testTag("syllabus_scope_stage_mains")
                     )
                 }
+                Text(
+                    text = "પસંદ કરેલ સ્ટેજના વિષયો, ટોપિક, માઇક્રોથીમ અને પ્રશ્નો જ સમગ્ર એપમાં દેખાશે. એક સ્ટેજમાં કરેલ ડિલીટ/ફેરફાર બીજા સ્ટેજના ડેટાને અસર કરશે નહીં.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted
+                )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -923,16 +931,12 @@ fun SubjectDetailScreen(
             }
 
             item {
+                // ટોપિક/વિષયનું નામ ઉપરના ટોપ-બારમાં જ દેખાય છે, તેથી સૂચિના આગળનું પુનરાવર્તિત શીર્ષક દૂર કરેલું છે.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        if (currentTopic != null) "${currentTopic.name} ની માઇક્રોથીમ (${microthemes.size})"
-                        else "આ વિષયની માઇક્રોથીમ્સ (${microthemes.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
                     TextButton(onClick = { editingMicro = null; showMicroEditor = true }) {
                         Text("+ માઇક્રોથીમ ઉમેરો")
                     }
@@ -1774,6 +1778,7 @@ fun MicrothemeDetailScreen(
             known = remember(state.pyqQuestions) { com.example.ui.components.PyqEditorKnownOptions.from(state.pyqQuestions) },
             defaultSubjectId = micro.subjectId,
             defaultExamId = subject?.examId,
+            defaultStage = if (isMainsSyllabusId(micro.subjectId)) "MAINS" else "PRELIMS",
             onDismiss = { showAddPyqDialog = false },
             onSave = { q, microIds -> onAddManualPyq(q, microIds) }
         )

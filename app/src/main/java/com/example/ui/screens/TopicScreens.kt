@@ -69,7 +69,7 @@ fun SubjectTopicsScreen(
     val ext = LocalUpscColors.current
     val subject = remember(state.allSubjects(), subjectId) { state.allSubjects().find { it.id == subjectId } }
     val topics = remember(state.topics, state.mainsTopics, subjectId) {
-        (state.topics + state.mainsTopics)
+        (state.topics + state.mainsTopics).distinctBy { it.id }
             .filter { it.subjectId == subjectId }
             .sortedWith(compareBy({ it.sortOrder }, { it.id }))
     }
@@ -77,7 +77,7 @@ fun SubjectTopicsScreen(
         state.allMicrothemes().filter { it.subjectId == subjectId }
     }
     val topicsById = remember(state.topics, state.mainsTopics) {
-        (state.topics + state.mainsTopics).associateBy { it.id }
+        (state.topics + state.mainsTopics).distinctBy { it.id }.associateBy { it.id }
     }
     // Linked PYQ questions per microtheme → per topic, for the counts on the cards.
     val linksPerMicrotheme = remember(state.questionMicrothemeLinks) {

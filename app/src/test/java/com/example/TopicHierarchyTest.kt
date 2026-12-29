@@ -66,7 +66,7 @@ class TopicHierarchyTest {
     }
 
     @Test
-    fun aTopicIsCreatedInBothStagesAndMicrothemesAreFiledUnderIt() = runBlocking {
+    fun aTopicIsCreatedOnlyInTheStageItsSubjectBelongsTo() = runBlocking {
         val topicId = repository.addOrUpdateTopic(
             TopicEntity(id = 0L, subjectId = subjectId, name = "મૌર્ય સામ્રાજ્ય", sortOrder = 0)
         )
@@ -76,12 +76,14 @@ class TopicHierarchyTest {
         assertEquals("મૌર્ય સામ્રાજ્ય", prelimsTopic.name)
         assertEquals(subjectId, prelimsTopic.subjectId)
 
-        val mainsTopic = repository.mainsTopicsFlow.first().single()
-        assertEquals("મૌર્ય સામ્રાજ્ય", mainsTopic.name)
-        assertEquals(topicId + MAINS_SYLLABUS_ID_BASE, mainsTopic.id)
-        assertEquals(subjectId + MAINS_SYLLABUS_ID_BASE, mainsTopic.subjectId)
+        // The stages are independent: a topic added in Prelims must never appear in
+        // Mains, and a microtheme added in Prelims must never create a Mains copy.
+        assertTrue(
+            "no Mains topic is created by a Prelims add",
+            repository.mainsTopicsFlow.first().isEmpty()
+        )
 
-        // A microtheme created inside the topic carries it, and so does its Mains twin.
+        // A microtheme created inside the topic carries it — in that stage only.
         val microId = repository.addCustomMicrotheme(
             subjectId = subjectId,
             name = "અશોકનો ધમ્મ",
@@ -89,11 +91,43 @@ class TopicHierarchyTest {
         )
         val micro = repository.microthemesFlow.first().first { it.id == microId }
         assertEquals(topicId, micro.topicId)
-        val twin = repository.mainsMicrothemesFlow.first().first { it.id == microId + MAINS_SYLLABUS_ID_BASE }
-        assertEquals(topicId + MAINS_SYLLABUS_ID_BASE, twin.topicId)
+        assertTrue(
+            "no Mains copy of a user-added microtheme",
+            repository.mainsMicrothemesFlow.first().none { it.name == "અશોકનો ધમ્મ" }
+        )
 
         // The topic's microtheme list is exactly what was filed under it.
         assertEquals(listOf(microId), db.syllabusDao().getMicrothemesForTopicSync(topicId).map { it.id })
+    }
+
+    @Test
+    fun addingATopicAndMicrothemeInMainsLeavesPrelimsUntouched() = runBlocking {
+        val mainsSubjectId = subjectId + MAINS_SYLLABUS_ID_BASE
+        val topicId = repository.addOrUpdateTopic(
+            TopicEntity(id = 0L, subjectId = mainsSubjectId, name = "મેઇન્સ ટોપિક", sortOrder = 0)
+        )
+        assertTrue("a real Mains topic id", topicId >= MAINS_SYLLABUS_ID_BASE)
+        assertEquals(mainsSubjectId, repository.mainsTopicsFlow.first().single().subjectId)
+        assertTrue(
+            "Prelims topics untouched by a Mains add",
+            repository.topicsFlow.first().isEmpty()
+        )
+
+        val microId = repository.addCustomMicrotheme(
+            subjectId = mainsSubjectId,
+            name = "મેઇન્સ માઇક્રોથીમ",
+            topicId = topicId
+        )
+        assertTrue("a real Mains microtheme id", microId >= MAINS_SYLLABUS_ID_BASE)
+        assertEquals(
+            "the Mains microtheme carries its topic",
+            topicId,
+            repository.mainsMicrothemesFlow.first().first { it.id == microId }.topicId
+        )
+        assertTrue(
+            "Prelims microthemes untouched by a Mains add",
+            repository.microthemesFlow.first().none { it.name == "મેઇન્સ માઇક્રોથીમ" }
+        )
     }
 
     @Test
