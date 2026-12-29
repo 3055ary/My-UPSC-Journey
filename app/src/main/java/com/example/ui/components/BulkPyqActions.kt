@@ -59,6 +59,8 @@ fun BulkSelectionBar(
     onMove: () -> Unit,
     onEdit: () -> Unit,
     onBookmark: () -> Unit,
+    /** Optional copy action (e.g. copy the selected field detail); hidden when null. */
+    onCopy: (() -> Unit)? = null,
     onDuplicateIn: () -> Unit = {},
     onDuplicateOut: () -> Unit = {},
     /** Only the PYQ bank wires the "🔁 ડુપ્લિકેટ" overrides; other lists hide the buttons. */
@@ -95,6 +97,9 @@ fun BulkSelectionBar(
                 BulkActionButton("⇄ ખસેડો", ext.cyan, onMove)
                 BulkActionButton("✎ એડિટ", ext.lavenderAccent, onEdit)
                 BulkActionButton("★ બુકમાર્ક", ext.gold, onBookmark)
+                if (onCopy != null) {
+                    BulkActionButton("⧉ કોપી", ext.emerald, onCopy)
+                }
                 if (showDuplicateActions) {
                     BulkActionButton("🔁 ડુપ્લિકેટ નાખો", ext.pink, onDuplicateIn)
                     BulkActionButton("✓ ડુપ્લિકેટ કાઢો", ext.emerald, onDuplicateOut)

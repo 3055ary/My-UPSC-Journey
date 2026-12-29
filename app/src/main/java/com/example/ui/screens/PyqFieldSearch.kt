@@ -119,6 +119,32 @@ fun pyqFieldValue(
         .map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
 }
 
+/**
+ * The filtered questions grouped by their value for one field: one group per distinct
+ * detail (blank values form one last group), largest groups first. Tapping a group in the
+ * bank shows every question carrying that detail, so the whole group can be selected,
+ * bulk-edited or copied at once.
+ */
+fun pyqFieldGroups(
+    questions: List<PyqQuestionEntity>,
+    field: PyqFieldOption,
+    microNamesByQuestion: (PyqQuestionEntity) -> List<String>,
+    subjectNameByQuestion: (PyqQuestionEntity) -> String
+): List<Pair<String, List<PyqQuestionEntity>>> {
+    if (!field.isField) return emptyList()
+    return questions
+        .groupBy { q ->
+            pyqFieldValue(q, field, microNamesByQuestion(q), subjectNameByQuestion(q)).trim()
+        }
+        .entries
+        .sortedWith(
+            compareBy<Map.Entry<String, List<PyqQuestionEntity>>> { it.key.isBlank() }
+                .thenByDescending { it.value.size }
+                .thenBy { it.key }
+        )
+        .map { it.key to it.value }
+}
+
 /** Per-question search-haystack cap: bounds memory on very large banks without losing search. */
 private const val MAX_PYQ_HAYSTACK_CHARS = 8_000
 
