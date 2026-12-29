@@ -3876,7 +3876,11 @@ class AppRepository(
 
     suspend fun deletePyqsByIds(ids: List<Long>) {
         if (ids.isNotEmpty()) {
-            pyqDao.deleteQuestionsByIds(ids)
+            // Chunked: a select-all can pass thousands of ids, and SQLite caps bound
+            // variables per statement (999 on older Android) -> "too many SQL variables".
+            db.withTransaction {
+                ids.distinct().chunked(500).forEach { chunk -> pyqDao.deleteQuestionsByIds(chunk) }
+            }
         }
     }
 
