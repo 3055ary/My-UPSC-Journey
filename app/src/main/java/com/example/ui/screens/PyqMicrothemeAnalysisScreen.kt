@@ -1330,6 +1330,35 @@ private val analysisChartPalette = listOf(
     Color(0xFF84CC16)  // lime
 )
 
+/**
+ * One distinct colour per MCQ type of the 13-type PDF taxonomy, in PDF order (row 1–13).
+ * Every type keeps the same colour in every exam's breakdown, so the reader learns the
+ * colour → type mapping once and the per-exam lists read instantly. A type outside the 13
+ * (a user-added custom type) falls back to a neutral grey.
+ */
+private val mcqTypePalette = listOf(
+    Color(0xFFD4A017), // 1  3-statement assertion-reason
+    Color(0xFF22B8CF), // 2  5+ statements
+    Color(0xFF10B981), // 3  3-column how-many
+    Color(0xFF8B5CF6), // 4  3-column elimination
+    Color(0xFFF97316), // 5  2-column how-many
+    Color(0xFFEC4899), // 6  4-statement elimination
+    Color(0xFF3B82F6), // 7  3-statement elimination
+    Color(0xFF84CC16), // 8  3-statement how-many
+    Color(0xFFEF4444), // 9  3-statement pair options
+    Color(0xFF0EA5E9), // 10 2-statement assertion-reason
+    Color(0xFF0D9488), // 11 standard 2-statement
+    Color(0xFF6366F1), // 12 direct/single-statement
+    Color(0xFFF59E0B)  // 13 2-column elimination
+)
+
+/** Stable colour for a question-type code: its PDF-order slot, grey when unknown. */
+private fun mcqTypeColor(code: String): Color {
+    val index = com.example.data.pyqimport.OfflineQuestionType.entries
+        .indexOfFirst { it.code == code }
+    return if (index >= 0) mcqTypePalette[index] else Color(0xFF6B7280)
+}
+
 /** One horizontal bar row: label • track+fill (scaled to the biggest row) • count with share %. */
 /**
  * Rows actually drawn by an analysis bar card: the top [limit] entries plus one
@@ -1894,7 +1923,12 @@ private fun McqTypeAnalysisCard(analysis: PyqAnalysisLogic.McqTypeAnalysis, test
                     }
                 }
 
-                // Every exam of the app: its year range, count and type distribution.
+                // Every exam of the app: its year range, count and colour-coded type
+                // distribution. Each exam's types are listed most → least (auto-sorted by
+                // the analysis), each with its own colour, count and share %, and the
+                // block closes with a કુલ line (count • 100%). Because every number comes
+                // from the live [analysis], a change to any question's type or year
+                // re-sorts and re-colours these lists on the next recomposition.
                 if (analysis.examSummaries.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -1904,15 +1938,84 @@ private fun McqTypeAnalysisCard(analysis: PyqAnalysisLogic.McqTypeAnalysis, test
                         color = ext.gold
                     )
                     analysis.examSummaries.forEach { exam ->
-                        val top = exam.typeCounts.take(3)
-                            .joinToString(" • ") { "${PyqAnalysisLogic.questionTypeLabel(it.first)}(${it.second})" }
-                        val rest = if (exam.typeCounts.size > 3)
-                            " • +${exam.typeCounts.size - 3} અન્ય" else ""
-                        Text(
-                            text = "• ${exam.examLabel} (${exam.yearRange}): ${exam.total} પ્રશ્નો — $top$rest",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            // Exam header: label + year range on the left, count on the right.
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "• ${exam.examLabel} (${exam.yearRange})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${exam.total} પ્રશ્નો",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.cyan
+                                )
+                            }
+                            // Type rows, already sorted most → least by the analysis.
+                            val examTotal = exam.total
+                            exam.typeCounts.forEach { (code, count) ->
+                                val color = mcqTypeColor(code)
+                                val share = if (examTotal > 0)
+                                    (count * 100 + examTotal / 2) / examTotal else 0
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(color)
+                                    )
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        text = PyqAnalysisLogic.questionTypeLabel(code),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$count • $share%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = color
+                                    )
+                                }
+                            }
+                            // Total line: the exam's whole count and its full share.
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "કુલ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.gold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "$examTotal • 100%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.gold
+                                )
+                            }
+                        }
                     }
                 }
                 // Honest line when any question still carries no PDF-taxonomy type.
