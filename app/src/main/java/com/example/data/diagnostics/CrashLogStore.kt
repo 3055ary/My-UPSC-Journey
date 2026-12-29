@@ -377,6 +377,15 @@ object CrashLogStore {
         }.onFailure { error -> Log.w(TAG, "Unable to clear crash logs", error) }
     }
 
+    /** Deletes every crash-log file, including bookkeeping. Used by tests to reset state. */
+    internal fun resetAll(context: Context) {
+        runCatching {
+            crashDirs(context).forEach { directory ->
+                directory.listFiles()?.forEach { it.delete() }
+            }
+        }
+    }
+
     private fun isBookkeepingFile(name: String): Boolean =
         name == BACKGROUND_FILE || name == EVENT_FILE || name == REPAIR_FILE || name == SESSION_FILE
 
