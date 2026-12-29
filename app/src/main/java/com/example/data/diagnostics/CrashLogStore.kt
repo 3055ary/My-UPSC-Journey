@@ -276,6 +276,17 @@ object CrashLogStore {
 
     fun latest(context: Context): CrashLogEntry? = entries(context).firstOrNull()
 
+    /**
+     * Wipes only the on-screen "recent warnings" list and the last background
+     * error. Saved crash reports and the auto-repair history are kept.
+     */
+    fun clearOldWarnings(context: Context) {
+        runCatching {
+            File(dir(context), BACKGROUND_FILE).delete()
+            File(dir(context), EVENT_FILE).delete()
+        }.onFailure { error -> Log.w(TAG, "Unable to clear old warnings", error) }
+    }
+
     fun clear(context: Context) {
         runCatching {
             crashDirs(context).forEach { directory ->
