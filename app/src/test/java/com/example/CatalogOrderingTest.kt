@@ -194,4 +194,25 @@ class CatalogOrderingTest {
         repository.setMicrothemePosition(e, position = 99, visibleIds = listOf(c, a, e))
         assertEquals(expected, microthemeIdsInSubjectOrder(subjectId))
     }
+
+    /** Mains subjects (ids >= MAINS base) were silently ignored by the subject arrows and "#N". */
+    @Test
+    fun mainsSubjectOrderCanBeMovedAndJumped() = runBlocking {
+        fun mainsIds() = runBlocking {
+            repository.mainsSubjectsFlow.first()
+                .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+                .map { it.id }
+        }
+        val initial = mainsIds()
+        assertTrue(initial.size >= 3)
+        val a = initial[0]
+        val b = initial[1]
+        val c = initial[2]
+
+        repository.reorderSubject(b, delta = -1)
+        assertEquals(listOf(b, a, c) + initial.drop(3), mainsIds())
+
+        repository.setSubjectPosition(c, position = 1)
+        assertEquals(listOf(c, b, a) + initial.drop(3), mainsIds())
+    }
 }
