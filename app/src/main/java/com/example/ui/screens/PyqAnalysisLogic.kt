@@ -8,6 +8,8 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.SubjectEntity
 import com.example.data.db.isMainsSyllabusId
 import com.example.data.mains.MainsPyqRecord
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 
 data class MicrothemePyqStat(
     val microtheme: MicrothemeEntity,
@@ -174,117 +176,875 @@ object PyqAnalysisLogic {
         com.example.data.pyqimport.OfflineQuestionType.entries
             .firstOrNull { it.code == code }?.label ?: code
 
-    /** True when [code] is one of the 13 PDF-taxonomy types. */
-    fun isMcqType(code: String): Boolean =
-        com.example.data.pyqimport.OfflineQuestionType.entries.any { it.code == code }
+    /** Subject columns of the GPSC question-pattern table (the reference PDF's six groups). */
+    enum class GpscPatternSubjectGroup(val labelGu: String, val labelEn: String) {
+        SCIENCE("વિજ્ઞાન", "Sci"),
+        ECONOMY("અર્થતંત્ર", "Eco"),
+        GEO_ENV("ભૂગોળ & પર્યાવરણ", "Geo & Env"),
+        POLITY("બંધારણ", "Polity"),
+        HISTORY_CULTURE("ઇતિહાસ & સાંસ્કૃતિક", "His & Cul"),
+        MATHS("ગણિત", "Maths"),
+        OTHER("અન્ય વિષયો", "Other")
+    }
 
-    /** One row of the PDF-style MCQ-type × year table: one of the 13 types with its year cells. */
-    data class McqTypeYearRow(
-        val type: String,
-        /** year -> questions of this type in that year (only years > 0). */
-        val byYear: Map<Int, Int>,
-        /** Total of this type across all years (reported total, like the PDF's "Total" column). */
-        val total: Int
-    )
+    /** Exam columns of the GPSC question-pattern table: the PDF's DySO / STI series first. */
+    enum class GpscPatternExamBucket(val label: String, val shortLabel: String) {
+        DYSO("DySO", "DySO"),
+        STI("STI", "STI"),
+        GPSC_OTHER("GPSC અન્ય", "GPSC"),
+        OTHER("અન્ય પરીક્ષા", "અન્ય")
+    }
 
-    /** One exam's share of the analysis: its year range, question count and type distribution. */
-    data class McqExamSummary(
-        val examLabel: String,
-        /** "2014–2024" style range of the years present (or "–" when none). */
-        val yearRange: String,
-        val total: Int,
-        /** questionType code -> count (desc) — the exam's own type distribution. */
-        val typeCounts: List<Pair<String, Int>>
-    )
-
-    /**
-     * The complete "UPSC Prelims MCQ Types" ANALYSIS, mirroring the reference PDF's
-     * year-wise table: one row per type (PDF order 1–13), one column per year, per-year
-     * totals and the grand total — plus a per-exam breakdown, because the app's Prelims
-     * bank holds every exam (UPSC, GPSC, DY.SO., STI…), not UPSC alone. Pure computation
-     * over the stored questions, so any edit to a question's type or year changes the
-     * table on the next computation — nothing here is a static copy of a PDF.
-     */
-    data class McqTypeAnalysis(
-        /** Years present in the scoped questions, ascending (the PDF's column order). */
-        val years: List<Int>,
-        /** All 13 types in PDF order; types with zero questions keep their row (count 0). */
-        val rows: List<McqTypeYearRow>,
-        /** Sum of every row = questions in scope carrying one of the 13 types. */
-        val totalQuestions: Int,
-        /** Scoped questions whose stored type is not one of the 13 (should be 0 after backfill). */
-        val untypedCount: Int,
-        /** Per-exam summary, busiest exam first — every exam of the app is represented. */
-        val examSummaries: List<McqExamSummary>
+    /** One sub-row of the pattern table (e.g. match-question answer "C"). */
+    data class GpscPatternRow(
+        val groupKey: String,
+        val rowKey: String,
+        val rowLabel: String,
+        /** (subject group, exam bucket) -> classified questions in that cell. */
+        val counts: Map<Pair<GpscPatternSubjectGroup, GpscPatternExamBucket>, Int>
     ) {
-        /** Per-year totals across all type rows (the PDF's column sums). */
-        val yearTotals: Map<Int, Int>
-            get() = rows.fold(mutableMapOf<Int, Int>()) { acc, row ->
-                row.byYear.forEach { (year, count) -> acc[year] = (acc[year] ?: 0) + count }
-                acc
-            }
+        fun count(
+            subject: GpscPatternSubjectGroup,
+            exam: GpscPatternExamBucket
+        ): Int = counts[subject to exam] ?: 0
+
+        /** The PDF's "કુલ" cell: this sub-row across every subject, for one exam bucket. */
+        fun rowTotal(exam: GpscPatternExamBucket): Int =
+            counts.filterKeys { it.second == exam }.values.sum()
+    }
+
+    /** One format group of the pattern table (e.g. "3 વિધાનો — વિધાન આધારિત") with its મહાકુલ row. */
+    data class GpscPatternGroup(
+        val groupKey: String,
+        val title: String,
+        val rows: List<GpscPatternRow>,
+        /** The PDF's "મહાકુલ" per exam bucket: the whole group across rows and subjects. */
+        val totalsByExam: Map<GpscPatternExamBucket, Int>
+    ) {
+        fun total(exam: GpscPatternExamBucket): Int = totalsByExam[exam] ?: 0
     }
 
     /**
-     * Builds the PDF-style MCQ-type × year ANALYSIS for the scoped Prelims questions.
-     * [questions] must already be the Prelims scope (see [scopeQuestions]); exam and year
-     * selection is applied the same way as the other analysis cards.
+     * The complete GPSC question-pattern ANALYSIS, following the reference PDF
+     * "GPSC પરીક્ષા પ્રશ્ન-પ્રકાર અને સાચા વિકલ્પ વિશ્લેષણ ચાર્ટ (DySO 1-8 & STI 1-27)":
+     * rows are the PDF's nine question formats with their correct-option sub-rows,
+     * columns are subject group × exam series. Unlike the PDF (a static chart of past
+     * papers), every number here is recomputed from the questions actually in the app,
+     * so editing a question's subject, options or solved answer moves the count here
+     * on the next recomposition. [scopedCount] is every question handed in;
+     * classified + missing-answer + unclassified always add back up to it, so nothing
+     * is silently dropped — the card lists the leftovers under the table.
      */
-    fun mcqTypeAnalysis(
-        questions: List<PyqQuestionEntity>,
-        exams: List<ExamEntity>
-    ): McqTypeAnalysis {
-        val examById = exams.associateBy { it.id }
-        val scoped = questions.filter {
-            it.examYear > 0 && matchesExam(it, exams, emptySet())
-        }
-        val years = scoped.asSequence()
-            .map { it.examYear }
-            .distinct()
-            .sorted()
-            .toList()
+    data class GpscPatternAnalysis(
+        /** The PDF's six subject groups, plus OTHER when any scoped question maps there. */
+        val subjectGroups: List<GpscPatternSubjectGroup>,
+        /** DySO and STI always (the PDF's columns), then GPSC-other / other exams when present. */
+        val examBuckets: List<GpscPatternExamBucket>,
+        /** The nine format groups in PDF order, each with all its sub-rows (zero rows kept). */
+        val groups: List<GpscPatternGroup>,
+        /** Every scoped Prelims question handed to the computation. */
+        val scopedCount: Int,
+        /** Questions placed into a table cell. */
+        val classifiedCount: Int,
+        /** Questions with no solved answer stored — they cannot sit in a correct-option row. */
+        val missingAnswerCount: Int,
+        /** reason key -> count for solved questions whose format row stayed unclear. */
+        val unclassifiedCounts: Map<String, Int>
+    ) {
+        fun cellCount(
+            groupKey: String,
+            rowKey: String,
+            subject: GpscPatternSubjectGroup,
+            exam: GpscPatternExamBucket
+        ): Int = groups.firstOrNull { it.groupKey == groupKey }
+            ?.rows?.firstOrNull { it.rowKey == rowKey }
+            ?.count(subject, exam) ?: 0
 
-        // Every one of the 13 rows is present, in PDF order — even a type with 0 questions.
-        val rows = com.example.data.pyqimport.OfflineQuestionType.entries.map { type ->
-            val byYear = scoped.asSequence()
-                .filter { it.questionType == type.code }
-                .map { it.examYear }
-                .groupingBy { it }
-                .eachCount()
-                .toMap()
-            McqTypeYearRow(
-                type = type.code,
-                byYear = byYear,
-                total = byYear.values.sum()
+        fun rowTotal(groupKey: String, rowKey: String, exam: GpscPatternExamBucket): Int =
+            groups.firstOrNull { it.groupKey == groupKey }
+                ?.rows?.firstOrNull { it.rowKey == rowKey }
+                ?.rowTotal(exam) ?: 0
+
+        fun groupTotal(groupKey: String, exam: GpscPatternExamBucket): Int =
+            groups.firstOrNull { it.groupKey == groupKey }?.total(exam) ?: 0
+
+        /** Bottom TOTAL row cell: every classified question of one subject × exam column. */
+        fun subjectExamTotal(subject: GpscPatternSubjectGroup, exam: GpscPatternExamBucket): Int =
+            groups.sumOf { group -> group.rows.sumOf { it.count(subject, exam) } }
+
+        /** Bottom TOTAL row "કુલ" cell: every classified question of one exam bucket. */
+        fun examTotal(exam: GpscPatternExamBucket): Int =
+            groups.sumOf { it.total(exam) }
+    }
+
+    /** Gujarati label for a leftover reason of [gpscQuestionPatternAnalysis]. */
+    fun gpscPatternUnclassifiedLabel(reason: String): String = when (reason) {
+        "MISSING_ANSWER" -> "સાચો વિકલ્પ નથી"
+        "EXTRA_OPTION" -> "A–D સિવાયનો સાચો વિકલ્પ (E/F)"
+        "ANSWER_LETTER_MISSING" -> "સાચા વિકલ્પનો અક્ષર નથી"
+        "CORRECT_OPTION_TEXT_MISSING" -> "સાચા વિકલ્પનું લખાણ ખાલી છે"
+        "ASSERTION_OPTION_UNCLEAR" -> "દાવો–કારણનો સાચો વિકલ્પ સ્પષ્ટ નથી"
+        "TWO_OPTION_UNCLEAR" -> "2 વિધાનનો સાચો વિકલ્પ સ્પષ્ટ નથી"
+        "STATEMENT_OPTION_UNCLEAR" -> "વિધાનોનો સાચો વિકલ્પ સ્પષ્ટ નથી"
+        "HOW_MANY_OPTION_UNCLEAR" -> "કેટલા સાચાનો જવાબ સ્પષ્ટ નથી"
+        "TRUE_FALSE_OPTION_UNCLEAR" -> "સાચું/ખોટુંનો જવાબ સ્પષ્ટ નથી"
+        else -> reason
+    }
+
+    private data class GpscPatternRowDef(val rowKey: String, val rowLabel: String)
+
+    private data class GpscPatternGroupDef(
+        val groupKey: String,
+        val groupTitle: String,
+        val rows: List<GpscPatternRowDef>
+    )
+
+    /** The nine format groups of the reference PDF, in PDF order, with every sub-row. */
+    private val GPSC_PATTERN_GROUP_DEFS: List<GpscPatternGroupDef> = listOf(
+        GpscPatternGroupDef(
+            "SINGLE_GENERAL", "સિંગલ વિધાન સામાન્ય વિકલ્પ",
+            listOf("A", "B", "C", "D").map { GpscPatternRowDef(it, "વિકલ્પ $it") }
+        ),
+        GpscPatternGroupDef(
+            "MATCH", "જોડકા / ક્રમમાં ગોઠવો",
+            listOf("A", "B", "C", "D").map { GpscPatternRowDef(it, "વિકલ્પ $it") }
+        ),
+        GpscPatternGroupDef(
+            "TRUE_FALSE", "સિંગલ વિધાન સાચું/ખોટું",
+            listOf(
+                GpscPatternRowDef("TRUE", "સાચું"),
+                GpscPatternRowDef("FALSE", "ખોટું")
+            )
+        ),
+        GpscPatternGroupDef(
+            "TWO_STANDARD", "2 વિધાનો સામાન્ય",
+            listOf(
+                GpscPatternRowDef("ONLY_1", "ફક્ત 1"),
+                GpscPatternRowDef("ONLY_2", "ફક્ત 2"),
+                GpscPatternRowDef("BOTH", "1 અને 2 બંને"),
+                GpscPatternRowDef("NONE", "એકપણ નહીં")
+            )
+        ),
+        GpscPatternGroupDef(
+            "ASSERTION", "કારણ & વિધાન",
+            listOf(
+                GpscPatternRowDef("BOTH_EXPLAIN", "બંને સાચા, સમજૂતી ✓"),
+                GpscPatternRowDef("BOTH_NO_EXPLAIN", "બંને સાચા, સમજૂતી ✗"),
+                GpscPatternRowDef("ONE_TRUE", "1 સાચું, 2 ખોટું"),
+                GpscPatternRowDef("TWO_TRUE", "1 ખોટું, 2 સાચું")
+            )
+        ),
+        GpscPatternGroupDef(
+            "THREE_STATEMENT", "3 વિધાનો વિધાન આધારત",
+            listOf(
+                GpscPatternRowDef("ONE", "એક સાચું"),
+                GpscPatternRowDef("TWO", "બે સાચા"),
+                GpscPatternRowDef("ALL", "બધા સાચા"),
+                GpscPatternRowDef("NONE", "એકપણ નહીં")
+            )
+        ),
+        GpscPatternGroupDef(
+            "HOW_MANY", "3 વિધાનો કેટલા સાચા (A, B, C, D)",
+            listOf(
+                GpscPatternRowDef("A_ONE", "A — એક (ફક્ત એક)"),
+                GpscPatternRowDef("B_TWO", "B — બે (ફક્ત બે)"),
+                GpscPatternRowDef("C_ALL", "C — બધા (ત્રણેય)"),
+                GpscPatternRowDef("D_NONE", "D — એકપણ નહીં")
+            )
+        ),
+        GpscPatternGroupDef(
+            "FOUR_STATEMENT", "4 વિધાનોની સંખ્યા",
+            listOf(
+                GpscPatternRowDef("ONE", "એક સાચું"),
+                GpscPatternRowDef("TWO", "બે સાચા"),
+                GpscPatternRowDef("THREE", "ત્રણ સાચા"),
+                GpscPatternRowDef("ALL", "બધા સાચા"),
+                GpscPatternRowDef("NONE", "એકપણ નહીં")
+            )
+        ),
+        GpscPatternGroupDef(
+            "FIVE_STATEMENT", "5 વિધાનોની સંખ્યા",
+            listOf(
+                GpscPatternRowDef("ONE", "એક સાચું"),
+                GpscPatternRowDef("TWO", "બે સાચા"),
+                GpscPatternRowDef("THREE", "ત્રણ સાચા"),
+                GpscPatternRowDef("FOUR", "ચાર સાચા"),
+                GpscPatternRowDef("ALL", "બધા સાચા"),
+                GpscPatternRowDef("NONE", "એકપણ નહીં")
+            )
+        )
+    )
+
+    /**
+     * Builds the GPSC question-pattern table for the scoped Prelims [questions]:
+     * every question is placed by its subject group, its exam series and — from its
+     * own options and solved answer — into exactly one format sub-row of the PDF.
+     * Questions without a solved answer, or whose correct option cannot be read,
+     * are reported as leftovers instead of being forced into a wrong cell.
+     * App subjects the PDF has no group for are merged openly: કૃષિ → અર્થતંત્ર,
+     * શાસન અને આંતરરાષ્ટ્રીય સંબંધો → બંધારણ, તર્ક અને CSAT → ગણિત; કરંટ અફેર્સ,
+     * નૈતિકતા અને બાકીના વિષયો land in the "અન્ય વિષયો" group (shown only when used).
+     */
+    fun gpscQuestionPatternAnalysis(
+        questions: List<PyqQuestionEntity>,
+        subjects: List<SubjectEntity>,
+        exams: List<ExamEntity>
+    ): GpscPatternAnalysis {
+        val subjectById = subjects.associateBy { canonicalId(it.id) }
+        val examById = exams.associateBy { it.id }
+
+        val fixedSubjects = listOf(
+            GpscPatternSubjectGroup.SCIENCE,
+            GpscPatternSubjectGroup.ECONOMY,
+            GpscPatternSubjectGroup.GEO_ENV,
+            GpscPatternSubjectGroup.POLITY,
+            GpscPatternSubjectGroup.HISTORY_CULTURE,
+            GpscPatternSubjectGroup.MATHS
+        )
+        val hasOtherSubject = questions.any {
+            gpscPatternSubjectGroup(it, subjectById) == GpscPatternSubjectGroup.OTHER
+        }
+        val subjectGroups = if (hasOtherSubject) {
+            fixedSubjects + GpscPatternSubjectGroup.OTHER
+        } else {
+            fixedSubjects
+        }
+
+        val bucketsPresent = questions.map { gpscPatternExamBucket(it, examById) }.toSet()
+        val examBuckets = buildList {
+            add(GpscPatternExamBucket.DYSO)
+            add(GpscPatternExamBucket.STI)
+            if (GpscPatternExamBucket.GPSC_OTHER in bucketsPresent) {
+                add(GpscPatternExamBucket.GPSC_OTHER)
+            }
+            if (GpscPatternExamBucket.OTHER in bucketsPresent) {
+                add(GpscPatternExamBucket.OTHER)
+            }
+        }
+
+        val tallies = mutableMapOf<Pair<GpscPatternSubjectGroup, GpscPatternExamBucket>, MutableMap<Pair<String, String>, Int>>()
+        var classified = 0
+        var missingAnswer = 0
+        val unclassified = mutableMapOf<String, Int>()
+        questions.forEach { question ->
+            val result = classifyGpscPattern(question)
+            val placement = result.first
+            if (placement != null) {
+                val key = gpscPatternSubjectGroup(question, subjectById) to
+                    gpscPatternExamBucket(question, examById)
+                val byRow = tallies.getOrPut(key) { mutableMapOf() }
+                val rowKey = placement.first to placement.second
+                byRow[rowKey] = (byRow[rowKey] ?: 0) + 1
+                classified++
+            } else if (result.second == "MISSING_ANSWER") {
+                missingAnswer++
+            } else {
+                val reason = result.second ?: "STATEMENT_OPTION_UNCLEAR"
+                unclassified[reason] = (unclassified[reason] ?: 0) + 1
+            }
+        }
+
+        val allCells = subjectGroups.flatMap { subject ->
+            examBuckets.map { exam -> subject to exam }
+        }
+        val groups = GPSC_PATTERN_GROUP_DEFS.map { def ->
+            val rows = def.rows.map { rowDef ->
+                GpscPatternRow(
+                    groupKey = def.groupKey,
+                    rowKey = rowDef.rowKey,
+                    rowLabel = rowDef.rowLabel,
+                    counts = allCells.associateWith { cell ->
+                        tallies[cell]?.get(def.groupKey to rowDef.rowKey) ?: 0
+                    }
+                )
+            }
+            GpscPatternGroup(
+                groupKey = def.groupKey,
+                title = def.groupTitle,
+                rows = rows,
+                totalsByExam = examBuckets.associateWith { exam ->
+                    rows.sumOf { it.rowTotal(exam) }
+                }
             )
         }
 
-        val typedTotal = rows.sumOf { it.total }
-        val untyped = scoped.count { !isMcqType(it.questionType) }
-
-        val examSummaries = scoped
-            .groupBy { examLabel(it, examById) }
-            .map { (exam, qs) ->
-                val ys = qs.asSequence().map { it.examYear }.distinct().sorted().toList()
-                McqExamSummary(
-                    examLabel = exam,
-                    yearRange = if (ys.isEmpty()) "–" else "${ys.first()}–${ys.last()}",
-                    total = qs.size,
-                    typeCounts = qs.groupingBy { it.questionType }
-                        .eachCount()
-                        .toList()
-                        .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
-                )
-            }
-            .sortedWith(compareByDescending<McqExamSummary> { it.total }.thenBy { it.examLabel })
-
-        return McqTypeAnalysis(
-            years = years,
-            rows = rows,
-            totalQuestions = typedTotal,
-            untypedCount = untyped,
-            examSummaries = examSummaries
+        return GpscPatternAnalysis(
+            subjectGroups = subjectGroups,
+            examBuckets = examBuckets,
+            groups = groups,
+            scopedCount = questions.size,
+            classifiedCount = classified,
+            missingAnswerCount = missingAnswer,
+            unclassifiedCounts = unclassified.toMap()
         )
+    }
+
+    /** The PDF subject group an app subject belongs to (see [gpscQuestionPatternAnalysis]). */
+    private fun gpscPatternSubjectGroup(
+        question: PyqQuestionEntity,
+        subjectById: Map<Long, SubjectEntity>
+    ): GpscPatternSubjectGroup {
+        val subject = question.subjectId
+            ?.let { canonicalId(it) }
+            ?.let { subjectById[it] }
+            ?: return GpscPatternSubjectGroup.OTHER
+        val hay = listOf(subject.name, subject.gujaratiName, subject.englishAlias, subject.paperTag)
+            .joinToString(" ")
+            .lowercase()
+        fun has(vararg terms: String): Boolean = terms.any { hay.contains(it) }
+        return when {
+            has("geography", "environment", "ecology", "ભૂગોળ", "પર્યાવરણ", "પરિસ્થિતિકી") ->
+                GpscPatternSubjectGroup.GEO_ENV
+            has("science", "વિજ્ઞાન", "ટેક્નોલોજી", "ટેકનોલોજી", "technology") ->
+                GpscPatternSubjectGroup.SCIENCE
+            has("economics", "economy", "agriculture", "અર્થતંત્ર", "કૃષિ") ->
+                GpscPatternSubjectGroup.ECONOMY
+            has(
+                "history", "culture", "ancient", "medieval", "ઇતિહાસ", "સંસ્કૃતિ", "કલા",
+                "પુરાતન", "મધ્યકાલીન", "art &", "arts &", "આર્ટ"
+            ) -> GpscPatternSubjectGroup.HISTORY_CULTURE
+            has(
+                "polity", "constitution", "governance", "international relations",
+                "બંધારણ", "રાજવ્યવસ્થા", "શાસન", "આંતરરાષ્ટ્રીય"
+            ) -> GpscPatternSubjectGroup.POLITY
+            has(
+                "reasoning", "maths", "mathematics", "quantitative", "aptitude", "csat",
+                "ગણિત", "ગણત", "તર્ક", "રિઝનિંગ"
+            ) -> GpscPatternSubjectGroup.MATHS
+            else -> GpscPatternSubjectGroup.OTHER
+        }
+    }
+
+    /** The PDF exam series a question belongs to, from its exam label / paper / source text. */
+    private fun gpscPatternExamBucket(
+        question: PyqQuestionEntity,
+        examById: Map<Long, ExamEntity>
+    ): GpscPatternExamBucket {
+        val hay = listOf(
+            examLabel(question, examById),
+            question.examName,
+            question.examCategory,
+            question.paper,
+            question.sourcePdfName
+        ).joinToString(" ")
+        val upper = hay.uppercase()
+        val squished = upper.filter { it.isLetterOrDigit() }
+        return when {
+            squished.contains("DYSO") -> GpscPatternExamBucket.DYSO
+            Regex("(^|[^A-Z])STI([^A-Z]|$)").containsMatchIn(upper) ||
+                squished.contains("STIADV") -> GpscPatternExamBucket.STI
+            upper.contains("GPSC") -> GpscPatternExamBucket.GPSC_OTHER
+            else -> GpscPatternExamBucket.OTHER
+        }
+    }
+
+    private enum class GpscPatternTypeHint {
+        MATCH, ASSERTION, DIRECT, TWO, THREE_PAIR, THREE_ELIM, THREE_HOW, FOUR, FIVE, UNKNOWN
+    }
+
+    private fun gpscPatternTypeHint(code: String): GpscPatternTypeHint = when (code.trim().uppercase()) {
+        "TWO_COLUMN_ELIMINATION", "TWO_COLUMN_HOW_MANY_CORRECT",
+        "THREE_COLUMN_ELIMINATION", "THREE_COLUMN_HOW_MANY_CORRECT",
+        "MATCH_FOLLOWING", "CHRONOLOGY_SEQUENCE" -> GpscPatternTypeHint.MATCH
+        "TWO_STATEMENT_ASSERT_REASON", "THREE_STATEMENT_ASSERT_REASON",
+        "ASSERTION_REASON" -> GpscPatternTypeHint.ASSERTION
+        "THREE_STATEMENT_PAIR_OPTIONS" -> GpscPatternTypeHint.THREE_PAIR
+        "THREE_STATEMENT_ELIMINATION", "STATEMENT_BASED", "MULTIPLE_STATEMENTS",
+        "CORRECT_INCORRECT_STATEMENTS", "CODE_BASED" -> GpscPatternTypeHint.THREE_ELIM
+        "THREE_STATEMENT_HOW_MANY_CORRECT" -> GpscPatternTypeHint.THREE_HOW
+        "FOUR_STATEMENT_ELIMINATION" -> GpscPatternTypeHint.FOUR
+        "FIVE_OR_MORE_STATEMENTS" -> GpscPatternTypeHint.FIVE
+        "TWO_STATEMENT_STANDARD" -> GpscPatternTypeHint.TWO
+        "DIRECT_SINGLE_STATEMENT", "MCQ", "STANDARD_MCQ", "MAP_DIAGRAM_BASED",
+        "MAP_BASED", "DIAGRAM_BASED", "MULTILINGUAL_PYQ", "PASSAGE_BASED" -> GpscPatternTypeHint.DIRECT
+        else -> GpscPatternTypeHint.UNKNOWN
+    }
+
+    private fun gpscPlaced(groupKey: String, rowKey: String): Pair<Pair<String, String>?, String?> =
+        (groupKey to rowKey) to null
+
+    private fun gpscNotPlaced(reason: String): Pair<Pair<String, String>?, String?> = null to reason
+
+    /**
+     * Places one question into its PDF (group, sub-row) from its own options and solved
+     * answer. The stored questionType is only a hint for the format family; the sub-row
+     * always comes from the correct option itself (letter, true/false word, statement
+     * subset or count), so solving a question differently in the app moves its count.
+     * Returns the placement, or (null, reason) when the question must stay unclassified.
+     */
+    private fun classifyGpscPattern(
+        question: PyqQuestionEntity
+    ): Pair<Pair<String, String>?, String?> {
+        if (question.correctOption.isBlank()) return gpscNotPlaced("MISSING_ANSWER")
+        val options = linkedMapOf(
+            "A" to question.optionA,
+            "B" to question.optionB,
+            "C" to question.optionC,
+            "D" to question.optionD
+        )
+        val letter = gpscCorrectLetter(question, options)
+        val correctText = letter?.let { options[it].orEmpty().trim() }
+            ?.takeIf { it.isNotBlank() }
+            ?: question.correctOption.trim().takeIf { letter == null }.orEmpty()
+        val hint = gpscPatternTypeHint(question.questionType)
+
+        // સાચું/ખોટું સ્વરૂપ: every written option is itself a true/false word.
+        val nonBlankOptions = options.values.filter { it.isNotBlank() }
+        if (nonBlankOptions.size >= 2 && nonBlankOptions.all { gpscTrueFalseValue(it) != null }) {
+            val value = letter?.let { gpscTrueFalseValue(options[it].orEmpty()) }
+                ?: gpscTrueFalseValue(correctText)
+            return value?.let { gpscPlaced("TRUE_FALSE", if (it) "TRUE" else "FALSE") }
+                ?: gpscNotPlaced("TRUE_FALSE_OPTION_UNCLEAR")
+        }
+
+        // જોડકા / ક્રમ: stored match type, or coded/sequence options behind a list stem.
+        if (hint == GpscPatternTypeHint.MATCH || gpscLooksLikeMatchOrSequence(question, options)) {
+            return when {
+                letter == null -> gpscNotPlaced("ANSWER_LETTER_MISSING")
+                letter == "E" || letter == "F" -> gpscNotPlaced("EXTRA_OPTION")
+                else -> gpscPlaced("MATCH", letter)
+            }
+        }
+
+        // દાવો–કારણ: the correct option says which of the two statements holds.
+        if (hint == GpscPatternTypeHint.ASSERTION ||
+            gpscIsAssertionReasonStem(question.questionText.lowercase())
+        ) {
+            return gpscAssertionRow(correctText)?.let { gpscPlaced("ASSERTION", it) }
+                ?: gpscNotPlaced(
+                    if (correctText.isBlank()) "CORRECT_OPTION_TEXT_MISSING"
+                    else "ASSERTION_OPTION_UNCLEAR"
+                )
+        }
+
+        val total = gpscStatementCount(question, options, hint)
+        val anyStatementLike = options.values.any {
+            gpscLooksLikeStatementOption(it, total.coerceAtLeast(1))
+        }
+
+        if (hint == GpscPatternTypeHint.TWO || total == 2) {
+            val row = gpscTwoStatementRow(correctText)
+            return row?.let { gpscPlaced("TWO_STANDARD", it) }
+                ?: gpscStatementFallback(letter, correctText, anyStatementLike, "TWO_OPTION_UNCLEAR")
+        }
+
+        if (total == 3 &&
+            (hint == GpscPatternTypeHint.THREE_HOW || gpscIsHowManyStyle(question, options)) &&
+            !gpscIsSubsetStyleOption(correctText, 3)
+        ) {
+            val row = gpscHowManyRow(correctText)
+            return row?.let { gpscPlaced("HOW_MANY", it) }
+                ?: gpscStatementFallback(letter, correctText, anyStatementLike, "HOW_MANY_OPTION_UNCLEAR")
+        }
+
+        if (hint == GpscPatternTypeHint.THREE_PAIR ||
+            hint == GpscPatternTypeHint.THREE_ELIM || total == 3
+        ) {
+            val count = gpscCorrectCount(correctText, 3)
+            val row = count?.let { gpscCountedRowKey(it, 3) }
+            return row?.let { gpscPlaced("THREE_STATEMENT", it) }
+                ?: gpscStatementFallback(letter, correctText, anyStatementLike, "STATEMENT_OPTION_UNCLEAR")
+        }
+
+        if (hint == GpscPatternTypeHint.FOUR || total == 4) {
+            val count = gpscCorrectCount(correctText, 4)
+            val row = count?.let { gpscCountedRowKey(it, 4) }
+            return row?.let { gpscPlaced("FOUR_STATEMENT", it) }
+                ?: gpscStatementFallback(letter, correctText, anyStatementLike, "STATEMENT_OPTION_UNCLEAR")
+        }
+
+        if (hint == GpscPatternTypeHint.FIVE || total >= 5) {
+            val count = gpscCorrectCount(correctText, maxOf(total, 5))
+            val row = count?.let { gpscCountedRowKey(it, 5) }
+            return row?.let { gpscPlaced("FIVE_STATEMENT", it) }
+                ?: gpscStatementFallback(letter, correctText, anyStatementLike, "STATEMENT_OPTION_UNCLEAR")
+        }
+
+        return when {
+            letter == null -> gpscNotPlaced("ANSWER_LETTER_MISSING")
+            letter == "E" || letter == "F" -> gpscNotPlaced("EXTRA_OPTION")
+            else -> gpscPlaced("SINGLE_GENERAL", letter)
+        }
+    }
+
+    /**
+     * When a statement-format branch cannot read the correct option, a plain direct
+     * answer (no option anywhere looks statement-based) still belongs to the direct
+     * row by its letter; anything else stays an honest leftover instead of a guess.
+     */
+    private fun gpscStatementFallback(
+        letter: String?,
+        correctText: String,
+        anyStatementLike: Boolean,
+        reason: String
+    ): Pair<Pair<String, String>?, String?> =
+        if (letter != null && letter in "ABCD" && correctText.isNotBlank() && !anyStatementLike) {
+            gpscPlaced("SINGLE_GENERAL", letter)
+        } else {
+            gpscNotPlaced(if (correctText.isBlank()) "CORRECT_OPTION_TEXT_MISSING" else reason)
+        }
+
+    /** Solved option letter ("A"–"F") of a question, from its key or an exact option-text match. */
+    private fun gpscCorrectLetter(
+        question: PyqQuestionEntity,
+        options: Map<String, String>
+    ): String? {
+        val raw = question.correctOption.trim()
+        if (raw.isBlank()) return null
+        if (raw.length == 1) {
+            val mapped = com.example.data.pyqimport.OfflinePyqParsers.mapOptionLetter(raw)
+            if (mapped.isNotBlank()) return mapped
+        }
+        val upper = raw.uppercase()
+        if (upper.length == 1 && upper[0] in 'A'..'F') return upper
+        return options.entries.firstOrNull { (_, text) ->
+            text.trim().equals(raw, ignoreCase = true)
+        }?.key
+    }
+
+    /** True when the solved option itself reads સાચું/ખોટું (or True/False). */
+    private fun gpscTrueFalseValue(text: String): Boolean? {
+        val t = gpscNormalizePatternText(text)
+        return when (t) {
+            "સાચું", "સાચુ", "સાચું છે", "સાચા", "સાચું વિધાન", "true", "true statement",
+            "statement is true", "yes", "હા", "બરાબર" -> true
+            "ખોટું", "ખોટુ", "ખોટું છે", "ખોટા", "ખોટું વિધાન", "false", "false statement",
+            "statement is false", "no", "ના", "નહીં" -> false
+            else -> null
+        }
+    }
+
+    /** Match/sequence shape: coded options (a-1, b-2…) or permutations behind a list stem. */
+    private fun gpscLooksLikeMatchOrSequence(
+        question: PyqQuestionEntity,
+        options: Map<String, String>
+    ): Boolean {
+        val stem = question.questionText.lowercase()
+        val listKeyword = listOf(
+            "match", "list", "જોડ", "સૂચિ", "ક્રમ", "અનુક્રમ", "ગોઠવ",
+            "chronolog", "sequence", "order"
+        ).any { stem.contains(it) }
+        if (!listKeyword) return false
+        val codedPattern = Regex("^\\s*[a-d]\\s*[-–—:]\\s*[1-9]")
+        val permutationPattern = Regex("^\\s*[1-6]\\s*[-–—,;]\\s*[1-6](\\s*[-–—,;]\\s*[1-6]){2,}\\s*$")
+        val coded = options.values.count { text ->
+            val trimmed = text.trim()
+            codedPattern.containsMatchIn(trimmed.lowercase()) ||
+                permutationPattern.matches(trimmed)
+        }
+        return coded >= 3
+    }
+
+    /** Same keywords the import detector uses for an Assertion–Reason question. */
+    private fun gpscIsAssertionReasonStem(lower: String): Boolean =
+        (lower.contains("assertion") && lower.contains("reason")) ||
+            (lower.contains("અભિકથન") && lower.contains("કારણ")) ||
+            (lower.contains("कथन (a)") && lower.contains("कारण (r)")) ||
+            (lower.contains("assertion (a)") && lower.contains("reason (r)")) ||
+            (lower.contains("અભિકથન (a)") && lower.contains("કારણ (r)")) ||
+            (lower.contains("અભિકથન") && lower.contains("કારણ ("))
+
+    /**
+     * How many numbered statements the question really carries: the editor's saved
+     * statement list first, then the stored type hint, then the stem's numbered lines
+     * (only when the options read statement-based), then the largest statement number
+     * any option refers to. Zero means the direct one-liner shape.
+     */
+    private fun gpscStatementCount(
+        question: PyqQuestionEntity,
+        options: Map<String, String>,
+        hint: GpscPatternTypeHint
+    ): Int {
+        val jsonCount = runCatching {
+            if (question.statementsJson.isBlank()) 0
+            else Json.parseToJsonElement(question.statementsJson).jsonArray.size
+        }.getOrDefault(0)
+        if (jsonCount > 0) return jsonCount
+
+        val hintCount = when (hint) {
+            GpscPatternTypeHint.TWO, GpscPatternTypeHint.ASSERTION -> 2
+            GpscPatternTypeHint.THREE_PAIR, GpscPatternTypeHint.THREE_ELIM,
+            GpscPatternTypeHint.THREE_HOW -> 3
+            GpscPatternTypeHint.FOUR -> 4
+            GpscPatternTypeHint.FIVE -> 5
+            else -> 0
+        }
+        if (hintCount > 0) return hintCount
+
+        val anyLike = options.values.any { gpscLooksLikeStatementOption(it, 9) }
+        val stemCount = com.example.data.pyqimport.OfflinePyqParsers
+            .extractStatementsFromStem(question.questionText).size
+        if (stemCount > 0 && anyLike) return stemCount
+
+        val maxRef = options.values
+            .flatMap { gpscDigitRefs(gpscNormalizePatternText(it)) }
+            .maxOrNull() ?: 0
+        if (anyLike && maxRef in 2..9) return maxRef
+        if (anyLike && gpscIsHowManyStyleStem(question)) return 3
+        return 0
+    }
+
+    /** Lowercase, Indic digits → ASCII, punctuation → spaces (letters and marks kept). */
+    private fun gpscNormalizePatternText(text: String): String {
+        var t = text.lowercase().replace("નહિ", "નહીં")
+        t = t.map { ch ->
+            when (ch) {
+                in '૦'..'૯' -> '0' + (ch - '૦')
+                in '०'..'९' -> '0' + (ch - '०')
+                else -> ch
+            }
+        }.joinToString("")
+        t = t.replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
+        return t.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /** Standalone statement numbers (1–9) mentioned in an already-normalized text. */
+    private fun gpscDigitRefs(normalized: String): List<Int> =
+        normalized.split(" ").mapNotNull { it.toIntOrNull() }.filter { it in 1..9 }
+
+    private fun gpscIsNonePhrase(normalized: String): Boolean {
+        val tokens = normalized.split(" ").toSet()
+        if ("none" in tokens || "neither" in tokens) return true
+        return listOf(
+            "એકપણ નહીં", "એક પણ નહીં", "કોઈ નહીં", "કોઈપણ નહીં", "એકેય નહીં",
+            "કોઈ વિધાન સાચું નથી", "none of the", "not a single"
+        ).any { normalized.contains(it) }
+    }
+
+    private fun gpscIsAllPhrase(normalized: String): Boolean {
+        val tokens = normalized.split(" ").toSet()
+        return tokens.contains("all") ||
+            listOf("બધા", "બધાં", "ત્રણેય", "ચારેય", "પાંચેય", "તમામ")
+                .any { normalized.contains(it) }
+    }
+
+    /** True when an option reads like a statement-count answer ("ફક્ત 1 અને 3", "બંને સાચા"…). */
+    private fun gpscLooksLikeStatementOption(text: String, total: Int): Boolean {
+        val t = gpscNormalizePatternText(text)
+        if (t.isBlank()) return false
+        if (gpscIsNonePhrase(t)) return true
+        val refs = gpscDigitRefs(t).filter { it <= total }
+        if (refs.size >= 2) return true
+        if (refs.size == 1 && (t.contains("ફક્ત") || t.contains("અને") || t.contains("વિધાન"))) {
+            return true
+        }
+        if (t.contains("ફક્ત") && listOf("એક", "બે", "ત્રણ", "ચાર", "પાંચ", "one", "two", "three")
+                .any { t.contains(it) }
+        ) {
+            return true
+        }
+        if (t.contains("બંને") &&
+            (t.contains("વિધાન") || t.contains("સાચા") || t.contains("સાચું"))
+        ) {
+            return true
+        }
+        if (gpscIsAllPhrase(t) &&
+            listOf("વિધાન", "સાચા", "ત્રણેય", "ચારેય", "પાંચેય").any { t.contains(it) }
+        ) {
+            return true
+        }
+        if (t.contains("only") && listOf("one", "two", "three", "all", "none")
+                .any { t.contains(it) }
+        ) {
+            return true
+        }
+        return t.contains("all") && (t.contains("statement") || t.contains("correct"))
+    }
+
+    /**
+     * Number of correct statements a solved option stands for: a none-phrase → 0, an
+     * explicit subset ("ફક્ત 1, 3 અને 4") → its size, an all-phrase → [total], a bare
+     * count word ("બે", "two") → that count. Null when the option reads none of these.
+     */
+    private fun gpscCorrectCount(text: String, total: Int): Int? {
+        val t = gpscNormalizePatternText(text)
+        if (t.isBlank()) return null
+        if (gpscIsNonePhrase(t)) return 0
+        val refs = gpscDigitRefs(t).filter { it in 1..total }.toSet()
+        if (refs.isNotEmpty()) return refs.size
+        if (gpscIsAllPhrase(t) && !t.contains("નથી")) return total
+        if (t.contains("બંને") || t.split(" ").contains("both")) return minOf(2, total)
+        val words = listOf(
+            5 to listOf("પાંચ", "five"),
+            4 to listOf("ચાર", "four"),
+            3 to listOf("ત્રણ", "three"),
+            2 to listOf("બે", "two"),
+            1 to listOf("એક", "one")
+        )
+        for ((count, forms) in words) {
+            if (forms.any { t.contains(it) }) return minOf(count, total)
+        }
+        return null
+    }
+
+    /** The exact correct statement set of a 2-statement question, or null when unreadable. */
+    private fun gpscExactTwoSet(text: String): Set<Int>? {
+        val t = gpscNormalizePatternText(text)
+        if (t.isBlank()) return null
+        if (gpscIsNonePhrase(t)) return emptySet()
+        val allRefs = gpscDigitRefs(t)
+        if (allRefs.any { it > 2 }) return null
+        val refs = allRefs.toSet()
+        if (refs.isNotEmpty()) return refs
+        if (t.contains("બંને") || t.split(" ").contains("both")) return setOf(1, 2)
+        if (gpscIsAllPhrase(t)) return setOf(1, 2)
+        if (t.contains("બે") || t.contains("two")) return setOf(1, 2)
+        return null
+    }
+
+    private fun gpscTwoStatementRow(text: String): String? = when (gpscExactTwoSet(text)) {
+        setOf(1) -> "ONLY_1"
+        setOf(2) -> "ONLY_2"
+        setOf(1, 2) -> "BOTH"
+        emptySet<Int>() -> "NONE"
+        else -> null
+    }
+
+    /** True when a solved option names statements ("ફક્ત 1 અને 2") rather than a count. */
+    private fun gpscIsSubsetStyleOption(text: String, total: Int): Boolean {
+        val t = gpscNormalizePatternText(text)
+        if (t.isBlank() || t.toIntOrNull() != null) return false
+        val refs = gpscDigitRefs(t).filter { it in 1..total }
+        if (refs.isEmpty()) return false
+        if (refs.size >= 2) return true
+        return t.contains("ફક્ત") || t.contains("અને") ||
+            t.contains("વિધાન") || t.contains("સાચું") || t.contains("સાચા")
+    }
+
+    /** Stem asks "how many statements are correct?" in Gujarati, Hindi or English. */
+    private fun gpscIsHowManyStyleStem(question: PyqQuestionEntity): Boolean {
+        val t = gpscNormalizePatternText(question.questionText)
+        val guHowMany = t.contains("કેટલા") &&
+            (t.contains("સાચા") || t.contains("વિધાન"))
+        val enHowMany = t.contains("how many") &&
+            (t.contains("correct") || t.contains("statement"))
+        return guHowMany || enHowMany
+    }
+
+    /** How-many shape: how-many stem, or every option is a bare count (1 / 2 / all / none). */
+    private fun gpscIsHowManyStyle(
+        question: PyqQuestionEntity,
+        options: Map<String, String>
+    ): Boolean {
+        if (gpscIsHowManyStyleStem(question)) return true
+        val nonBlank = options.values.filter { it.isNotBlank() }
+        if (nonBlank.size < 2) return false
+        val countStyle = { text: String ->
+            gpscParseHowManyCount(text, 3) != null && !gpscIsSubsetStyleOption(text, 3)
+        }
+        return nonBlank.all(countStyle)
+    }
+
+    /**
+     * The count a "કેટલા સાચા" solved option stands for: a pure number is a count
+     * ("2" → two), a named single statement counts one, an all/none phrase counts
+     * three / zero. Null when unreadable.
+     */
+    private fun gpscParseHowManyCount(text: String, total: Int): Int? {
+        val t = gpscNormalizePatternText(text)
+        if (t.isBlank()) return null
+        if (gpscIsNonePhrase(t)) return 0
+        t.toIntOrNull()?.let { return it.coerceIn(0, total) }
+        if (gpscIsAllPhrase(t) && !t.contains("નથી")) return total
+        val refs = gpscDigitRefs(t).filter { it in 1..total }
+        if (refs.isNotEmpty()) {
+            if (refs.size > 1) return refs.size
+            if (t.contains("વિધાન") || t.contains("સાચું") || t.contains("સાચા")) return 1
+            return refs.first()
+        }
+        val words = listOf(
+            3 to listOf("ત્રણ", "three"),
+            2 to listOf("બે", "two"),
+            1 to listOf("એક", "one")
+        )
+        for ((count, forms) in words) {
+            if (forms.any { t.contains(it) }) return count
+        }
+        if (t.contains("બંને") || t.split(" ").contains("both")) return 2
+        return null
+    }
+
+    private fun gpscHowManyRow(text: String): String? = when (gpscParseHowManyCount(text, 3)) {
+        1 -> "A_ONE"
+        2 -> "B_TWO"
+        3 -> "C_ALL"
+        0 -> "D_NONE"
+        else -> null
+    }
+
+    private fun gpscCountedRowKey(count: Int, total: Int): String? = when (total) {
+        3 -> when (count) {
+            0 -> "NONE"; 1 -> "ONE"; 2 -> "TWO"; 3 -> "ALL"; else -> null
+        }
+        4 -> when (count) {
+            0 -> "NONE"; 1 -> "ONE"; 2 -> "TWO"; 3 -> "THREE"; 4 -> "ALL"; else -> null
+        }
+        else -> when (count) {
+            0 -> "NONE"; 1 -> "ONE"; 2 -> "TWO"; 3 -> "THREE"; 4 -> "FOUR"
+            else -> if (count >= 5) "ALL" else null
+        }
+    }
+
+    /**
+     * Reads an Assertion–Reason solved option into the PDF's sub-rows: both true with
+     * the reason explaining the assertion (✓), both true without explanation (✗),
+     * 1 true / 2 false, or 1 false / 2 true. Null when the option says none of these.
+     */
+    private fun gpscAssertionRow(text: String): String? {
+        var prepared = text
+            .replace("✓", " સાચી સમજૂતી છે ")
+            .replace("✔", " સાચી સમજૂતી છે ")
+            .replace("✗", " ખોટી સમજૂતી છે ")
+            .replace("✘", " ખોટી સમજૂતી છે ")
+        val t = gpscNormalizePatternText(prepared)
+        if (t.isBlank()) return null
+
+        val explainNo = t.contains("સમજૂતી નથી") || t.contains("ખોટી સમજૂતી") ||
+            t.contains("not the correct explanation") || t.contains("not correct explanation")
+        val explainYes = !explainNo && (
+            t.contains("સાચી સમજૂતી") || t.contains("correct explanation") ||
+                t.contains("યોગ્ય સમજૂતી") || t.contains("સમજૂતી છે")
+            )
+        val explainRow = when {
+            explainNo -> "BOTH_NO_EXPLAIN"
+            explainYes -> "BOTH_EXPLAIN"
+            else -> null
+        }
+
+        fun anyOf(vararg phrases: String): Boolean = phrases.any { t.contains(it) }
+        val firstTrue = anyOf(
+            "1 સાચું", "1 સાચા", "વિધાન 1 સાચું", "વિધાન સાચું", "પહેલું સાચું",
+            "assertion is true", "statement 1 is true", "a is true", "first is true"
+        )
+        val firstFalse = anyOf(
+            "1 ખોટું", "1 ખોટા", "વિધાન 1 ખોટું", "વિધાન ખોટું", "પહેલું ખોટું",
+            "assertion is false", "statement 1 is false", "a is false", "first is false"
+        )
+        val secondTrue = anyOf(
+            "2 સાચું", "2 સાચા", "વિધાન 2 સાચું", "કારણ સાચું", "બીજું સાચું",
+            "reason is true", "statement 2 is true", "r is true", "second is true"
+        )
+        val secondFalse = anyOf(
+            "2 ખોટું", "2 ખોટા", "વિધાન 2 ખોટું", "કારણ ખોટું", "બીજું ખોટું",
+            "reason is false", "statement 2 is false", "r is false", "second is false"
+        )
+        val bothTrue = t.contains("બંને સાચા") || t.contains("બંને સાચાં") ||
+            t.contains("બંને સાચું") || t.contains("both are true") ||
+            t.contains("both true") || (firstTrue && secondTrue)
+
+        if (bothTrue) return explainRow
+        if (firstTrue && secondFalse) return "ONE_TRUE"
+        if (firstFalse && secondTrue) return "TWO_TRUE"
+
+        // Letter-style options: "A સાચું છે, R ખોટું છે" (tokens a / r).
+        val tokens = t.split(" ").toSet()
+        val aTrue = "a" in tokens && t.contains("સાચું")
+        val aFalse = "a" in tokens && t.contains("ખોટું")
+        val rTrue = "r" in tokens && t.contains("સાચું")
+        val rFalse = "r" in tokens && t.contains("ખોટું")
+        if (aTrue && rFalse) return "ONE_TRUE"
+        if (aFalse && rTrue) return "TWO_TRUE"
+        return null
     }
 
     /**

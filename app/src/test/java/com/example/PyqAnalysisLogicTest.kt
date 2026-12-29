@@ -523,70 +523,238 @@ class PyqAnalysisLogicTest {
         assertEquals("મારો નવો પ્રકાર", PyqAnalysisLogic.questionTypeLabel("મારો નવો પ્રકાર"))
     }
 
-    @Test
-    fun mcqTypeAnalysisCountsTheThirteenTypesYearByYearLikeThePdf() {
-        // Three Prelims questions of two types across two years + one exam-less row.
-        val questions = listOf(
-            q(1, year = 2020, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L),
-            q(2, year = 2020, qType = "TWO_STATEMENT_STANDARD", examId = 1L),
-            q(3, year = 2021, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L),
-            q(4, year = 2021, qType = "TWO_STATEMENT_STANDARD", examId = 2L, examName = "GPSC"),
-            q(5, year = 0, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L) // no year -> excluded
-        )
-        val analysis = PyqAnalysisLogic.mcqTypeAnalysis(questions, listOf(upsc, gpsc))
+    // ---- GPSC question-pattern table (DySO/STI reference PDF) ----
 
-        // All 13 rows present, in PDF order.
-        assertEquals(13, analysis.rows.size)
+    private fun patternSubject(id: Long, gujarati: String, englishAlias: String) = SubjectEntity(
+        id = id,
+        name = gujarati,
+        gujaratiName = gujarati,
+        paperTag = "",
+        colorHex = "#123456",
+        sortOrder = id.toInt(),
+        englishAlias = englishAlias
+    )
+
+    private val patternSubjects = listOf(
+        patternSubject(1, "ભારતીય રાજવ્યવસ્થા", "Polity"),
+        patternSubject(2, "ભારતીય અર્થતંત્ર", "Economics"),
+        patternSubject(3, "ભૂગોળ", "Geography"),
+        patternSubject(9, "કલા અને સંસ્કૃતિ", "Art & Culture"),
+        patternSubject(10, "વિજ્ઞાન અને ટેક્નોલોજી", "Science & Technology"),
+        patternSubject(13, "તર્ક", "Reasoning"),
+        patternSubject(14, "કરંટ અફેર્સ", "Current Affairs")
+    )
+
+    private val dysoExam = ExamEntity(id = 3, name = "DY.SO.", shortCode = "DY.SO.")
+    private val stiExam = ExamEntity(id = 4, name = "STI", shortCode = "STI")
+    private val patternExams = listOf(upsc, gpsc, dysoExam, stiExam)
+
+    private fun patternQ(
+        id: Long,
+        subjectId: Long?,
+        examId: Long? = 3L,
+        examName: String = "DY.SO.",
+        examCategory: String = "DYSO",
+        type: String = "DIRECT_SINGLE_STATEMENT",
+        text: String = "Q$id?",
+        options: List<String> = listOf("one", "two", "three", "four"),
+        answer: String = "A"
+    ) = PyqQuestionEntity(
+        id = id,
+        questionText = text,
+        optionA = options.getOrElse(0) { "" },
+        optionB = options.getOrElse(1) { "" },
+        optionC = options.getOrElse(2) { "" },
+        optionD = options.getOrElse(3) { "" },
+        correctOption = answer,
+        examYear = 2025,
+        subjectId = subjectId,
+        examId = examId,
+        examName = examName,
+        examCategory = examCategory,
+        questionType = type,
+        contentHash = "pattern$id"
+    )
+
+    @Test
+    fun gpscPatternCountsSubjectsExamsAndFormatsLikeThePdf() {
+        val questions = listOf(
+            // SciTech, DySO, direct — solved option B.
+            patternQ(1, subjectId = 10, answer = "B"),
+            // Polity, STI, standard 2-statement — "1 અને 2 બંને".
+            patternQ(
+                2, subjectId = 1, examId = 4, examName = "STI", examCategory = "STI",
+                type = "TWO_STATEMENT_STANDARD", text = "વિધાનો:\n1. a\n2. b",
+                options = listOf("ફક્ત 1", "ફક્ત 2", "1 અને 2 બંને", "એકપણ નહીં"),
+                answer = "C"
+            ),
+            // Economics, DySO, 3-statement pair — "ફક્ત 1 અને 2" (two correct).
+            patternQ(
+                3, subjectId = 2, type = "THREE_STATEMENT_PAIR_OPTIONS",
+                text = "1. a\n2. b\n3. c",
+                options = listOf("ફક્ત 1 અને 2", "ફક્ત 1 અને 3", "ફક્ત 2 અને 3", "બધા"),
+                answer = "A"
+            ),
+            // Geography, STI, 4-statement — "ફક્ત 1, 3 અને 4" (three correct).
+            patternQ(
+                4, subjectId = 3, examId = 4, examName = "STI", examCategory = "STI",
+                type = "FOUR_STATEMENT_ELIMINATION",
+                text = "1. a\n2. b\n3. c\n4. d",
+                options = listOf("ફક્ત 1", "ફક્ત 1, 2 અને 3", "ફક્ત 1 અને 3", "ફક્ત 1, 3 અને 4"),
+                answer = "D"
+            ),
+            // Reasoning folds into Maths; a plain GPSC paper is the GPSC-other bucket.
+            patternQ(5, subjectId = 13, examId = 2, examName = "GPSC", examCategory = "GPSC", answer = "A"),
+            // સાચું/ખોટું shape under UPSC — the "other exams" bucket.
+            patternQ(
+                6, subjectId = 10, examId = 1, examName = "UPSC CSE", examCategory = "UPSC",
+                options = listOf("સાચું", "ખોટું", "", ""),
+                answer = "B"
+            ),
+            // Art & Culture folds into History & Culture; match question solved C.
+            patternQ(
+                7, subjectId = 9, type = "TWO_COLUMN_ELIMINATION",
+                text = "સૂચિ-I અને સૂચિ-II ના જોડકાં જોડો",
+                options = listOf("a-1, b-2", "a-2, b-1", "a-3, b-4", "a-4, b-3"),
+                answer = "C"
+            ),
+            // Reasoning → Maths, STI; assertion-reason, both true with explanation.
+            patternQ(
+                8, subjectId = 13, examId = 4, examName = "STI", examCategory = "STI",
+                type = "TWO_STATEMENT_ASSERT_REASON",
+                text = "અભિકથન (A): x\nકારણ (R): y",
+                options = listOf(
+                    "બંને સાચા અને કારણ એ વિધાનની સાચી સમજૂતી છે",
+                    "બંને સાચા પરંતુ કારણ સમજૂતી નથી",
+                    "1 સાચું, 2 ખોટું",
+                    "1 ખોટું, 2 સાચું"
+                ),
+                answer = "A"
+            ),
+            // Current Affairs has no PDF group — the honest "અન્ય વિષયો" group.
+            patternQ(9, subjectId = 14, examId = 4, examName = "STI", examCategory = "STI", answer = "A")
+        )
+        val analysis = PyqAnalysisLogic.gpscQuestionPatternAnalysis(
+            questions, patternSubjects, patternExams
+        )
+        val sci = PyqAnalysisLogic.GpscPatternSubjectGroup.SCIENCE
+        val eco = PyqAnalysisLogic.GpscPatternSubjectGroup.ECONOMY
+        val geo = PyqAnalysisLogic.GpscPatternSubjectGroup.GEO_ENV
+        val polity = PyqAnalysisLogic.GpscPatternSubjectGroup.POLITY
+        val his = PyqAnalysisLogic.GpscPatternSubjectGroup.HISTORY_CULTURE
+        val maths = PyqAnalysisLogic.GpscPatternSubjectGroup.MATHS
+        val otherSubject = PyqAnalysisLogic.GpscPatternSubjectGroup.OTHER
+        val dyso = PyqAnalysisLogic.GpscPatternExamBucket.DYSO
+        val sti = PyqAnalysisLogic.GpscPatternExamBucket.STI
+        val gpscOther = PyqAnalysisLogic.GpscPatternExamBucket.GPSC_OTHER
+        val otherExam = PyqAnalysisLogic.GpscPatternExamBucket.OTHER
+
+        assertEquals(9, analysis.scopedCount)
+        assertEquals(9, analysis.classifiedCount)
+        assertEquals(0, analysis.missingAnswerCount)
+        assertTrue(analysis.unclassifiedCounts.isEmpty())
+
+        // PDF column order: DySO, STI, then the extra series the app actually holds.
+        assertEquals(listOf(dyso, sti, gpscOther, otherExam), analysis.examBuckets)
+        assertEquals(7, analysis.subjectGroups.size)
+        assertEquals(otherSubject, analysis.subjectGroups.last())
+
+        // Every format lands in its own cell, from the solved option itself.
+        assertEquals(1, analysis.cellCount("SINGLE_GENERAL", "B", sci, dyso))
+        assertEquals(1, analysis.cellCount("TWO_STANDARD", "BOTH", polity, sti))
+        assertEquals(1, analysis.cellCount("THREE_STATEMENT", "TWO", eco, dyso))
+        assertEquals(1, analysis.cellCount("FOUR_STATEMENT", "THREE", geo, sti))
+        assertEquals(1, analysis.cellCount("SINGLE_GENERAL", "A", maths, gpscOther))
+        assertEquals(1, analysis.cellCount("TRUE_FALSE", "FALSE", sci, otherExam))
+        assertEquals(1, analysis.cellCount("MATCH", "C", his, dyso))
+        assertEquals(1, analysis.cellCount("ASSERTION", "BOTH_EXPLAIN", maths, sti))
+        assertEquals(1, analysis.cellCount("SINGLE_GENERAL", "A", otherSubject, sti))
+
+        // PDF totals: row કુલ, group મહાકુલ and the bottom TOTAL row all agree.
+        assertEquals(1, analysis.rowTotal("TWO_STANDARD", "BOTH", sti))
+        assertEquals(1, analysis.groupTotal("MATCH", dyso))
+        assertEquals(3, analysis.examTotal(dyso))
+        assertEquals(4, analysis.examTotal(sti))
+        assertEquals(1, analysis.subjectExamTotal(maths, sti))
+
+        // The nine PDF groups in order, every sub-row present even at zero.
         assertEquals(
             listOf(
-                "THREE_STATEMENT_ASSERT_REASON", "FIVE_OR_MORE_STATEMENTS",
-                "THREE_COLUMN_HOW_MANY_CORRECT", "THREE_COLUMN_ELIMINATION",
-                "TWO_COLUMN_HOW_MANY_CORRECT", "FOUR_STATEMENT_ELIMINATION",
-                "THREE_STATEMENT_ELIMINATION", "THREE_STATEMENT_HOW_MANY_CORRECT",
-                "THREE_STATEMENT_PAIR_OPTIONS", "TWO_STATEMENT_ASSERT_REASON",
-                "TWO_STATEMENT_STANDARD", "DIRECT_SINGLE_STATEMENT",
-                "TWO_COLUMN_ELIMINATION"
+                "SINGLE_GENERAL", "MATCH", "TRUE_FALSE", "TWO_STANDARD", "ASSERTION",
+                "THREE_STATEMENT", "HOW_MANY", "FOUR_STATEMENT", "FIVE_STATEMENT"
             ),
-            analysis.rows.map { it.type }
+            analysis.groups.map { it.groupKey }
         )
-
-        // Years ascending like the PDF's columns; questions without a year are excluded.
-        assertEquals(listOf(2020, 2021), analysis.years)
-
-        // DIRECT_SINGLE_STATEMENT: 2020→1, 2021→1; TWO_STATEMENT_STANDARD: 2020→1, 2021→1.
-        val direct = analysis.rows.first { it.type == "DIRECT_SINGLE_STATEMENT" }
-        assertEquals(mapOf(2020 to 1, 2021 to 1), direct.byYear)
-        assertEquals(2, direct.total)
-        val standard = analysis.rows.first { it.type == "TWO_STATEMENT_STANDARD" }
-        assertEquals(mapOf(2020 to 1, 2021 to 1), standard.byYear)
-        // Zero-question types keep their row.
-        assertEquals(0, analysis.rows.first { it.type == "FIVE_OR_MORE_STATEMENTS" }.total)
-
-        // Column sums and the grand total add up exactly.
-        assertEquals(mapOf(2020 to 2, 2021 to 2), analysis.yearTotals)
-        assertEquals(4, analysis.totalQuestions)
-
-        // Every exam of the app appears with its own type distribution.
-        assertEquals(2, analysis.examSummaries.size)
-        val upscSummary = analysis.examSummaries.first { it.examLabel == "UPSC CSE" }
-        assertEquals("2020–2021", upscSummary.yearRange)
-        assertEquals(3, upscSummary.total)
-        assertEquals(listOf("DIRECT_SINGLE_STATEMENT" to 2, "TWO_STATEMENT_STANDARD" to 1), upscSummary.typeCounts)
-
-        // Every typed question is in the taxonomy: nothing untyped.
-        assertEquals(0, analysis.untypedCount)
+        assertEquals(4, analysis.groups.first { it.groupKey == "MATCH" }.rows.size)
+        assertEquals(0, analysis.cellCount("FIVE_STATEMENT", "ALL", sci, dyso))
     }
 
     @Test
-    fun mcqTypeAnalysisReportsRowsStillMissingAType() {
-        val questions = listOf(
-            q(1, year = 2020, qType = "DIRECT_SINGLE_STATEMENT", examId = 1L),
-            q(2, year = 2020, qType = "MCQ", examId = 1L),        // legacy default
-            q(3, year = 2020, qType = "My custom", examId = 1L)   // user-added
+    fun gpscPatternMovesCountsWhenQuestionEdited() {
+        val original = patternQ(21, subjectId = 10, answer = "B") // SciTech, solved B
+        val before = PyqAnalysisLogic.gpscQuestionPatternAnalysis(
+            listOf(original), patternSubjects, patternExams
         )
-        val analysis = PyqAnalysisLogic.mcqTypeAnalysis(questions, listOf(upsc))
-        assertEquals(1, analysis.totalQuestions)
-        assertEquals(2, analysis.untypedCount)
+        // The user re-files the question under Polity and re-solves it to C.
+        val edited = original.copy(subjectId = 1, correctOption = "C")
+        val after = PyqAnalysisLogic.gpscQuestionPatternAnalysis(
+            listOf(edited), patternSubjects, patternExams
+        )
+        val sci = PyqAnalysisLogic.GpscPatternSubjectGroup.SCIENCE
+        val polity = PyqAnalysisLogic.GpscPatternSubjectGroup.POLITY
+        val dyso = PyqAnalysisLogic.GpscPatternExamBucket.DYSO
+
+        assertEquals(1, before.cellCount("SINGLE_GENERAL", "B", sci, dyso))
+        assertEquals(0, after.cellCount("SINGLE_GENERAL", "B", sci, dyso))
+        assertEquals(1, after.cellCount("SINGLE_GENERAL", "C", polity, dyso))
+        assertEquals(1, after.classifiedCount)
+    }
+
+    @Test
+    fun gpscPatternKeepsUnplacedQuestionsAsHonestLeftovers() {
+        val questions = listOf(
+            // No solved answer stored.
+            patternQ(31, subjectId = 1, answer = ""),
+            // "ફક્ત એક" does not say which of the two statements — stays a leftover.
+            patternQ(
+                32, subjectId = 1, examId = 4, examName = "STI", examCategory = "STI",
+                type = "TWO_STATEMENT_STANDARD", text = "1. a\n2. b",
+                options = listOf("ફક્ત એક", "ફક્ત બે", "બંને", "એકપણ નહીં"),
+                answer = "A"
+            ),
+            // "કેટલા સાચા" count shape — solved "બે" is the B row, not a subset.
+            patternQ(
+                33, subjectId = 2, type = "THREE_STATEMENT_HOW_MANY_CORRECT",
+                text = "કેટલા વિધાન સાચા છે?\n1. a\n2. b\n3. c",
+                options = listOf("એક", "બે", "ત્રણ", "એકપણ નહીં"),
+                answer = "B"
+            ),
+            // Subset shape — solved "ફક્ત 1" is one-correct in the statement group.
+            patternQ(
+                34, subjectId = 2, type = "THREE_STATEMENT_PAIR_OPTIONS",
+                text = "1. a\n2. b\n3. c",
+                options = listOf("ફક્ત 1", "ફક્ત 2", "ફક્ત 1 અને 2", "બધા"),
+                answer = "A"
+            )
+        )
+        val analysis = PyqAnalysisLogic.gpscQuestionPatternAnalysis(
+            questions, patternSubjects, patternExams
+        )
+        val eco = PyqAnalysisLogic.GpscPatternSubjectGroup.ECONOMY
+        val dyso = PyqAnalysisLogic.GpscPatternExamBucket.DYSO
+
+        assertEquals(4, analysis.scopedCount)
+        assertEquals(2, analysis.classifiedCount)
+        assertEquals(1, analysis.missingAnswerCount)
+        assertEquals(mapOf("TWO_OPTION_UNCLEAR" to 1), analysis.unclassifiedCounts)
+        // Classified + leftovers always add back up to the scoped questions.
+        assertEquals(
+            analysis.scopedCount,
+            analysis.classifiedCount + analysis.missingAnswerCount +
+                analysis.unclassifiedCounts.values.sum()
+        )
+        assertEquals(1, analysis.cellCount("HOW_MANY", "B_TWO", eco, dyso))
+        assertEquals(1, analysis.cellCount("THREE_STATEMENT", "ONE", eco, dyso))
     }
 
     @Test
