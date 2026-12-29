@@ -680,6 +680,14 @@ data class OmrSheetEntity(
     val maxMarks: Double = 0.0,
     val accuracyPercent: Double = 0.0,
     val createdAt: Long = System.currentTimeMillis(),
-    val completedAt: Long? = null
+    val completedAt: Long? = null,
+    // Optional question-paper PDF attached for practice (v21). The file lives in
+    // app-private storage; [pdfAnnotationsJson] holds PdfInkStrokes (page-tagged
+    // pen/highlighter strokes) drawn over it during/after practice.
+    val pdfFilePath: String = "",
+    val pdfName: String = "",
+    val pdfPageCount: Int = 0,
+    val pdfLastPage: Int = 0,
+    val pdfAnnotationsJson: String = "[]"
 )
 
