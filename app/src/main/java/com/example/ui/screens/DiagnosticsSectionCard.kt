@@ -337,6 +337,24 @@ fun DiagnosticsSectionCard() {
                 modifier = Modifier.fillMaxWidth().testTag("crash_log_background_error")
             )
         }
+
+        if (!eventsText.isNullOrBlank() || !bg.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    scope.launchSafe {
+                        withContext(Dispatchers.IO) { CrashLogStore.clearOldWarnings(context) }
+                        eventLogText = null
+                        backgroundError = null
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("diagnostics_clear_old_btn")
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("જૂનું લખાણ સાફ કરો")
+            }
+        }
     }
 }
 
