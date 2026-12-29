@@ -56,6 +56,8 @@ import com.example.data.pyqimport.QuestionHashes
 import com.example.data.pyqimport.QuestionTypeBackfill
 import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.seed.BundledSeedHashes
+import com.example.data.seed.BundledTextRepair
+import com.example.data.seed.BundledTextRepairs
 import com.example.data.seed.CivilsDailyMicrothemeBank
 import com.example.data.seed.DysoPyqBank
 import com.example.data.seed.Gpsc2025PyqBank
@@ -1047,6 +1049,13 @@ class AppRepository(
                 "भारत में निगमित सामाजिक उत्तरदायित्व (CSR) नियमों के संदर्भ में",
                 2025, 2024
             )
+            // One-time text repairs for installs that imported the bundled
+            // Science & Technology / Essay JSONs as originally shipped: their
+            // question text was re-extracted word-for-word from the source
+            // PDFs (the first extraction misaligned the en/hi/gu columns).
+            // Matched by old content hash and applied in place, so ids,
+            // microtheme links and user progress are preserved. Idempotent.
+            repairBundledQuestionTexts()
             val imported = preferencesRepository.preferencesFlow.first()
                 .civilsDailyImportedBookKeys().toMutableSet()
             val pending = CivilsDailyMicrothemeBank.BOOKS.filter { it.key !in imported }
@@ -1058,6 +1067,35 @@ class AppRepository(
                 importCivilsDailyBook(bank)
                 imported += spec.key
                 preferencesRepository.updateCivilsDailyImportedBookKeys(imported)
+            }
+        }
+    }
+
+    /** Applies [BundledTextRepairs] by old content hash; no-op once applied. */
+    private suspend fun repairBundledQuestionTexts() {
+        val repairs = BundledTextRepairs.ALL
+        if (repairs.isEmpty()) return
+        val byOldHash: Map<String, BundledTextRepair> = repairs.associateBy { it.oldHash }
+        val matches = pyqDao.getQuestionIdsByContentHashes(repairs.map { it.oldHash })
+            .mapNotNull { row -> byOldHash[row.contentHash]?.let { row.id to it } }
+        if (matches.isEmpty()) return
+        db.withTransaction {
+            matches.forEach { (id, repair) ->
+                val old = pyqDao.getQuestionById(id) ?: return@forEach
+                pyqDao.updateQuestion(
+                    old.copy(
+                        questionText = repair.questionText,
+                        originalText = repair.originalText,
+                        optionA = repair.optionA,
+                        optionB = repair.optionB,
+                        optionC = repair.optionC,
+                        optionD = repair.optionD,
+                        correctOption = repair.correctOption,
+                        explanation = repair.explanation,
+                        statementsJson = repair.statementsJson,
+                        contentHash = repair.newHash
+                    )
+                )
             }
         }
     }
