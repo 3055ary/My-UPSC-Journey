@@ -843,6 +843,32 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * v20 → v21: OMR practice can attach a question-paper PDF. Existing sheets
+     * start with no PDF (`pdfFilePath = ''`), zero pages and no ink, i.e. they
+     * behave exactly as before. Idempotent like the previous migrations.
+     */
+    val MIGRATION_20_21: Migration = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val cols = tableColumnNames(db, "omr_sheets")
+            if ("pdfFilePath" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfFilePath` TEXT NOT NULL DEFAULT ''")
+            }
+            if ("pdfName" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfName` TEXT NOT NULL DEFAULT ''")
+            }
+            if ("pdfPageCount" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfPageCount` INTEGER NOT NULL DEFAULT 0")
+            }
+            if ("pdfLastPage" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfLastPage` INTEGER NOT NULL DEFAULT 0")
+            }
+            if ("pdfAnnotationsJson" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfAnnotationsJson` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -862,7 +888,8 @@ object DatabaseMigrations {
         MIGRATION_16_17,
         MIGRATION_17_18,
         MIGRATION_18_19,
-        MIGRATION_19_20
+        MIGRATION_19_20,
+        MIGRATION_20_21
     )
 }
 
@@ -921,7 +948,7 @@ object TopicSchemaSql {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
