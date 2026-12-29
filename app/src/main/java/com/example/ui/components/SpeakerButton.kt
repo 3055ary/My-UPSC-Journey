@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.input.pointer.pointerInput
@@ -295,39 +296,43 @@ fun TtsReadableText(
     }
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     val requestNotif = rememberReadingNotificationGate()
-    Text(
-        annotated,
-        style = if (fontWeight != null) style.copy(fontWeight = fontWeight) else style,
-        color = color,
-        maxLines = maxLines,
-        overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
-        onTextLayout = { layoutResult = it },
-        // Tap any sentence: reading starts exactly there (pause keeps its place).
-        modifier = modifier.pointerInput(sentences) {
-            detectTapGestures { offset ->
-                val lr = layoutResult ?: return@detectTapGestures
-                if (sentences.isEmpty()) return@detectTapGestures
-                val charOffset = lr.getOffsetForPosition(offset)
-                    .coerceIn(0, (annotated.length - 1).coerceAtLeast(0))
-                val hit = annotated.getStringAnnotations("sentence", charOffset, charOffset + 1)
-                    .firstOrNull()
-                    ?: annotated.getStringAnnotations("sentence", (charOffset - 1).coerceAtLeast(0), charOffset)
+    // Wrapped in SelectionContainer so the TTS text can ALSO be long-pressed to select
+    // and copied — a long press starts text selection, a tap still triggers read-from-word.
+    SelectionContainer {
+        Text(
+            annotated,
+            style = if (fontWeight != null) style.copy(fontWeight = fontWeight) else style,
+            color = color,
+            maxLines = maxLines,
+            overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { layoutResult = it },
+            // Tap any sentence: reading starts exactly there (pause keeps its place).
+            modifier = modifier.pointerInput(sentences) {
+                detectTapGestures { offset ->
+                    val lr = layoutResult ?: return@detectTapGestures
+                    if (sentences.isEmpty()) return@detectTapGestures
+                    val charOffset = lr.getOffsetForPosition(offset)
+                        .coerceIn(0, (annotated.length - 1).coerceAtLeast(0))
+                    val hit = annotated.getStringAnnotations("sentence", charOffset, charOffset + 1)
                         .firstOrNull()
-                    ?: return@detectTapGestures
-                val index = hit.item.toIntOrNull() ?: return@detectTapGestures
-                requestNotif()
-                // Play the rendered layout so playback's sentence split matches
-                // the on-screen sentence indices exactly.
-                val range = layout.ranges.getOrNull(index)
-                val offsetInSentence = if (range != null && speechText == layout.display) {
-                    (charOffset - range.first).coerceAtLeast(0)
-                } else {
-                    0
+                        ?: annotated.getStringAnnotations("sentence", (charOffset - 1).coerceAtLeast(0), charOffset)
+                            .firstOrNull()
+                        ?: return@detectTapGestures
+                    val index = hit.item.toIntOrNull() ?: return@detectTapGestures
+                    requestNotif()
+                    // Play the rendered layout so playback's sentence split matches
+                    // the on-screen sentence indices exactly.
+                    val range = layout.ranges.getOrNull(index)
+                    val offsetInSentence = if (range != null && speechText == layout.display) {
+                        (charOffset - range.first).coerceAtLeast(0)
+                    } else {
+                        0
+                    }
+                    // Start exactly at the word the finger landed on (sentence start when the
+                    // screen shows a shorter preview than the text the speaker reads).
+                    tts.readFromWord(contentKey, speechText, index, offsetInSentence)
                 }
-                // Start exactly at the word the finger landed on (sentence start when the
-                // screen shows a shorter preview than the text the speaker reads).
-                tts.readFromWord(contentKey, speechText, index, offsetInSentence)
             }
-        }
-    )
+        )
+    }
 }

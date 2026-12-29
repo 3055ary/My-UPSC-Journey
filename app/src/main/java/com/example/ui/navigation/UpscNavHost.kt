@@ -116,7 +116,6 @@ import com.example.ui.screens.MainsMockTestScreen
 import com.example.ui.screens.MainsPyqScreen
 import com.example.ui.screens.MainsResultScreen
 import com.example.ui.screens.MainsScreen
-import com.example.ui.screens.McqTestScreen
 import com.example.ui.screens.MistakeNotebookScreen
 import com.example.ui.screens.PreviousPapersScreen
 import com.example.ui.screens.ProfileScreen
@@ -131,7 +130,7 @@ import com.example.ui.screens.PyqDetailScreen
 import com.example.ui.screens.PyqHubScreen
 import com.example.ui.screens.PyqImportScreen
 import com.example.ui.screens.PyqMicrothemeAnalysisScreen
-import com.example.ui.screens.PyqPracticeScreen
+import com.example.ui.screens.PyqPracticeAndTestScreen
 import com.example.ui.screens.RevisionScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartNotesScreen
@@ -1057,7 +1056,8 @@ private fun UpscNavGraph(
                 else (homeState.topics + homeState.mainsTopics).find { it.id == args.topicId }?.name ?: ""
             }
             val practiceAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
-            PyqPracticeScreen(
+            PyqPracticeAndTestScreen(
+                initialMode = "PRACTICE",
                 initialSubjectId = args.subjectId,
                 initialMicrothemeId = args.microthemeId,
                 initialMicrothemeIdsCsv = args.microthemeIdsCsv,
@@ -1084,14 +1084,15 @@ private fun UpscNavGraph(
 
         composable<McqTestRoute> {
             val mcqAnnotations by pyqVm.questionAnnotations.collectAsStateWithLifecycle()
-            McqTestScreen(
+            PyqPracticeAndTestScreen(
+                initialMode = "TEST",
                 state = pyqState,
                 annotations = mcqAnnotations,
                 onSaveAnnotation = pyqVm::saveQuestionAnnotation,
                 onDeleteAnnotation = pyqVm::clearQuestionAnnotation,
                 onBack = { navController.popBackStack() },
-                onSubmitTest = { title, sId, mId, qs, sel, marked, dur, start, neg ->
-                    pyqVm.submitPracticeSession(title, "MCQ_TEST", sId, mId, null, qs, sel, marked, dur, start, neg) {}
+                onSubmitSession = { title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg ->
+                    pyqVm.submitPracticeSession(title, mode, sId, mId, yr, qs, sel, marked, dur, start, neg) {}
                 },
                 onSaveFullPyq = pyqVm::saveFullPyqAndMicrothemes,
                 onSelectStage = selectStageAppWide
