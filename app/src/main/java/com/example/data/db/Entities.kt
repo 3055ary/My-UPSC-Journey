@@ -203,7 +203,10 @@ data class PyqQuestionEntity(
     val stage: String = "PRELIMS",
     // v20: પ્રશ્નનું સ્વરૂપ — "STATIC" (સિદ્ધાંત/તથ્ય આધારિત) કે "MIX" (કરંટ-લિંક્ડ).
     // ખાલી = હજી અનિશ્ચિત; એવા પ્રશ્નો કોઈ પણ કોષ્ટકમાં સ્થિર/મિક્સ તરીકે ગણાતા નથી.
-    val questionNature: String = ""
+    val questionNature: String = "",
+    // v22: [ટ્રીક] કી-વર્ડ નોંધ — JSON list of TrickTag (see data/tricks/TrickKeywords.kt).
+    // ખાલી = કોઈ કી-વર્ડ મેન્યુઅલ નોંધાયો નથી (લખાણમાંથી ઓટો-શોધ અલગથી ચાલે છે).
+    val trickTagsJson: String = "[]"
 )
 
 /**
