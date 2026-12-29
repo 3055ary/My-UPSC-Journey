@@ -52,6 +52,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -273,12 +276,19 @@ fun PyqMicrothemeAnalysisScreen(
     remember(trickContext) { TrickKeywordRegistry.ensureLoaded(trickContext) }
     val userTrickKeywords by TrickKeywordRegistry.userKeywords.collectAsState()
     val trickKeywords = remember(userTrickKeywords) { TrickKeywordRegistry.all() }
-    val trickStats = remember(chartScopeQuestions, trickKeywords) {
-        TrickKeywordLogic.buildStats(chartScopeQuestions, trickKeywords)
+    // Heavy keyword scan runs off the main thread (one pass) so the screen never ANRs.
+    val trickAnalysis by produceState(
+        initialValue = TrickKeywordLogic.Analysis(
+            emptyList(), TrickKeywordLogic.Summary(0, 0, 0)
+        ),
+        chartScopeQuestions, trickKeywords
+    ) {
+        value = withContext(Dispatchers.Default) {
+            TrickKeywordLogic.analyze(chartScopeQuestions, trickKeywords)
+        }
     }
-    val trickSummary = remember(chartScopeQuestions, trickKeywords) {
-        TrickKeywordLogic.summary(chartScopeQuestions, trickKeywords)
-    }
+    val trickStats = trickAnalysis.stats
+    val trickSummary = trickAnalysis.summary
     val chartTypeCounts = remember(chartScopeQuestions) {
         PyqAnalysisLogic.countsBy(chartScopeQuestions) { it.questionType.ifBlank { "MCQ" } }
     }

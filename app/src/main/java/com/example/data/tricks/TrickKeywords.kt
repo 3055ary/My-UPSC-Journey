@@ -73,24 +73,29 @@ object TrickKeywordMatcher {
 
     /** અક્ષર, ડાયાક્રિટિક (માત્રા/હલન્ત) અને અંક — આ પછી કે પહેલાં આવે તો શબ્દની અંદરનો ભાગ ગણાય. */
     private const val WORD_CHARS = "\\p{L}\\p{M}\\p{N}"
+
+    // Compiled once. Building a Regex inside a per-question loop ran Pattern.compile
+    // thousands of times on the main thread and caused ANR on the analysis screen.
+    private val WHITESPACE = Regex("\\s+")
+    private val ZERO_WIDTH = Regex("[\u200C\u200D]")
+
+    /** Compiled pattern cache keyed by the raw form (forms are constant, so this is hit-only after warm-up). */
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
 
     fun normalize(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFC)
-            .replace("\u200C", "")
-            .replace("\u200D", "")
-            .replace(Regex("\\s+"), " ")
+            .replace(ZERO_WIDTH, "")
+            .replace(WHITESPACE, " ")
             .trim()
 
-    fun regexFor(form: String): Regex {
-        val key = normalize(form)
-        return cache.getOrPut(key) {
+    fun regexFor(form: String): Regex =
+        cache.getOrPut(form) {
+            val key = normalize(form)
             Regex(
                 "(?<![$WORD_CHARS])" + Regex.escape(key) + "(?![$WORD_CHARS])",
                 RegexOption.IGNORE_CASE
             )
         }
-    }
 
     /** [text] માં કયા કી-વર્ડ છે તેના id નો સેટ. */
     fun detect(text: String, keywords: List<TrickKeyword>): Set<String> {
@@ -168,6 +173,43 @@ object TrickKeywordLogic {
         val accuracyPct: Int?
             get() = if (recordedCount == 0) null
             else (hitCount * 100 + recordedCount / 2) / recordedCount
+    }
+
+    /** Stats + summary computed in ONE pass over the questions (keyword detection runs once per question). */
+    data class Analysis(val stats: List<KeywordStat>, val summary: Summary)
+
+    fun analyze(questions: List<PyqQuestionEntity>, keywords: List<TrickKeyword>): Analysis {
+        val total = HashMap<String, IntArray>(keywords.size * 2)
+        keywords.forEach { total[it.id] = IntArray(4) } // [count, hit, miss, pending]
+        var tagged = 0
+        var hitQ = 0
+        var missQ = 0
+        questions.forEach { q ->
+            val hits = effectiveHits(q, keywords)
+            hits.forEach { hit ->
+                val c = total.getValue(hit.keywordId)
+                c[0]++
+                when (hit.outcome) {
+                    "T" -> c[1]++
+                    "F" -> c[2]++
+                    else -> c[3]++
+                }
+            }
+            if (hits.isNotEmpty()) {
+                tagged++
+                val recorded = hits.filter { it.outcome.isNotEmpty() }
+                if (recorded.isNotEmpty()) {
+                    if (recorded.all { it.outcome == "T" }) hitQ++ else if (recorded.any { it.outcome == "F" }) missQ++
+                }
+            }
+        }
+        val stats = keywords
+            .map { kw ->
+                val c = total.getValue(kw.id)
+                KeywordStat(kw, c[0], c[1], c[2], c[3])
+            }
+            .sortedByDescending { it.questionCount }
+        return Analysis(stats, Summary(tagged, hitQ, missQ))
     }
 
     fun buildStats(questions: List<PyqQuestionEntity>, keywords: List<TrickKeyword>): List<KeywordStat> {
