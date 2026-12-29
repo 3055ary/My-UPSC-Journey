@@ -560,10 +560,10 @@ object PyqAnalysisLogic {
         else -> GpscPatternTypeHint.UNKNOWN
     }
 
-    private fun gpscPlaced(groupKey: String, rowKey: String): Pair<Pair<String, String>, String?> =
+    private fun gpscPlaced(groupKey: String, rowKey: String): Pair<Pair<String, String>?, String?> =
         (groupKey to rowKey) to null
 
-    private fun gpscNotPlaced(reason: String): Pair<Pair<String, String>, String?> = null to reason
+    private fun gpscNotPlaced(reason: String): Pair<Pair<String, String>?, String?> = null to reason
 
     /**
      * Places one question into its PDF (group, sub-row) from its own options and solved
@@ -677,7 +677,7 @@ object PyqAnalysisLogic {
         correctText: String,
         anyStatementLike: Boolean,
         reason: String
-    ): Pair<Pair<String, String>, String?> =
+    ): Pair<Pair<String, String>?, String?> =
         if (letter != null && letter in "ABCD" && correctText.isNotBlank() && !anyStatementLike) {
             gpscPlaced("SINGLE_GENERAL", letter)
         } else {
