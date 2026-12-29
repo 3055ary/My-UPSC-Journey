@@ -102,10 +102,11 @@ class UpscComprehensiveRobolectricTest {
         composeRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_syllabus").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        // The stage-explainer note makes the syllabus header taller than the
-        // Robolectric viewport, so the all-microthemes entry can sit below the
-        // fold — assert its presence, not its on-screen position.
-        composeRule.onNodeWithTag("open_all_microthemes_btn").assertExists()
+        // The scope card grew with the Prelims/Mains stage selector, pushing
+        // this button below the fold — scroll it into view before asserting.
+        // (Single swipeUp / assertExists variants don't compile or don't
+        // reach it in this compose version; performScrollTo is proven here.)
+        composeRule.onNodeWithTag("open_all_microthemes_btn").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_pyq").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("open_pyq_bank_btn"))

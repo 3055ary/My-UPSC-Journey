@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import com.example.ui.launchSafe
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
@@ -49,6 +52,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,12 +61,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.db.OmrSheetEntity
 import com.example.data.omr.OmrCodecAndScorer
+import com.example.data.omr.OmrPdfAttachment
+import com.example.data.omr.OmrPdfPractice
+import com.example.data.omr.PdfInkStroke
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterPill
@@ -70,8 +78,11 @@ import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun OmrSheetScreen(
@@ -126,6 +137,41 @@ fun OmrSheetScreen(
     var showBulkKeyDialog by remember { mutableStateOf(false) }
     val fillingListState = rememberLazyListState()
 
+    // PDF practice states: a question-paper PDF attached to the sheet, drawn
+    // over with pen/highlighter while bubbling (and editable again in review).
+    val pdfContext = LocalContext.current
+    var pendingPdf by remember { mutableStateOf<OmrPdfAttachment?>(null) }
+    var pdfCopyBusy by remember { mutableStateOf(false) }
+    val pdfStrokes = remember { mutableStateListOf<PdfInkStroke>() }
+    var pdfPage by remember { mutableIntStateOf(0) }
+    var pdfStrokeVersion by remember { mutableIntStateOf(0) }
+    var pdfAutosaveArmed by remember { mutableStateOf(false) }
+    var fillingView by remember { mutableStateOf("BUBBLES") } // BUBBLES | PDF
+    var reviewView by remember { mutableStateOf("LIST") } // LIST | PDF
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !pdfCopyBusy) {
+            pdfCopyBusy = true
+            scope.launch {
+                val att = OmrPdfPractice.copyPdfFromUri(pdfContext, uri)
+                pdfCopyBusy = false
+                if (att != null) {
+                    val previous = pendingPdf
+                    pendingPdf = att
+                    if (previous != null && previous.filePath != att.filePath) {
+                        withContext(Dispatchers.IO) { runCatching { File(previous.filePath).delete() } }
+                    }
+                    if (titleInput == "UPSC Prelims OMR") {
+                        titleInput = att.displayName
+                            .removeSuffix(".pdf")
+                            .removeSuffix(".PDF")
+                            .trim()
+                            .ifBlank { "UPSC Prelims OMR" }
+                    }
+                }
+            }
+        }
+    }
+
     fun loadSheetIntoSession(sheet: OmrSheetEntity, targetPhase: String) {
         activeSheet = sheet
         responses.clear()
@@ -140,7 +186,128 @@ fun OmrSheetScreen(
         fillingFilter = "ALL"
         reviewFilter = "ALL"
         editKeyMode = answerKey.isEmpty()
+        // Restore the attached PDF ink + last page; sheets with a PDF open
+        // straight into the PDF practice view (bubbles stay one tap away).
+        pdfStrokes.clear()
+        pdfStrokes.addAll(OmrPdfPractice.decodeStrokes(sheet.pdfAnnotationsJson))
+        pdfPage = sheet.pdfLastPage.coerceIn(0, (sheet.pdfPageCount - 1).coerceAtLeast(0))
+        pdfStrokeVersion = 0
+        pdfAutosaveArmed = false
+        pendingPdf = null
+        fillingView = if (sheet.pdfFilePath.isNotBlank()) "PDF" else "BUBBLES"
+        reviewView = if (sheet.pdfFilePath.isNotBlank()) "PDF" else "LIST"
         phase = targetPhase
+    }
+
+    /** Merges the live PDF page + ink into a sheet copy before any save. */
+    fun sheetWithPdf(base: OmrSheetEntity): OmrSheetEntity = base.copy(
+        pdfLastPage = pdfPage.coerceAtLeast(0),
+        pdfAnnotationsJson = OmrPdfPractice.encodeStrokes(pdfStrokes.toList())
+    )
+
+    fun deletePdfFileIfUnreferenced(path: String, excludeSheetId: Long = -1L) {
+        if (path.isBlank()) return
+        val remaining = state.omrSheets.count { it.pdfFilePath == path && it.id != excludeSheetId }
+        scope.launch {
+            withContext(Dispatchers.IO) { OmrPdfPractice.deletePdfFileIfUnreferenced(path, remaining) }
+        }
+    }
+
+    /**
+     * Debounced quiet autosave of ink/page (and the live bubbles) after each
+     * drawing change, so a closed app mid-practice keeps the annotations.
+     * Guarded to saved sheets (id > 0) to avoid inserting a duplicate row
+     * while the create-save is still in flight.
+     */
+    fun persistPdfAutosave() {
+        val sheet = activeSheet ?: return
+        if (sheet.id <= 0L || sheet.pdfFilePath.isBlank()) return
+        val merged = OmrCodecAndScorer.applyEvaluation(
+            sheet = sheetWithPdf(sheet.copy(elapsedSeconds = elapsedSeconds)),
+            responses = responses.toMap(),
+            answerKey = answerKey.toMap(),
+            flagged = flaggedQuestions,
+            markEvaluatedIfKeyPresent = false
+        )
+        onSaveOmrSheet(merged, false, null) { savedId ->
+            activeSheet = activeSheet?.copy(id = savedId)
+        }
+    }
+
+    LaunchedEffect(pdfStrokeVersion, pdfPage) {
+        if (!pdfAutosaveArmed) return@LaunchedEffect
+        delay(1200L)
+        persistPdfAutosave()
+    }
+
+    fun replaceSheetPdf(att: OmrPdfAttachment) {
+        val sheet = activeSheet ?: return
+        val oldPath = sheet.pdfFilePath
+        pdfStrokes.clear()
+        pdfPage = 0
+        pdfStrokeVersion = 0
+        pdfAutosaveArmed = false
+        val updated = sheet.copy(
+            pdfFilePath = att.filePath,
+            pdfName = att.displayName,
+            pdfPageCount = att.pageCount,
+            pdfLastPage = 0,
+            pdfAnnotationsJson = "[]"
+        )
+        activeSheet = updated
+        val evaluated = OmrCodecAndScorer.applyEvaluation(
+            sheet = updated.copy(elapsedSeconds = elapsedSeconds),
+            responses = responses.toMap(),
+            answerKey = answerKey.toMap(),
+            flagged = flaggedQuestions,
+            markEvaluatedIfKeyPresent = false
+        )
+        onSaveOmrSheet(evaluated, false, "નવી PDF જોડાઈ") { savedId ->
+            activeSheet = activeSheet?.copy(id = savedId)
+        }
+        if (oldPath.isNotBlank() && oldPath != att.filePath) deletePdfFileIfUnreferenced(oldPath, sheet.id)
+    }
+
+    fun removeSheetPdf() {
+        val sheet = activeSheet ?: return
+        val oldPath = sheet.pdfFilePath
+        pdfStrokes.clear()
+        pdfPage = 0
+        pdfStrokeVersion = 0
+        pdfAutosaveArmed = false
+        fillingView = "BUBBLES"
+        reviewView = "LIST"
+        val updated = sheet.copy(
+            pdfFilePath = "",
+            pdfName = "",
+            pdfPageCount = 0,
+            pdfLastPage = 0,
+            pdfAnnotationsJson = "[]"
+        )
+        activeSheet = updated
+        val evaluated = OmrCodecAndScorer.applyEvaluation(
+            sheet = updated.copy(elapsedSeconds = elapsedSeconds),
+            responses = responses.toMap(),
+            answerKey = answerKey.toMap(),
+            flagged = flaggedQuestions,
+            markEvaluatedIfKeyPresent = false
+        )
+        onSaveOmrSheet(evaluated, false, "PDF હટાવી દીધી") { savedId ->
+            activeSheet = activeSheet?.copy(id = savedId)
+        }
+        deletePdfFileIfUnreferenced(oldPath, sheet.id)
+    }
+
+    fun onPdfStrokesChanged(newStrokes: List<PdfInkStroke>) {
+        pdfStrokes.clear()
+        pdfStrokes.addAll(newStrokes)
+        pdfAutosaveArmed = true
+        pdfStrokeVersion++
+    }
+
+    fun onPdfPageChanged(newPage: Int) {
+        pdfPage = newPage
+        pdfAutosaveArmed = true
     }
 
     LaunchedEffect(initialSheetId, state.omrSheets) {
@@ -176,7 +343,7 @@ fun OmrSheetScreen(
         val sheet = activeSheet
         if (sheet != null && phase == "FILLING") {
             val updated = OmrCodecAndScorer.applyEvaluation(
-                sheet = sheet.copy(elapsedSeconds = elapsedSeconds),
+                sheet = sheetWithPdf(sheet.copy(elapsedSeconds = elapsedSeconds)),
                 responses = responses.toMap(),
                 answerKey = answerKey.toMap(),
                 flagged = flaggedQuestions,
@@ -191,10 +358,12 @@ fun OmrSheetScreen(
 
     fun submitFillingToReview() {
         val sheet = activeSheet ?: return
-        val base = sheet.copy(
-            elapsedSeconds = elapsedSeconds,
-            status = if (answerKey.isNotEmpty()) "EVALUATED" else "SUBMITTED",
-            completedAt = System.currentTimeMillis()
+        val base = sheetWithPdf(
+            sheet.copy(
+                elapsedSeconds = elapsedSeconds,
+                status = if (answerKey.isNotEmpty()) "EVALUATED" else "SUBMITTED",
+                completedAt = System.currentTimeMillis()
+            )
         )
         val evaluated = OmrCodecAndScorer.applyEvaluation(
             sheet = base,
@@ -228,7 +397,11 @@ fun OmrSheetScreen(
                 else -> "OMR શીટ પ્રેક્ટિસ"
             }
             val topSub = when (phase) {
-                "FILLING" -> "${activeSheet?.questionCount ?: 0} પ્રશ્નો • ${if (activeSheet?.includeOptionE == true) "A–E" else "A–D"}"
+                "FILLING" -> {
+                    val baseSub = "${activeSheet?.questionCount ?: 0} પ્રશ્નો • ${if (activeSheet?.includeOptionE == true) "A–E" else "A–D"}"
+                    val pdfLabel = activeSheet?.pdfName.orEmpty()
+                    if (pdfLabel.isNotBlank()) "$baseSub • 📄 $pdfLabel" else baseSub
+                }
                 "REVIEW" -> activeSheet?.title
                 else -> "${state.omrSheets.size} સાચવેલ OMR શીટ્સ"
             }
@@ -260,7 +433,7 @@ fun OmrSheetScreen(
                             Text("નવી OMR શીટ બનાવો", style = MaterialTheme.typography.titleLarge)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "પ્રશ્ન સંખ્યા, વિકલ્પ E (સાથે/વિના), ટાઇમર અને નેગેટિવ માર્કિંગ સેટ કરીને અસલ પરીક્ષા જેવી OMR પ્રેક્ટિસ કરો.",
+                                text = "પ્રશ્ન સંખ્યા, વિકલ્પ E (સાથે/વિના), ટાઇમર અને નેગેટિવ માર્કિંગ સેટ કરીને અસલ પરીક્ષા જેવી OMR પ્રેક્ટિસ કરો. પ્રશ્નપત્ર PDF જોડશો તો પેન/હાઇલાઇટ સાથે વાંચીને બબલ ભરી શકાશે.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -539,6 +712,75 @@ fun OmrSheetScreen(
                     }
 
                     item {
+                        DarkCard(elevated = true) {
+                            Text("📄 પ્રશ્નપત્ર PDF જોડો (વૈકલ્પિક)", style = MaterialTheme.typography.labelLarge, color = ext.cyan)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "PDF પસંદ કરો — પ્રેક્ટિસ દરમિયાન પેજ પર પેન/હાઇલાઇટથી લખીને નીચેના બબલ્સ ભરી શકાશે. પ્રેક્ટિસ, ટાઇમર અને ડ્રોઇંગ બંને સાથે ચાલુ રહેશે.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            val att = pendingPdf
+                            if (att == null) {
+                                OutlinedButton(
+                                    onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                                    enabled = !pdfCopyBusy,
+                                    modifier = Modifier.fillMaxWidth().testTag("omr_pick_pdf_btn")
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.coral, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (pdfCopyBusy) "PDF કૉપી થાય છે…" else "📄 PDF પસંદ કરો")
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.coral, modifier = Modifier.size(24.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = att.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                modifier = Modifier.testTag("omr_pending_pdf_name")
+                                            )
+                                            Text(
+                                                text = "${att.pageCount} પાનાં • જોડાયેલ છે ✓",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ext.emerald
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                                        enabled = !pdfCopyBusy,
+                                        modifier = Modifier.testTag("omr_change_pdf_btn")
+                                    ) { Text("બદલો") }
+                                    TextButton(
+                                        onClick = {
+                                            val oldPath = att.filePath
+                                            pendingPdf = null
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("omr_remove_pending_pdf_btn")
+                                    ) { Text("હટાવો", color = ext.coral) }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         Button(
                             onClick = {
                                 val count = (questionCountText.toIntOrNull() ?: 100).coerceIn(1, 250)
@@ -560,7 +802,12 @@ fun OmrSheetScreen(
                                     lockSelectionMode = lockSelectionMode,
                                     maxMarks = count * posMarks,
                                     unattemptedCount = count,
-                                    status = "IN_PROGRESS"
+                                    status = "IN_PROGRESS",
+                                    pdfFilePath = pendingPdf?.filePath ?: "",
+                                    pdfName = pendingPdf?.displayName ?: "",
+                                    pdfPageCount = pendingPdf?.pageCount ?: 0,
+                                    pdfLastPage = 0,
+                                    pdfAnnotationsJson = "[]"
                                 )
                                 loadSheetIntoSession(newSheet, "FILLING")
                                 onSaveOmrSheet(newSheet, false, null) { savedId ->
@@ -614,14 +861,21 @@ fun OmrSheetScreen(
                                         maxMarks = sheet.questionCount * sheet.marksPerCorrect,
                                         accuracyPercent = 0.0,
                                         createdAt = System.currentTimeMillis(),
-                                        completedAt = null
+                                        completedAt = null,
+                                        // Same paper, fresh attempt: keep the PDF, clear ink + page.
+                                        pdfLastPage = 0,
+                                        pdfAnnotationsJson = "[]"
                                     )
                                     loadSheetIntoSession(cloned, "FILLING")
                                     onSaveOmrSheet(cloned, false, null) { savedId ->
                                         activeSheet = activeSheet?.copy(id = savedId)
                                     }
                                 },
-                                onDelete = { onDeleteOmrSheet(sheet) }
+                                onDelete = {
+                                    val oldPath = sheet.pdfFilePath
+                                    onDeleteOmrSheet(sheet)
+                                    deletePdfFileIfUnreferenced(oldPath, sheet.id)
+                                }
                             )
                         }
                     }
@@ -659,6 +913,19 @@ fun OmrSheetScreen(
                             else -> allQNos
                         }
                     }
+                }
+
+                fun selectOption(qNo: Int, opt: String) {
+                    val chosen = responses[qNo].orEmpty()
+                    if (sheet.lockSelectionMode && chosen.isNotBlank()) return
+                    if (chosen.equals(opt, ignoreCase = true)) {
+                        responses.remove(qNo)
+                    } else {
+                        responses[qNo] = opt
+                    }
+                }
+                fun toggleFlag(qNo: Int) {
+                    flaggedQuestions = if (qNo in flaggedQuestions) flaggedQuestions - qNo else flaggedQuestions + qNo
                 }
 
                 Column(
@@ -731,8 +998,46 @@ fun OmrSheetScreen(
                                 }
                             }
                         }
+
+                        if (sheet.pdfFilePath.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterPill(
+                                    "📄 PDF + પેન/હાઇલાઇટ",
+                                    fillingView == "PDF",
+                                    { fillingView = "PDF" },
+                                    Modifier.testTag("omr_filling_pdf_view_btn")
+                                )
+                                FilterPill(
+                                    "▦ બબલ શીટ",
+                                    fillingView == "BUBBLES",
+                                    { fillingView = "BUBBLES" },
+                                    Modifier.testTag("omr_filling_bubbles_view_btn")
+                                )
+                            }
+                        }
                     }
 
+                    // PDF practice view (paper + pen/highlighter + live bubbles)
+                    // or the classic bubble sheet list — timer runs in both.
+                    if (fillingView == "PDF" && sheet.pdfFilePath.isNotBlank()) {
+                        OmrPdfPracticeView(
+                            sheet = sheet,
+                            responses = responses,
+                            answerKey = emptyMap(),
+                            flagged = flaggedQuestions,
+                            reviewMode = false,
+                            strokes = pdfStrokes,
+                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
+                            currentPage = pdfPage,
+                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
+                            onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
+                            onToggleFlag = { qNo -> toggleFlag(qNo) },
+                            onReplacePdf = { att -> replaceSheetPdf(att) },
+                            onRemovePdf = { removeSheetPdf() },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                    } else {
                     // Bubble Sheet Grid
                     LazyColumn(
                         state = fillingListState,
@@ -762,27 +1067,12 @@ fun OmrSheetScreen(
                                     treatEAsUnattempted = sheet.treatEAsUnattempted,
                                     lockSelectionMode = sheet.lockSelectionMode,
                                     isEvenRow = qNo % 2 == 0,
-                                    onSelectOption = { opt ->
-                                        if (sheet.lockSelectionMode && chosen.isNotBlank()) {
-                                            // Real OMR Lock Mode: cannot alter already bubbled row
-                                            return@OmrFillingRowCard
-                                        }
-                                        if (chosen.equals(opt, ignoreCase = true)) {
-                                            responses.remove(qNo)
-                                        } else {
-                                            responses[qNo] = opt
-                                        }
-                                    },
-                                    onToggleFlag = {
-                                        flaggedQuestions = if (qNo in flaggedQuestions) {
-                                            flaggedQuestions - qNo
-                                        } else {
-                                            flaggedQuestions + qNo
-                                        }
-                                    }
+                                    onSelectOption = { opt -> selectOption(qNo, opt) },
+                                    onToggleFlag = { toggleFlag(qNo) }
                                 )
                             }
                         }
+                    }
                     }
 
                     // Bottom Action Row
@@ -845,10 +1135,50 @@ fun OmrSheetScreen(
                     }
                 }
 
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(padding)
+                ) {
+                    if (sheet.pdfFilePath.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterPill(
+                                "📄 PDF + નોંધો",
+                                reviewView == "PDF",
+                                { reviewView = "PDF" },
+                                Modifier.testTag("omr_review_pdf_view_btn")
+                            )
+                            FilterPill(
+                                "▦ યાદી / Key",
+                                reviewView == "LIST",
+                                { reviewView = "LIST" },
+                                Modifier.testTag("omr_review_list_view_btn")
+                            )
+                        }
+                    }
+                    if (reviewView == "PDF" && sheet.pdfFilePath.isNotBlank()) {
+                        OmrPdfPracticeView(
+                            sheet = sheet,
+                            responses = responses,
+                            answerKey = answerKey,
+                            flagged = flaggedQuestions,
+                            reviewMode = true,
+                            strokes = pdfStrokes,
+                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
+                            currentPage = pdfPage,
+                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
+                            onSelectOption = { _, _ -> },
+                            onToggleFlag = {},
+                            onReplacePdf = { att -> replaceSheetPdf(att) },
+                            onRemovePdf = { removeSheetPdf() },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                    } else {
                 LazyColumn(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
+                        .weight(1f)
+                        .fillMaxWidth()
                         .testTag("omr_review_list"),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -908,7 +1238,7 @@ fun OmrSheetScreen(
                                 Button(
                                     onClick = {
                                         val evaluated = OmrCodecAndScorer.applyEvaluation(
-                                            sheet = sheet.copy(elapsedSeconds = elapsedSeconds),
+                                            sheet = sheetWithPdf(sheet.copy(elapsedSeconds = elapsedSeconds)),
                                             responses = responses.toMap(),
                                             answerKey = answerKey.toMap(),
                                             flagged = flaggedQuestions,
@@ -973,6 +1303,8 @@ fun OmrSheetScreen(
                         )
                     }
                 }
+                    }
+                }
             }
         }
     }
@@ -1008,7 +1340,7 @@ fun OmrSheetScreen(
             onApplyKey = { parsed ->
                 answerKey.putAll(parsed)
                 val evaluated = OmrCodecAndScorer.applyEvaluation(
-                    sheet = currentSheet.copy(elapsedSeconds = elapsedSeconds),
+                    sheet = sheetWithPdf(currentSheet.copy(elapsedSeconds = elapsedSeconds)),
                     responses = responses.toMap(),
                     answerKey = answerKey.toMap(),
                     flagged = flaggedQuestions,

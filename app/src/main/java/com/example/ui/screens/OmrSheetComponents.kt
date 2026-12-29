@@ -370,6 +370,16 @@ fun SavedOmrSheetCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.textMuted
                 )
+                if (sheet.pdfName.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "📄 ${sheet.pdfName} • ${sheet.pdfPageCount} પાનાં (પેન/હાઇલાઇટ સાથે)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.cyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Surface(
                 shape = RoundedCornerShape(50),
