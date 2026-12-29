@@ -297,10 +297,14 @@ jobs:
             -F force=true \
             --jq '.ref' >/dev/null
 
+          # R8 mapping lets crash/ANR stacks from this build be de-obfuscated.
+          test -s app/build/outputs/mapping/release/mapping.txt
+
           gh release upload "$TAG" \
             --repo "${{ github.repository }}" \
             app/build/outputs/apk/release/app-release.apk \
             version.json \
+            app/build/outputs/mapping/release/mapping.txt \
             --clobber
 
           echo "Private release published: ${TAG}"
