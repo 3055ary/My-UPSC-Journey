@@ -326,6 +326,7 @@ fun SyllabusScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("syllabus_list")
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
