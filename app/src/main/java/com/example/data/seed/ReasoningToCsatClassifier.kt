@@ -219,6 +219,7 @@ object ReasoningToCsatClassifier {
         Regex("વેન|આલ્ફાબેટ|સરળીકરણ"),
         Regex("ડેટા\\s*અર્થઘટન|માહિતી\\s*વિશ્લેષણ|કોષ્ટક\\s*આધારિત|ડેટા\\s*પર્યાપ્તતા|પર્યાપ્તતા"),
         Regex("નિષ્કર્ષ|ધારણા"),
+        Regex("નિવેદનો અને ક્રિયાઓ|statements and actions|कथन और कार्यवाही"),
         Regex("અંકગણિત|સંખ્યા|એકમ\\s*પદ્ધતિ|વ્યવહારુ\\s*ગણતરી"),
         Regex("તર્ક(?:શાસ્ત્ર)?\\s*પ્રશ્ન|તાર્કિક\\s*પ્રશ્ન|રિઝનિંગ\\s*પ્રશ્ન"),
         Regex("ડાઇસ|પાસો|ઘન\\s*અને\\s*ઘનાકાર|આકારોની\\s*ગણતરી|પ્રતિબિંબ|કાગળ\\s*કાપવા"),
@@ -709,6 +710,23 @@ object ReasoningToCsatClassifier {
         }
         if (matchesAny(qo, listOf(Regex("નિવેદનો\\s*અને\\s*ક્રિયાઓ|કાર્યવાહીનું\\s*પગલું|\\bstatements\\s*and\\s*actions\\b|कथन\\s*और\\s*कार्यवाही")))) {
             return CsatMicrothemeMatch("નિવેદનો અને ક્રિયાઓ", reason = "statements and actions")
+        }
+        // Statements & course of action: stems present statements ("कथनों पर
+        // विचार कीजिए", "નિવેદનો ...") and then ask which action
+        // (कार्यवाही / પગલું) to take — the two rarely sit adjacently, so
+        // require a statement marker and an action marker to co-occur.
+        val hasStatementMarker = matchesAny(qo, listOf(
+            Regex("નિવેદનો?"),
+            Regex("कथनों?\\s+पर\\s+विचार|कथन\\s*[:：]|निम्नलिखित\\s+कथन"),
+            Regex("\\bstatements?\\b")
+        ))
+        val hasActionMarker = matchesAny(qo, listOf(
+            Regex("કાર્યવાહી|ક્રિયાઓ|ઉચિત\\s*પગલું"),
+            Regex("कार्यवाही|कार्रवाई"),
+            Regex("\\bcourse\\s+of\\s+action\\b")
+        ))
+        if (hasStatementMarker && hasActionMarker) {
+            return CsatMicrothemeMatch("નિવેદનો અને ક્રિયાઓ", reason = "statements and course of action")
         }
 
         // 3.15 Coding-Decoding

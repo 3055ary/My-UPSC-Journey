@@ -1603,12 +1603,13 @@ fun MicrothemeDetailScreen(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Spacer(Modifier.height(8.dp))
-                    val subjCount = state.pyqQuestions.count { it.subjectId == micro.subjectId }
-                    val canPractice = linkedQuestions.isNotEmpty() || subjCount > 0 || state.pyqQuestions.isNotEmpty()
+                    // This screen is scoped to this microtheme only: counts and
+                    // practice never widen to the whole subject's questions.
+                    val canPractice = linkedQuestions.isNotEmpty()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("PDF ઐતિહાસિક પ્રશ્નો: ${micro.historicalQuestionCount}", color = ext.gold, style = MaterialTheme.typography.labelLarge)
                         Text(
-                            "આયાત લિંક્ડ PYQs: ${if (linkedQuestions.isNotEmpty()) "${linkedQuestions.size}" else "$subjCount (વિષય)"}",
+                            "આયાત લિંક્ડ PYQs: ${linkedQuestions.size}",
                             color = ext.emerald,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -1626,7 +1627,7 @@ fun MicrothemeDetailScreen(
                             enabled = canPractice,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (linkedQuestions.isNotEmpty()) "પ્રેક્ટિસ કરો (${linkedQuestions.size})" else "પ્રેક્ટિસ કરો ($subjCount)")
+                            Text("પ્રેક્ટિસ કરો (${linkedQuestions.size})")
                         }
                         OutlinedButton(
                             onClick = { onUpdateMicrotheme(micro.copy(isMastered = !micro.isMastered)) },
