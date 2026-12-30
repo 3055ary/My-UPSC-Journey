@@ -30,7 +30,8 @@ enum class DarkThemeStyle {
     INDIGO_NIGHT,
     OBSIDIAN_AMOLED,
     SEPIA_READING,
-    FUTURISTIC // Holographic 3D Neon — 3D task-board driven look
+    FUTURISTIC, // Holographic 3D Neon — 3D task-board driven look
+    SCI_FI // Sci-fi HUD — black void, plasma teal, amber warnings, angled panels
 }
 
 /** Active dark style — lets shared components (cards, 3D screens) adapt their look. */
@@ -40,7 +41,8 @@ fun DarkThemeStyle.isDarkTheme(): Boolean = when (this) {
     DarkThemeStyle.CIVIL_NIGHT,
     DarkThemeStyle.INDIGO_NIGHT,
     DarkThemeStyle.OBSIDIAN_AMOLED,
-    DarkThemeStyle.FUTURISTIC -> true
+    DarkThemeStyle.FUTURISTIC,
+    DarkThemeStyle.SCI_FI -> true
     else -> false
 }
 
@@ -267,6 +269,30 @@ private val SepiaColorScheme = lightColorScheme(
     onError = Color.White
 )
 
+// 8. SCI-FI HUD (black void, plasma teal primary, amber warning accents, scan-line cyan)
+private val SciFiColorScheme = darkColorScheme(
+    primary = Color(0xFF00F5C4),
+    onPrimary = Color(0xFF00120D),
+    primaryContainer = Color(0xFF0A2B2A),
+    onPrimaryContainer = Color(0xFFB8FFF0),
+    secondary = Color(0xFFFFB020),
+    onSecondary = Color(0xFF1A1000),
+    secondaryContainer = Color(0xFF2A1D05),
+    onSecondaryContainer = Color(0xFFFFE3A3),
+    tertiary = Color(0xFFB388FF),
+    onTertiary = Color(0xFF12002B),
+    background = Color(0xFF03070E),
+    onBackground = Color(0xFFD8FFF4),
+    surface = Color(0xFF08111F),
+    onSurface = Color(0xFFE3FFF7),
+    surfaceVariant = Color(0xFF0C1A2E),
+    onSurfaceVariant = Color(0xFF7FB8C9),
+    outline = Color(0xFF1F5C5A),
+    outlineVariant = Color(0xFF123636),
+    error = Color(0xFFFF4D6D),
+    onError = Color(0xFF1A0008)
+)
+
 // 7. FUTURISTIC (Holographic 3D Neon — deep space + cyan/violet glow)
 private val FuturisticColorScheme = darkColorScheme(
     primary = Color(0xFF22D3EE),
@@ -312,6 +338,7 @@ fun MyUpscJourneyTheme(
         DarkThemeStyle.OBSIDIAN_AMOLED -> ObsidianColorScheme
         DarkThemeStyle.SEPIA_READING -> SepiaColorScheme
         DarkThemeStyle.FUTURISTIC -> FuturisticColorScheme
+        DarkThemeStyle.SCI_FI -> SciFiColorScheme
     }
 
     val extended = when (themeStyle) {
@@ -466,6 +493,25 @@ fun MyUpscJourneyTheme(
             textMuted = SepiaTextSecondary,
             heroGradientStart = Color(0xFF5C2D12),
             heroGradientEnd = Color(0xFF8B4513)
+        )
+        DarkThemeStyle.SCI_FI -> UpscExtendedColors(
+            cardSurface = Color(0xFF0A1626),
+            cardElevated = Color(0xFF0E1E33),
+            cardBorder = Color(0xFF164E4A),
+            primaryPurple = Color(0xFF00B3A4),
+            brightViolet = Color(0xFFB388FF),
+            lavenderAccent = Color(0xFF00F5C4),
+            lavenderCardBg = Color(0xFF0B1C2E),
+            lavenderCardHeading = Color(0xFFE3FFF7),
+            lavenderCardSubtitle = Color(0xFF7FB8C9),
+            gold = Color(0xFFFFB020),
+            emerald = Color(0xFF39FF88),
+            coral = Color(0xFFFF4D6D),
+            cyan = Color(0xFF00E5FF),
+            pink = Color(0xFFFF5FD2),
+            textMuted = Color(0xFF7FA5B5),
+            heroGradientStart = Color(0xFF021A1A),
+            heroGradientEnd = Color(0xFF06203A)
         )
         DarkThemeStyle.FUTURISTIC -> UpscExtendedColors(
             cardSurface = Color(0xFF0B1226),
