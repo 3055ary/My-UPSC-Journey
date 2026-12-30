@@ -1,0 +1,4 @@
+# Intermediate build artifacts — regenerate with parse_book.py + convert_to_app.py
+split_*.txt
+records.json
+__pycache__/

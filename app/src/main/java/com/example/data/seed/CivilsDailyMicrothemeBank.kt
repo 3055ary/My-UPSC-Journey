@@ -125,7 +125,29 @@ data class CivilsDailyMicrothemeBank(
             BookSpec("pdfmains_postindependence", "pyq/microthemes/pdfmains_postindependence.json"),
             BookSpec("pdfmains_sciencetech", "pyq/microthemes/pdfmains_sciencetech.json"),
             BookSpec("pdfmains_socialjustice", "pyq/microthemes/pdfmains_socialjustice.json"),
-            BookSpec("pdfmains_society", "pyq/microthemes/pdfmains_society.json")
+            BookSpec("pdfmains_society", "pyq/microthemes/pdfmains_society.json"),
+            // Fifth batch: UPSC Mains Microthemes 2026 (full book, 4301 questions
+            // across UPSC Mains, UPSC Prelims and GPSC Mains). One book per subject.
+            BookSpec("uspc2026_agriculture", "pyq/microthemes/uspc2026_agriculture.json"),
+            BookSpec("uspc2026_art", "pyq/microthemes/uspc2026_art.json"),
+            BookSpec("uspc2026_disaster", "pyq/microthemes/uspc2026_disaster.json"),
+            BookSpec("uspc2026_ecodev", "pyq/microthemes/uspc2026_ecodev.json"),
+            BookSpec("uspc2026_environment", "pyq/microthemes/uspc2026_environment.json"),
+            BookSpec("uspc2026_essay", "pyq/microthemes/uspc2026_essay.json"),
+            BookSpec("uspc2026_ethics", "pyq/microthemes/uspc2026_ethics.json"),
+            BookSpec("uspc2026_ethicscase", "pyq/microthemes/uspc2026_ethicscase.json"),
+            BookSpec("uspc2026_geography", "pyq/microthemes/uspc2026_geography.json"),
+            BookSpec("uspc2026_governance", "pyq/microthemes/uspc2026_governance.json"),
+            BookSpec("uspc2026_internalsecurity", "pyq/microthemes/uspc2026_internalsecurity.json"),
+            BookSpec("uspc2026_intlrelations", "pyq/microthemes/uspc2026_intlrelations.json"),
+            BookSpec("uspc2026_modernhistory", "pyq/microthemes/uspc2026_modernhistory.json"),
+            BookSpec("uspc2026_offtopic", "pyq/microthemes/uspc2026_offtopic.json"),
+            BookSpec("uspc2026_polity", "pyq/microthemes/uspc2026_polity.json"),
+            BookSpec("uspc2026_postindependence", "pyq/microthemes/uspc2026_postindependence.json"),
+            BookSpec("uspc2026_sciencetech", "pyq/microthemes/uspc2026_sciencetech.json"),
+            BookSpec("uspc2026_socialjustice", "pyq/microthemes/uspc2026_socialjustice.json"),
+            BookSpec("uspc2026_society", "pyq/microthemes/uspc2026_society.json"),
+            BookSpec("uspc2026_worldhistory", "pyq/microthemes/uspc2026_worldhistory.json")
         )
 
         private val json = Json { ignoreUnknownKeys = true }
