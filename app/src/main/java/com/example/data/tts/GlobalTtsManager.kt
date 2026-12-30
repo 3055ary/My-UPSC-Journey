@@ -666,11 +666,14 @@ class GlobalTtsManager(context: Context) {
          * Sentence split that keeps Gujarati/Hindi danda (।॥) and Latin
          * terminal punctuation — shared with the UI sentence highlight.
          */
+        private val TRAILING_BLANK_BEFORE_NEWLINE = Regex("[ \\t]+\\n")
+        private val SENTENCE_BOUNDARY = Regex("(?<=[.!?।॥])\\s+")
+
         fun sentencesOf(text: String): List<String> {
-            val normalized = text.replace(Regex("[ \\t]+\\n"), "\n").trim()
+            val normalized = text.replace(TRAILING_BLANK_BEFORE_NEWLINE, "\n").trim()
             if (normalized.isEmpty()) return emptyList()
             return normalized
-                .split(Regex("(?<=[.!?।॥])\\s+"))
+                .split(SENTENCE_BOUNDARY)
                 .flatMap { chunk ->
                     // Hard-split on newlines too so PDF/notebook text stays chunky.
                     chunk.split("\n").map { it.trim() }
