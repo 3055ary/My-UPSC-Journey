@@ -875,6 +875,9 @@ private fun UpscNavGraph(
                 onPracticeSubject = { sId -> navController.navigate(PyqPracticeRoute(subjectId = sId)) },
                 onSaveTopic = homeVm::saveTopic,
                 onDeleteTopic = homeVm::deleteTopic,
+                onMoveTopic = { topic, targetSubjectId, moveMicros, alsoPyqs ->
+                    homeVm.moveTopic(topic, targetSubjectId, moveMicros, alsoPyqs)
+                },
                 onAddCustomMicrotheme = { sId, name, hist, notes, topicId ->
                     homeVm.addCustomMicrotheme(sId, name, hist, notes, topicId)
                 }

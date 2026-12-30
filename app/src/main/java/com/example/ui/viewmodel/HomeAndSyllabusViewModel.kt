@@ -437,6 +437,10 @@ class HomeAndSyllabusViewModel(
         repository.addOrUpdateTopic(topic)
     }
 
+    fun moveTopic(topic: TopicEntity, targetSubjectId: Long, moveMicrothemes: Boolean, alsoMoveLinkedPyqs: Boolean) = launchSafe {
+        repository.moveTopicToSubject(topic, targetSubjectId, moveMicrothemes, alsoMoveLinkedPyqs)
+    }
+
     fun deleteTopic(topic: TopicEntity) = launchSafe {
         repository.deleteTopic(topic)
     }

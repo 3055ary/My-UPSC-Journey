@@ -68,6 +68,7 @@ import com.example.data.db.CurrentAffairsEntity
 import com.example.data.db.ExamEntity
 import com.example.data.db.MainsAnswerEntity
 import com.example.data.db.MicrothemeEntity
+import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
@@ -1347,8 +1348,8 @@ fun CatalogManagerScreen(
     movingMicro?.let { m ->
         MicrothemeMoveDialog(
             microtheme = m,
-            subjects = state.subjects,
-            topics = state.topics,
+            subjects = state.allSubjects.filter { isMainsSyllabusId(it.id) == isMainsSyllabusId(m.subjectId) },
+            topics = state.allTopics.filter { isMainsSyllabusId(it.id) == isMainsSyllabusId(m.subjectId) },
             onDismiss = { movingMicro = null },
             onConfirmMove = { toSubj, alsoPyq, toTopic -> onMoveMicrotheme(m, toSubj, alsoPyq, toTopic) }
         )
@@ -1356,8 +1357,10 @@ fun CatalogManagerScreen(
     deletingMicro?.let { m ->
         MicrothemeDeleteDialog(
             microtheme = m,
-            otherMicrothemes = state.microthemes.filter { it.id != m.id },
-            subjects = state.subjects,
+            otherMicrothemes = state.allMicrothemes.filter {
+                it.id != m.id && isMainsSyllabusId(it.subjectId) == isMainsSyllabusId(m.subjectId)
+            },
+            subjects = state.allSubjects.filter { isMainsSyllabusId(it.id) == isMainsSyllabusId(m.subjectId) },
             onDismiss = { deletingMicro = null },
             onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(m, moveLinksTo) }
         )
@@ -1367,8 +1370,14 @@ fun CatalogManagerScreen(
         PyqEditorDialog(
             initial = editingPyq,
             exams = state.exams,
-            subjects = state.subjects,
-            microthemes = state.microthemes,
+            subjects = editingPyq?.let { q ->
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                state.allSubjects.filter { isMainsSyllabusId(it.id) == mains }
+            } ?: state.subjects,
+            microthemes = editingPyq?.let { q ->
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                state.allMicrothemes.filter { isMainsSyllabusId(it.subjectId) == mains }
+            } ?: state.microthemes,
             initialLinkedMicroIds = editingPyq?.let { linksByQuestion[it.id].orEmpty() }.orEmpty(),
             known = remember(state.questions) { com.example.ui.components.PyqEditorKnownOptions.from(state.questions) },
             defaultSubjectId = filterSubjectId,
@@ -1382,8 +1391,14 @@ fun CatalogManagerScreen(
         PyqMoveDialog(
             question = q,
             exams = state.exams,
-            subjects = state.subjects,
-            microthemes = state.microthemes,
+            subjects = run {
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                state.allSubjects.filter { isMainsSyllabusId(it.id) == mains }
+            },
+            microthemes = run {
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                state.allMicrothemes.filter { isMainsSyllabusId(it.subjectId) == mains }
+            },
             linkedMicroIds = linksByQuestion[q.id].orEmpty(),
             onDismiss = { movingPyq = null },
             onConfirmMove = { exId, subId, pair -> onMovePyq(q.id, exId, subId, pair) }

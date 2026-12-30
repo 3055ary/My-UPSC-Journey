@@ -1783,8 +1783,8 @@ fun MicrothemeDetailScreen(
         PyqEditorDialog(
             initial = null,
             exams = state.exams,
-            subjects = state.allSubjects(),
-            microthemes = state.allMicrothemes(),
+            subjects = state.subjectsLike(micro.subjectId),
+            microthemes = state.microthemesLike(micro.subjectId),
             initialLinkedMicroIds = listOf(micro.id),
             known = remember(state.pyqQuestions) { com.example.ui.components.PyqEditorKnownOptions.from(state.pyqQuestions) },
             defaultSubjectId = micro.subjectId,
@@ -1799,8 +1799,8 @@ fun MicrothemeDetailScreen(
         PyqMoveDialog(
             question = q,
             exams = state.exams,
-            subjects = state.allSubjects(),
-            microthemes = state.allMicrothemes(),
+            subjects = state.subjectsLike(micro?.subjectId ?: q.subjectId),
+            microthemes = state.microthemesLike(micro?.subjectId ?: q.subjectId),
             linkedMicroIds = linksByQuestion[q.id].orEmpty(),
             onDismiss = { movingPyq = null },
             onConfirmMove = { exId, subId, pair -> onMovePyq(q.id, exId, subId, pair) }

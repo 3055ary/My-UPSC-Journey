@@ -645,6 +645,104 @@ fun MicrothemeMoveDialog(
 }
 
 @Composable
+fun TopicMoveDialog(
+    topic: TopicEntity,
+    subjects: List<SubjectEntity>,
+    microthemeCount: Int,
+    onDismiss: () -> Unit,
+    onConfirmMove: (targetSubjectId: Long, moveMicrothemes: Boolean, alsoMoveLinkedPyqs: Boolean) -> Unit
+) {
+    val ext = LocalUpscColors.current
+    // Stage lock (mirrors the repository guard): only subjects of the topic's own
+    // stage are offered — Prelims topics into Prelims subjects, Mains into Mains.
+    val candidates = subjects.filter {
+        it.id != topic.subjectId && isMainsSyllabusId(it.id) == isMainsSyllabusId(topic.subjectId)
+    }
+    var targetSubjectId by remember { mutableStateOf(candidates.firstOrNull()?.id ?: topic.subjectId) }
+    var moveMicrothemes by remember { mutableStateOf(true) }
+    var alsoMovePyqs by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ext.cardElevated,
+        title = { Text("ટોપિક બીજા વિષયમાં ખસેડો", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("\"${topic.name}\"", style = MaterialTheme.typography.titleSmall, color = ext.lavenderAccent)
+                Text("નવો વિષય પસંદ કરો:", style = MaterialTheme.typography.labelLarge)
+                if (candidates.isEmpty()) {
+                    Text(
+                        "આ stage માં ખસેડવા માટે બીજો વિષય નથી.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(candidates, key = { it.id }) { s ->
+                            val selected = targetSubjectId == s.id
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { targetSubjectId = s.id },
+                                color = if (selected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
+                                border = BorderStroke(1.dp, if (selected) ext.primaryPurple else ext.cardBorder)
+                            ) {
+                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${s.gujaratiName} (${s.name})", modifier = Modifier.weight(1f))
+                                    if (selected) Icon(Icons.Default.Check, null, tint = ext.emerald)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = microthemeCount > 0) { moveMicrothemes = !moveMicrothemes },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = moveMicrothemes,
+                        onCheckedChange = { moveMicrothemes = it },
+                        enabled = microthemeCount > 0
+                    )
+                    Text(
+                        if (microthemeCount > 0) "ટોપિક સાથે તેની $microthemeCount માઇક્રોથીમ પણ ખસેડો"
+                        else "ટોપિકમાં માઇક્રોથીમ નથી",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = moveMicrothemes) { alsoMovePyqs = !alsoMovePyqs },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = alsoMovePyqs,
+                        onCheckedChange = { alsoMovePyqs = it },
+                        enabled = moveMicrothemes
+                    )
+                    Text("માઇક્રોથીમ સાથે જોડાયેલા PYQs નો વિષય પણ અપડેટ કરો", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = candidates.isNotEmpty() && targetSubjectId != topic.subjectId,
+                onClick = {
+                    onConfirmMove(targetSubjectId, moveMicrothemes, alsoMovePyqs)
+                    onDismiss()
+                }
+            ) { Text("ખસેડો") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("રદ કરો") }
+        }
+    )
+}
+
 fun MicrothemeDeleteDialog(
     microtheme: MicrothemeEntity,
     otherMicrothemes: List<MicrothemeEntity>,
