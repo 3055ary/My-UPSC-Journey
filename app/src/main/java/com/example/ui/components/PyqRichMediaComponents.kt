@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -230,6 +232,20 @@ fun MediaSlotEditorBlock(
                     Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("કેમેરા", maxLines = 1)
+                }
+            }
+
+            // Clearly labelled delete for the photo in this slot. The block is shared by the
+            // question, every option and the explanation, so this works on every question.
+            if (slot.hasImage) {
+                OutlinedButton(
+                    onClick = { onSlotChange(MediaSlot()) },
+                    modifier = Modifier.fillMaxWidth().testTag("media_slot_delete_photo"),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.coral)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ફોટો ડિલીટ કરો", maxLines = 1)
                 }
             }
 
