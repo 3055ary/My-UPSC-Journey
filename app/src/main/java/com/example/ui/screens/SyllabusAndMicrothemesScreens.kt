@@ -806,7 +806,14 @@ fun SubjectDetailScreen(
     val microthemes = remember(state.microthemes, state.mainsMicrothemes, subjectId, scopeData, topicId) {
         allSubjectMicrothemes
             .let { if (scopeActive) it.filter { m -> m.id in scopeData.microthemeIds } else it }
-            .let { if (topicId > 0L) it.filter { m -> m.topicId == topicId } else it }
+            .let {
+                when {
+                    topicId > 0L -> it.filter { m -> m.topicId == topicId }
+                    // -2 = the "ટોપિક વગરની માઇક્રોથીમ" bucket (topicId -1 = whole subject)
+                    topicId == -2L -> it.filter { m -> m.topicId == null }
+                    else -> it
+                }
+            }
     }
     val visibleMicrothemeIds = remember(microthemes) { microthemes.map { it.id } }
     // A subject owns a question when the question carries the subject or is filed under one of
@@ -824,7 +831,7 @@ fun SubjectDetailScreen(
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
             .let { rows ->
                 // A topic screen counts (and practises) only the questions of the microthemes it shows.
-                if (topicId > 0L) {
+                if (topicId > 0L || topicId == -2L) {
                     val inTopic = PyqAnalysisLogic.questionIdsLinkedTo(visibleMicrothemeIds, state.questionMicrothemeLinks)
                     rows.filter { it.id in inTopic }
                 } else {

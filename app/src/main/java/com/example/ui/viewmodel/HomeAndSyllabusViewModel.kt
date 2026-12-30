@@ -424,6 +424,15 @@ class HomeAndSyllabusViewModel(
     }
 
     // Topics: વિષય → ટોપિક → માઇક્રોથીમ → પ્રશ્નો
+    fun createTopicAndFileMicrothemes(
+        subjectId: Long,
+        name: String,
+        englishAlias: String,
+        microthemeIds: List<Long>
+    ) = launchSafe {
+        repository.createTopicAndFileMicrothemes(subjectId, name, englishAlias, microthemeIds)
+    }
+
     fun saveTopic(topic: TopicEntity) = launchSafe {
         repository.addOrUpdateTopic(topic)
     }

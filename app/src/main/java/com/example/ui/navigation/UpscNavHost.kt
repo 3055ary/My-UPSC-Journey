@@ -865,6 +865,13 @@ private fun UpscNavGraph(
                     navController.navigate(SubjectDetailRoute(args.subjectId, topicId))
                 },
                 onOpenMicrothemesForSubject = { sId -> navController.navigate(MicrothemeListRoute(sId)) },
+                onOpenUntopicedMicrothemes = {
+                    navController.navigate(SubjectDetailRoute(args.subjectId, -2L))
+                },
+                onCreateTopicWithMicrothemes = { sId, name, alias, microIds ->
+                    homeVm.createTopicAndFileMicrothemes(sId, name, alias, microIds)
+                },
+                onDeleteMicrotheme = { micro -> homeVm.deleteMicrotheme(micro) },
                 onPracticeSubject = { sId -> navController.navigate(PyqPracticeRoute(subjectId = sId)) },
                 onSaveTopic = homeVm::saveTopic,
                 onDeleteTopic = homeVm::deleteTopic,
