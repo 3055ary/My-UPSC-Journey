@@ -84,14 +84,14 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 8,117 rows: 4,262 existing unique hashes (the 4,263 bundled questions
-        // minus 1 within-book PRELIMS duplicate in ecodev_v4) plus 3,855 unique
+        // 8,116 rows: 4,262 existing unique hashes (the 4,263 bundled questions
+        // minus 1 within-book PRELIMS duplicate in ecodev_v4) plus 3,854 unique
         // questions from the UPSC Mains Microthemes 2026 book (4,301 questions
-        // minus 445 that collide with existing content and 1 within-book
-        // PRELIMS duplicate in uspc2026_ecodev).
-        assertEquals(8117, rows.size)
+        // minus 447 that collide with existing content or earlier books in the
+        // sequential import).
+        assertEquals(8116, rows.size)
         assertEquals(3615, rows.count { it.stage == "PRELIMS" })
-        assertEquals(4502, rows.count { it.stage == "MAINS" })
+        assertEquals(4501, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -159,6 +159,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(8117, repository.getAllPyqQuestionsSync().size)
+        assertEquals(8116, repository.getAllPyqQuestionsSync().size)
     }
 }
