@@ -439,9 +439,10 @@ class HomeAndSyllabusViewModel(
     fun moveMicrothemeToSubject(
         microtheme: MicrothemeEntity,
         targetSubjectId: Long,
-        alsoMoveLinkedPyqs: Boolean = true
+        alsoMoveLinkedPyqs: Boolean = true,
+        targetTopicId: Long? = null
     ) = launchSafe {
-        repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs)
+        repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs, targetTopicId)
     }
 
     fun transferMicrothemeLinks(fromMicroId: Long, toMicroId: Long, removeFromSource: Boolean) = launchSafe {

@@ -115,7 +115,7 @@ fun CatalogManagerScreen(
     onDeleteSubject: (SubjectEntity, Long?) -> Unit,
     onAddMicrotheme: (Long, String, Int, String) -> Unit,
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit,
-    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit,
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean, Long?) -> Unit,
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit,
     onSaveFullPyq: (PyqQuestionEntity, List<Long>) -> Unit,
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit,
@@ -1348,8 +1348,9 @@ fun CatalogManagerScreen(
         MicrothemeMoveDialog(
             microtheme = m,
             subjects = state.subjects,
+            topics = state.topics,
             onDismiss = { movingMicro = null },
-            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
+            onConfirmMove = { toSubj, alsoPyq, toTopic -> onMoveMicrotheme(m, toSubj, alsoPyq, toTopic) }
         )
     }
     deletingMicro?.let { m ->

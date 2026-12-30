@@ -4,6 +4,7 @@ import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.db.TopicEntity
 import com.example.data.db.isMainsSyllabusId
 import com.example.ui.viewmodel.HomeSyllabusUiState
 
@@ -62,6 +63,10 @@ internal fun HomeSyllabusUiState.allMicrothemes(): List<MicrothemeEntity> =
 /** The subject list of the same stage as [id] (Mains copies for Mains ids). */
 internal fun HomeSyllabusUiState.subjectsLike(id: Long): List<SubjectEntity> =
     if (isMainsSyllabusId(id)) mainsSubjects else subjects
+
+/** The topic list of the same stage as [id] (Mains copies for Mains ids). */
+internal fun HomeSyllabusUiState.topicsLike(id: Long): List<TopicEntity> =
+    if (isMainsSyllabusId(id)) mainsTopics else topics
 
 /** The microtheme list of the same stage as [id] (Mains copies for Mains ids). */
 internal fun HomeSyllabusUiState.microthemesLike(id: Long): List<MicrothemeEntity> =
