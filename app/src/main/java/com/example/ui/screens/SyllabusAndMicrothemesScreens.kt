@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -61,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,6 +115,72 @@ import com.example.ui.viewmodel.PendingDuplicatePdf
  * questions and microthemes. Toggles are no-ops by default so screens can be
  * composed without a scope.
  */
+/** Everything the syllabus card derives from a selection, computed off the UI thread. */
+private data class SyllabusCardScope(
+    val stageQuestionCount: Int,
+    val scopedQuestions: List<PyqQuestionEntity>,
+    val linkedCountBySubject: Map<Long, Int>,
+    val scopedMicroIds: Set<Long>,
+    val microCount: Int,
+    val visibleSubjects: List<SubjectEntity>,
+    val scopeYearsAvailable: List<Int>
+)
+
+private fun buildSyllabusCardScope(
+    state: HomeSyllabusUiState,
+    scope: SyllabusScopeUi,
+    scopeActive: Boolean,
+    catalogSubjects: List<SubjectEntity>,
+    catalogMicrothemes: List<MicrothemeEntity>
+): SyllabusCardScope {
+    val stageQuestions = PyqStage.questionsFor(scope.stages, state.pyqQuestions)
+    val allMicrothemes = state.microthemes + state.mainsMicrothemes
+    val scopeData = PyqAnalysisLogic.syllabusScope(
+        questions = stageQuestions,
+        links = state.questionMicrothemeLinks,
+        microthemes = allMicrothemes,
+        exams = state.exams,
+        selectedExamIds = scope.examIds,
+        selectedYears = scope.years,
+        selectedStages = scope.stages
+    )
+    val scopedQuestions = if (scopeActive) stageQuestions.filter { it.id in scopeData.questionIds } else stageQuestions
+    return SyllabusCardScope(
+        stageQuestionCount = stageQuestions.size,
+        scopedQuestions = scopedQuestions,
+        linkedCountBySubject = exactLinkedCounts(scopedQuestions, state.questionMicrothemeLinks, allMicrothemes),
+        scopedMicroIds = if (scopeActive) scopeData.microthemeIds else emptySet(),
+        microCount = if (scopeActive) catalogMicrothemes.count { it.id in scopeData.microthemeIds } else catalogMicrothemes.size,
+        visibleSubjects = if (scopeActive) catalogSubjects.filter { it.id in scopeData.subjectIds } else catalogSubjects,
+        scopeYearsAvailable = PyqAnalysisLogic.mergedYearOptions(
+            stageQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } },
+            state.preferences.customExamYearList()
+        )
+    )
+}
+
+/**
+ * Questions per subject by exact id: a question counts for its own subject and for the
+ * subject of each linked microtheme. Never folds a Mains id onto its Prelims twin.
+ */
+private fun exactLinkedCounts(
+    questions: List<PyqQuestionEntity>,
+    links: List<com.example.data.db.QuestionMicrothemeCrossRef>,
+    microthemes: List<MicrothemeEntity>
+): Map<Long, Int> {
+    if (questions.isEmpty()) return emptyMap()
+    val subjectByMicrotheme = microthemes.associate { it.id to it.subjectId }
+    val microsByQuestion = links.groupBy({ it.questionId }, { it.microthemeId })
+    val counts = HashMap<Long, Int>()
+    for (q in questions) {
+        val owners = HashSet<Long>(2)
+        q.subjectId?.let { owners.add(it) }
+        microsByQuestion[q.id].orEmpty().forEach { m -> subjectByMicrotheme[m]?.let { owners.add(it) } }
+        owners.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+    }
+    return counts
+}
+
 data class SyllabusScopeUi(
     val examIds: Set<Long> = emptySet(),
     val years: Set<Int> = emptySet(),
@@ -268,27 +337,9 @@ fun SyllabusScreen(
     val totalHistorical = remember(catalogMicrothemes) { catalogMicrothemes.sumOf { it.historicalQuestionCount } }
     val examMap = remember(state.exams) { state.exams.associateBy { it.id } }
     val microthemesBySubject = remember(catalogMicrothemes) { catalogMicrothemes.groupBy { it.subjectId } }
-    // પ્રિલિમ્સ / મેઇન્સ pill: only that stage's questions count anywhere on this screen.
-    val stageQuestions = remember(state.pyqQuestions, scope.stages) {
-        PyqStage.questionsFor(scope.stages, state.pyqQuestions)
-    }
-    // Exam + year scope: when active, only this selection's questions/microthemes show.
-    val scopeData = remember(
-        stageQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes, state.exams,
-        scope.examIds, scope.years, scope.stages
-    ) {
-        PyqAnalysisLogic.syllabusScope(
-            questions = stageQuestions,
-            links = state.questionMicrothemeLinks,
-            microthemes = state.microthemes + state.mainsMicrothemes,
-            exams = state.exams,
-            selectedExamIds = scope.examIds,
-            selectedYears = scope.years,
-            selectedStages = scope.stages
-        )
-    }
-    // The stage itself never hides a subject, topic or microtheme — it only switches which
-    // stage's syllabus and questions are shown. Exam/year do narrow the lists.
+    // Prelims and Mains never share ids (see SyllabusStage.kt), so every lookup below is by
+    // exact id within the selected stage. Exam/year narrow the lists; the stage narrows the
+    // catalogue (Mains-only uses the Mains rows) and the questions.
     val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
     val stageLabel = when {
         PyqStage.PRELIMS in scope.stages && PyqStage.MAINS in scope.stages -> "પ્રિલિમ્સ + મેઇન્સ"
@@ -296,31 +347,23 @@ fun SyllabusScreen(
         PyqStage.PRELIMS in scope.stages -> "પ્રિલિમ્સ"
         else -> ""
     }
-    val scopedQuestions = remember(stageQuestions, scopeData, scopeActive) {
-        if (scopeActive) stageQuestions.filter { it.id in scopeData.questionIds } else stageQuestions
+    // The scan over every question runs off the UI thread and is keyed by the selection.
+    val cardScope by produceState<SyllabusCardScope?>(
+        initialValue = null,
+        state, scope.examIds, scope.years, scope.stages
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildSyllabusCardScope(state, scope, scopeActive, catalogSubjects, catalogMicrothemes)
+        }
     }
-    // "જોડાયેલ PYQs" per subject: direct questions + questions filed under its microthemes.
-    val linkedCountBySubject = remember(scopedQuestions, state.questionMicrothemeLinks, state.microthemes, state.mainsMicrothemes) {
-        PyqAnalysisLogic.questionCountsBySubject(
-            scopedQuestions,
-            state.questionMicrothemeLinks,
-            state.microthemes + state.mainsMicrothemes
-        )
-    }
-    val scopedMicroCount = if (scopeActive) {
-        catalogMicrothemes.count { twinIdIn(it.id, scopeData.microthemeIds) }
-    } else {
-        totalMicrothemes
-    }
-    val scopeYearsAvailable = remember(stageQuestions, state.preferences.customExamYearsCsv) {
-        PyqAnalysisLogic.mergedYearOptions(
-            stageQuestions.mapNotNull { q -> q.examYear.takeIf { it > 0 } },
-            state.preferences.customExamYearList()
-        )
-    }
-    val visibleSubjectsList = remember(catalogSubjects, scopeData, scopeActive) {
-        if (scopeActive) catalogSubjects.filter { twinIdIn(it.id, scopeData.subjectIds) } else catalogSubjects
-    }
+    val loaded = cardScope
+    val stageQuestionsCount = loaded?.stageQuestionCount ?: 0
+    val scopedQuestions = loaded?.scopedQuestions.orEmpty()
+    val linkedCountBySubject = loaded?.linkedCountBySubject.orEmpty()
+    val scopedMicroIds = loaded?.scopedMicroIds.orEmpty()
+    val scopedMicroCount = loaded?.microCount ?: 0
+    val scopeYearsAvailable = loaded?.scopeYearsAvailable.orEmpty()
+    val visibleSubjectsList = loaded?.visibleSubjects.orEmpty()
     val visibleSubjectIds = remember(visibleSubjectsList) { visibleSubjectsList.map { it.id } }
 
     LazyColumn(
@@ -483,19 +526,25 @@ fun SyllabusScreen(
             }
         }
 
+        if (loaded == null) {
+            item(key = "syllabus_loading") {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("syllabus_loading"))
+            }
+        }
+
         itemsIndexed(
             visibleSubjectsList,
             key = { _, subject -> subject.id }
         ) { subjectIndex, subject ->
             val subjectMicrosAll = microthemesBySubject[subject.id].orEmpty()
             val subjectMicros = if (scopeActive) {
-                subjectMicrosAll.filter { twinIdIn(it.id, scopeData.microthemeIds) }
+                subjectMicrosAll.filter { it.id in scopedMicroIds }
             } else {
                 subjectMicrosAll
             }
             // Progress tracks syllabus mastery — never distorted by the question scope.
             val masteredMicros = subjectMicrosAll.count { it.isMastered }
-            val actualLinkedPyqs = linkedCountBySubject[PyqAnalysisLogic.canonicalId(subject.id)] ?: 0
+            val actualLinkedPyqs = linkedCountBySubject[subject.id] ?: 0
             val historicalTotal = subjectMicrosAll.sumOf { it.historicalQuestionCount }
             val progress = if (subjectMicrosAll.isNotEmpty()) {
                 masteredMicros.toFloat() / subjectMicrosAll.size
@@ -1241,7 +1290,7 @@ fun MicrothemeListScreen(
     }
     val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
     val baseMicrothemes = remember(catalogMicrothemes, scopeData, scopeActive) {
-        if (scopeActive) catalogMicrothemes.filter { twinIdIn(it.id, scopeData.microthemeIds) } else catalogMicrothemes
+        if (scopeActive) catalogMicrothemes.filter { it.id in scopeData.microthemeIds } else catalogMicrothemes
     }
 
     val filtered = remember(baseMicrothemes, selectedSubjectId, searchQuery, onlyLinkedOrBookmarked, state.microthemeStats) {
