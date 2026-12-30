@@ -143,8 +143,9 @@ class TaskBoardLogicTest {
     @Test
     fun outOfRangeTargetsClampInsteadOfCrashing() {
         val cards = listOf(card(1, 10, order = 0), card(2, 10, order = 1))
+        // 99 clamps to the last slot, so card 1 travels to the bottom instead of throwing.
         assertEquals(
-            listOf(1L, 2L),
+            listOf(2L, 1L),
             cardsForColumn(reorderCardInColumn(cards, 1, targetIndex = 99), 10L).map { it.id }
         )
         assertEquals(

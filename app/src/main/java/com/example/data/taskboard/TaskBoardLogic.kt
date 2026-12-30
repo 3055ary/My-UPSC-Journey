@@ -204,6 +204,13 @@ fun moveCardToColumn(
             colorHex = if (adoptColumnColor) targetColumn.accentColorHex else card.colorHex
         )
         working = working.map { if (it.id == cardId) moved else it }
+        // Compact the step the card left, so sortOrder stays dense (0..n-1) and a later
+        // "add card here" can never collide with a leftover gap.
+        val leftColumnId = card.columnId
+        val renumbered = sortedColumnCards(working.filter { it.columnId == leftColumnId })
+            .mapIndexed { index, item -> item.id to item.copy(sortOrder = index) }
+            .toMap()
+        working = working.map { renumbered[it.id] ?: it }
     }
     return reorderCardInColumn(working, cardId, targetIndex)
 }
