@@ -75,7 +75,8 @@ class CivilsDailyMicrothemeBankTest {
         // 4,026 questions across the 21 bundled PDFs plus 239 Mains questions
         // from the user-supplied pyq-156/pyq-114 PDFs, plus 4,301 questions
         // from the UPSC Mains Microthemes 2026 full book (20 per-subject assets).
-        assertEquals(8566, total)
+        // Total: 8,564 bundled questions.
+        assertEquals(8564, total)
     }
 
     @Test
@@ -83,15 +84,14 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 8,210 rows: 4,023 PDF questions (the 4,026 bundled ones minus the 2 genuine
-        // first-batch repeats that the bank's unique content hash keeps as one
-        // row each) plus 239 Mains questions from the user-supplied PDFs, plus
-        // 3,948 unique questions from the UPSC Mains Microthemes 2026 book
-        // (4,301 questions minus 351 that collide with existing content and 2
-        // within-book duplicates).
-        assertEquals(8210, rows.size)
-        assertEquals(3709, rows.count { it.stage == "PRELIMS" })
-        assertEquals(4501, rows.count { it.stage == "MAINS" })
+        // 8,117 rows: 4,262 existing unique hashes (the 4,263 bundled questions
+        // minus 1 within-book PRELIMS duplicate in ecodev_v4) plus 3,855 unique
+        // questions from the UPSC Mains Microthemes 2026 book (4,301 questions
+        // minus 445 that collide with existing content and 1 within-book
+        // PRELIMS duplicate in uspc2026_ecodev).
+        assertEquals(8117, rows.size)
+        assertEquals(3615, rows.count { it.stage == "PRELIMS" })
+        assertEquals(4502, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -159,6 +159,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(8210, repository.getAllPyqQuestionsSync().size)
+        assertEquals(8117, repository.getAllPyqQuestionsSync().size)
     }
 }
