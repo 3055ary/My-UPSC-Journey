@@ -1812,8 +1812,14 @@ fun MicrothemeDetailScreen(
         // wiped by the old REPLACE-on-edit bug.
         var sameSubjectOnly by remember { mutableStateOf(true) }
         var selectedIds by remember { mutableStateOf(setOf<Long>()) }
-        val unlinkedAll = remember(state.pyqQuestions, linkedQuestionIds) {
-            state.pyqQuestions.filter { it.id !in linkedQuestionIds }
+        // Stage lock: only questions of this microtheme's own stage can be linked
+        // here — Prelims microthemes never take Mains questions (and vice versa).
+        val microIsMains = micro != null && isMainsSyllabusId(micro.subjectId)
+        val unlinkedAll = remember(state.pyqQuestions, linkedQuestionIds, microIsMains) {
+            state.pyqQuestions.filter {
+                it.id !in linkedQuestionIds &&
+                    it.stage.equals(if (microIsMains) "MAINS" else "PRELIMS", ignoreCase = true)
+            }
         }
         val unlinked = remember(unlinkedAll, sameSubjectOnly, micro) {
             if (sameSubjectOnly) unlinkedAll.filter { it.subjectId == micro?.subjectId } else unlinkedAll
