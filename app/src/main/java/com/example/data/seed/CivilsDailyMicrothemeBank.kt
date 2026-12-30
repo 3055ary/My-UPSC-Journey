@@ -106,7 +106,26 @@ data class CivilsDailyMicrothemeBank(
             BookSpec("sciencetech_v3", "pyq/microthemes/sciencetech.json"),
             BookSpec("socialjustice_v3", "pyq/microthemes/socialjustice.json"),
             BookSpec("society_v3", "pyq/microthemes/society.json"),
-            BookSpec("worldhistory_v2", "pyq/microthemes/worldhistory.json")
+            BookSpec("worldhistory_v2", "pyq/microthemes/worldhistory.json"),
+            // Fourth batch: Mains questions from the user-supplied PDFs (pyq-156.pdf +
+            // pyq-114.pdf, 239 GPSC-board Mains questions). One book per subject.
+            BookSpec("pdfmains_agriculture", "pyq/microthemes/pdfmains_agriculture.json"),
+            BookSpec("pdfmains_art", "pyq/microthemes/pdfmains_art.json"),
+            BookSpec("pdfmains_disaster", "pyq/microthemes/pdfmains_disaster.json"),
+            BookSpec("pdfmains_ecodev", "pyq/microthemes/pdfmains_ecodev.json"),
+            BookSpec("pdfmains_environment", "pyq/microthemes/pdfmains_environment.json"),
+            BookSpec("pdfmains_ethics", "pyq/microthemes/pdfmains_ethics.json"),
+            BookSpec("pdfmains_geography", "pyq/microthemes/pdfmains_geography.json"),
+            BookSpec("pdfmains_governance", "pyq/microthemes/pdfmains_governance.json"),
+            BookSpec("pdfmains_internalsecurity", "pyq/microthemes/pdfmains_internalsecurity.json"),
+            BookSpec("pdfmains_intlrelations", "pyq/microthemes/pdfmains_intlrelations.json"),
+            BookSpec("pdfmains_modernhistory", "pyq/microthemes/pdfmains_modernhistory.json"),
+            BookSpec("pdfmains_offtopic", "pyq/microthemes/pdfmains_offtopic.json"),
+            BookSpec("pdfmains_polity", "pyq/microthemes/pdfmains_polity.json"),
+            BookSpec("pdfmains_postindependence", "pyq/microthemes/pdfmains_postindependence.json"),
+            BookSpec("pdfmains_sciencetech", "pyq/microthemes/pdfmains_sciencetech.json"),
+            BookSpec("pdfmains_socialjustice", "pyq/microthemes/pdfmains_socialjustice.json"),
+            BookSpec("pdfmains_society", "pyq/microthemes/pdfmains_society.json")
         )
 
         private val json = Json { ignoreUnknownKeys = true }
