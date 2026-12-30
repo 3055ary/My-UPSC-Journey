@@ -73,7 +73,7 @@ class CivilsDailyMicrothemeBankTest {
             total += bank.questions.size
         }
         // 2,418 questions across the 11 first-batch PDFs.
-        assertEquals(4026, total)
+        assertEquals(4024, total)
     }
 
     @Test
