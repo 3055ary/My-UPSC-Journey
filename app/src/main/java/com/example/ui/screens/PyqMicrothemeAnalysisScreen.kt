@@ -254,22 +254,36 @@ fun PyqMicrothemeAnalysisScreen(
     // subject selection. Pure computation over the stored questions — change a
     // question's subject, options or solved answer in the app and this table changes
     // on the next recomposition, like the PDF but automatic.
-    val gpscPatternAnalysis = remember(
+    // Computed off the main thread: it runs a regex per question over the whole Prelims bank,
+    // and it re-runs whenever the question list changes. Doing it in composition blocked the
+    // UI thread (ANR). The card shows an empty table until the first result arrives.
+    val gpscPatternAnalysis by produceState(
+        initialValue = PyqAnalysisLogic.GpscPatternAnalysis(
+            subjectGroups = emptyList(),
+            examBuckets = emptyList(),
+            groups = emptyList(),
+            scopedCount = 0,
+            classifiedCount = 0,
+            missingAnswerCount = 0,
+            unclassifiedCounts = emptyMap()
+        ),
         state.questions, state.subjects, state.exams,
         selectedExamIds, selectedSubjectIds, selectedYears
     ) {
-        val prelimsScope = PyqAnalysisLogic.scopeQuestions(
-            questions = state.questions.questionsForStage(PyqStage.PRELIMS),
-            exams = state.exams,
-            selectedExamIds = selectedExamIds,
-            selectedSubjectIds = selectedSubjectIds,
-            selectedYears = selectedYears
-        )
-        PyqAnalysisLogic.gpscQuestionPatternAnalysis(
-            questions = prelimsScope,
-            subjects = state.subjects,
-            exams = state.exams
-        )
+        value = withContext(Dispatchers.Default) {
+            val prelimsScope = PyqAnalysisLogic.scopeQuestions(
+                questions = state.questions.questionsForStage(PyqStage.PRELIMS),
+                exams = state.exams,
+                selectedExamIds = selectedExamIds,
+                selectedSubjectIds = selectedSubjectIds,
+                selectedYears = selectedYears
+            )
+            PyqAnalysisLogic.gpscQuestionPatternAnalysis(
+                questions = prelimsScope,
+                subjects = state.subjects,
+                exams = state.exams
+            )
+        }
     }
     // [ટ્રીક] કી-વર્ડ સચોટતા: પ્રશ્નોમાંથી ઓટો ગણાય (ઍડિટ કરો એટલે આંકડા બદલાય).
     val trickContext = LocalContext.current
