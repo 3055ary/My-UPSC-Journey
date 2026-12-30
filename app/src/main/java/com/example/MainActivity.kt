@@ -13,6 +13,7 @@ import com.example.data.firebase.configureAppCheck
 import com.example.data.preferences.UserPreferences
 import com.example.ui.navigation.UpscAppShell
 import com.example.ui.theme.MyUpscJourneyTheme
+import com.example.ui.theme.SciFiAppBackground
 import com.example.ui.theme.isDarkTheme
 
 class MainActivity : ComponentActivity() {
@@ -42,7 +43,9 @@ class MainActivity : ComponentActivity() {
                 themeStyle = prefs.darkThemeStyle,
                 fontScale = prefs.fontScale
             ) {
-                UpscAppShell(app = upscApp)
+                SciFiAppBackground {
+                    UpscAppShell(app = upscApp)
+                }
             }
         }
     }

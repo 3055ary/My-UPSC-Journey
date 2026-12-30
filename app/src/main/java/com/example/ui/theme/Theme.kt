@@ -281,7 +281,8 @@ private val SciFiColorScheme = darkColorScheme(
     onSecondaryContainer = Color(0xFFFFE3A3),
     tertiary = Color(0xFFB388FF),
     onTertiary = Color(0xFF12002B),
-    background = Color(0xFF03070E),
+    // Translucent so the SciFiAppBackground grid and glows show through every screen.
+    background = Color(0xD203070E),
     onBackground = Color(0xFFD8FFF4),
     surface = Color(0xFF08111F),
     onSurface = Color(0xFFE3FFF7),
