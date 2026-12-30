@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +76,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.db.OmrSheetEntity
 import com.example.data.omr.OmrCodecAndScorer
 import com.example.data.omr.OmrPdfAttachment
@@ -123,6 +128,10 @@ fun OmrPdfPracticeView(
     var highlightAlpha by remember { mutableFloatStateOf(0.42f) }
     var replacing by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    // Collapsing the bubble panel hands its height to the PDF page, so the
+    // paper stays readable while pen/highlighter remain usable.
+    var bubblesExpanded by remember(sheet.id) { mutableStateOf(true) }
+    var fullscreenPage by remember(sheet.id) { mutableStateOf(false) }
 
     val totalPages = sheet.pdfPageCount.coerceAtLeast(1)
     val page = currentPage.coerceIn(0, totalPages - 1)
@@ -177,6 +186,14 @@ fun OmrPdfPracticeView(
                 modifier = Modifier.testTag("omr_pdf_next_btn")
             ) {
                 Icon(Icons.Default.ChevronRight, contentDescription = "પછીનું પાનું")
+            }
+            if (fileExists) {
+                IconButton(
+                    onClick = { fullscreenPage = true },
+                    modifier = Modifier.testTag("omr_pdf_fullscreen_btn")
+                ) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = "PDF ફુલસ્ક્રીન ખોલો", tint = ext.cyan)
+                }
             }
         }
 
@@ -260,12 +277,14 @@ fun OmrPdfPracticeView(
                         }
                         Text(
                             text = if (isHighlighter) {
-                                "ટેક્સ્ટ પર આંગળી ફેરવી હાઇલાઇટ કરો. નીચેના બબલ્સ સાથે ચાલુ જ રહેશે."
+                                "ટેક્સ્ટ પર આંગળી ફેરવી હાઇલાઇટ કરો. બબલ્સ સાથે ચાલુ જ રહેશે."
                             } else {
-                                "પાનું પર આંગળીથી લખો/દોરો. નીચેના બબલ્સ સાથે ચાલુ જ રહેશે."
+                                "પાનું પર આંગળીથી લખો/દોરો. બબલ્સ સાથે ચાલુ જ રહેશે."
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = ext.textMuted
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     "eraser" -> Text(
@@ -274,9 +293,11 @@ fun OmrPdfPracticeView(
                         color = ext.textMuted
                     )
                     else -> Text(
-                        text = "હાથ મોડમાં પાનું બદલો. દોરવા માટે પેન / હાઇલાઇટ પસંદ કરો — પ્રેક્ટિસ અને ડ્રોઇંગ બંને સાથે ચાલશે.",
+                        text = "હાથ મોડ: પાનું બદલો. પેન/હાઇલાઇટ પસંદ કરો — બંને સાથે ચાલશે.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ext.textMuted
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -287,6 +308,7 @@ fun OmrPdfPracticeView(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .heightIn(min = 150.dp)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -343,10 +365,150 @@ fun OmrPdfPracticeView(
             answerKey = answerKey,
             flagged = flagged,
             reviewMode = reviewMode,
+            bubblesExpanded = bubblesExpanded,
+            onToggleBubbles = { bubblesExpanded = !bubblesExpanded },
             onSelectOption = onSelectOption,
             onToggleFlag = onToggleFlag,
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)
         )
+    }
+
+    // Full-screen reading mode: the same page, ink layer and tools, but the
+    // paper fills the screen. Strokes drawn here go to the same saved list.
+    if (fullscreenPage && fileExists) {
+        Dialog(
+            onDismissRequest = { fullscreenPage = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { fullscreenPage = false },
+                        modifier = Modifier.testTag("omr_pdf_fullscreen_close_btn")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "બંધ કરો")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = sheet.pdfName.ifBlank { "પ્રશ્નપત્ર PDF" },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "પાનું ${page + 1} / $totalPages • ⛶ ફુલસ્ક્રીન",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    IconButton(
+                        onClick = { if (page > 0) onPageChange(page - 1) },
+                        enabled = page > 0,
+                        modifier = Modifier.testTag("omr_pdf_fullscreen_prev_btn")
+                    ) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "અગાઉનું પાનું")
+                    }
+                    IconButton(
+                        onClick = { if (page < totalPages - 1) onPageChange(page + 1) },
+                        enabled = page < totalPages - 1,
+                        modifier = Modifier.testTag("omr_pdf_fullscreen_next_btn")
+                    ) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "પછીનું પાનું")
+                    }
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterPill("✋ હાથ", tool == "none", { tool = "none" }, Modifier.testTag("omr_pdf_fs_tool_none"))
+                    FilterPill(
+                        if (tool == "pen") "✎ પેન ✓" else "✎ પેન",
+                        tool == "pen",
+                        { tool = "pen" },
+                        Modifier.testTag("omr_pdf_fs_tool_pen")
+                    )
+                    FilterPill(
+                        if (tool == "highlighter") "🖍 હાઇલાઇટ ✓" else "🖍 હાઇલાઇટ",
+                        tool == "highlighter",
+                        { tool = "highlighter" },
+                        Modifier.testTag("omr_pdf_fs_tool_highlighter")
+                    )
+                    FilterPill(
+                        if (tool == "eraser") "🧽 રબર ✓" else "🧽 રબર",
+                        tool == "eraser",
+                        { tool = "eraser" },
+                        Modifier.testTag("omr_pdf_fs_tool_eraser")
+                    )
+                    FilterPill("↩ પાછું", false, {
+                        if (strokes.isNotEmpty()) onStrokesChange(strokes.dropLast(1))
+                    }, Modifier.testTag("omr_pdf_fs_undo_btn"))
+                }
+                if (tool == "pen" || tool == "highlighter") {
+                    val isHighlighter = tool == "highlighter"
+                    val currentColor = if (isHighlighter) highlightColor else penColor
+                    val currentAlpha = if (isHighlighter) highlightAlpha else penAlpha
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnnotationPalette.forEach { c ->
+                            PdfColorSwatch(
+                                colorHex = c,
+                                selected = currentColor.equals(c, ignoreCase = true),
+                                onClick = {
+                                    if (isHighlighter) highlightColor = c else penColor = c
+                                },
+                                modifier = Modifier.testTag("omr_pdf_fs_color_$c")
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("આછું–ઘાટું", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Slider(
+                            value = currentAlpha,
+                            onValueChange = {
+                                if (isHighlighter) highlightAlpha = it else penAlpha = it
+                            },
+                            valueRange = if (isHighlighter) 0.15f..0.65f else 0.2f..1f,
+                            modifier = Modifier.width(110.dp).testTag("omr_pdf_fs_alpha_slider")
+                        )
+                    }
+                }
+                PdfPageWithInk(
+                    sheet = sheet,
+                    file = pdfFile,
+                    page = page,
+                    pageStrokes = OmrPdfPractice.strokesForPage(strokes, page),
+                    allStrokes = strokes,
+                    tool = tool,
+                    penColor = penColor,
+                    penAlpha = penAlpha,
+                    highlightColor = highlightColor,
+                    highlightAlpha = highlightAlpha,
+                    onStrokesChange = onStrokesChange,
+                    onReplacePdf = { replaceLauncher.launch(arrayOf("application/pdf")) },
+                    replacing = replacing,
+                    onRemovePdf = {
+                        fullscreenPage = false
+                        onRemovePdf()
+                    },
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("omr_pdf_fullscreen_page")
+                )
+                Text(
+                    text = "અહીંની પેન/હાઇલાઇટ નોંધો શીટમાં સેવ થાય છે • બબલ્સ બહારના વ્યૂમાં ભરો",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 
     if (showClearConfirm) {
@@ -556,6 +718,8 @@ private fun OmrPdfBubblePanel(
     answerKey: Map<Int, String>,
     flagged: Set<Int>,
     reviewMode: Boolean,
+    bubblesExpanded: Boolean,
+    onToggleBubbles: () -> Unit,
     onSelectOption: (Int, String) -> Unit,
     onToggleFlag: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -567,8 +731,12 @@ private fun OmrPdfBubblePanel(
     }
     val filledCount = allQNos.count { !responses[it].isNullOrBlank() }
 
+    // Live analysis in review — recomputes as the key/responses change
+    // (the REVIEW autosave persists it; this strip displays it).
+    val analysis = if (reviewMode) OmrCodecAndScorer.evaluate(sheet, responses, answerKey) else null
+
     DarkCard(elevated = true, modifier = modifier) {
-        Column(modifier = Modifier.height(168.dp)) {
+        Column(modifier = if (bubblesExpanded) Modifier.height(132.dp) else Modifier) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -584,13 +752,36 @@ private fun OmrPdfBubblePanel(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "ભરેલા: $filledCount/${allQNos.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.textMuted,
-                    modifier = Modifier.testTag("omr_pdf_filled_label")
-                )
+                if (analysis != null) {
+                    Text(
+                        text = if (answerKey.isEmpty()) {
+                            "Key બાકી — યાદીમાં ટિક કરો"
+                        } else {
+                            "ગુણ: ${"%.2f".format(analysis.marksObtained)}/${"%.1f".format(analysis.maxMarks)} • ✓${analysis.correctCount} ✗${analysis.incorrectCount} • ખાલી ${analysis.unattemptedCount}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (answerKey.isEmpty()) ext.gold else ext.emerald,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("omr_pdf_review_analysis_text")
+                    )
+                } else {
+                    Text(
+                        text = "ભરેલા: $filledCount/${allQNos.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        modifier = Modifier.testTag("omr_pdf_filled_label")
+                    )
+                }
+                TextButton(
+                    onClick = onToggleBubbles,
+                    modifier = Modifier.testTag("omr_pdf_bubbles_toggle_btn")
+                ) {
+                    Text(if (bubblesExpanded) "▾ છુપાવો" else "▸ બબલ્સ", style = MaterialTheme.typography.labelSmall)
+                }
             }
+            if (bubblesExpanded) {
             Spacer(Modifier.height(6.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 146.dp),
@@ -650,6 +841,7 @@ private fun OmrPdfBubblePanel(
                         }
                     }
                 }
+            }
             }
         }
     }
