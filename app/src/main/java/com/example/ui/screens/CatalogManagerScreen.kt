@@ -267,9 +267,13 @@ fun CatalogManagerScreen(
 
     val pyqFilteredQuestions: List<PyqQuestionEntity> = remember(
         state.questions, filterExamId, filterSubjectId, filterYear, searchQuery,
-        matchesExamFilter, subjectMap, linksByQuestion, microMap, state.latestAttemptMap
+        matchesExamFilter, subjectMap, linksByQuestion, microMap, state.latestAttemptMap,
+        state.stageFilter
     ) {
         state.questions.filter { q ->
+            // Strict stage isolation: this catalog shows (and edits) only the active
+            // stage's questions — Prelims and Mains never appear mixed here.
+            val matchesStage = q.stage.equals(state.stageFilter, ignoreCase = true)
             val matchesSubj = filterSubjectId == null || q.subjectId == filterSubjectId
             val matchesYear = filterYear == null || q.examYear == filterYear
             val matchesQuery = PyqDetailViewLogic.matchesSearch(
@@ -279,7 +283,7 @@ fun CatalogManagerScreen(
                 subjectLabel = q.subjectId?.let { subjectMap[it]?.gujaratiName }.orEmpty(),
                 extraLabels = pyqSearchExtraLabels(q)
             )
-            matchesExamFilter(q) && matchesSubj && matchesYear && matchesQuery
+            matchesStage && matchesExamFilter(q) && matchesSubj && matchesYear && matchesQuery
         }
     }
 
@@ -352,7 +356,7 @@ fun CatalogManagerScreen(
                 }
             }
 
-            if (activeTab == 1 || activeTab == 2) {
+            if (activeTab in 1..3) {
                 Text(
                     text = if (state.stageFilter == "MAINS") {
                         "મેન્સ વિભાગના વિષયો/માઇક્રોથીમ્સ દેખાય છે — અહીંના ફેરફારો ફક્ત મેન્સમાં જ થશે"

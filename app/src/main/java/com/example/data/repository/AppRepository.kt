@@ -3071,6 +3071,12 @@ class AppRepository(
     suspend fun moveMicrothemeToTopic(microtheme: MicrothemeEntity, topicId: Long?) {
         if (microtheme.topicId == topicId) return
         val target = topicId?.takeIf { it > 0L }
+        if (target != null) {
+            // Stage lock: a microtheme can only be filed under a topic of its own
+            // subject (same stage), never under the other stage's topic copy.
+            val topic = syllabusDao.getTopicById(target) ?: return
+            if (topic.subjectId != microtheme.subjectId) return
+        }
         syllabusDao.upsertMicrotheme(microtheme.copy(topicId = target))
     }
 
@@ -3216,7 +3222,10 @@ class AppRepository(
             syllabusDao.deleteTopic(topic)
         }
         db.withTransaction {
-            val targetId = moveContentToSubjectId?.takeIf { it != subject.id }
+            // Stage lock: content can only move to a subject of the same stage.
+            val targetId = moveContentToSubjectId?.takeIf {
+                it != subject.id && isMainsSyllabusId(it) == isMainsSyllabusId(subject.id)
+            }
             if (targetId != null) {
                 syllabusDao.reassignMicrothemesSubject(subject.id, targetId)
                 pyqDao.reassignQuestionsSubject(subject.id, targetId)
@@ -3265,9 +3274,18 @@ class AppRepository(
     suspend fun updateMicrotheme(microtheme: MicrothemeEntity) {
         db.withTransaction {
             val existing = syllabusDao.getMicrothemeById(microtheme.id)
-            upsertMicrothemeRow(microtheme.copy(isCustom = true))
-            if (existing != null && existing.subjectId != microtheme.subjectId) {
-                reassignLinkedContentToSubject(microtheme.id, microtheme.subjectId)
+            // Stage lock: an edit can never move the row to the other stage's
+            // subject (Prelims <-> Mains subjects are separate worlds).
+            val safe = if (existing != null &&
+                isMainsSyllabusId(existing.subjectId) != isMainsSyllabusId(microtheme.subjectId)
+            ) {
+                microtheme.copy(subjectId = existing.subjectId)
+            } else {
+                microtheme
+            }
+            upsertMicrothemeRow(safe.copy(isCustom = true))
+            if (existing != null && existing.subjectId != safe.subjectId) {
+                reassignLinkedContentToSubject(microtheme.id, safe.subjectId)
             }
         }
     }
@@ -3343,6 +3361,10 @@ class AppRepository(
         } else {
             (all.filter { !isMainsSyllabusId(it.id) }.maxOfOrNull { it.id } ?: 2000L) + 1L
         }
+        // Stage/topic lock: the filing topic must belong to this very subject.
+        val safeTopicId = topicId?.takeIf { tid ->
+            tid > 0L && syllabusDao.getTopicsForSubjectSync(subjectId).any { it.id == tid }
+        }
         val created = MicrothemeEntity(
             id = nextId,
             subjectId = subjectId,
@@ -3351,7 +3373,7 @@ class AppRepository(
             historicalQuestionCount = historicalCount.coerceAtLeast(0),
             notes = notes.trim(),
             isCustom = true,
-            topicId = topicId?.takeIf { it > 0L }
+            topicId = safeTopicId
         )
         return syllabusDao.upsertMicrotheme(created)
     }
@@ -3362,6 +3384,9 @@ class AppRepository(
         alsoMoveLinkedPyqs: Boolean = true
     ) {
         if (microtheme.subjectId == targetSubjectId) return
+        // Stage lock: a microtheme can only move between subjects of the same
+        // stage — never from a Prelims subject into a Mains one (or back).
+        if (isMainsSyllabusId(targetSubjectId) != isMainsSyllabusId(microtheme.subjectId)) return
         db.withTransaction {
             val targetSr = (syllabusDao.getAllMicrothemesAnyStageSync()
                 .filter { it.subjectId == targetSubjectId }
@@ -3381,6 +3406,10 @@ class AppRepository(
         removeFromSource: Boolean
     ) {
         if (fromMicroId == toMicroId) return
+        // Stage lock: links can only move between microthemes of the same stage.
+        val fromMicro = syllabusDao.getMicrothemeById(fromMicroId) ?: return
+        val toMicro = syllabusDao.getMicrothemeById(toMicroId) ?: return
+        if (isMainsSyllabusId(fromMicro.subjectId) != isMainsSyllabusId(toMicro.subjectId)) return
         db.withTransaction {
             val links = pyqDao.getLinksForMicrothemeSync(fromMicroId)
             links.forEach { link ->
@@ -3400,7 +3429,13 @@ class AppRepository(
 
     suspend fun deleteMicrotheme(microtheme: MicrothemeEntity, moveLinksToMicroId: Long? = null) {
         db.withTransaction {
-            val targetId = moveLinksToMicroId?.takeIf { it != microtheme.id }
+            val requestedTargetId = moveLinksToMicroId?.takeIf { it != microtheme.id }
+            // Stage lock: transferred links must stay inside the same stage.
+            val targetId = requestedTargetId?.takeIf { candidate ->
+                val target = syllabusDao.getMicrothemeById(candidate)
+                target != null &&
+                    isMainsSyllabusId(target.subjectId) == isMainsSyllabusId(microtheme.subjectId)
+            }
             if (targetId != null) {
                 val links = pyqDao.getLinksForMicrothemeSync(microtheme.id)
                 links.forEach { link ->
@@ -3998,19 +4033,27 @@ class AppRepository(
     ) {
         db.withTransaction {
             val q = pyqDao.getQuestionById(questionId) ?: return@withTransaction
+            // Stage lock: a question can only move to a subject/microtheme of its
+            // own stage — Prelims and Mains questions never cross over.
+            val questionIsMains = q.stage.equals("MAINS", true) ||
+                (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
+            val safeSubjectId = targetSubjectId?.takeIf { isMainsSyllabusId(it) == questionIsMains }
             val targetExam = targetExamId?.let { syllabusDao.getExamById(it) }
             val updated = q.copy(
                 examId = targetExam?.id ?: q.examId,
                 examName = targetExam?.name ?: q.examName,
                 examCategory = targetExam?.shortCode?.ifBlank { targetExam.name } ?: q.examCategory,
-                subjectId = targetSubjectId ?: q.subjectId
+                subjectId = safeSubjectId ?: q.subjectId
             )
             pyqDao.updateQuestion(updated)
             if (moveMicrothemePair != null) {
                 val (fromMicroId, toMicroId) = moveMicrothemePair
-                pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, toMicroId))
-                if (fromMicroId != null && fromMicroId != toMicroId) {
-                    pyqDao.deleteQuestionMicrothemeLink(questionId, fromMicroId)
+                val toMicro = syllabusDao.getMicrothemeById(toMicroId)
+                if (toMicro != null && isMainsSyllabusId(toMicro.subjectId) == questionIsMains) {
+                    pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, toMicroId))
+                    if (fromMicroId != null && fromMicroId != toMicroId) {
+                        pyqDao.deleteQuestionMicrothemeLink(questionId, fromMicroId)
+                    }
                 }
             }
         }
@@ -4172,6 +4215,12 @@ class AppRepository(
         toMicrothemeId: Long
     ) {
         db.withTransaction {
+            // Stage lock: never link a question to the other stage's microtheme.
+            val q = pyqDao.getQuestionById(questionId) ?: return@withTransaction
+            val toMicro = syllabusDao.getMicrothemeById(toMicrothemeId) ?: return@withTransaction
+            val questionIsMains = q.stage.equals("MAINS", true) ||
+                (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
+            if (isMainsSyllabusId(toMicro.subjectId) != questionIsMains) return@withTransaction
             // Preserves questionId, bookmarks, notes, PYQ-PYQ links, and practice history
             pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, toMicrothemeId))
             if (fromMicrothemeId != null && fromMicrothemeId != toMicrothemeId) {
@@ -4181,6 +4230,12 @@ class AppRepository(
     }
 
     suspend fun linkQuestionToMicrotheme(questionId: Long, microthemeId: Long) {
+        // Stage lock: never link a question to the other stage's microtheme.
+        val q = pyqDao.getQuestionById(questionId) ?: return
+        val micro = syllabusDao.getMicrothemeById(microthemeId) ?: return
+        val questionIsMains = q.stage.equals("MAINS", true) ||
+            (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
+        if (isMainsSyllabusId(micro.subjectId) != questionIsMains) return
         pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, microthemeId))
     }
 
@@ -4201,7 +4256,11 @@ class AppRepository(
         if (preferencesRepository.preferencesFlow.first().microthemeLinkRebuildDone) return 0
         var created = 0
         db.withTransaction {
-            val questions = getAllQuestionsSync().filter { it.topicName.isNotBlank() }
+            // Candidates below are Prelims rows only, so Mains questions are skipped:
+            // the two stages' links are rebuilt strictly inside their own stage.
+            val questions = getAllQuestionsSync().filter {
+                it.topicName.isNotBlank() && !it.stage.equals("MAINS", true)
+            }
             val microthemes = syllabusDao.getAllMicrothemesSync()
             val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
                 .map { it.questionId to it.microthemeId }.toMutableSet()
@@ -4331,10 +4390,17 @@ class AppRepository(
     suspend fun linkQuestionsToMicrotheme(questionIds: Collection<Long>, microthemeId: Long): Int {
         var created = 0
         db.withTransaction {
+            // Stage lock: only questions of the microtheme's own stage are linked.
+            val micro = syllabusDao.getMicrothemeById(microthemeId) ?: return@withTransaction
+            val microIsMains = isMainsSyllabusId(micro.subjectId)
             val existing = pyqDao.getLinksForMicrothemeSync(microthemeId)
                 .map { it.questionId }.toHashSet()
             questionIds.distinct().forEach { questionId ->
                 if (questionId in existing) return@forEach
+                val q = pyqDao.getQuestionById(questionId) ?: return@forEach
+                val questionIsMains = q.stage.equals("MAINS", true) ||
+                    (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
+                if (questionIsMains != microIsMains) return@forEach
                 pyqDao.insertQuestionMicrothemeLink(QuestionMicrothemeCrossRef(questionId, microthemeId))
                 existing.add(questionId)
                 created++
