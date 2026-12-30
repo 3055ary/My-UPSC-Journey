@@ -131,10 +131,16 @@ def main():
                     if m_year:
                         exam_year = int(m_year.group(1))
 
+            # Normalize exam: all GPSC-board codes (GPSC, DySO, PI, RFO, AO, ACF, STI, AO-1)
+            # are filed under the single "GPSC" exam name.
+            exam_name = r.get('exam', 'UPSC')
+            if stage == 'GPSC':
+                exam_name = 'GPSC'
+
             q = {
                 'answer': r.get('answer', ''),
                 'en': clean(r.get('en', '')),
-                'exam': r.get('exam', 'UPSC'),
+                'exam': exam_name,
                 'examYear': exam_year,
                 'explanation': clean(r.get('explanation', '')),
                 'explanationImages': [],
