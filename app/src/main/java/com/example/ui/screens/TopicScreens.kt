@@ -61,6 +61,9 @@ fun SubjectTopicsScreen(
     onBack: () -> Unit,
     onOpenTopic: (Long) -> Unit,
     onOpenMicrothemesForSubject: (Long) -> Unit,
+    onOpenUntopicedMicrothemes: () -> Unit = {},
+    onCreateTopicWithMicrothemes: (Long, String, String, List<Long>) -> Unit = { _, _, _, _ -> },
+    onDeleteMicrotheme: (MicrothemeEntity) -> Unit = {},
     onPracticeSubject: (Long) -> Unit,
     onSaveTopic: (TopicEntity) -> Unit = {},
     onDeleteTopic: (TopicEntity) -> Unit = {},
@@ -103,6 +106,8 @@ fun SubjectTopicsScreen(
     var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
     var showTopicEditor by remember { mutableStateOf(false) }
     var deletingTopic by remember { mutableStateOf<TopicEntity?>(null) }
+    var showUntopicedTopicEditor by remember { mutableStateOf(false) }
+    var showUntopicedDelete by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -223,7 +228,11 @@ fun SubjectTopicsScreen(
 
             if (untopiced.isNotEmpty()) {
                 item {
-                    DarkCard(onClick = { onOpenMicrothemesForSubject(subjectId) }) {
+                    // Same actions as a regular topic card: edit (= create a topic and
+                    // file these microthemes under it) and delete (= remove these
+                    // topic-less microthemes, questions stay). Tapping the card opens
+                    // only the topic-less microthemes, unlike a real topic's list.
+                    DarkCard(onClick = onOpenUntopicedMicrothemes) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -235,6 +244,25 @@ fun SubjectTopicsScreen(
                                     "${untopiced.size} માઇક્રોથીમ • ટોપિકમાં ગોઠવવા માટે ખોલો",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.textMuted
+                                )
+                            }
+                            IconButton(
+                                onClick = { showUntopicedTopicEditor = true },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "આ માઇક્રોથીમ માટે નવો ટોપિક બનાવો",
+                                    tint = ext.lavenderAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(onClick = { showUntopicedDelete = true }, modifier = Modifier.size(30.dp)) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "ટોપિક વગરની માઇક્રોથીમ ડિલીટ કરો",
+                                    tint = ext.coral,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Icon(
@@ -282,6 +310,35 @@ fun SubjectTopicsScreen(
             onConfirm = {
                 onDeleteTopic(topic)
                 deletingTopic = null
+            }
+        )
+    }
+
+    if (showUntopicedTopicEditor) {
+        TopicEditorDialog(
+            initial = null,
+            subjectId = subjectId,
+            onDismiss = { showUntopicedTopicEditor = false },
+            onSave = { topic ->
+                onCreateTopicWithMicrothemes(
+                    subjectId,
+                    topic.name,
+                    topic.englishAlias,
+                    untopiced.map { it.id }
+                )
+                showUntopicedTopicEditor = false
+            }
+        )
+    }
+
+    if (showUntopicedDelete) {
+        ConfirmDeleteDialog(
+            title = "ટોપિક વગરની માઇક્રોથીમ ડિલીટ કરો?",
+            message = "આ વિષયની ${untopiced.size} ટોપિક-વગરની માઇક્રોથીમ કાયમી ડિલીટ થશે. તેમના લિંક થયેલા પ્રશ્નો રહેશે — ફક્ત માઇક્રોથીમ જશે.",
+            onDismiss = { showUntopicedDelete = false },
+            onConfirm = {
+                untopiced.forEach { onDeleteMicrotheme(it) }
+                showUntopicedDelete = false
             }
         )
     }

@@ -3056,6 +3056,39 @@ class AppRepository(
     }
 
     /**
+     * Creates a fresh topic under [subjectId] and files the given currently
+     * topic-less microthemes of that subject under it — the "ટોપિક વગરની
+     * માઇક્રોથીમ" bucket's edit action, so the bucket can become a real topic
+     * in one step. Stage-safe by construction: topic and microthemes all live
+     * in [subjectId]'s own stage. Returns the new topic id (0 on a blank name).
+     */
+    suspend fun createTopicAndFileMicrothemes(
+        subjectId: Long,
+        name: String,
+        englishAlias: String = "",
+        microthemeIds: List<Long>
+    ): Long {
+        val topicId = addOrUpdateTopic(
+            TopicEntity(
+                id = 0L,
+                subjectId = subjectId,
+                name = name,
+                sortOrder = 0,
+                isCustom = true,
+                englishAlias = englishAlias
+            )
+        )
+        if (topicId <= 0L) return 0L
+        microthemeIds.distinct().forEach { microId ->
+            val micro = syllabusDao.getMicrothemeById(microId) ?: return@forEach
+            if (micro.subjectId == subjectId && micro.topicId == null) {
+                moveMicrothemeToTopic(micro, topicId)
+            }
+        }
+        return topicId
+    }
+
+    /**
      * Deletes a topic. Its microthemes are **kept** — they simply move up to the subject level
      * (`topicId = NULL`), because a topic is only a grouping and the user's questions must never
      * disappear with it.
