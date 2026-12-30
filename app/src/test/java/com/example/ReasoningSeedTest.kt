@@ -154,7 +154,7 @@ class ReasoningSeedTest {
     @Test
     fun seedMicrothemeLinksStayWithinCatalog() {
         val catalogIds = MicrothemeSeedData.microthemes.map { it.id }.toSet()
-        assertEquals(284, catalogIds.size)
+        assertEquals(287, catalogIds.size)
         for (r in records()) {
             for (mid in r.microthemeIds) {
                 assertTrue("unknown microtheme $mid in seed", mid in catalogIds)

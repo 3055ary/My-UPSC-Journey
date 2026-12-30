@@ -420,7 +420,7 @@ class AppRepository(
             // Once the one-time syllabus cleanup (applySyllabusResetIfNeeded) has run on this
             // install, the app's subjects and microthemes are gone for good: every catalog
             // seed/backfill below is skipped, so a restored backup that carries an older
-            // tombstone list cannot resurrect the built-in 15 subjects / ~284 microthemes.
+            // tombstone list cannot resurrect the built-in 15 subjects / ~287 microthemes.
             val syllabusRetired = prefs.syllabusResetVersion >= SYLLABUS_RESET_VERSION
             var seededFreshFullCatalog = false
             if (!prefs.initialCatalogSeeded && !syllabusRetired) {
