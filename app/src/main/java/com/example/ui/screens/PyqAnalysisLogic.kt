@@ -396,7 +396,7 @@ object PyqAnalysisLogic {
         subjects: List<SubjectEntity>,
         exams: List<ExamEntity>
     ): GpscPatternAnalysis {
-        val subjectById = subjects.associateBy { canonicalId(it.id) }
+        val subjectById = subjects.associateBy { it.id }
         val examById = exams.associateBy { it.id }
 
         val fixedSubjects = listOf(
@@ -491,7 +491,6 @@ object PyqAnalysisLogic {
         subjectById: Map<Long, SubjectEntity>
     ): GpscPatternSubjectGroup {
         val subject = question.subjectId
-            ?.let { canonicalId(it) }
             ?.let { subjectById[it] }
             ?: return GpscPatternSubjectGroup.OTHER
         val hay = listOf(subject.name, subject.gujaratiName, subject.englishAlias, subject.paperTag)
@@ -1266,8 +1265,6 @@ object PyqAnalysisLogic {
     }
 
     /** A Prelims id stays as is; a Mains copy folds onto its Prelims (canonical) id. */
-    fun canonicalId(id: Long): Long =
-        if (isMainsSyllabusId(id)) id - com.example.data.db.MAINS_SYLLABUS_ID_BASE else id
 
     /**
      * Builds the subject × year table (the PDF-style કોષ્ટક): per-year counts for every
@@ -1280,7 +1277,7 @@ object PyqAnalysisLogic {
         questions: List<PyqQuestionEntity>,
         subjects: List<SubjectEntity>
     ): SubjectYearTable {
-        val subjectById = subjects.associateBy { canonicalId(it.id) }
+        val subjectById = subjects.associateBy { it.id }
         val years = questions.asSequence()
             .map { it.examYear }
             .filter { it > 0 }
@@ -1294,7 +1291,6 @@ object PyqAnalysisLogic {
         questions.forEach { question ->
             val canonicalSubject = question.subjectId
                 ?.takeIf { it > 0L }
-                ?.let { canonicalId(it) }
                 ?.takeIf { subjectById.containsKey(it) }
             val acc = accumulators.getOrPut(canonicalSubject) { SubjectYearAcc() }
             when (question.questionNature) {
@@ -1345,12 +1341,12 @@ object PyqAnalysisLogic {
         microthemes: List<MicrothemeEntity>
     ): Map<Long, Int> {
         if (questions.isEmpty()) return emptyMap()
-        val subjectByMicrotheme = microthemes.associate { it.id to canonicalId(it.subjectId) }
+        val subjectByMicrotheme = microthemes.associate { it.id to it.subjectId }
         val microsByQuestion = links.groupBy({ it.questionId }, { it.microthemeId })
         val counts = HashMap<Long, Int>()
         questions.forEach { question ->
             val owners = HashSet<Long>(2)
-            question.subjectId?.let { owners.add(canonicalId(it)) }
+            question.subjectId?.let { owners.add(it) }
             microsByQuestion[question.id].orEmpty().forEach { microthemeId ->
                 subjectByMicrotheme[microthemeId]?.let { owners.add(it) }
             }

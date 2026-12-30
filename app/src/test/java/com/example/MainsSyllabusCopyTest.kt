@@ -3,9 +3,8 @@ package com.example
 import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.MainsSyllabusCopySql
 import com.example.data.db.isMainsSyllabusId
+import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.ui.screens.isMainsOnlyScope
-import com.example.ui.screens.twinCount
-import com.example.ui.screens.twinIdIn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,19 +26,24 @@ class MainsSyllabusCopyTest {
     }
 
     @Test
-    fun twinMatchesPrelimsRowAndItsMainsCopy() {
-        val scope = setOf(MAINS_SYLLABUS_ID_BASE + 5L)
-        assertTrue(twinIdIn(5L, scope))
-        assertTrue(twinIdIn(MAINS_SYLLABUS_ID_BASE + 5L, scope))
-        assertFalse(twinIdIn(6L, scope))
-    }
-
-    @Test
-    fun twinCountSumsBothStages() {
-        val counts = mapOf<Long?, Int>(5L to 2, (MAINS_SYLLABUS_ID_BASE + 5L) to 3)
-        assertEquals(5, counts.twinCount(5L))
-        assertEquals(3, counts.twinCount(MAINS_SYLLABUS_ID_BASE + 5L))
-        assertEquals(0, counts.twinCount(9L))
+    fun prelimsAndMainsCopiesOfTheSameSubjectAreSeparateRows() {
+        val prelimsSubject = 5L
+        val mainsSubject = prelimsSubject + MAINS_SYLLABUS_ID_BASE
+        val microthemes = listOf(
+            com.example.data.db.MicrothemeEntity(id = 50, subjectId = prelimsSubject, srNo = 0, name = "a", historicalQuestionCount = 0),
+            com.example.data.db.MicrothemeEntity(id = 50 + MAINS_SYLLABUS_ID_BASE, subjectId = mainsSubject, srNo = 0, name = "a", historicalQuestionCount = 0)
+        )
+        val links = listOf(
+            QuestionMicrothemeCrossRef(questionId = 1, microthemeId = 50),
+            QuestionMicrothemeCrossRef(questionId = 2, microthemeId = 50 + MAINS_SYLLABUS_ID_BASE)
+        )
+        val questions = listOf(
+            com.example.data.db.PyqQuestionEntity(id = 1, questionText = "q", optionA = "a", optionB = "b", optionC = "c", optionD = "d", examYear = 2024, subjectId = null, stage = "PRELIMS"),
+            com.example.data.db.PyqQuestionEntity(id = 2, questionText = "q", optionA = "a", optionB = "b", optionC = "c", optionD = "d", examYear = 2024, subjectId = null, stage = "MAINS")
+        )
+        val counts = com.example.ui.screens.PyqAnalysisLogic.questionCountsBySubject(questions, links, microthemes)
+        assertEquals(1, counts[prelimsSubject])
+        assertEquals(1, counts[mainsSubject])
     }
 
     @Test
