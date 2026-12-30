@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.db.ExamEntity
+import com.example.data.db.TopicEntity
 import com.example.data.db.isMainsSyllabusId
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
@@ -540,13 +541,18 @@ fun MicrothemeEditorDialog(
 fun MicrothemeMoveDialog(
     microtheme: MicrothemeEntity,
     subjects: List<SubjectEntity>,
+    topics: List<TopicEntity> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirmMove: (targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean) -> Unit
+    onConfirmMove: (targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean, targetTopicId: Long?) -> Unit
 ) {
     val ext = LocalUpscColors.current
     val candidates = subjects.filter { it.id != microtheme.subjectId }
     var targetSubjectId by remember { mutableStateOf(candidates.firstOrNull()?.id ?: microtheme.subjectId) }
     var alsoMovePyqs by remember { mutableStateOf(true) }
+    // Filing topic inside the target subject (null = subject level). The selection
+    // resets whenever the subject changes — topics belong to one subject only.
+    var targetTopicId by remember { mutableStateOf<Long?>(null) }
+    val targetTopics = topics.filter { it.subjectId == targetSubjectId }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -563,12 +569,50 @@ fun MicrothemeMoveDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { targetSubjectId = s.id },
+                                .clickable {
+                                    targetSubjectId = s.id
+                                    targetTopicId = null
+                                },
                             color = if (selected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
                             border = BorderStroke(1.dp, if (selected) ext.primaryPurple else ext.cardBorder)
                         ) {
                             Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${s.gujaratiName} (${s.name})", modifier = Modifier.weight(1f))
+                                if (selected) Icon(Icons.Default.Check, null, tint = ext.emerald)
+                            }
+                        }
+                    }
+                }
+                Text("તે વિષયમાં કયા ટોપિકમાં મૂકવું?", style = MaterialTheme.typography.labelLarge)
+                LazyColumn(modifier = Modifier.heightIn(max = 170.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        val selected = targetTopicId == null
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { targetTopicId = null },
+                            color = if (selected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
+                            border = BorderStroke(1.dp, if (selected) ext.primaryPurple else ext.cardBorder)
+                        ) {
+                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("વિષય સ્તર (કોઈ ટોપિક નહીં)", modifier = Modifier.weight(1f))
+                                if (selected) Icon(Icons.Default.Check, null, tint = ext.emerald)
+                            }
+                        }
+                    }
+                    items(targetTopics, key = { it.id }) { t ->
+                        val selected = targetTopicId == t.id
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { targetTopicId = t.id },
+                            color = if (selected) ext.primaryPurple.copy(alpha = 0.25f) else ext.cardSurface,
+                            border = BorderStroke(1.dp, if (selected) ext.primaryPurple else ext.cardBorder)
+                        ) {
+                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(t.name, modifier = Modifier.weight(1f))
                                 if (selected) Icon(Icons.Default.Check, null, tint = ext.emerald)
                             }
                         }
@@ -589,7 +633,7 @@ fun MicrothemeMoveDialog(
             Button(
                 enabled = targetSubjectId != microtheme.subjectId && candidates.isNotEmpty(),
                 onClick = {
-                    onConfirmMove(targetSubjectId, alsoMovePyqs)
+                    onConfirmMove(targetSubjectId, alsoMovePyqs, targetTopicId)
                     onDismiss()
                 }
             ) { Text("ખસેડો") }

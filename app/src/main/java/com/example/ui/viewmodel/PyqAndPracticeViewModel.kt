@@ -9,6 +9,7 @@ import com.example.BuildConfig
 import com.example.UpscApplication
 import com.example.data.background.AppBackgroundTaskType
 import com.example.data.db.ExamEntity
+import com.example.data.db.TopicEntity
 import com.example.data.db.ImportJobEntity
 import com.example.data.db.LatestQuestionAttemptRow
 import com.example.data.db.MicrothemeEntity
@@ -118,9 +119,12 @@ data class PyqModuleUiState(
     val stageFilter: String = PyqStage.PRELIMS,
     val subjects: List<SubjectEntity> = emptyList(),
     val microthemes: List<MicrothemeEntity> = emptyList(),
+    /** Topics of the active stage (the move dialog files microthemes under these). */
+    val topics: List<TopicEntity> = emptyList(),
     /** Unfiltered lists for name resolution (lookups, editor dialogs, detail screens). */
     val allSubjects: List<SubjectEntity> = emptyList(),
     val allMicrothemes: List<MicrothemeEntity> = emptyList(),
+    val allTopics: List<TopicEntity> = emptyList(),
     val questions: List<PyqQuestionEntity> = emptyList(),
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef> = emptyList(),
     val pyqLinks: List<PyqLinkEntity> = emptyList(),
@@ -298,14 +302,22 @@ class PyqAndPracticeViewModel(
         )
     }
 
+    private val topicsPairFlow = combine(
+        repository.topicsFlow,
+        repository.mainsTopicsFlow
+    ) { prelimsTopics, mainsTopics -> prelimsTopics to mainsTopics }
+
     val uiState: StateFlow<PyqModuleUiState> = combine(
         baseState,
-        _stageFilter
-    ) { base, selectedStage ->
+        _stageFilter,
+        topicsPairFlow
+    ) { base, selectedStage, topicsPair ->
         base.copy(
             stageFilter = selectedStage,
             subjects = base.allSubjects.subjectsForStage(selectedStage),
-            microthemes = base.allMicrothemes.microthemesForStage(selectedStage)
+            microthemes = base.allMicrothemes.microthemesForStage(selectedStage),
+            topics = if (selectedStage == PyqStage.MAINS) topicsPair.second else topicsPair.first,
+            allTopics = topicsPair.first + topicsPair.second
         )
     }
         // The whole database snapshot (questions, links, sessions) is mapped here; keep it
@@ -1817,8 +1829,8 @@ class PyqAndPracticeViewModel(
         statusMsg.value = "માઇક્રોથીમ સમગ્ર એપમાં અપડેટ થઈ!"
     }
 
-    fun moveMicrothemeToSubject(microtheme: MicrothemeEntity, targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean = true) = launchSafe {
-        repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs)
+    fun moveMicrothemeToSubject(microtheme: MicrothemeEntity, targetSubjectId: Long, alsoMoveLinkedPyqs: Boolean = true, targetTopicId: Long? = null) = launchSafe {
+        repository.moveMicrothemeToSubject(microtheme, targetSubjectId, alsoMoveLinkedPyqs, targetTopicId)
         statusMsg.value = "માઇક્રોથીમ નવા વિષયમાં ખસેડાઈ!"
     }
 

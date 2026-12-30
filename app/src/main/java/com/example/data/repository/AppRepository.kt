@@ -3381,7 +3381,9 @@ class AppRepository(
     suspend fun moveMicrothemeToSubject(
         microtheme: MicrothemeEntity,
         targetSubjectId: Long,
-        alsoMoveLinkedPyqs: Boolean = true
+        alsoMoveLinkedPyqs: Boolean = true,
+        /** Topic of the target subject to file under (null = subject level). */
+        targetTopicId: Long? = null
     ) {
         if (microtheme.subjectId == targetSubjectId) return
         // Stage lock: a microtheme can only move between subjects of the same
@@ -3391,9 +3393,15 @@ class AppRepository(
             val targetSr = (syllabusDao.getAllMicrothemesAnyStageSync()
                 .filter { it.subjectId == targetSubjectId }
                 .maxOfOrNull { it.srNo } ?: 0) + 1
-            // The topic belongs to the old subject, so the microtheme lands at the new
-            // subject's own level rather than under a topic of another subject.
-            upsertMicrothemeRow(microtheme.copy(subjectId = targetSubjectId, srNo = targetSr, topicId = null))
+            // The user picks the filing topic inside the target subject (null =
+            // subject level). Validate it really belongs to that subject — a topic
+            // from any other subject/stage is dropped to subject level.
+            val safeTopicId = targetTopicId?.takeIf { tid ->
+                tid > 0L && syllabusDao.getTopicsForSubjectSync(targetSubjectId).any { it.id == tid }
+            }
+            upsertMicrothemeRow(
+                microtheme.copy(subjectId = targetSubjectId, srNo = targetSr, topicId = safeTopicId)
+            )
             if (alsoMoveLinkedPyqs) {
                 reassignLinkedContentToSubject(microtheme.id, targetSubjectId)
             }

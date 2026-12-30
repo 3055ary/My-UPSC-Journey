@@ -752,7 +752,7 @@ fun SubjectDetailScreen(
         { subject, name, hist, notes, _ -> onAddCustomMicrotheme(subject, name, hist, notes) },
     onMoveMicrothemeToTopic: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
     onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
-    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean, Long?) -> Unit = { _, _, _, _ -> },
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
     onReorderMicrotheme: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     onSetMicrothemePosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
@@ -1167,8 +1167,9 @@ fun SubjectDetailScreen(
         MicrothemeMoveDialog(
             microtheme = m,
             subjects = state.subjectsLike(subjectId),
+            topics = state.topicsLike(subjectId),
             onDismiss = { movingMicro = null },
-            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
+            onConfirmMove = { toSubj, alsoPyq, toTopic -> onMoveMicrotheme(m, toSubj, alsoPyq, toTopic) }
         )
     }
 
@@ -1194,7 +1195,7 @@ fun MicrothemeListScreen(
     onPracticeMicrotheme: (Long) -> Unit,
     onToggleBookmark: (MicrothemeEntity) -> Unit,
     onAddCustomMicrotheme: (Long, String, Int, String) -> Unit,
-    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean, Long?) -> Unit = { _, _, _, _ -> },
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
     onReorderMicrotheme: (Long, Int, List<Long>) -> Unit = { _, _, _ -> },
     onSetMicrothemePosition: (Long, Int, List<Long>) -> Unit = { _, _, _ -> }
@@ -1448,8 +1449,9 @@ fun MicrothemeListScreen(
         MicrothemeMoveDialog(
             microtheme = m,
             subjects = catalogSubjects,
+            topics = if (mainsOnly) state.mainsTopics else state.topics,
             onDismiss = { movingMicro = null },
-            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(m, toSubj, alsoPyq) }
+            onConfirmMove = { toSubj, alsoPyq, toTopic -> onMoveMicrotheme(m, toSubj, alsoPyq, toTopic) }
         )
     }
     deletingMicro?.let { m ->
@@ -1475,7 +1477,7 @@ fun MicrothemeDetailScreen(
     onLinkPyq: (Long, Long) -> Unit,
     onLinkPyqs: (List<Long>, Long) -> Unit = { _, _ -> },
     onUnlinkPyq: (Long, Long) -> Unit,
-    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean) -> Unit = { _, _, _ -> },
+    onMoveMicrotheme: (MicrothemeEntity, Long, Boolean, Long?) -> Unit = { _, _, _, _ -> },
     onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
     onAddManualPyq: (PyqQuestionEntity, List<Long>) -> Unit = { _, _ -> },
     onMovePyq: (Long, Long?, Long?, Pair<Long?, Long>?) -> Unit = { _, _, _, _ -> },
@@ -1751,8 +1753,9 @@ fun MicrothemeDetailScreen(
         MicrothemeMoveDialog(
             microtheme = micro,
             subjects = state.subjectsLike(micro?.subjectId ?: 0L),
+            topics = state.topicsLike(micro?.subjectId ?: 0L),
             onDismiss = { showMicroMove = false },
-            onConfirmMove = { toSubj, alsoPyq -> onMoveMicrotheme(micro, toSubj, alsoPyq) }
+            onConfirmMove = { toSubj, alsoPyq, toTopic -> onMoveMicrotheme(micro, toSubj, alsoPyq, toTopic) }
         )
     }
 
