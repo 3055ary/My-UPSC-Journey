@@ -1371,11 +1371,11 @@ fun CatalogManagerScreen(
             initial = editingPyq,
             exams = state.exams,
             subjects = editingPyq?.let { q ->
-                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
                 state.allSubjects.filter { isMainsSyllabusId(it.id) == mains }
             } ?: state.subjects,
             microthemes = editingPyq?.let { q ->
-                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
                 state.allMicrothemes.filter { isMainsSyllabusId(it.subjectId) == mains }
             } ?: state.microthemes,
             initialLinkedMicroIds = editingPyq?.let { linksByQuestion[it.id].orEmpty() }.orEmpty(),
@@ -1392,11 +1392,11 @@ fun CatalogManagerScreen(
             question = q,
             exams = state.exams,
             subjects = run {
-                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
                 state.allSubjects.filter { isMainsSyllabusId(it.id) == mains }
             },
             microthemes = run {
-                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId))
+                val mains = q.stage == "MAINS" || (q.stage.isBlank() && isMainsSyllabusId(q.subjectId ?: -1L))
                 state.allMicrothemes.filter { isMainsSyllabusId(it.subjectId) == mains }
             },
             linkedMicroIds = linksByQuestion[q.id].orEmpty(),

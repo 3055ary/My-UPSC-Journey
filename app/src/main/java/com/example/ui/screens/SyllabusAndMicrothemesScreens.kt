@@ -1799,8 +1799,8 @@ fun MicrothemeDetailScreen(
         PyqMoveDialog(
             question = q,
             exams = state.exams,
-            subjects = state.subjectsLike(micro?.subjectId ?: q.subjectId),
-            microthemes = state.microthemesLike(micro?.subjectId ?: q.subjectId),
+            subjects = state.subjectsLike(micro?.subjectId ?: q.subjectId ?: -1L),
+            microthemes = state.microthemesLike(micro?.subjectId ?: q.subjectId ?: -1L),
             linkedMicroIds = linksByQuestion[q.id].orEmpty(),
             onDismiss = { movingPyq = null },
             onConfirmMove = { exId, subId, pair -> onMovePyq(q.id, exId, subId, pair) }
