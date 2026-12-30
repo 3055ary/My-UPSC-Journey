@@ -1041,19 +1041,17 @@ fun MoreHubScreen(
                 )
             ),
             HubCategoryGroup(
-                categoryTitle = "5. કેટલોગ મેનેજર & સેટિંગ્સ",
+                categoryTitle = "5. મારી ચોપડી • Notebook Digitization",
                 items = listOf(
-                    HubModuleItem("પરીક્ષા, વિષય, માઇક્રોથીમ & PYQ મેનેજર", "ઉમેરો • નામ બદલો • લિંક/ખસેડો • ડિલીટ (સંપૂર્ણ એપ માટે)", "catalog_manager", Icons.Default.Tune),
-                    HubModuleItem("મારી પ્રોફાઇલ", "નામ, દૈનિક લક્ષ્ય, સ્ટ્રીક અને પ્રગતિ", "profile", Icons.Default.Settings),
-                    HubModuleItem("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings", Icons.Default.Settings)
+                    HubModuleItem("મારી ચોપડી", "ફોટો/PDF → AI વાંચન → સુધારો → શોધી શકાય PDF", "notebook_hub", Icons.Default.NoteAlt),
+                    HubModuleItem("ચોપડી સર્ચ (Offline FTS)", "ગુજરાતી/हिन्दી/English લખાણ + સ્નિપેટ • ઇન્ટરનેટ વગર", "notebook_search", Icons.Default.Search)
                 )
             ),
             HubCategoryGroup(
-                categoryTitle = "6. મારી ચોપડી • Notebook Digitization",
+                categoryTitle = "6. મારી પ્રોફાઇલ & સેટિંગ્સ",
                 items = listOf(
-                    HubModuleItem("મારી ચોપડી", "ફોટો/PDF → AI વાંચન → સુધારો → શોધી શકાય PDF", "notebook_hub", Icons.Default.NoteAlt),
-                    HubModuleItem("ચોપડી સર્ચ (Offline FTS)", "ગુજરાતી/हिन्दી/English લખાણ + સ્નિપેટ • ઇન્ટરનેટ વગર", "notebook_search", Icons.Default.Search),
-                    HubModuleItem("ચોપડી સેટિંગ્સ & ગોપનીયતા", "OCR એન્જિન, મફત ક્લાઉડ સંમતિ, ફાઇલ ડિલીટ", "notebook_settings", Icons.Default.Lock)
+                    HubModuleItem("મારી પ્રોફાઇલ", "નામ, દૈનિક લક્ષ્ય, સ્ટ્રીક અને પ્રગતિ", "profile", Icons.Default.Settings),
+                    HubModuleItem("સેટિંગ્સ & બેકઅપ", "Google એકાઉન્ટ, થીમ, ટાર્ગેટ, JSON બેકઅપ", "settings", Icons.Default.Settings)
                 )
             )
         )
