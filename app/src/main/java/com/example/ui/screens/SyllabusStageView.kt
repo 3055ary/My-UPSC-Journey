@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
