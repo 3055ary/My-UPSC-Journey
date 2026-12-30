@@ -582,6 +582,12 @@ fun SettingsScreen(
                                 onClick = { onUpdateTheme(DarkThemeStyle.FUTURISTIC) },
                                 modifier = Modifier.weight(1f)
                             )
+                            FilterPill(
+                                label = "🛰 Sci-fi HUD",
+                                selected = state.preferences.darkThemeStyle == DarkThemeStyle.SCI_FI,
+                                onClick = { onUpdateTheme(DarkThemeStyle.SCI_FI) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }

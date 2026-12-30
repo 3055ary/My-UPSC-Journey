@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CutCornerShape
 import com.example.ui.theme.DarkThemeStyle
 import com.example.ui.theme.LocalDarkThemeStyle
 import com.example.ui.theme.LocalUpscColors
@@ -67,6 +68,10 @@ import java.util.Locale
 @Composable
 fun isFuturisticActive(): Boolean = LocalDarkThemeStyle.current == DarkThemeStyle.FUTURISTIC
 
+/** True when the Sci-fi HUD theme is active (angled panels, cyan HUD edges). */
+@Composable
+fun isSciFiActive(): Boolean = LocalDarkThemeStyle.current == DarkThemeStyle.SCI_FI
+
 @Composable
 fun DarkCard(
     modifier: Modifier = Modifier,
@@ -77,9 +82,15 @@ fun DarkCard(
 ) {
     val ext = LocalUpscColors.current
     val futuristic = isFuturisticActive()
+    val sciFi = isSciFiActive()
     val bg = if (elevated) ext.cardElevated else ext.cardSurface
-    val border = accentBorder ?: if (futuristic) ext.cyan.copy(alpha = 0.50f) else ext.cardBorder
-    val shape = RoundedCornerShape(20.dp)
+    val border = accentBorder ?: when {
+        futuristic -> ext.cyan.copy(alpha = 0.50f)
+        sciFi -> ext.cyan.copy(alpha = 0.45f)
+        else -> ext.cardBorder
+    }
+    // Sci-fi panels are angled (cut corners) like HUD windows; other themes keep rounded cards.
+    val shape = if (sciFi) CutCornerShape(topStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(20.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -89,7 +100,7 @@ fun DarkCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(if (futuristic) 1.2.dp else 1.dp, border),
         tonalElevation = if (elevated) 4.dp else 1.dp,
-        shadowElevation = if (futuristic) 6.dp else 0.dp
+        shadowElevation = if (futuristic || sciFi) 6.dp else 0.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

@@ -238,6 +238,7 @@ class VerbatimPdfAndTranslatorTest {
         assertTrue(DarkThemeStyle.CIVIL_NIGHT.isDarkTheme())
         assertTrue(DarkThemeStyle.INDIGO_NIGHT.isDarkTheme())
         assertFalse(DarkThemeStyle.SEPIA_READING.isDarkTheme())
+        assertTrue(DarkThemeStyle.SCI_FI.isDarkTheme())
     }
 
     @Test
