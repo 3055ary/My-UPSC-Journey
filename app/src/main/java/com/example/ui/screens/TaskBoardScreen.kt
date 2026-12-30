@@ -1301,8 +1301,7 @@ private fun CardEditorDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp)
-                .alpha(1f),
+                .padding(10.dp),
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp,
