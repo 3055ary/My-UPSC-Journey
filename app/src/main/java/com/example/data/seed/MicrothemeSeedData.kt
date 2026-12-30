@@ -7,7 +7,7 @@ import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 
 /**
- * Authoritative seed data for all 15 Subjects and all 284 Microthemes
+ * Authoritative seed data for all 15 Subjects and all 287 Microthemes
  * localized into exam-accurate Gujarati while preserving English search aliases & exact IDs.
  */
 object MicrothemeSeedData {
@@ -28,16 +28,16 @@ object MicrothemeSeedData {
     )
 
     val subjects: List<SubjectEntity> = listOf(
-        SubjectEntity(1L, "ભારતીય રાજવ્યવસ્થા", "ભારતીય રાજવ્યવસ્થા", "GS-II • Prelims", "#38BDF8", 1, false, 33, 226, englishAlias = "Polity"),
+        SubjectEntity(1L, "ભારતીય રાજવ્યવસ્થા", "ભારતીય રાજવ્યવસ્થા", "GS-II • Prelims", "#38BDF8", 1, false, 34, 231, englishAlias = "Polity"),
         SubjectEntity(2L, "ભારતીય અર્થતંત્ર", "ભારતીય અર્થતંત્ર", "GS-III • Prelims", "#A855F7", 2, false, 28, 273, englishAlias = "Economics"),
         SubjectEntity(3L, "ભૂગોળ", "ભૂગોળ", "GS-I • Prelims", "#D97706", 3, false, 23, 204, englishAlias = "Geography"),
         SubjectEntity(4L, "કૃષિ", "કૃષિ", "GS-III • Prelims", "#6366F1", 4, false, 9, 83, englishAlias = "Agriculture"),
         SubjectEntity(5L, "આધુનિક ભારતનો ઇતિહાસ", "આધુનિક ભારતનો ઇતિહાસ", "GS-I • Prelims", "#EF4444", 5, false, 16, 153, englishAlias = "Modern History"),
         SubjectEntity(6L, "પર્યાવરણ અને પરિસ્થિતિકી", "પર્યાવરણ અને પરિસ્થિતિકી", "GS-III • Prelims", "#10B981", 6, false, 20, 314, englishAlias = "Environment"),
         SubjectEntity(7L, "આંતરરાષ્ટ્રીય સંબંધો", "આંતરરાષ્ટ્રીય સંબંધો", "GS-II • Prelims", "#F97316", 7, false, 13, 152, englishAlias = "International Relations"),
-        SubjectEntity(8L, "શાસન વ્યવસ્થા", "શાસન વ્યવસ્થા", "GS-II • Prelims", "#EC4899", 8, false, 15, 115, englishAlias = "Governance"),
+        SubjectEntity(8L, "શાસન વ્યવસ્થા", "શાસન વ્યવસ્થા", "GS-II • Prelims", "#EC4899", 8, false, 16, 118, englishAlias = "Governance"),
         SubjectEntity(9L, "કલા અને સંસ્કૃતિ", "કલા અને સંસ્કૃતિ", "GS-I • Prelims", "#EAB308", 9, false, 34, 179, englishAlias = "Art & Culture, Arts & Culture"),
-        SubjectEntity(10L, "વિજ્ઞાન અને ટેક્નોલોજી", "વિજ્ઞાન અને ટેક્નોલોજી", "GS-III • Prelims", "#0EA5E9", 10, false, 23, 231, englishAlias = "Science & Technology"),
+        SubjectEntity(10L, "વિજ્ઞાન અને ટેક્નોલોજી", "વિજ્ઞાન અને ટેક્નોલોજી", "GS-III • Prelims", "#0EA5E9", 10, false, 24, 235, englishAlias = "Science & Technology"),
         SubjectEntity(11L, "અન્ય વિષયો", "અન્ય વિષયો", "Prelims", "#94A3B8", 11, false, 8, 61, englishAlias = "Off Topics"),
         SubjectEntity(12L, "નૈતિકતા", "નૈતિકતા", "GS-IV • Prelims", "#64748B", 12, false, 3, 3, englishAlias = "Ethics"),
         SubjectEntity(13L, "તર્ક", "તર્ક", "GPSC • Prelims", "#14B8A6", 13, false, 7, 1086, englishAlias = "Reasoning, Logical Reasoning, રિઝનિંગ"),
@@ -412,7 +412,7 @@ object MicrothemeSeedData {
     )
 
     val defaultDashboardTiles: List<DashboardTileConfigEntity> = listOf(
-        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (284)", "15 વિષયો • GS + CSAT", "microthemes", 1, true, false, "#38BDF8"),
+        DashboardTileConfigEntity(1L, "microthemes", "માઇક્રોથીમ્સ (287)", "15 વિષયો • GS + CSAT", "microthemes", 1, true, false, "#38BDF8"),
         DashboardTileConfigEntity(2L, "flashcards", "ફ્લેશ કાર્ડ્સ", "લાઇટનર • અંતરાલ પુનરાવર્તન", "flashcards", 2, true, false, "#8A6BFF"),
         DashboardTileConfigEntity(3L, "pyq_bank", "PYQ બેંક & પ્રેક્ટિસ", "PDF/bulk ઇમ્પોર્ટ • તમારું પ્રશ્ન બેંક", "pyq_bank", 3, true, false, "#F5A623"),
         DashboardTileConfigEntity(4L, "planner", "સ્ટડી પ્લાનર", "કેલેન્ડર • રિવિઝન શેડ્યૂલ", "planner", 4, true, false, "#10B981"),

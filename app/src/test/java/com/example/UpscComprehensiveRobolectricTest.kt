@@ -144,20 +144,20 @@ class UpscComprehensiveRobolectricTest {
         val microthemes = repository.microthemesFlow.first()
 
         assertEquals(15, subjects.size)
-        assertEquals(284, microthemes.size)
-        assertEquals(1994, microthemes.sumOf { it.historicalQuestionCount })
+        assertEquals(287, microthemes.size)
+        assertEquals(2006, microthemes.sumOf { it.historicalQuestionCount })
 
         val expected = mapOf(
-            "ભારતીય રાજવ્યવસ્થા" to (33 to 226),
+            "ભારતીય રાજવ્યવસ્થા" to (34 to 231),
             "ભારતીય અર્થતંત્ર" to (28 to 273),
             "ભૂગોળ" to (23 to 204),
             "કૃષિ" to (9 to 83),
             "આધુનિક ભારતનો ઇતિહાસ" to (16 to 153),
             "પર્યાવરણ અને પરિસ્થિતિકી" to (20 to 314),
             "આંતરરાષ્ટ્રીય સંબંધો" to (13 to 152),
-            "શાસન વ્યવસ્થા" to (15 to 115),
+            "શાસન વ્યવસ્થા" to (16 to 118),
             "કલા અને સંસ્કૃતિ" to (34 to 179),
-            "વિજ્ઞાન અને ટેક્નોલોજી" to (23 to 231),
+            "વિજ્ઞાન અને ટેક્નોલોજી" to (24 to 235),
             "અન્ય વિષયો" to (8 to 61),
             "નૈતિકતા" to (3 to 3),
             "તર્ક" to (7 to 0),
