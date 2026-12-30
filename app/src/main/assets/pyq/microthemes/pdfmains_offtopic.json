@@ -1,0 +1,45 @@
+{
+ "key": "pdfmains_offtopic",
+ "sourceBook": "PDF Mains PYQs – વિવિધ (pyq-156.pdf + pyq-114.pdf)",
+ "subjects": [
+  {
+   "englishAlias": "Miscellaneous",
+   "name": "વિવિધ"
+  }
+ ],
+ "microthemes": [
+  {
+   "subject": "Miscellaneous",
+   "name": "સમાચારોમાં વ્યક્તિઓ",
+   "englishAlias": "Person in News",
+   "topic": "સમાચારમાં વ્યક્તિઓ, પુરસ્કારો અને પુસ્તકો"
+  }
+ ],
+ "questions": [
+  {
+   "en": "Indian women",
+   "hi": "",
+   "gu": "ભાવનાત્મક બુદ્ધિ (Emotional Intelligence) શું છે? ભાવનાત્મક બુદ્ધિ (Emotional Intelligence) શું છે? (5 ગુણ)",
+   "stemHi": "",
+   "statements": [],
+   "optionA": "",
+   "optionB": "",
+   "optionC": "",
+   "optionD": "",
+   "answer": "",
+   "explanation": "",
+   "exam": "GPSC",
+   "examYear": 2025,
+   "stage": "MAINS",
+   "paper": "GPSC Mains",
+   "notes": "Tag: RFO/135/2024-25",
+   "tag": "RFO/135/2024-25",
+   "page": 7,
+   "microtheme": "સમાચારોમાં વ્યક્તિઓ",
+   "microthemeEn": "Person in News",
+   "sourcePdf": "pyq-114.pdf",
+   "questionImages": [],
+   "explanationImages": []
+  }
+ ]
+}

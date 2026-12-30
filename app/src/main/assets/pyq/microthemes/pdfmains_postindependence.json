@@ -1,0 +1,76 @@
+{
+ "key": "pdfmains_postindependence",
+ "sourceBook": "PDF Mains PYQs – સ્વતંત્રતા પછીનું ભારત (pyq-156.pdf + pyq-114.pdf)",
+ "subjects": [
+  {
+   "englishAlias": "Post Independence",
+   "name": "સ્વતંત્રતા પછીનું ભારત"
+  }
+ ],
+ "microthemes": [
+  {
+   "subject": "Post Independence",
+   "name": "સ્વતંત્રતા પછી એકીકરણ",
+   "englishAlias": "Consolidation after Independence",
+   "topic": "એકીકરણ, રાજ્યોનું પુનર્ગઠન અને ભૂમિ સુધારા"
+  },
+  {
+   "subject": "Post Independence",
+   "name": "રાજ્યોનું પુનર્ગઠન",
+   "englishAlias": "States Reorganization",
+   "topic": "એકીકરણ, રાજ્યોનું પુનર્ગઠન અને ભૂમિ સુધારા"
+  }
+ ],
+ "questions": [
+  {
+   "en": "Review the policy of Sardar Patel for the merger of Hyderabad State.",
+   "hi": "",
+   "gu": "હૈદ્રાબાદ રાજ્યના વિલિનિકરણ માટેની સરદાર પટેલની નીતિની સમીક્ષા કરો. (10 ગુણ)",
+   "stemHi": "",
+   "statements": [],
+   "optionA": "",
+   "optionB": "",
+   "optionC": "",
+   "optionD": "",
+   "answer": "",
+   "explanation": "",
+   "exam": "GPSC",
+   "examYear": 2017,
+   "stage": "MAINS",
+   "paper": "GPSC Mains",
+   "notes": "Tag: GPSC – 121/2016-17",
+   "tag": "GPSC – 121/2016-17",
+   "page": 2,
+   "microtheme": "સ્વતંત્રતા પછી એકીકરણ",
+   "microthemeEn": "Consolidation after Independence",
+   "sourcePdf": "pyq-156.pdf",
+   "questionImages": [],
+   "explanationImages": []
+  },
+  {
+   "en": "Discuss the importance of the reorganization of States on linguistic basis with the historical perspective associated with it.",
+   "hi": "",
+   "gu": "ઐતિહાસિક પરિપ્રેક્ષ્ય સાથે રાજ્યોના ભાષાગત પુનર્ગઠનના મહત્વની ચર્ચા કરો. (15 ગુણ)",
+   "stemHi": "",
+   "statements": [],
+   "optionA": "",
+   "optionB": "",
+   "optionC": "",
+   "optionD": "",
+   "answer": "",
+   "explanation": "",
+   "exam": "GPSC",
+   "examYear": 2018,
+   "stage": "MAINS",
+   "paper": "GPSC Mains",
+   "notes": "Tag: PI/38/2017-18",
+   "tag": "PI/38/2017-18",
+   "page": 2,
+   "microtheme": "રાજ્યોનું પુનર્ગઠન",
+   "microthemeEn": "States Reorganization",
+   "sourcePdf": "pyq-114.pdf",
+   "questionImages": [],
+   "explanationImages": []
+  }
+ ]
+}
