@@ -72,8 +72,10 @@ class CivilsDailyMicrothemeBankTest {
             assertTrue(bank.microthemes.all { it.topic.isNotBlank() })
             total += bank.questions.size
         }
-        // 2,418 questions across the 11 first-batch PDFs.
-        assertEquals(4024, total)
+        // 4,026 questions across the 21 bundled PDFs plus 239 Mains questions
+        // from the user-supplied pyq-156/pyq-114 PDFs, plus 4,301 questions
+        // from the UPSC Mains Microthemes 2026 full book (20 per-subject assets).
+        assertEquals(8566, total)
     }
 
     @Test
@@ -81,12 +83,15 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 3,397 PDF questions minus the 2 genuine first-batch repeats (same
-        // text+options printed twice) that the bank's unique content hash keeps
-        // as one row each.
-        assertEquals(4023, rows.size)
-        assertEquals(1992, rows.count { it.stage == "PRELIMS" })
-        assertEquals(2031, rows.count { it.stage == "MAINS" })
+        // 8,210 rows: 4,023 PDF questions (the 4,026 bundled ones minus the 2 genuine
+        // first-batch repeats that the bank's unique content hash keeps as one
+        // row each) plus 239 Mains questions from the user-supplied PDFs, plus
+        // 3,948 unique questions from the UPSC Mains Microthemes 2026 book
+        // (4,301 questions minus 351 that collide with existing content and 2
+        // within-book duplicates).
+        assertEquals(8210, rows.size)
+        assertEquals(3709, rows.count { it.stage == "PRELIMS" })
+        assertEquals(4501, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -154,6 +159,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(4023, repository.getAllPyqQuestionsSync().size)
+        assertEquals(8210, repository.getAllPyqQuestionsSync().size)
     }
 }
