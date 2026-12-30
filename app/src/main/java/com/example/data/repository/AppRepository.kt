@@ -2170,7 +2170,7 @@ class AppRepository(
             val existingPairs = linksByQuestion.entries
                 .flatMap { (qId, microIds) -> microIds.map { qId to it } }
                 .toHashSet()
-            fun addLink(questionId: Long, microthemeId: Long) {
+            suspend fun addLink(questionId: Long, microthemeId: Long) {
                 val pair = questionId to microthemeId
                 if (existingPairs.add(pair)) {
                     pyqDao.insertQuestionMicrothemeLink(
