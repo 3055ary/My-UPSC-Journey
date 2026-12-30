@@ -50,7 +50,9 @@ android {
     release {
       isCrunchPngs = true
       isMinifyEnabled = true
-      isShrinkResources = false
+      // Drops resources no code path references (mostly library strings/layouts/drawables).
+      // Only unused resources are removed; no feature, asset, or data changes.
+      isShrinkResources = true
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro"
