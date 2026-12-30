@@ -30,7 +30,7 @@ enum class DarkThemeStyle {
     INDIGO_NIGHT,
     OBSIDIAN_AMOLED,
     SEPIA_READING,
-    FUTURISTIC // Holographic 3D Neon — mind-map driven look
+    FUTURISTIC // Holographic 3D Neon — 3D task-board driven look
 }
 
 /** Active dark style — lets shared components (cards, 3D screens) adapt their look. */

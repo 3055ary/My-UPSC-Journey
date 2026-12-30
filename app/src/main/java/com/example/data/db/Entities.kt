@@ -694,3 +694,57 @@ data class OmrSheetEntity(
     val pdfAnnotationsJson: String = "[]"
 )
 
+// ---------------------------------------------------------------------------
+// 3D Task Board (v23) — kanban steps + task cards that replace the old mind map.
+// ---------------------------------------------------------------------------
+
+/**
+ * One vertical step of the 3D task board. The four shipped defaults (TO-DO, PROGRESS,
+ * DONE, BLOCKER) are marked [isSystem] so the reset action can bring them back; users can
+ * add any number of extra steps with their own name and accent colour.
+ */
+@Serializable
+@Entity(
+    tableName = "task_columns",
+    indices = [Index("sortOrder")]
+)
+data class TaskColumnEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val accentColorHex: String = "#9255F5",
+    val sortOrder: Int = 0,
+    val isSystem: Boolean = false,
+    val isArchived: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * A draggable 3D card on the board. [colorHex] is the card's own body colour (every card may
+ * differ), [sortOrder] is its position inside [columnId], and [subtasksJson] holds a JSON array
+ * of [com.example.data.taskboard.TaskSubtask] check-items.
+ */
+@Serializable
+@Entity(
+    tableName = "task_cards",
+    indices = [Index("columnId"), Index("subjectId"), Index("dueDateIso")]
+)
+data class TaskCardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val columnId: Long,
+    val title: String,
+    val notes: String = "",
+    val tag: String = "", // "MATH", "GS2 • Paper 1" — the small chip on the card face
+    val colorHex: String = "#9255F5",
+    val subjectId: Long? = null,
+    val dueDateIso: String? = null, // YYYY-MM-DD
+    val dueTimeMinutes: Int = -1, // 0..1439, -1 = no time set
+    val priority: String = "NORMAL", // LOW, NORMAL, HIGH, URGENT
+    val progressPercent: Int = 0, // 0..100
+    val subtasksJson: String = "[]",
+    val isPinned: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val completedAt: Long? = null
+)
+
