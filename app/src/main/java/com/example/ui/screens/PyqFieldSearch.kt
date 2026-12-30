@@ -228,9 +228,11 @@ fun filterPyqBank(
             } == true
         val matchQuery = searchWords.isEmpty() ||
             searchWords.all { searchIndex[q.id].orEmpty().contains(it) }
-        val matchSubject = filter.subjectId == -1L || sameSyllabusItem(q.subjectId, filter.subjectId)
+        // Exact-id matching: a Prelims subject filter never pulls in Mains questions
+        // filed under the twin subject (and vice versa) — stages stay separate.
+        val matchSubject = filter.subjectId == -1L || q.subjectId == filter.subjectId
         val matchMicro = filter.microthemeId == -1L ||
-            (microIdsByQuestion[q.id]?.any { sameSyllabusItem(it, filter.microthemeId) } == true)
+            (microIdsByQuestion[q.id]?.any { it == filter.microthemeId } == true)
         val matchYear = filter.year == -1 || q.examYear == filter.year
         val attempt = attemptByQuestion[q.id]
         val matchStatus = when (filter.statusFilter) {

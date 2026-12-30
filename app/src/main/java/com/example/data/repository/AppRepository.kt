@@ -3089,6 +3089,36 @@ class AppRepository(
     }
 
     /**
+     * Moves a topic to another subject — the topic-level counterpart of
+     * [moveMicrothemeToSubject]. Stage-locked: the target subject must belong to
+     * the same stage as the topic's current subject (Prelims topics only into
+     * Prelims subjects, Mains topics only into Mains subjects). With
+     * [moveMicrothemes] the microthemes filed under the topic move with it (and,
+     * with [alsoMoveLinkedPyqs], their linked content is re-subjected too);
+     * without it they stay behind in the old subject at subject level.
+     */
+    suspend fun moveTopicToSubject(
+        topic: TopicEntity,
+        targetSubjectId: Long,
+        moveMicrothemes: Boolean,
+        alsoMoveLinkedPyqs: Boolean
+    ) {
+        if (targetSubjectId == topic.subjectId || targetSubjectId <= 0L) return
+        if (isMainsSyllabusId(targetSubjectId) != isMainsSyllabusId(topic.subjectId)) return
+        if (syllabusDao.getAllSubjectsAnyStageSync().none { it.id == targetSubjectId }) return
+        val micros = syllabusDao.getMicrothemesForTopicSync(topic.id)
+        db.withTransaction {
+            if (!moveMicrothemes) syllabusDao.detachMicrothemesFromTopic(topic.id)
+            syllabusDao.upsertTopic(topic.copy(subjectId = targetSubjectId))
+        }
+        if (moveMicrothemes) {
+            micros.forEach { micro ->
+                moveMicrothemeToSubject(micro, targetSubjectId, alsoMoveLinkedPyqs, topic.id)
+            }
+        }
+    }
+
+    /**
      * Deletes a topic. Its microthemes are **kept** — they simply move up to the subject level
      * (`topicId = NULL`), because a topic is only a grouping and the user's questions must never
      * disappear with it.

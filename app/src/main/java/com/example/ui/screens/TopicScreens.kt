@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -42,6 +43,7 @@ import com.example.data.db.TopicEntity
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.TopicMoveDialog
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.HomeSyllabusUiState
@@ -67,6 +69,7 @@ fun SubjectTopicsScreen(
     onPracticeSubject: (Long) -> Unit,
     onSaveTopic: (TopicEntity) -> Unit = {},
     onDeleteTopic: (TopicEntity) -> Unit = {},
+    onMoveTopic: (TopicEntity, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onAddCustomMicrotheme: (Long, String, Int, String, Long?) -> Unit = { _, _, _, _, _ -> }
 ) {
     val ext = LocalUpscColors.current
@@ -106,6 +109,7 @@ fun SubjectTopicsScreen(
     var editingTopic by remember { mutableStateOf<TopicEntity?>(null) }
     var showTopicEditor by remember { mutableStateOf(false) }
     var deletingTopic by remember { mutableStateOf<TopicEntity?>(null) }
+    var movingTopic by remember { mutableStateOf<TopicEntity?>(null) }
     var showUntopicedTopicEditor by remember { mutableStateOf(false) }
     var showUntopicedDelete by remember { mutableStateOf(false) }
 
@@ -205,6 +209,17 @@ fun SubjectTopicsScreen(
                                 Icons.Default.Edit,
                                 contentDescription = "ટોપિકનું નામ બદલો",
                                 tint = ext.lavenderAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { movingTopic = topic },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.DriveFileMove,
+                                contentDescription = "ટોપિક ખસેડો",
+                                tint = ext.cyan,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -310,6 +325,19 @@ fun SubjectTopicsScreen(
             onConfirm = {
                 onDeleteTopic(topic)
                 deletingTopic = null
+            }
+        )
+    }
+
+    movingTopic?.let { topic ->
+        TopicMoveDialog(
+            topic = topic,
+            subjects = state.subjectsLike(subjectId),
+            microthemeCount = microthemes.count { it.topicId == topic.id },
+            onDismiss = { movingTopic = null },
+            onConfirmMove = { targetSubjectId, moveMicros, alsoPyqs ->
+                onMoveTopic(topic, targetSubjectId, moveMicros, alsoPyqs)
+                movingTopic = null
             }
         )
     }
