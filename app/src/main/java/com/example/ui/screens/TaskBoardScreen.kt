@@ -1398,7 +1398,7 @@ private fun CardEditorDialog(
                         FilterPill(
                             label = column.name,
                             selected = draft.columnId == column.id,
-                            onClick = { draft = draft.copy(columnId = column.id, sortOrder = Int.MAX_VALUE) },
+                            onClick = { draft = draft.copy(columnId = column.id) },
                             accentColor = Color(parseTaskColorHex(column.accentColorHex))
                         )
                     }

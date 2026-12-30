@@ -3994,18 +3994,41 @@ class AppRepository(
     }
 
     suspend fun updateTaskCard(card: TaskCardEntity): Long {
+        val stored = taskBoardDao.getCardByIdSync(card.id)
         val column = taskBoardDao.getColumnByIdSync(card.columnId)
         val now = System.currentTimeMillis()
         // Landing in a "done" step stamps completedAt once; leaving it clears the stamp.
         val completedAt = if (isDoneColumn(column)) (card.completedAt ?: now) else null
-        return taskBoardDao.upsertCard(
+        // Editing the step from the card sheet is a move: the card joins the bottom of the new
+        // step (and the step it leaves closes its gap) instead of keeping a stale position.
+        val changedStep = stored != null && stored.columnId != card.columnId
+        val targetOrder = if (changedStep) {
+            cardsForColumn(taskBoardDao.getAllCardsSync(), card.columnId)
+                .filterNot { it.id == card.id }
+                .size
+        } else {
+            card.sortOrder
+        }
+        val id = taskBoardDao.upsertCard(
             card.copy(
                 title = card.title.trim().ifBlank { "નવું કામ" },
                 progressPercent = card.progressPercent.coerceIn(0, 100),
+                sortOrder = targetOrder,
                 completedAt = completedAt,
                 updatedAt = now
             )
         )
+        if (changedStep && stored != null) {
+            val leftColumnId = stored.columnId
+            cardsForColumn(taskBoardDao.getAllCardsSync(), leftColumnId)
+                .filterNot { it.id == card.id }
+                .forEachIndexed { index, remaining ->
+                    if (remaining.sortOrder != index) {
+                        taskBoardDao.upsertCard(remaining.copy(sortOrder = index))
+                    }
+                }
+        }
+        return id
     }
 
     suspend fun setTaskCardColor(cardId: Long, colorHex: String) {

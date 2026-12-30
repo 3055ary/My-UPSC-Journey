@@ -79,8 +79,14 @@ class TaskBoardPersistenceTest {
                 it.getString(0)
             }
         }
+        // Room stores `CREATE TABLE x` while the migration runs `CREATE TABLE IF NOT EXISTS x`;
+        // the guard is what makes the migration re-runnable, not part of the shape being pinned.
         fun normalize(sql: String): String =
-            sql.trim().replace(Regex("\\s+"), " ").replace("`", "").lowercase()
+            sql.trim()
+                .replace(Regex("\\s+"), " ")
+                .replace("`", "")
+                .lowercase()
+                .replace("if not exists ", "")
 
         assertEquals(
             normalize(schemaOf("task_columns")),

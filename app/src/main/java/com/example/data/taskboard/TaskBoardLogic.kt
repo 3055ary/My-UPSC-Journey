@@ -69,7 +69,7 @@ fun parseTaskColorHex(hex: String?, fallback: Int = 0xFF9255F5.toInt()): Int {
     val digits: String = when (text.length) {
         6 -> "FF$text"
         8 -> text
-        3 -> text.map { "$it$it" }.joinToString(prefix = "FF")
+        3 -> text.map { char -> "$char$char" }.joinToString(separator = "", prefix = "FF")
         else -> return fallback
     }
     if (!digits.all { it in "0123456789abcdefABCDEF" }) return fallback
