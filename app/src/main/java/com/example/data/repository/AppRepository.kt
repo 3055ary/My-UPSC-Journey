@@ -180,7 +180,7 @@ class AppRepository(
         const val CSAT_RESTORE_KEY = "statement_and_argument_1550_v1"
         const val CSAT_RESTORE_MICRO_ID = 1550L
         /** One-time CSAT classifier link repair (see restoreCsatQuestionLinksIfNeeded). */
-        const val CSAT_RELINK_KEY = "csat_classifier_relink_v1"
+        const val CSAT_RELINK_KEY = "csat_classifier_relink_v2"
 
         /**
          * Version of the one-time "CSAT themes only" plan
@@ -2128,78 +2128,113 @@ class AppRepository(
 
     /**
      * One-time CSAT link repair (2026-12-30, the user's report): microtheme #52
-     * "નિવેદનો અને ક્રિયાઓ (Statements and Actions)"
-     * still exists in Prelims, but the questions filed under it lost their links
-     * when its Mains copy was deleted. This re-files every CSAT-subject question
-     * under the theme [ReasoningToCsatClassifier] names for it — insert-only, so
-     * existing links, questions and user edits are never touched (a deliberately
-     * unlinked pair is re-linked once by this pass, matching the original filing
-     * rule). Runs once per install (SharedPreferences flag); retries on later
-     * launches until a CSAT subject exists.
+     * "નિવેદનો અને ક્રિયાઓ (Statements and Actions)" exists in Prelims, but the
+     * questions filed under it lost their links when its Mains copy was deleted
+     * from the catalog manager. This pass restores missing links insert-only
+     * (existing links, questions and user edits are never touched):
+     *  1. links are unioned across same-named Prelims copies of a theme held
+     *     under different CSAT subjects (seed subject vs the user's own);
+     *  2. a question whose stored topicName names a theme in its own CSAT
+     *     subject is linked to that theme;
+     *  3. every remaining CSAT-subject question is re-filed under the theme
+     *     [ReasoningToCsatClassifier] names for it (the original filing rule).
+     * Runs once per install (SharedPreferences flag, v2: v1 resolved only the
+     * seed CSAT subject and missed questions filed under a custom CSAT subject).
      *
      * @return true when at least one link was restored.
      */
     suspend fun restoreCsatQuestionLinksIfNeeded(): Boolean = seedMutex.withLock {
         val flags = context.getSharedPreferences(CSAT_RESTORE_PREFS, Context.MODE_PRIVATE)
         if (flags.getBoolean(CSAT_RELINK_KEY, false)) return@withLock false
-        val restored = db.withTransaction {
+        var passRan = false
+        var added = 0
+        db.withTransaction {
             val subjects = syllabusDao.getAllSubjectsSync()
-            val csatSubject = subjects.firstOrNull {
-                it.id == MicrothemeSeedData.CSAT_SUBJECT_ID && isCsatSubject(it)
-            } ?: subjects.firstOrNull { isCsatSubject(it) }
+            val csatSubjects = subjects.filter { isCsatSubject(it) }
             // No CSAT subject at all: leave the flag unset and try again on a later launch.
-            if (csatSubject == null) return@withTransaction false
+            if (csatSubjects.isEmpty()) return@withTransaction
+            passRan = true
 
             val allMicros = syllabusDao.getAllMicrothemesSync()
-            val csatMicros = allMicros.filter { it.subjectId == csatSubject.id }
-            if (csatMicros.isEmpty()) return@withTransaction false
+            val csatSubjectIds = csatSubjects.mapTo(hashSetOf()) { it.id }
+            val csatMicros = allMicros.filter { it.subjectId in csatSubjectIds }
+            if (csatMicros.isEmpty()) return@withTransaction
 
             fun bareOf(name: String): String =
                 name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
-            val seedIdByBase = MicrothemeSeedData.csatMicrothemes
-                .associate { bareOf(it.name) to it.id }
-            val csatByBase = csatMicros.groupBy { bareOf(it.name) }
-            fun resolveTheme(canonicalName: String): MicrothemeEntity? {
-                val key = canonicalName.trim().lowercase()
-                val bySeedId = seedIdByBase[key]?.let { sid -> csatMicros.firstOrNull { it.id == sid } }
-                return bySeedId ?: csatByBase[key]?.firstOrNull()
-            }
 
-            val microNameById = allMicros.associate { it.id to it.name }
             val linksByQuestion = pyqDao.getAllQuestionMicrothemeLinksSync()
                 .groupBy({ it.questionId }, { it.microthemeId })
+                .mapValues { it.value.toMutableList() }
+                .toMutableMap()
             val existingPairs = linksByQuestion.entries
                 .flatMap { (qId, microIds) -> microIds.map { qId to it } }
                 .toHashSet()
+            fun addLink(questionId: Long, microthemeId: Long) {
+                val pair = questionId to microthemeId
+                if (existingPairs.add(pair)) {
+                    pyqDao.insertQuestionMicrothemeLink(
+                        QuestionMicrothemeCrossRef(questionId = questionId, microthemeId = microthemeId)
+                    )
+                    linksByQuestion.getOrPut(questionId) { mutableListOf() }.add(microthemeId)
+                    added++
+                }
+            }
 
-            var added = 0
-            pyqDao.getAllQuestionsSync()
-                .filter { it.subjectId == csatSubject.id }
-                .forEach { q ->
-                    val linkedNames = linksByQuestion[q.id].orEmpty().mapNotNull { microNameById[it] }
-                    val match = ReasoningToCsatClassifier.classify(
-                        questionText = q.questionText,
-                        options = listOf(q.optionA, q.optionB, q.optionC, q.optionD),
-                        explanation = q.explanation,
-                        topicName = q.topicName,
-                        linkedMicrothemeNames = linkedNames
-                    ) ?: return@forEach
-                    val targets = listOf(match.primaryName) + match.secondaryNames
-                    targets.distinct().forEach { canonical ->
-                        val micro = resolveTheme(canonical) ?: return@forEach
-                        val pair = q.id to micro.id
-                        if (existingPairs.add(pair)) {
-                            pyqDao.insertQuestionMicrothemeLink(
-                                QuestionMicrothemeCrossRef(questionId = q.id, microthemeId = micro.id)
-                            )
-                            added++
+            // 1) Union links across same-named Prelims copies in different CSAT subjects.
+            csatMicros.groupBy { bareOf(it.name) }.values
+                .filter { copies -> copies.map { it.subjectId }.distinct().size > 1 }
+                .forEach { copies ->
+                    val copyIds = copies.mapTo(hashSetOf()) { it.id }
+                    val qIds = linksByQuestion.entries
+                        .filter { (_, microIds) -> microIds.any { it in copyIds } }
+                        .map { it.key }
+                        .toSet()
+                    qIds.forEach { qId -> copies.forEach { copy -> addLink(qId, copy.id) } }
+                }
+
+            val microNameById = allMicros.associate { it.id to it.name }
+            val seedIdByBase = MicrothemeSeedData.csatMicrothemes
+                .associate { bareOf(it.name) to it.id }
+            val allQuestions = pyqDao.getAllQuestionsSync()
+
+            csatSubjects.forEach { subject ->
+                val micros = csatMicros.filter { it.subjectId == subject.id }
+                if (micros.isEmpty()) return@forEach
+                val byBase = micros.groupBy { bareOf(it.name) }
+                fun resolveTheme(canonicalName: String): MicrothemeEntity? {
+                    val key = canonicalName.trim().lowercase()
+                    val bySeedId = seedIdByBase[key]?.let { sid -> micros.firstOrNull { it.id == sid } }
+                    return bySeedId ?: byBase[key]?.firstOrNull()
+                }
+                allQuestions
+                    .filter { it.subjectId == subject.id }
+                    .forEach { q ->
+                        // 2) The stored topicName still names the filing theme.
+                        val topicBase = bareOf(q.topicName)
+                        if (topicBase.isNotBlank()) {
+                            byBase[topicBase]?.firstOrNull()?.let { addLink(q.id, it.id) }
+                        }
+                        // 3) The classifier's original filing rule.
+                        val linkedNames = linksByQuestion[q.id].orEmpty().mapNotNull { microNameById[it] }
+                        val match = ReasoningToCsatClassifier.classify(
+                            questionText = q.questionText,
+                            options = listOf(q.optionA, q.optionB, q.optionC, q.optionD),
+                            explanation = q.explanation,
+                            topicName = q.topicName,
+                            linkedMicrothemeNames = linkedNames
+                        ) ?: return@forEach
+                        val targets = listOf(match.primaryName) + match.secondaryNames
+                        targets.distinct().forEach { canonical ->
+                            resolveTheme(canonical)?.let { micro -> addLink(q.id, micro.id) }
                         }
                     }
-                }
-            added > 0
+            }
         }
-        flags.edit().putBoolean(CSAT_RELINK_KEY, true).apply()
-        restored
+        if (passRan) {
+            flags.edit().putBoolean(CSAT_RELINK_KEY, true).apply()
+        }
+        added > 0
     }
 
     /**
