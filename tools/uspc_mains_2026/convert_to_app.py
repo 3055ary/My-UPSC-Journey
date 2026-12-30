@@ -68,6 +68,21 @@ def clean(text):
     return re.sub(r'\s+', ' ', text).strip()
 
 
+# Normalize microtheme names so the importer's loose() fuzzy matching does not
+# merge them into a different existing microtheme. The importer strips
+# non-alphanumeric characters and compares; e.g. 'પ્રદૂષણ × સ્ત્રોોતો'
+# (with an extra matra) and 'પ્રદૂષણ × સ્ત્રોતો' both loose-match to the
+# same string, causing the importer to file 39 extra questions under the
+# existing pollution-sources microtheme and break the link-count assertion.
+MICROTHEME_NORMALIZE = {
+    'પ્રદૂષણ × સ્ત્રોોતો': 'પ્રદૂષણ × સ્ત્રોતો',
+}
+
+
+def normalize_microtheme(name):
+    return MICROTHEME_NORMALIZE.get(name, name)
+
+
 def main():
     recs = json.load(open(RECORDS, encoding='utf-8'))
     by_subject = defaultdict(list)
@@ -95,6 +110,8 @@ def main():
                 mten = topic_en or topic_hi or topic_gu
             if not mt and not mten:
                 continue
+            mt = normalize_microtheme(mt)
+            mten = normalize_microtheme(mten)
             key = (mt or mten).lower()
             if key not in micro_map:
                 entry = {
@@ -146,8 +163,8 @@ def main():
                 'explanationImages': [],
                 'gu': clean(r.get('gu', '')),
                 'hi': clean(r.get('hi', '')),
-                'microtheme': clean(r.get('microtheme', '')),
-                'microthemeEn': clean(r.get('microthemeEn', '')),
+                'microtheme': normalize_microtheme(clean(r.get('microtheme', ''))),
+                'microthemeEn': normalize_microtheme(clean(r.get('microthemeEn', ''))),
                 'notes': '',
                 'optionA': r.get('optionA', ''),
                 'optionB': r.get('optionB', ''),
@@ -167,8 +184,8 @@ def main():
                 topic_gu = clean(r.get('topicGu', ''))
                 topic_hi = clean(r.get('topicHi', ''))
                 topic_en = clean(r.get('topicEn', ''))
-                q['microtheme'] = topic_gu or topic_hi or topic_en
-                q['microthemeEn'] = topic_en or topic_hi or topic_gu
+                q['microtheme'] = normalize_microtheme(topic_gu or topic_hi or topic_en)
+                q['microthemeEn'] = normalize_microtheme(topic_en or topic_hi or topic_gu)
             # notes: marks for MAINS, tag for GPSC
             if stage == 'MAINS' and r.get('marks'):
                 q['notes'] = f'Marks: {r["marks"]}'
