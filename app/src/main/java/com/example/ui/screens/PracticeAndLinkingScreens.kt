@@ -242,7 +242,11 @@ fun PyqPracticeScreen(
         state.allMicrothemes.groupBy({ it.subjectId }, { it.id }).mapValues { it.value.toSet() }
     }
     // The topic scope holds while the session stays inside the subject it came from.
-    val topicScopeActive = scopedQuestionIds.isNotEmpty() &&
+    // An explicit microtheme scope (syllabus tree or setup picker) stays in
+    // force even when it currently matches no questions — practice must never
+    // silently widen to the whole subject's questions.
+    val explicitMicroScope = selectedMicrothemeId != -1L || initialMicrothemeIds.isNotEmpty()
+    val topicScopeActive = (scopedQuestionIds.isNotEmpty() || explicitMicroScope) &&
         (initialSubjectId == -1L || selectedSubjectId == initialSubjectId || selectedSubjectId == -1L)
 
     val candidatePool = remember(
@@ -299,7 +303,7 @@ fun PyqPracticeScreen(
             }
             mExam && mPaper && mSubj && mMicro && mYear && mMode
         }
-        if (filtered.isNotEmpty() || (selectedMicrothemeId == -1L && !topicScopeActive)) {
+        if (filtered.isNotEmpty() || explicitMicroScope || topicScopeActive || selectedMicrothemeId == -1L) {
             filtered
         } else {
             // Intelligent fallback: if a specific microtheme has no direct matches,

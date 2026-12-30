@@ -180,7 +180,7 @@ class AppRepository(
         const val CSAT_RESTORE_KEY = "statement_and_argument_1550_v1"
         const val CSAT_RESTORE_MICRO_ID = 1550L
         /** One-time CSAT classifier link repair (see restoreCsatQuestionLinksIfNeeded). */
-        const val CSAT_RELINK_KEY = "csat_classifier_relink_v3"
+        const val CSAT_RELINK_KEY = "csat_classifier_relink_v4"
 
         /**
          * Version of the one-time "CSAT themes only" plan
