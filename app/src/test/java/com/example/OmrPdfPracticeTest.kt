@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.data.db.OmrSheetEntity
+import com.example.data.omr.OmrCodecAndScorer
 import com.example.data.omr.OmrPdfPractice
 import com.example.data.omr.PdfInkStroke
 import org.junit.Assert.assertEquals
@@ -84,5 +86,28 @@ class OmrPdfPracticeTest {
         assertEquals(listOf("#E53935", "#2196F3"), pageZero.map { it.color })
         assertEquals(1, OmrPdfPractice.strokesForPage(strokes, 1).size)
         assertTrue(OmrPdfPractice.strokesForPage(strokes, 9).isEmpty())
+    }
+
+    @Test
+    fun `evaluation counts correct wrong and blank once the key is ticked`() {
+        // The auto-analysis shown after the test: ticking the answer key in
+        // REVIEW must immediately yield correct/wrong/blank + marks.
+        val sheet = OmrSheetEntity(
+            title = "PDF OMR",
+            questionCount = 4,
+            marksPerCorrect = 2.0,
+            negativeMarksPerWrong = 0.67
+        )
+        val summary = OmrCodecAndScorer.evaluate(
+            sheet,
+            responses = mapOf(1 to "A", 2 to "B", 3 to "C"),
+            answerKey = mapOf(1 to "A", 2 to "D", 3 to "C", 4 to "B")
+        )
+        assertEquals(3, summary.attemptedCount)
+        assertEquals(2, summary.correctCount)
+        assertEquals(1, summary.incorrectCount)
+        assertEquals(1, summary.unattemptedCount)
+        assertEquals(3.33, summary.marksObtained, 0.0001)
+        assertEquals(8.0, summary.maxMarks, 0.0001)
     }
 }

@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -80,6 +81,8 @@ import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -238,6 +241,36 @@ fun OmrSheetScreen(
         if (!pdfAutosaveArmed) return@LaunchedEffect
         delay(1200L)
         persistPdfAutosave()
+    }
+
+    /**
+     * Auto-analysis save: ticking correct answers (the answer key) in REVIEW
+     * immediately re-scores and persists — no manual પરિણામ સેવ tap needed.
+     * Also carries the PDF ink along, so annotations stay saved after the
+     * test is complete however the user leaves the review screen.
+     */
+    fun persistReviewAutosave() {
+        val sheet = activeSheet ?: return
+        if (sheet.id <= 0L) return
+        val evaluated = OmrCodecAndScorer.applyEvaluation(
+            sheet = sheetWithPdf(sheet.copy(elapsedSeconds = elapsedSeconds)),
+            responses = responses.toMap(),
+            answerKey = answerKey.toMap(),
+            flagged = flaggedQuestions,
+            markEvaluatedIfKeyPresent = true
+        )
+        activeSheet = evaluated
+        onSaveOmrSheet(evaluated, false, null) { savedId ->
+            activeSheet = activeSheet?.copy(id = savedId)
+        }
+    }
+
+    LaunchedEffect(phase) {
+        if (phase != "REVIEW") return@LaunchedEffect
+        snapshotFlow { answerKey.toMap() to responses.toMap() }
+            .drop(1)
+            .debounce(700L)
+            .collect { persistReviewAutosave() }
     }
 
     fun replaceSheetPdf(att: OmrPdfAttachment) {
@@ -979,6 +1012,10 @@ fun OmrSheetScreen(
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = ext.cardBorder
                         )
+                        // Bubble-list filters/chunk jumps are only useful in the
+                        // BUBBLES view — hide them in PDF view so the paper gets
+                        // the vertical space instead of collapsing to nothing.
+                        if (fillingView != "PDF") {
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -997,6 +1034,7 @@ fun OmrSheetScreen(
                                     })
                                 }
                             }
+                        }
                         }
 
                         if (sheet.pdfFilePath.isNotBlank()) {
