@@ -118,6 +118,7 @@ object MicrothemeSeedData {
         m(132, 1, 32, "ટ્રિબ્યુનલ (ન્યાયાધિકરણ)", 1, "Tribunal"),
         m(133, 1, 33, "વિવિધ કાયદાઓ", 1, "Various Acts"),
 
+        m(1553, 1, 34, "સંસદ × બજેટ", 5, "Parliament X Budget"),
         // 2. ભારતીય અર્થતંત્ર (28 Microthemes | 273 Qs)
         m(201, 2, 1, "બજેટ અને રાજકોષીય નીતિ", 33, "Budget, Fiscal Policy"),
         m(202, 2, 2, "RBI અને તરલતા વ્યવસ્થાપન", 20, "RBI Liquidity Management"),
@@ -256,6 +257,7 @@ object MicrothemeSeedData {
         m(814, 8, 14, "દિવ્યાંગજન કલ્યાણ", 2, "Disabled"),
         m(815, 8, 15, "બિન-બંધારણીય અને વૈધાનિક સંસ્થાઓ", 1, "Non-Constitutional/Statutory Bodies"),
 
+        m(1554, 8, 16, "યોજનાઓ × નાણાં", 3, "Scheme X Finance"),
         // 9. કલા અને સંસ્કૃતિ (34 Microthemes | 179 Qs)
         m(901, 9, 1, "ઐતિહાસિક સ્ત્રોતો અને સાહિત્ય", 13, "Sources Literature"),
         m(902, 9, 2, "બૌદ્ધ ધર્મ અને દર્શન", 11, "Buddhism Philosophy"),
@@ -317,6 +319,7 @@ object MicrothemeSeedData {
         m(1022, 10, 22, "પ્રમાણપત્ર અને પ્રોત્સાહન સંસ્થાઓ", 1, "Certification/Promotional Bodies"),
         m(1023, 10, 23, "પરચૂરણ વિજ્ઞાન અને ટેક્નોલોજી", 1, "Miscellaneous"),
 
+        m(1555, 10, 24, "વિદ્યુત વાહનો (EV)", 4, "EVs"),
         // 11. અન્ય વિષયો (8 Microthemes | 61 Qs)
         m(1101, 11, 1, "ચર્ચામાં રહેલ વ્યક્તિઓ", 16, "Person in News"),
         m(1102, 11, 2, "રમતગમત", 16, "Sports"),
