@@ -877,8 +877,8 @@ class PyqAnalysisLogicTest {
     @Test
     fun subjectCardsCountQuestionsFiledUnderTheSubjectsMicrothemes() {
         // A subject card must show the questions a subject really owns: the ones carrying the
-        // subject id plus the ones filed under its microthemes (that is how PDF imports land),
-        // with the Mains copies folded onto the same subject.
+        // subject id plus the ones filed under its microthemes (that is how PDF imports land).
+        // Prelims and Mains copies are separate rows: nothing is folded between them.
         val microthemes = listOf(
             MicrothemeEntity(id = 11, subjectId = 10, srNo = 0, name = "બજેટ", historicalQuestionCount = 0),
             MicrothemeEntity(id = 12, subjectId = 10, srNo = 1, name = "કર", historicalQuestionCount = 0),
@@ -902,7 +902,8 @@ class PyqAnalysisLogicTest {
             QuestionMicrothemeCrossRef(questionId = 4, microthemeId = 11 + MAINS_SYLLABUS_ID_BASE)
         )
         val counts = PyqAnalysisLogic.questionCountsBySubject(questions, links, microthemes)
-        assertEquals(4, counts[10L])
+        assertEquals(2, counts[10L])          // Prelims: q1 + q2
+        assertEquals(2, counts[10L + MAINS_SYLLABUS_ID_BASE])   // Mains: q3 + q4
         // One question never counts twice for the same subject (subject id and link coincide).
         val bothRoutes = PyqAnalysisLogic.questionCountsBySubject(
             listOf(q(id = 5, year = 2024)),
@@ -918,7 +919,9 @@ class PyqAnalysisLogicTest {
         assertEquals(2, PyqAnalysisLogic.questionCountsBySubject(prelimsOnly, links, microthemes)[10L])
         val mainsOnly = PyqStage.questionsFor(setOf(PyqStage.MAINS), questions)
         assertEquals(setOf(3L, 4L), mainsOnly.map { it.id }.toSet())
-        assertEquals(2, PyqAnalysisLogic.questionCountsBySubject(mainsOnly, links, microthemes)[10L])
+        // The Mains-only count never lands on the Prelims row of the same subject.
+        assertEquals(null, PyqAnalysisLogic.questionCountsBySubject(mainsOnly, links, microthemes)[10L])
+        assertEquals(2, PyqAnalysisLogic.questionCountsBySubject(mainsOnly, links, microthemes)[10L + MAINS_SYLLABUS_ID_BASE])
     }
 
     @Test
@@ -937,7 +940,7 @@ class PyqAnalysisLogicTest {
             q(id = 4, year = 2025, subjectId = 20L).copy(questionNature = PyqNature.STATIC),
             q(id = 5, year = 0, subjectId = 20L).copy(questionNature = PyqNature.MIX),   // no year → leftover
             q(id = 6, year = 2024, subjectId = null).copy(questionNature = PyqNature.MIX), // no subject
-            // A Mains copy of subject 10 counts for subject 10.
+            // A Mains copy of subject 10 is a separate row: it never counts for subject 10.
             q(id = 7, year = 2026, subjectId = 10L + MAINS_SYLLABUS_ID_BASE)
         )
         val table = PyqAnalysisLogic.subjectYearTable(questions, subjects)
@@ -947,12 +950,12 @@ class PyqAnalysisLogicTest {
         assertEquals(listOf("રાજ્યવ્યવસ્થા", "ઇતિહાસ", "ભૂગોળ"), table.rows.map { it.name })
 
         val polity = table.rows.first { it.subjectId == 10L }
-        assertEquals(4, polity.total)
-        assertEquals(mapOf(2026 to 1, 2025 to 1, 2024 to 2), polity.byYear)
-        // q1 + q3 are સ્થિર, q2 છે મિક્સ, અને q7 હજી અનિશ્ચિત — એ કોઈ પણ આંકડામાં ભેળવાયો નથી.
+        assertEquals(3, polity.total)
+        assertEquals(mapOf(2025 to 1, 2024 to 2), polity.byYear)
+        // q1 + q3 are સ્થિર, q2 છે મિક્સ; q7 (Mains copy) is not a Prelims question.
         assertEquals(2, polity.staticCount)
         assertEquals(1, polity.mixCount)
-        assertEquals(1, polity.unknownCount)
+        assertEquals(0, polity.unknownCount)
         assertEquals(0, polity.noYearCount)
 
         val history = table.rows.first { it.subjectId == 20L }
@@ -964,7 +967,8 @@ class PyqAnalysisLogicTest {
         assertEquals(0, geography.total)
 
         val unassigned = table.unassigned
-        assertEquals(1, unassigned?.total)
+        // q6 (no subject) and q7 (Mains copy, not in the Prelims list) are the leftovers.
+        assertEquals(2, unassigned?.total)
         assertEquals(1, unassigned?.mixCount)
         assertEquals(0, unassigned?.staticCount)
 

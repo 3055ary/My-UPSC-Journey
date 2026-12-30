@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.PyqQuestionEntity
+import com.example.data.db.MAINS_SYLLABUS_ID_BASE
 import com.example.data.db.MicrothemeEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
@@ -44,14 +44,6 @@ internal fun questionMatchesStageFilter(questionStage: String, filter: String): 
 internal fun isMainsOnlyScope(stages: Set<String>): Boolean =
     PyqStage.MAINS in stages && PyqStage.PRELIMS !in stages
 
-/** True when [id] or its Mains/Prelims twin is in [ids]. */
-internal fun twinIdIn(id: Long, ids: Set<Long>): Boolean =
-    id in ids || (id + MAINS_SYLLABUS_ID_BASE) in ids
-
-/** Count for a syllabus item: the Prelims row's count plus its Mains twin's count. */
-internal fun Map<Long?, Int>.twinCount(id: Long): Int =
-    (this[id] ?: 0) + (this[id + MAINS_SYLLABUS_ID_BASE] ?: 0)
-
 /** Every subject, Prelims rows first, then Mains copies (ids never overlap). */
 internal fun HomeSyllabusUiState.allSubjects(): List<SubjectEntity> =
     (subjects + mainsSubjects).distinctBy { it.id }
@@ -71,10 +63,6 @@ internal fun HomeSyllabusUiState.topicsLike(id: Long): List<TopicEntity> =
 /** The microtheme list of the same stage as [id] (Mains copies for Mains ids). */
 internal fun HomeSyllabusUiState.microthemesLike(id: Long): List<MicrothemeEntity> =
     if (isMainsSyllabusId(id)) mainsMicrothemes else microthemes
-
-/** True when a question's subject/microtheme id is the canonical (Prelims) item or its Mains copy. */
-internal fun sameSyllabusItem(id: Long?, canonicalId: Long): Boolean =
-    id != null && (id == canonicalId || id == canonicalId + MAINS_SYLLABUS_ID_BASE)
 
 /** Maps a canonical (Prelims) id to the copy used by [mains] questions. -1 (= all) stays as is. */
 internal fun syllabusIdForStage(canonicalId: Long, mains: Boolean): Long =
