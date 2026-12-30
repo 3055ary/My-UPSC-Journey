@@ -36,6 +36,11 @@ data class MicrothemePyqStat(
     val examYearCounts: List<Pair<String, List<Pair<Int, Int>>>> = emptyList()
 )
 
+// Compiled once (these run per question during list/analysis composition).
+private val STI_TOKEN_REGEX = Regex("(^|[^A-Z])STI([^A-Z]|$)")
+private val CODED_OPTION_PATTERN = Regex("^\\s*[a-d]\\s*[-–—:]\\s*[1-9]")
+private val CODED_PERMUTATION_PATTERN = Regex("^\\s*[1-6]\\s*[-–—,;]\\s*[1-6](\\s*[-–—,;]\\s*[1-6]){2,}\\s*$")
+
 /**
  * Pure computation behind PyqMicrothemeAnalysisScreen: per-microtheme stats
  * (with year/exam/source/type breakdowns for side-by-side comparison), the
@@ -50,6 +55,7 @@ data class MicrothemePyqStat(
  * the selection matches, so Prelims shows the Prelims subjects/microthemes, Mains
  * the Mains ones, and both together one merged list. Empty selection = both.
  */
+
 object PyqStage {
     const val PRELIMS = "PRELIMS"
     const val MAINS = "MAINS"
@@ -531,7 +537,7 @@ object PyqAnalysisLogic {
         val squished = upper.filter { it.isLetterOrDigit() }
         return when {
             squished.contains("DYSO") -> GpscPatternExamBucket.DYSO
-            Regex("(^|[^A-Z])STI([^A-Z]|$)").containsMatchIn(upper) ||
+            STI_TOKEN_REGEX.containsMatchIn(upper) ||
                 squished.contains("STIADV") -> GpscPatternExamBucket.STI
             upper.contains("GPSC") -> GpscPatternExamBucket.GPSC_OTHER
             else -> GpscPatternExamBucket.OTHER
@@ -725,12 +731,10 @@ object PyqAnalysisLogic {
             "chronolog", "sequence", "order"
         ).any { stem.contains(it) }
         if (!listKeyword) return false
-        val codedPattern = Regex("^\\s*[a-d]\\s*[-–—:]\\s*[1-9]")
-        val permutationPattern = Regex("^\\s*[1-6]\\s*[-–—,;]\\s*[1-6](\\s*[-–—,;]\\s*[1-6]){2,}\\s*$")
         val coded = options.values.count { text ->
             val trimmed = text.trim()
-            codedPattern.containsMatchIn(trimmed.lowercase()) ||
-                permutationPattern.matches(trimmed)
+            CODED_OPTION_PATTERN.containsMatchIn(trimmed.lowercase()) ||
+                CODED_PERMUTATION_PATTERN.matches(trimmed)
         }
         return coded >= 3
     }

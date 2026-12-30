@@ -2,6 +2,16 @@ package com.example.ui.components
 
 import com.example.data.tts.GlobalTtsManager
 
+// Compiled once. This runs during composition (remember { layoutSentences(text) }) for every
+// question shown, so per-call Regex compilation churned the heap on the main thread.
+// Statement markers: "1. ", "12. " — never a digit-dot inside a number
+// (lookbehind blocks "1985. " / "Q.1. " / "(1.5)").
+private val STATEMENT_MARKER = Regex("(?<![\\d.)])\\d{1,2}\\.\\s+")
+private val ASK_LINE_PATTERN = Regex(
+    "ઉપર\\s+પૈકી|નીચે\\s+પૈકી|ઉપરોક્ત\\s+પૈકી|Which\\s+of\\s+the\\s+following|Which\\s+of\\s+these",
+    RegexOption.IGNORE_CASE
+)
+
 /**
  * Display-only line structuring for question / explanation text.
  *
@@ -13,13 +23,8 @@ import com.example.data.tts.GlobalTtsManager
  */
 internal fun structureDisplayText(text: String): String {
     if (text.isBlank()) return text
-    // Statement markers: "1. ", "12. " — never a digit-dot inside a number
-    // (lookbehind blocks "1985. " / "Q.1. " / "(1.5)").
-    val stmtMarker = Regex("(?<![\\d.)])\\d{1,2}\\.\\s+")
-    val askPattern = Regex(
-        "ઉપર\\s+પૈકી|નીચે\\s+પૈકી|ઉપરોક્ત\\s+પૈકી|Which\\s+of\\s+the\\s+following|Which\\s+of\\s+these",
-        RegexOption.IGNORE_CASE
-    )
+    val stmtMarker = STATEMENT_MARKER
+    val askPattern = ASK_LINE_PATTERN
     return text.lineSequence().joinToString("\n") { rawLine ->
         var line = rawLine.trimEnd()
         if (line.isBlank()) return@joinToString line
