@@ -1331,9 +1331,8 @@ object PyqAnalysisLogic {
 
     /**
      * Questions per subject, counted through both ways a question reaches a subject: its own
-     * subjectId and the microthemes it is filed under. Ids fold onto the canonical (Prelims)
-     * subject id, so a Mains copy's questions count for the same syllabus subject — this is
-     * what the subject cards show ("જોડાયેલ PYQs").
+     * subjectId and the microthemes it is filed under. Ids are exact: a Mains copy is its own
+     * subject, so its questions never count toward the Prelims row (and vice versa).
      */
     fun questionCountsBySubject(
         questions: List<PyqQuestionEntity>,

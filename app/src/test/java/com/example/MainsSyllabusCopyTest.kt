@@ -38,8 +38,8 @@ class MainsSyllabusCopyTest {
             QuestionMicrothemeCrossRef(questionId = 2, microthemeId = 50 + MAINS_SYLLABUS_ID_BASE)
         )
         val questions = listOf(
-            com.example.data.db.PyqQuestionEntity(id = 1, questionText = "q", optionA = "a", optionB = "b", optionC = "c", optionD = "d", examYear = 2024, subjectId = null, stage = "PRELIMS"),
-            com.example.data.db.PyqQuestionEntity(id = 2, questionText = "q", optionA = "a", optionB = "b", optionC = "c", optionD = "d", examYear = 2024, subjectId = null, stage = "MAINS")
+            com.example.data.db.PyqQuestionEntity(id = 1, questionText = "q", optionA = "a", optionB = "b", optionC = "c", optionD = "d", examYear = 2024, subjectId = null, stage = "PRELIMS", contentHash = "h1"),
+            com.example.data.db.PyqQuestionEntity(id = 2, questionText = "q", optionA = "a", optionB = "b", optionC = "c", optionD = "d", examYear = 2024, subjectId = null, stage = "MAINS", contentHash = "h2")
         )
         val counts = com.example.ui.screens.PyqAnalysisLogic.questionCountsBySubject(questions, links, microthemes)
         assertEquals(1, counts[prelimsSubject])
