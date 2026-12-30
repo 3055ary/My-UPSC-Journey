@@ -278,6 +278,31 @@ object CrashLogStore {
         }.onFailure { failure -> Log.e(TAG, "Unable to write background error", failure) }
     }
 
+    /**
+     * Records a system memory-pressure signal (onTrimMemory / onLowMemory) with the
+     * numbers needed to see what used the RAM: available/total device memory, the
+     * low-memory flag, Java heap and native heap. A low-memory kill itself cannot run
+     * code, so these lines are the only record of the pressure that led to it.
+     * [level] is the ComponentCallbacks2 trim level, or -1 for onLowMemory. Never throws.
+     */
+    fun recordMemoryPressure(context: Context, level: Int, now: Long = System.currentTimeMillis()) {
+        runCatching {
+            val mb = 1024L * 1024L
+            val info = android.app.ActivityManager.MemoryInfo()
+            context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info)
+            val runtime = Runtime.getRuntime()
+            val javaUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / mb
+            val nativeMb = android.os.Debug.getNativeHeapAllocatedSize() / mb
+            val levelText = if (level < 0) "onLowMemory" else "trim level $level"
+            appendEventLine(
+                context,
+                "${stamp(now)} • MemoryPressure • $levelText • device avail ${info.availMem / mb} MB of " +
+                    "${info.totalMem / mb} MB • lowMemory ${info.lowMemory} • java heap $javaUsedMb MB • " +
+                    "native $nativeMb MB"
+            )
+        }.onFailure { error -> Log.w(TAG, "Unable to record memory pressure", error) }
+    }
+
     /** Records a caught-but-unexpected failure from anywhere in the app. Never throws. */
     fun recordNonFatal(tag: String, error: Throwable) {
         val context = appContext ?: return
