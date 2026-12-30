@@ -517,7 +517,7 @@ class UpscComprehensiveRobolectricTest {
 
         val restoreResult = repository.restoreFromBackupJson(json)
         assertTrue(restoreResult.isSuccess)
-        assertEquals(285, repository.microthemesFlow.first().size)
+        assertEquals(288, repository.microthemesFlow.first().size)
         assertTrue(repository.microthemesFlow.first().any { it.name == "Custom Federalism Microtheme" })
         assertTrue(repository.mainsAnswersFlow.first().any { it.questionPrompt.contains("Federalism") })
         assertTrue(repository.currentAffairsFlow.first().any { it.title == "Finance Commission 16th" })
