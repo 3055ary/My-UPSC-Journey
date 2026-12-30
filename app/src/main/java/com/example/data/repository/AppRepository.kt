@@ -180,7 +180,7 @@ class AppRepository(
         const val CSAT_RESTORE_KEY = "statement_and_argument_1550_v1"
         const val CSAT_RESTORE_MICRO_ID = 1550L
         /** One-time CSAT classifier link repair (see restoreCsatQuestionLinksIfNeeded). */
-        const val CSAT_RELINK_KEY = "csat_classifier_relink_v2"
+        const val CSAT_RELINK_KEY = "csat_classifier_relink_v3"
 
         /**
          * Version of the one-time "CSAT themes only" plan
@@ -1848,7 +1848,12 @@ class AppRepository(
                 norm == "csat (paper-ii)" ||
                 norm == "csat paper-2" ||
                 norm == "csat paper 2" ||
-                norm == "civil services aptitude test"
+                norm == "civil services aptitude test" ||
+                norm.contains("csat") ||
+                norm.contains("c-sat") ||
+                norm.contains("સીસેટ") ||
+                norm.contains("સિસેટ") ||
+                norm.contains("civil services aptitude")
         }
     }
 
@@ -2149,19 +2154,29 @@ class AppRepository(
         var passRan = false
         var added = 0
         db.withTransaction {
-            val subjects = syllabusDao.getAllSubjectsSync()
-            val csatSubjects = subjects.filter { isCsatSubject(it) }
+            val subjects = syllabusDao.getAllSubjectsAnyStageSync()
+            val allMicros = syllabusDao.getAllMicrothemesAnyStageSync()
+
+            fun bareOf(name: String): String =
+                name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
+
+            // A CSAT subject is recognised by name/alias OR structurally: it carries
+            // CSAT's 52 themes. The structural check catches user-named subjects like
+            // "ગણિત & રીઝનીંગ (C-SAT)" that the exact-token name check misses — those
+            // subjects' questions stayed unlinked under relink v2.
+            val seedBareNames = MicrothemeSeedData.csatMicrothemes.map { bareOf(it.name) }.toSet()
+            val csatSubjects = subjects.filter { subject ->
+                isCsatSubject(subject) ||
+                    allMicros.filter { it.subjectId == subject.id }
+                        .count { bareOf(it.name) in seedBareNames } >= 10
+            }
             // No CSAT subject at all: leave the flag unset and try again on a later launch.
             if (csatSubjects.isEmpty()) return@withTransaction
             passRan = true
 
-            val allMicros = syllabusDao.getAllMicrothemesSync()
             val csatSubjectIds = csatSubjects.mapTo(hashSetOf()) { it.id }
             val csatMicros = allMicros.filter { it.subjectId in csatSubjectIds }
             if (csatMicros.isEmpty()) return@withTransaction
-
-            fun bareOf(name: String): String =
-                name.trim().replace(Regex("\\s*\\([^()]*\\)$"), "").trim().lowercase()
 
             val linksByQuestion = pyqDao.getAllQuestionMicrothemeLinksSync()
                 .groupBy({ it.questionId }, { it.microthemeId })
@@ -2182,7 +2197,7 @@ class AppRepository(
             }
 
             // 1) Union links across same-named Prelims copies in different CSAT subjects.
-            csatMicros.groupBy { bareOf(it.name) }.values
+            csatMicros.groupBy { bareOf(it.name) to isMainsSyllabusId(it.subjectId) }.values
                 .filter { copies -> copies.map { it.subjectId }.distinct().size > 1 }
                 .forEach { copies ->
                     val copyIds = copies.mapTo(hashSetOf()) { it.id }
@@ -2202,10 +2217,11 @@ class AppRepository(
                 val micros = csatMicros.filter { it.subjectId == subject.id }
                 if (micros.isEmpty()) return@forEach
                 val byBase = micros.groupBy { bareOf(it.name) }
+                val byAlias = micros.groupBy { it.englishAlias.trim().lowercase() }
                 fun resolveTheme(canonicalName: String): MicrothemeEntity? {
-                    val key = canonicalName.trim().lowercase()
+                    val key = bareOf(canonicalName)
                     val bySeedId = seedIdByBase[key]?.let { sid -> micros.firstOrNull { it.id == sid } }
-                    return bySeedId ?: byBase[key]?.firstOrNull()
+                    return bySeedId ?: byBase[key]?.firstOrNull() ?: byAlias[key]?.firstOrNull()
                 }
                 allQuestions
                     .filter { it.subjectId == subject.id }
