@@ -743,6 +743,7 @@ fun TopicMoveDialog(
     )
 }
 
+@Composable
 fun MicrothemeDeleteDialog(
     microtheme: MicrothemeEntity,
     otherMicrothemes: List<MicrothemeEntity>,
