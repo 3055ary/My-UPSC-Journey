@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -43,7 +42,7 @@ fun SciFiAppBackground(content: @Composable () -> Unit) {
         label = "scan"
     )
     Box(modifier = Modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.matchParentSize()) { drawSciFiBackdrop(scan) }
+        Canvas(modifier = Modifier.fillMaxSize()) { drawSciFiBackdrop(scan) }
         content()
     }
 }
