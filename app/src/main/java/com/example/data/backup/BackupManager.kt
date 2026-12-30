@@ -24,6 +24,8 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.StudyTaskEntity
 import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
+import com.example.data.db.TaskCardEntity
+import com.example.data.db.TaskColumnEntity
 import com.example.data.db.TargetExamEntity
 import com.example.data.db.UserQuestionResponseEntity
 import kotlinx.serialization.Serializable
@@ -84,6 +86,10 @@ data class UpscFullBackup(
     val questionAnnotations: List<QuestionAnnotationEntity> = emptyList(),
     val notebooks: List<NotebookEntity> = emptyList(),
     val notebookPages: List<NotebookPageEntity> = emptyList(),
+    // v3 additions: the 3D task board (steps + 3D cards). Old backups decode these
+    // as empty lists and the repository re-seeds the four default steps.
+    val taskColumns: List<TaskColumnEntity> = emptyList(),
+    val taskCards: List<TaskCardEntity> = emptyList(),
     // The user's own Gemini API key (optional). It rides along inside the
     // backup ZIP / JSON so a Drive or clone restore on a fresh install
     // brings it back. Older backups without this field decode as "" and

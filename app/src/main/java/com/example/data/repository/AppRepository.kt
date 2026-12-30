@@ -44,10 +44,19 @@ import com.example.data.db.StudyTimeLogEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.TopicEntity
 import com.example.data.db.TargetExamEntity
+import com.example.data.db.TaskCardEntity
+import com.example.data.db.TaskColumnEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.db.UserQuestionResponseEntity
 import com.example.data.db.isCsatSourceLabel
 import com.example.data.db.mergeSourceLabelIntoPaper
+import com.example.data.taskboard.DEFAULT_TASK_COLUMNS
+import com.example.data.taskboard.TASK_COLUMN_PALETTE
+import com.example.data.taskboard.cardsForColumn
+import com.example.data.taskboard.isDoneColumn
+import com.example.data.taskboard.moveCardToColumn
+import com.example.data.taskboard.nextColumnSortOrder
+import com.example.data.taskboard.nextTaskCardColor
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -209,6 +218,7 @@ class AppRepository(
     private val analyticsDao = db.analyticsAndDashboardDao()
     private val omrDao = db.omrDao()
     private val importJobDao = db.importJobDao()
+    private val taskBoardDao = db.taskBoardDao()
 
     val preferencesFlow: Flow<UserPreferences> = preferencesRepository.preferencesFlow.resilient(tag = "preferencesFlow")
 
@@ -300,6 +310,10 @@ class AppRepository(
     val dashboardTilesFlow: Flow<List<DashboardTileConfigEntity>> = analyticsDao.observeDashboardTiles().resilient(tag = "dashboardTilesFlow")
     val omrSheetsFlow: Flow<List<OmrSheetEntity>> = omrDao.observeOmrSheets().resilient(tag = "omrSheetsFlow")
     val importJobsFlow: Flow<List<ImportJobEntity>> = importJobDao.observeImportJobs().resilient(tag = "importJobsFlow")
+
+    // 3D ટાસ્ક બોર્ડ (task board) — steps + 3D cards.
+    val taskColumnsFlow: Flow<List<TaskColumnEntity>> = taskBoardDao.observeColumns().resilient(tag = "taskColumnsFlow")
+    val taskCardsFlow: Flow<List<TaskCardEntity>> = taskBoardDao.observeCards().resilient(tag = "taskCardsFlow")
 
     private val seedMutex = Mutex()
 
@@ -416,6 +430,8 @@ class AppRepository(
 
     suspend fun ensureInitialSeedData() {
         seedMutex.withLock {
+            // The 3D task board always needs its four default steps before anyone opens it.
+            runCatching { ensureTaskBoardSeeded() }
             val prefs = preferencesRepository.preferencesFlow.first()
             // Once the one-time syllabus cleanup (applySyllabusResetIfNeeded) has run on this
             // install, the app's subjects and microthemes are gone for good: every catalog
@@ -3845,6 +3861,251 @@ class AppRepository(
 
     suspend fun deleteTargetExam(exam: TargetExamEntity) = plannerDao.deleteTargetExam(exam)
 
+    // --- 3D Task Board (steps + cards) -------------------------------------------------
+
+    /**
+     * Ensures the board always has at least the four default steps (TO-DO, PROGRESS, DONE,
+     * BLOCKER). Idempotent — runs on a v22 database that was upgraded by
+     * [DatabaseMigrations.MIGRATION_22_23] as well as after restoring an older backup that
+     * predates the board tables.
+     */
+    suspend fun ensureTaskBoardSeeded(): Int = db.withTransaction {
+        if (taskBoardDao.getColumnCount() > 0) return@withTransaction 0
+        DEFAULT_TASK_COLUMNS.forEachIndexed { index, spec ->
+            taskBoardDao.upsertColumn(
+                TaskColumnEntity(
+                    name = spec.name,
+                    accentColorHex = spec.accentColorHex,
+                    sortOrder = index,
+                    isSystem = true
+                )
+            )
+        }
+        DEFAULT_TASK_COLUMNS.size
+    }
+
+    suspend fun getAllTaskColumnsSync(): List<TaskColumnEntity> = taskBoardDao.getAllColumnsSync()
+
+    suspend fun getAllTaskCardsSync(): List<TaskCardEntity> = taskBoardDao.getAllCardsSync()
+
+    suspend fun addTaskColumn(name: String, accentColorHex: String? = null): TaskColumnEntity {
+        val columns = taskBoardDao.getAllColumnsSync()
+        val column = TaskColumnEntity(
+            name = name.trim().ifBlank { "નવું સ્ટેપ" },
+            accentColorHex = accentColorHex?.takeIf { it.isNotBlank() }
+                ?: TASK_COLUMN_PALETTE[columns.size % TASK_COLUMN_PALETTE.size],
+            sortOrder = nextColumnSortOrder(columns),
+            isSystem = false
+        )
+        val id = taskBoardDao.upsertColumn(column)
+        return column.copy(id = id)
+    }
+
+    suspend fun renameTaskColumn(columnId: Long, name: String, accentColorHex: String? = null) {
+        val existing = taskBoardDao.getColumnByIdSync(columnId) ?: return
+        taskBoardDao.upsertColumn(
+            existing.copy(
+                name = name.trim().ifBlank { existing.name },
+                accentColorHex = accentColorHex?.takeIf { it.isNotBlank() } ?: existing.accentColorHex
+            )
+        )
+    }
+
+    suspend fun setTaskColumnArchived(columnId: Long, archived: Boolean) {
+        val existing = taskBoardDao.getColumnByIdSync(columnId) ?: return
+        taskBoardDao.upsertColumn(existing.copy(isArchived = archived))
+    }
+
+    /** Persists a new step order produced by [moveColumn]. */
+    suspend fun saveTaskColumnOrder(columns: List<TaskColumnEntity>) {
+        columns.forEach { taskBoardDao.upsertColumn(it) }
+    }
+
+    /**
+     * Deletes a step. Its cards are NOT destroyed: they are re-filed into the left-most
+     * remaining step (the board's first column) so a mis-tap never loses study work.
+     */
+    suspend fun deleteTaskColumn(columnId: Long) = db.withTransaction {
+        val columns = taskBoardDao.getAllColumnsSync().sortedBy { it.sortOrder }
+        if (columns.size <= 1) return@withTransaction // never leave the board without a step
+        val victim = columns.firstOrNull { it.id == columnId } ?: return@withTransaction
+        val survivor = columns.firstOrNull { it.id != columnId } ?: return@withTransaction
+        val now = System.currentTimeMillis()
+        val survivorCards = taskBoardDao.getCardsForColumnSync(survivor.id)
+        val movedCards = taskBoardDao.getCardsForColumnSync(columnId)
+            .sortedBy { it.sortOrder }
+            .mapIndexed { index, card ->
+                card.copy(
+                    columnId = survivor.id,
+                    sortOrder = survivorCards.size + index,
+                    updatedAt = now
+                )
+            }
+        taskBoardDao.insertCards(movedCards)
+        taskBoardDao.deleteCardsForColumn(columnId)
+        taskBoardDao.deleteColumn(victim)
+        // Close the sortOrder gap so future inserts stay dense.
+        columns.filter { it.id != columnId }.forEachIndexed { index, column ->
+            if (column.sortOrder != index) taskBoardDao.upsertColumn(column.copy(sortOrder = index))
+        }
+    }
+
+    /**
+     * Adds a card to [columnId]. Colour is picked so neighbouring cards never wear the same
+     * shade, which is what makes the reference board read as a stack of differently-coloured
+     * 3D cards.
+     */
+    suspend fun addTaskCard(
+        columnId: Long,
+        title: String,
+        notes: String = "",
+        tag: String = "",
+        subjectId: Long? = null,
+        colorHex: String? = null,
+        dueDateIso: String? = null,
+        dueTimeMinutes: Int = -1,
+        priority: String = "NORMAL"
+    ): TaskCardEntity {
+        val columns = taskBoardDao.getAllColumnsSync()
+        val column = columns.firstOrNull { it.id == columnId }
+            ?: columns.minByOrNull { it.sortOrder }
+            ?: addTaskColumn(DEFAULT_TASK_COLUMNS.first().name, DEFAULT_TASK_COLUMNS.first().accentColorHex)
+        val cards = taskBoardDao.getAllCardsSync()
+        val inColumn = cardsForColumn(cards, column.id)
+        val now = System.currentTimeMillis()
+        val card = TaskCardEntity(
+            columnId = column.id,
+            title = title.trim().ifBlank { "નવું કામ" },
+            notes = notes,
+            tag = tag.trim(),
+            colorHex = colorHex?.takeIf { it.isNotBlank() }
+                ?: nextTaskCardColor(inColumn.map { it.colorHex }),
+            subjectId = subjectId,
+            dueDateIso = dueDateIso,
+            dueTimeMinutes = dueTimeMinutes,
+            priority = priority,
+            sortOrder = inColumn.size,
+            createdAt = now,
+            updatedAt = now,
+            completedAt = if (isDoneColumn(column)) now else null
+        )
+        val id = taskBoardDao.upsertCard(card)
+        return card.copy(id = id)
+    }
+
+    suspend fun updateTaskCard(card: TaskCardEntity): Long {
+        val stored = taskBoardDao.getCardByIdSync(card.id)
+        val column = taskBoardDao.getColumnByIdSync(card.columnId)
+        val now = System.currentTimeMillis()
+        // Landing in a "done" step stamps completedAt once; leaving it clears the stamp.
+        val completedAt = if (isDoneColumn(column)) (card.completedAt ?: now) else null
+        // Editing the step from the card sheet is a move: the card joins the bottom of the new
+        // step (and the step it leaves closes its gap) instead of keeping a stale position.
+        val changedStep = stored != null && stored.columnId != card.columnId
+        val targetOrder = if (changedStep) {
+            cardsForColumn(taskBoardDao.getAllCardsSync(), card.columnId)
+                .filterNot { it.id == card.id }
+                .size
+        } else {
+            card.sortOrder
+        }
+        val id = taskBoardDao.upsertCard(
+            card.copy(
+                title = card.title.trim().ifBlank { "નવું કામ" },
+                progressPercent = card.progressPercent.coerceIn(0, 100),
+                sortOrder = targetOrder,
+                completedAt = completedAt,
+                updatedAt = now
+            )
+        )
+        if (changedStep && stored != null) {
+            val leftColumnId = stored.columnId
+            cardsForColumn(taskBoardDao.getAllCardsSync(), leftColumnId)
+                .filterNot { it.id == card.id }
+                .forEachIndexed { index, remaining ->
+                    if (remaining.sortOrder != index) {
+                        taskBoardDao.upsertCard(remaining.copy(sortOrder = index))
+                    }
+                }
+        }
+        return id
+    }
+
+    suspend fun setTaskCardColor(cardId: Long, colorHex: String) {
+        val existing = taskBoardDao.getCardByIdSync(cardId) ?: return
+        taskBoardDao.upsertCard(existing.copy(colorHex = colorHex, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun toggleTaskCardPinned(cardId: Long) {
+        val existing = taskBoardDao.getCardByIdSync(cardId) ?: return
+        taskBoardDao.upsertCard(existing.copy(isPinned = !existing.isPinned, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteTaskCard(cardId: Long) = taskBoardDao.deleteCardById(cardId)
+
+    /** Undo support: re-inserts a deleted card (its id survives, so ordering comes back too). */
+    suspend fun restoreTaskCard(card: TaskCardEntity) = taskBoardDao.upsertCard(card)
+
+    /**
+     * Long-press drag/drop entry point: files [cardId] under [targetColumnId] at [targetIndex],
+     * persists the whole board ordering the move touches, and stamps completedAt when the card
+     * lands in a "done" step (cleared when it leaves one).
+     */
+    suspend fun moveTaskCard(
+        cardId: Long,
+        targetColumnId: Long,
+        targetIndex: Int,
+        adoptColumnColor: Boolean = false
+    ): List<TaskCardEntity> = db.withTransaction {
+        val columns = taskBoardDao.getAllColumnsSync()
+        val cards = taskBoardDao.getAllCardsSync()
+        if (columns.none { it.id == targetColumnId }) return@withTransaction cards
+        val reordered = moveCardToColumn(
+            allCards = cards,
+            columns = columns,
+            cardId = cardId,
+            targetColumnId = targetColumnId,
+            targetIndex = targetIndex,
+            adoptColumnColor = adoptColumnColor
+        )
+        val targetColumn = columns.firstOrNull { it.id == targetColumnId }
+        val persisted = reordered.map { card ->
+            val original = cards.firstOrNull { it.id == card.id } ?: card
+            if (card.id == cardId) {
+                card.copy(
+                    completedAt = if (isDoneColumn(targetColumn)) (original.completedAt ?: System.currentTimeMillis()) else null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            } else if (original.sortOrder != card.sortOrder || original.columnId != card.columnId) {
+                card.copy(updatedAt = System.currentTimeMillis())
+            } else {
+                card
+            }
+        }
+        taskBoardDao.insertCards(persisted)
+        persisted
+    }
+
+    /** Restores the four default steps without touching the user's own steps or any card. */
+    suspend fun resetTaskBoardDefaults() = db.withTransaction {
+        val present = taskBoardDao.getAllColumnsSync().map { it.name.trim().uppercase() }.toSet()
+        var added = 0
+        DEFAULT_TASK_COLUMNS.forEachIndexed { index, spec ->
+            if (spec.name.uppercase() !in present) {
+                taskBoardDao.upsertColumn(
+                    TaskColumnEntity(
+                        name = spec.name,
+                        accentColorHex = spec.accentColorHex,
+                        sortOrder = 1000 + index,
+                        isSystem = true
+                    )
+                )
+                added++
+            }
+        }
+        added
+    }
+
     // --- PYQ Bank, PDF Import & Linking ---
 
     /**
@@ -5180,6 +5441,8 @@ class AppRepository(
             questionAnnotations = questionAnnotationDao.getAllSync(),
             notebooks = notebookDao.getAllSync(),
             notebookPages = notebookPageDao.getAllSync(),
+            taskColumns = taskBoardDao.getAllColumnsSync(),
+            taskCards = taskBoardDao.getAllCardsSync(),
             geminiApiKey = com.example.data.firebase.GeminiDirectFallbackClient.getUserApiKey(context),
             deletedBundledSubjectIdsCsv = preferencesRepository.preferencesFlow.first().deletedBundledSubjectIdsCsv,
             customExamYearsCsv = preferencesRepository.preferencesFlow.first().customExamYearsCsv
@@ -5223,6 +5486,20 @@ class AppRepository(
             backup.notebooks.forEach { notebookDao.insertNotebook(it) }
             backup.notebookPages.forEach { notebookPageDao.insertPage(it) }
             questionAnnotationDao.upsertAll(backup.questionAnnotations)
+            // 3D task board: restore the user's steps and cards, else fall back to defaults.
+            val boardColumns = backup.taskColumns.ifEmpty {
+                DEFAULT_TASK_COLUMNS.mapIndexed { index, spec ->
+                    TaskColumnEntity(
+                        id = (index + 1).toLong(),
+                        name = spec.name,
+                        accentColorHex = spec.accentColorHex,
+                        sortOrder = index,
+                        isSystem = true
+                    )
+                }
+            }
+            boardColumns.forEach { taskBoardDao.upsertColumn(it) }
+            backup.taskCards.forEach { taskBoardDao.upsertCard(it); restoredRecords++ }
             val tiles = backup.dashboardTiles.ifEmpty { MicrothemeSeedData.defaultDashboardTiles }
             tiles.forEach { analyticsDao.upsertDashboardTile(it) }
             if (backup.topics.isNotEmpty() || backup.subtopics.isNotEmpty()) {
