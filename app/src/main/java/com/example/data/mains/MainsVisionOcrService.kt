@@ -151,6 +151,29 @@ object MainsVisionOcrService {
         }
     }
 
+    /**
+     * Decodes the persisted pages one at a time: [transform] receives each page (the index
+     * counts only pages that decoded) and the full-resolution page is recycled as soon as it
+     * returns. Only one source page is alive at a time, instead of all of them together as
+     * [loadPersistedPageBitmaps] does (that spike caused LowMemoryKill on long answer sheets).
+     */
+    suspend fun <T> mapPersistedPageBitmaps(paths: List<String>, transform: (Int, Bitmap) -> T): List<T> =
+        withContext(Dispatchers.IO) {
+            val out = ArrayList<T>(paths.size)
+            for (path in paths) {
+                val raw = runCatching {
+                    val f = File(path)
+                    if (!f.exists() || !f.canRead()) null else BitmapFactory.decodeFile(f.absolutePath)
+                }.getOrNull() ?: continue
+                try {
+                    out.add(transform(out.size, raw))
+                } finally {
+                    raw.recycle()
+                }
+            }
+            out
+        }
+
     suspend fun loadPersistedPageBitmaps(paths: List<String>): List<Bitmap> = withContext(Dispatchers.IO) {
         paths.mapNotNull { path ->
             runCatching {
