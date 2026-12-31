@@ -293,17 +293,6 @@ fun PyqHubScreen(
             )
         }
 
-        item {
-            HubActionCard(
-                title = "સંપૂર્ણ માઇક્રો થીમ એનાલિસિસ (PYQ Ranking)",
-                subtitle = "સૌથી વધુ થી ઓછા PYQs • Top 10, 20, 30 Imp વિશ્લેષણ અને પ્રેક્ટિસ",
-                icon = Icons.Default.Analytics,
-                accent = ext.gold,
-                onClick = onOpenMicrothemeAnalysis,
-                tag = "open_microtheme_analysis_btn"
-            )
-        }
-
 
         item {
             DarkCard(
