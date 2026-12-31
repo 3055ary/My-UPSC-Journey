@@ -72,11 +72,9 @@ class CivilsDailyMicrothemeBankTest {
             assertTrue(bank.microthemes.all { it.topic.isNotBlank() })
             total += bank.questions.size
         }
-        // 4,026 questions across the 21 bundled PDFs plus 239 Mains questions
-        // from the user-supplied pyq-156/pyq-114 PDFs, plus 4,296 questions
-        // from the UPSC Mains Microthemes 2026 full book (20 per-subject assets).
-        // Total: 8,559 bundled questions.
-        assertEquals(8559, total)
+        // 4,296 questions from the UPSC Mains Microthemes 2026 full book
+        // (20 per-subject assets, one per subject). Total: 4,296 bundled questions.
+        assertEquals(4296, total)
     }
 
     @Test
@@ -84,14 +82,11 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 8,116 rows: 4,262 existing unique hashes (the 4,263 bundled questions
-        // minus 1 within-book PRELIMS duplicate in ecodev_v4) plus 3,854 unique
-        // questions from the UPSC Mains Microthemes 2026 book (4,301 questions
-        // minus 447 that collide with existing content or earlier books in the
-        // sequential import).
-        assertEquals(8116, rows.size)
-        assertEquals(3615, rows.count { it.stage == "PRELIMS" })
-        assertEquals(4501, rows.count { it.stage == "MAINS" })
+        // 4,280 unique rows: 4,296 questions across 20 uspc2026 books
+        // minus 16 within-uspc2026 duplicate hashes (sequential import with IGNORE).
+        assertEquals(4280, rows.size)
+        assertEquals(1946, rows.count { it.stage == "PRELIMS" })
+        assertEquals(2334, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -130,7 +125,7 @@ class CivilsDailyMicrothemeBankTest {
             topics[pollutionSources.topicId]?.name
         )
         assertEquals(
-            67,
+            39,
             links.count { it.microthemeId == pollutionSources.id }
         )
 
@@ -149,16 +144,13 @@ class CivilsDailyMicrothemeBankTest {
         assertTrue(cloudburst.originalText.contains("cloudburst", ignoreCase = true))
         assertTrue(cloudburst.questionText.contains("ભારતીય ઉપખંડ"))
 
-        // Photos/diagrams travelled with their questions — and every Prelims question,
-        // including the picture-based ones, was auto-classified into one of the 13
-        // PDF-taxonomy MCQ types (the old MAP_BASED/DIAGRAM_BASED codes no longer exist).
-        // (Mains questions are exempt from the Prelims taxonomy and keep their own type.)
-        assertTrue(rows.any { it.richMediaJson.contains("microtheme_images") })
+        // Every Prelims question was auto-classified into one of the
+        // PDF-taxonomy MCQ types. (Mains questions are exempt and keep their own type.)
         val typeCodes = com.example.data.pyqimport.OfflineQuestionType.entries.map { it.code }.toSet()
         assertTrue(rows.filter { it.stage == "PRELIMS" }.all { it.questionType in typeCodes })
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(8116, repository.getAllPyqQuestionsSync().size)
+        assertEquals(4280, repository.getAllPyqQuestionsSync().size)
     }
 }

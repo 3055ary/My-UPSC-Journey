@@ -84,50 +84,7 @@ data class CivilsDailyMicrothemeBank(
     companion object {
         /** The first batch (11 books). Later batches append new specs; done keys are skipped. */
         val BOOKS: List<BookSpec> = listOf(
-            BookSpec("agriculture_v3", "pyq/microthemes/agriculture.json"),
-            BookSpec("art_v4", "pyq/microthemes/art.json"),
-            BookSpec("disaster_v3", "pyq/microthemes/disaster.json"),
-            BookSpec("ecodev_v4", "pyq/microthemes/ecodev.json"),
-            BookSpec("environment_v4", "pyq/microthemes/environment.json"),
-            BookSpec("essay_v4", "pyq/microthemes/essay.json"),
-            BookSpec("ethics_v3", "pyq/microthemes/ethics.json"),
-            BookSpec("ethicscase_v2", "pyq/microthemes/ethicscase.json"),
-            BookSpec("geography_v3", "pyq/microthemes/geography.json"),
-            BookSpec("geoprelims_v3", "pyq/microthemes/geoprelims.json"),
-            BookSpec("governance_v3", "pyq/microthemes/governance.json"),
-            // Second batch (5 more PDFs, 979 questions).
-            BookSpec("internalsecurity_v2", "pyq/microthemes/internalsecurity.json"),
-            BookSpec("intlrelations_v3", "pyq/microthemes/intlrelations.json"),
-            BookSpec("modernhistory_v3", "pyq/microthemes/modernhistory.json"),
-            BookSpec("offtopic_v3", "pyq/microthemes/offtopic.json"),
-            BookSpec("polity_v3", "pyq/microthemes/polity.json"),
-            // Third batch (5 more PDFs, 619 questions).
-            BookSpec("postindependence_v3", "pyq/microthemes/postindependence.json"),
-            BookSpec("sciencetech_v3", "pyq/microthemes/sciencetech.json"),
-            BookSpec("socialjustice_v3", "pyq/microthemes/socialjustice.json"),
-            BookSpec("society_v3", "pyq/microthemes/society.json"),
-            BookSpec("worldhistory_v2", "pyq/microthemes/worldhistory.json"),
-            // Fourth batch: Mains questions from the user-supplied PDFs (pyq-156.pdf +
-            // pyq-114.pdf, 239 GPSC-board Mains questions). One book per subject.
-            BookSpec("pdfmains_agriculture", "pyq/microthemes/pdfmains_agriculture.json"),
-            BookSpec("pdfmains_art", "pyq/microthemes/pdfmains_art.json"),
-            BookSpec("pdfmains_disaster", "pyq/microthemes/pdfmains_disaster.json"),
-            BookSpec("pdfmains_ecodev", "pyq/microthemes/pdfmains_ecodev.json"),
-            BookSpec("pdfmains_environment", "pyq/microthemes/pdfmains_environment.json"),
-            BookSpec("pdfmains_ethics", "pyq/microthemes/pdfmains_ethics.json"),
-            BookSpec("pdfmains_geography", "pyq/microthemes/pdfmains_geography.json"),
-            BookSpec("pdfmains_governance", "pyq/microthemes/pdfmains_governance.json"),
-            BookSpec("pdfmains_internalsecurity", "pyq/microthemes/pdfmains_internalsecurity.json"),
-            BookSpec("pdfmains_intlrelations", "pyq/microthemes/pdfmains_intlrelations.json"),
-            BookSpec("pdfmains_modernhistory", "pyq/microthemes/pdfmains_modernhistory.json"),
-            BookSpec("pdfmains_offtopic", "pyq/microthemes/pdfmains_offtopic.json"),
-            BookSpec("pdfmains_polity", "pyq/microthemes/pdfmains_polity.json"),
-            BookSpec("pdfmains_postindependence", "pyq/microthemes/pdfmains_postindependence.json"),
-            BookSpec("pdfmains_sciencetech", "pyq/microthemes/pdfmains_sciencetech.json"),
-            BookSpec("pdfmains_socialjustice", "pyq/microthemes/pdfmains_socialjustice.json"),
-            BookSpec("pdfmains_society", "pyq/microthemes/pdfmains_society.json"),
             // Fifth batch: UPSC Mains Microthemes 2026 (full book, 4301 questions
-            // across UPSC Mains, UPSC Prelims and GPSC Mains). One book per subject.
             BookSpec("uspc2026_agriculture", "pyq/microthemes/uspc2026_agriculture.json"),
             BookSpec("uspc2026_art", "pyq/microthemes/uspc2026_art.json"),
             BookSpec("uspc2026_disaster", "pyq/microthemes/uspc2026_disaster.json"),
