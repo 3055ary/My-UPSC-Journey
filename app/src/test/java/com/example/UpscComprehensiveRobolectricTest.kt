@@ -633,8 +633,21 @@ class UpscComprehensiveRobolectricTest {
             composeRule.waitForIdle()
 
             // Launch Year-wise mode directly from PYQ Hub chip
-            // performScrollTo scrolls the list and the chip row to the node, matching the other hub checks.
-            composeRule.onNodeWithTag("hub_practice_year_chip").performScrollTo().assertIsDisplayed().performClick()
+            // DIAG: report on-screen bounds when the chip cannot be reached.
+            val diag = runCatching {
+                composeRule.onNodeWithTag("hub_practice_year_chip").performScrollTo().assertIsDisplayed().performClick()
+            }
+            if (diag.isFailure) {
+                fun b(tag: String) = runCatching {
+                    composeRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.toString()
+                }.getOrElse { "missing: ${it.message?.take(80)}" }
+                throw AssertionError(
+                    "DIAG list=${b("pyq_hub_list")} practiceCard=${b("open_pyq_practice_btn")} " +
+                        "yearChip=${b("hub_practice_year_chip")} mixChip=${b("hub_practice_mix_chip")} " +
+                        "bankCard=${b("open_pyq_bank_btn")} importCard=${b("open_pyq_import_btn")}",
+                    diag.exceptionOrNull()
+                )
+            }
             composeRule.waitForIdle()
 
             // Verify all 3 mode tabs are visible and switchable in Setup
