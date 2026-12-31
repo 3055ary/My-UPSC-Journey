@@ -29,9 +29,15 @@ data class TaskColumnSpec(val name: String, val accentColorHex: String)
 val DEFAULT_TASK_COLUMNS: List<TaskColumnSpec> = listOf(
     TaskColumnSpec("TO-DO", "#E63276"),      // rose
     TaskColumnSpec("PROGRESS", "#CF9517"),   // amber
-    TaskColumnSpec("DONE", "#2E9E6B"),       // emerald
+    TaskColumnSpec("DONE", "#2FA0D8"),       // ice — the photo's DONE notes are white/icy blue
     TaskColumnSpec("BLOCKER", "#62969F")     // slate teal
 )
+
+/**
+ * Tape colours the board shipped with before the sticky-note pass. A step is only re-taped while
+ * it still wears the colour it was seeded with, so a step the user recoloured is never touched.
+ */
+val LEGACY_TASK_STEP_COLORS: Map<String, String> = mapOf("#2E9E6B" to "#2FA0D8")
 
 /** Card body colours offered in the colour picker (round-robin on add). */
 /**
@@ -48,9 +54,15 @@ val TASK_CARD_PALETTE: List<String> = listOf(
 const val STICKY_TICK_GREEN: Long = 0xFF22A45D
 
 /** Extra step colours handed to user-created columns. */
+/** Tape colours for steps — the same note family, so custom steps match the wall they sit on. */
 val TASK_COLUMN_PALETTE: List<String> = listOf(
-    "#4C8DFF", "#B58AFF", "#2DD4A7", "#FF9AE8",
-    "#FFD166", "#38E1FF", "#8B5CF6", "#0F6A62"
+    "#2FA0D8", "#F2B01E", "#E63276", "#2E9E6B",
+    "#FF9F45", "#9BE7DE", "#B58AFF", "#62969F"
+)
+
+/** Swatches the previous palette could produce and the sticky one cannot: retired by a re-style. */
+val LEGACY_TASK_CARD_COLORS: List<String> = listOf(
+    "#CF9517", "#62969F", "#9255F5", "#22D3EE", "#FF7A59", "#4C8DFF"
 )
 
 val TASK_PRIORITIES: List<String> = listOf("LOW", "NORMAL", "HIGH", "URGENT")
@@ -107,6 +119,94 @@ fun taskTextColorOn(colorHex: String, ink: Int = 0xFF101418.toInt(), paper: Int 
     if (taskColorIsLight(colorHex)) ink else paper
 
 /** Next palette entry that no card in [usedHex] already wears (falls back to round-robin). */
+/** ARGB → HSL (h in 0..360, s/l in 0..1). Pure Kotlin so the JVM tests can use it. */
+private fun argbToHsl(argb: Int): FloatArray {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val lightness = (max + min) / 2f
+    val delta = max - min
+    if (delta <= 0f) return floatArrayOf(0f, 0f, lightness)
+    val saturation = if (lightness > 0.5f) delta / (2f - max - min) else delta / (max + min)
+    val hue = when (max) {
+        r -> ((g - b) / delta) + if (g < b) 6f else 0f
+        g -> ((b - r) / delta) + 2f
+        else -> ((r - g) / delta) + 4f
+    } * 60f
+    return floatArrayOf(hue, saturation, lightness)
+}
+
+/** Hue distance wraps around the wheel, so red and magenta are neighbours, not opposites. */
+private fun hslDistance(from: FloatArray, to: FloatArray): Float {
+    val rawHue = kotlin.math.abs(from[0] - to[0])
+    val hue = minOf(rawHue, 360f - rawHue) / 360f
+    return hue * 0.65f + kotlin.math.abs(from[1] - to[1]) * 0.2f +
+        kotlin.math.abs(from[2] - to[2]) * 0.15f
+}
+
+/** The palette ordered nearest-first to [hex]; unknown colours fall back to the palette order. */
+fun stickyColorsBySimilarity(
+    hex: String,
+    palette: List<String> = TASK_CARD_PALETTE
+): List<String> {
+    if (palette.isEmpty()) return emptyList()
+    val from = argbToHsl(parseTaskColorHex(hex, fallback = 0xFF9255F5.toInt()))
+    return palette.sortedBy { candidate ->
+        hslDistance(from, argbToHsl(parseTaskColorHex(candidate, fallback = 0xFF9255F5.toInt())))
+    }
+}
+
+/** The sticky swatch closest to [hex] — an old colour becomes its nearest note, never a random one. */
+fun nearestStickyColorHex(hex: String, palette: List<String> = TASK_CARD_PALETTE): String =
+    stickyColorsBySimilarity(hex, palette).firstOrNull() ?: hex
+
+/** True when [hex] is a colour the current note palette can still produce ("#F2B01E" or "f2b01e"). */
+fun isStickyCardColor(hex: String, palette: List<String> = TASK_CARD_PALETTE): Boolean {
+    val key = hex.trim().removePrefix("#").uppercase()
+    if (key.isEmpty()) return false
+    return palette.any { it.trim().removePrefix("#").uppercase() == key }
+}
+
+/**
+ * The tape a step should wear: an untouched system step moves to the photo colour, anything the
+ * user picked (or any custom step) keeps exactly what it has.
+ */
+fun reTapedStepColorHex(
+    accentColorHex: String,
+    isSystem: Boolean,
+    legacy: Map<String, String> = LEGACY_TASK_STEP_COLORS
+): String {
+    if (!isSystem) return accentColorHex
+    return legacy[accentColorHex.trim().uppercase()] ?: accentColorHex
+}
+
+/**
+ * Plans a re-style of the cards that still wear a retired swatch. Cards already on the sticky
+ * palette are left out of the plan entirely, and the replacements are assigned nearest-first while
+ * skipping colours their neighbours already wear, so a re-styled column keeps one colour per note.
+ */
+fun stickyRestylePlan(
+    cards: List<TaskCardEntity>,
+    palette: List<String> = TASK_CARD_PALETTE
+): Map<Long, String> {
+    if (palette.isEmpty()) return emptyMap()
+    val taken = mutableSetOf<String>()
+    cards.forEach { card ->
+        if (isStickyCardColor(card.colorHex, palette)) taken += card.colorHex.trim().uppercase()
+    }
+    val plan = LinkedHashMap<Long, String>()
+    cards.forEach { card ->
+        if (isStickyCardColor(card.colorHex, palette)) return@forEach
+        val ranked = stickyColorsBySimilarity(card.colorHex, palette)
+        val pick = ranked.firstOrNull { it.uppercase() !in taken } ?: ranked.first()
+        plan[card.id] = pick
+        taken += pick.uppercase()
+    }
+    return plan
+}
+
 fun nextTaskCardColor(usedHex: List<String>, palette: List<String> = TASK_CARD_PALETTE): String {
     if (palette.isEmpty()) return "#9255F5"
     val used = usedHex.map { it.uppercase() }.toSet()

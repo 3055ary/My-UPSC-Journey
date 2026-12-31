@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
@@ -177,6 +178,7 @@ fun TaskBoardScreen(
     onArchiveColumn: (Long, Boolean) -> Unit,
     onDeleteColumn: (Long) -> Unit,
     onRestoreDefaultColumns: () -> Unit,
+    onRestyleLegacyCards: () -> Unit,
     onSetSearch: (String) -> Unit,
     onSetSubjectFilter: (Long?) -> Unit,
     onSetPriorityFilter: (String?) -> Unit,
@@ -204,6 +206,7 @@ fun TaskBoardScreen(
     var managingColumn by remember { mutableStateOf<TaskColumnEntity?>(null) }
     var confirmDeleteCard by remember { mutableStateOf<TaskCardEntity?>(null) }
     var confirmDeleteColumn by remember { mutableStateOf<TaskColumnEntity?>(null) }
+    var confirmRestyle by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
@@ -224,6 +227,9 @@ fun TaskBoardScreen(
                 subtitle = "કાર્ડ લોન્ગ-પ્રેસ કરીને સ્ટેપ બદલો",
                 onBack = onBack,
                 actions = {
+                    IconButton(onClick = { confirmRestyle = true }) {
+                        Icon(Icons.Default.Palette, contentDescription = "જૂના કાર્ડ-રંગ નોટ-પેલેટમાં લાવો")
+                    }
                     IconButton(onClick = onRestoreDefaultColumns) {
                         Icon(Icons.Default.Restore, contentDescription = "ડિફૉલ્ટ સ્ટેપ્સ પાછા લાવો")
                     }
@@ -457,6 +463,20 @@ fun TaskBoardScreen(
             onConfirm = {
                 onDeleteCard(card)
                 confirmDeleteCard = null
+            }
+        )
+    }
+
+    if (confirmRestyle) {
+        ConfirmDialog(
+            title = "નોટ-પેલેટના રંગો આપો?",
+            message = "જૂના સ્વેચમાં રહેલાં કાર્ડ્સ ફોટાના સ્ટિકી-નોટ રંગમાં બદલાશે (નજીકનો રંગ, " +
+                "એક સ્ટેપમાં બે કાર્ડ એકસરખા ન રહે તેમ). જે રંગ તમે પોતે પસંદ કર્યો છે તે યથાવત્ રહેશે.",
+            confirmLabel = "રંગ બદલો",
+            onDismiss = { confirmRestyle = false },
+            onConfirm = {
+                onRestyleLegacyCards()
+                confirmRestyle = false
             }
         )
     }
