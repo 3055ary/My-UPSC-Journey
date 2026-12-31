@@ -403,7 +403,8 @@ class TaskBoardLogicTest {
     @Test
     fun theDueLineIsWrittenTheWayTheReferenceNotesSayIt() {
         assertEquals("19.11.26", taskDueDateLabel("2026-11-19"))
-        assertEquals("2026-11-19", taskDueDateLabel("2026-11"))          // junk passes through
+        assertEquals("2026-11", taskDueDateLabel("2026-11"))            // un-parseable passes through
+        assertEquals("19.05.30", taskDueDateLabel("2030-05-19"))
         assertEquals("12PM", taskClockLabel(12 * 60))
         assertEquals("12:30PM", taskClockLabel(12 * 60 + 30))
         assertEquals("", taskClockLabel(-1))

@@ -450,6 +450,7 @@ fun taskCardDepth(position: Int, count: Int, strength: Float = 1f): TaskCardDept
  */
 fun stickyTiltDegrees(cardId: Long, maxDegrees: Float = 1.7f): Float {
     val limit = maxDegrees.coerceIn(0f, 12f)
+    if (limit == 0f) return 0f
     val scrambled = kotlin.math.abs((cardId * 2654435761L) % 997L)
     val unit = scrambled.toFloat() / 997f
     return (unit * 2f - 1f) * limit
