@@ -84,6 +84,22 @@ import com.example.data.tricks.TrickKeywordRegistry
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.FilterPill
+import com.example.ui.components.ExamEditorDialog
+import com.example.ui.components.ExamDeleteDialog
+import com.example.ui.components.SubjectEditorDialog
+import com.example.ui.components.SubjectDeleteDialog
+import com.example.ui.components.MicrothemeEditorDialog
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.MicrothemeDeleteDialog
+import com.example.data.db.ExamEntity
+import com.example.data.db.SubjectEntity
+import com.example.data.db.MicrothemeEntity
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.IconButton
+import com.example.data.db.isMainsSyllabusId
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.PyqModuleUiState
@@ -95,7 +111,15 @@ fun PyqMicrothemeAnalysisScreen(
     onOpenPracticeForMicrotheme: (Long) -> Unit,
     onSelectStage: (String) -> Unit = {},
     /** પ્રશ્નોનું સ્થિર/મિક્સ સ્વરૂપ ઓટો-ચકાસીને પ્રશ્નમાં સાચવે. */
-    onAutoClassifyNatures: (Boolean) -> Unit = {}
+    onAutoClassifyNatures: (Boolean) -> Unit = {},
+    // --- Catalog management (same actions as the Catalog manager; stage-aware in the VM) ---
+    onSaveExam: (ExamEntity) -> Unit = {},
+    onDeleteExam: (ExamEntity, Long?) -> Unit = { _, _ -> },
+    onSaveSubject: (SubjectEntity) -> Unit = {},
+    onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
+    onAddMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
+    onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> }
 ) {
     val ext = LocalUpscColors.current
     var selectedTopFilter by remember { mutableStateOf("ALL") } // ALL, TOP10, TOP20, TOP30, TOP80
@@ -106,6 +130,20 @@ fun PyqMicrothemeAnalysisScreen(
     var compareIds by remember { mutableStateOf(setOf<Long>()) } // pinned for comparison (max 3)
     var showCompareDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    // Catalog management + bulk selection (microthemes of the current stage).
+    var bulkMode by remember { mutableStateOf(false) }
+    var bulkSelectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showExamEditor by remember { mutableStateOf(false) }
+    var editingExam by remember { mutableStateOf<ExamEntity?>(null) }
+    var deletingExam by remember { mutableStateOf<ExamEntity?>(null) }
+    var showSubjectEditor by remember { mutableStateOf(false) }
+    var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var deletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var showMicroEditor by remember { mutableStateOf(false) }
+    var editingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var deletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
 
     // Switching stages drops the stage-scoped subject multi-select (ids differ per stage).
     LaunchedEffect(state.stageFilter) { selectedSubjectIds = emptySet() }
@@ -446,6 +484,82 @@ fun PyqMicrothemeAnalysisScreen(
                         color = ext.textMuted
                     )
                     StageFilterSelector(state.stageFilter, onSelectStage, testTagPrefix = "filter_stage")
+                }
+            }
+
+            // 1a. Overview ("બધું") + catalog add/edit/delete for the current stage.
+            item {
+                DarkCard(modifier = Modifier.testTag("ranking_overview_card")) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "બધું (${state.stageFilter})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.gold
+                            )
+                            TextButton(
+                                onClick = {
+                                    selectedExamIds = emptySet()
+                                    selectedSubjectIds = emptySet()
+                                    selectedYears = emptySet()
+                                    selectedTopFilter = "ALL"
+                                    customTopN = ""
+                                    searchQuery = ""
+                                    compareIds = emptySet()
+                                    bulkSelectedIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("ranking_show_all_btn")
+                            ) { Text("બધું બતાવો") }
+                        }
+                        Text(
+                            text = "પરીક્ષા ${state.exams.size} • વિષય ${state.subjects.size} • માઇક્રોથીમ ${state.microthemes.size} • પ્રશ્નો ${prelimsQuestions.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { editingExam = null; showExamEditor = true },
+                                modifier = Modifier.testTag("ranking_add_exam_btn")
+                            ) { Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("પરીક્ષા") }
+                            OutlinedButton(
+                                onClick = { editingSubject = null; showSubjectEditor = true },
+                                modifier = Modifier.testTag("ranking_add_subject_btn")
+                            ) { Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("વિષય") }
+                            OutlinedButton(
+                                onClick = { editingMicro = null; showMicroEditor = true },
+                                modifier = Modifier.testTag("ranking_add_micro_btn")
+                            ) { Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("માઇક્રોથીમ") }
+                        }
+                        // Edit/delete the exam or subject that is selected in the filters (exactly one).
+                        selectedExamIds.singleOrNull()?.let { id ->
+                            state.exams.firstOrNull { it.id == id }?.let { ex ->
+                                ManageRowLabel("પરીક્ષા: ${ex.name}")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { editingExam = ex; showExamEditor = true }, modifier = Modifier.testTag("ranking_edit_exam_btn")) { Icon(Icons.Default.Edit, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("નામ બદલો") }
+                                    OutlinedButton(onClick = { deletingExam = ex }, modifier = Modifier.testTag("ranking_delete_exam_btn")) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("કાઢો") }
+                                }
+                            }
+                        }
+                        selectedSubjectIds.singleOrNull()?.let { id ->
+                            subjectMap[id]?.let { sub ->
+                                ManageRowLabel("વિષય: ${sub.name}")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { editingSubject = sub; showSubjectEditor = true }, modifier = Modifier.testTag("ranking_edit_subject_btn")) { Icon(Icons.Default.Edit, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("નામ બદલો") }
+                                    OutlinedButton(onClick = { deletingSubject = sub }, modifier = Modifier.testTag("ranking_delete_subject_btn")) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("કાઢો") }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -856,6 +970,39 @@ fun PyqMicrothemeAnalysisScreen(
                 }
             }
 
+            // 5b. Bulk selection toolbar for microthemes.
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterPill(
+                        label = if (bulkMode) "☑ બલ્ક પસંદગી ચાલુ" else "☐ બલ્ક પસંદગી",
+                        selected = bulkMode,
+                        onClick = {
+                            bulkMode = !bulkMode
+                            bulkSelectedIds = emptySet()
+                        },
+                        modifier = Modifier.testTag("ranking_bulk_toggle")
+                    )
+                    if (bulkMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${bulkSelectedIds.size} પસંદ", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                            OutlinedButton(
+                                onClick = { displayList.forEach { if (it.microtheme.id !in bulkSelectedIds) bulkSelectedIds = bulkSelectedIds + it.microtheme.id } },
+                                modifier = Modifier.testTag("ranking_bulk_select_all")
+                            ) { Text("બધું પસંદ") }
+                            Button(
+                                onClick = { showBulkDeleteConfirm = true },
+                                enabled = bulkSelectedIds.isNotEmpty(),
+                                modifier = Modifier.testTag("ranking_bulk_delete_btn")
+                            ) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("કાઢો") }
+                        }
+                    }
+                }
+            }
+
             // 6. Microtheme items list
             itemsIndexed(displayList) { index, itemStat ->
                 val rank = index + 1
@@ -875,17 +1022,31 @@ fun PyqMicrothemeAnalysisScreen(
 
                 DarkCard(
                     accentBorder = when {
+                        bulkMode && itemStat.microtheme.id in bulkSelectedIds -> ext.coral.copy(alpha = 0.7f)
                         isTop10 -> ext.gold.copy(alpha = 0.6f)
                         isTop20 -> ext.emerald.copy(alpha = 0.5f)
                         else -> ext.cardBorder
                     },
-                    modifier = Modifier.testTag("microtheme_rank_card_$rank")
+                    modifier = Modifier.testTag("microtheme_rank_card_$rank"),
+                    onClick = if (bulkMode) {
+                        {
+                            val mid = itemStat.microtheme.id
+                            bulkSelectedIds = if (mid in bulkSelectedIds) bulkSelectedIds - mid else bulkSelectedIds + mid
+                        }
+                    } else null
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (bulkMode) {
+                                Checkbox(
+                                    checked = itemStat.microtheme.id in bulkSelectedIds,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.testTag("bulk_check_${itemStat.microtheme.id}")
+                                )
+                            }
                             // Rank Number Badge
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -1039,6 +1200,18 @@ fun PyqMicrothemeAnalysisScreen(
                         }
 
                         Spacer(Modifier.height(8.dp))
+                        if (!bulkMode) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IconButton(
+                                    onClick = { editingMicro = itemStat.microtheme; showMicroEditor = true },
+                                    modifier = Modifier.size(34.dp).testTag("ranking_edit_micro_${itemStat.microtheme.id}")
+                                ) { Icon(Icons.Default.Edit, contentDescription = "નામ બદલો", tint = ext.cyan, modifier = Modifier.size(18.dp)) }
+                                IconButton(
+                                    onClick = { deletingMicro = itemStat.microtheme },
+                                    modifier = Modifier.size(34.dp).testTag("ranking_delete_micro_${itemStat.microtheme.id}")
+                                ) { Icon(Icons.Default.Delete, contentDescription = "કાઢો", tint = ext.coral, modifier = Modifier.size(18.dp)) }
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1114,6 +1287,72 @@ fun PyqMicrothemeAnalysisScreen(
             }
             }
         }
+    }
+
+    // --- Catalog management dialogs (same as the Catalog manager) ---
+    if (showExamEditor) {
+        ExamEditorDialog(initial = editingExam, onDismiss = { showExamEditor = false }, onSave = onSaveExam)
+    }
+    deletingExam?.let { ex ->
+        ExamDeleteDialog(
+            exam = ex,
+            otherExams = state.exams.filter { it.id != ex.id },
+            onDismiss = { deletingExam = null },
+            onConfirmDelete = { moveTo -> onDeleteExam(ex, moveTo); selectedExamIds = emptySet() }
+        )
+    }
+    if (showSubjectEditor) {
+        SubjectEditorDialog(
+            initial = editingSubject,
+            exams = state.exams,
+            defaultExamId = selectedExamIds.singleOrNull(),
+            onDismiss = { showSubjectEditor = false },
+            onSave = onSaveSubject
+        )
+    }
+    deletingSubject?.let { sub ->
+        SubjectDeleteDialog(
+            subject = sub,
+            otherSubjects = state.subjects.filter { it.id != sub.id },
+            onDismiss = { deletingSubject = null },
+            onConfirmDelete = { moveTo -> onDeleteSubject(sub, moveTo); selectedSubjectIds = emptySet() }
+        )
+    }
+    if (showMicroEditor) {
+        MicrothemeEditorDialog(
+            initial = editingMicro,
+            subjects = state.subjects,
+            defaultSubjectId = selectedSubjectIds.singleOrNull() ?: state.subjects.firstOrNull()?.id ?: 1L,
+            onDismiss = { showMicroEditor = false },
+            onSave = { sId, name, hist, notes, existing ->
+                if (existing == null) {
+                    onAddMicrotheme(sId, name, hist, notes)
+                } else {
+                    onUpdateMicrotheme(existing.copy(subjectId = sId, name = name, historicalQuestionCount = hist, notes = notes))
+                }
+            }
+        )
+    }
+    deletingMicro?.let { m ->
+        MicrothemeDeleteDialog(
+            microtheme = m,
+            otherMicrothemes = state.allMicrothemes.filter { it.id != m.id && isMainsSyllabusId(it.subjectId) == isMainsSyllabusId(m.subjectId) },
+            subjects = state.allSubjects.filter { isMainsSyllabusId(it.id) == isMainsSyllabusId(m.subjectId) },
+            onDismiss = { deletingMicro = null },
+            onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(m, moveLinksTo); deletingMicro = null }
+        )
+    }
+    if (showBulkDeleteConfirm) {
+        ConfirmDeleteDialog(
+            title = "${bulkSelectedIds.size} માઇક્રોથીમ કાઢવી?",
+            message = "પસંદ કરેલી માઇક્રોથીમ અને તેની સાથે જોડાયેલ લિંક દૂર થશે. પ્રશ્નો પોતે કાઢાશે નહીં.",
+            onDismiss = { showBulkDeleteConfirm = false },
+            onConfirm = {
+                state.microthemes.filter { it.id in bulkSelectedIds }.forEach { onDeleteMicrotheme(it, null) }
+                bulkSelectedIds = emptySet()
+                showBulkDeleteConfirm = false
+            }
+        )
     }
 
     if (showCompareDialog) {
@@ -2518,4 +2757,10 @@ private fun CoachingInsightsCard(lines: List<String>) {
             }
         }
     }
+}
+
+@Composable
+private fun ManageRowLabel(text: String) {
+    val ext = LocalUpscColors.current
+    Text(text = text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ext.textMuted)
 }
