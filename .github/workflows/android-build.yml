@@ -159,7 +159,7 @@ jobs:
           git config user.email "ci@github.com"
           git add ci-test-output.log
           git commit -m "CI diagnostic: test output log" --no-verify || true
-          git push origin HEAD:refs/heads/ci-diagnostic-output 2>&1 || true
+          git push --force origin HEAD:refs/heads/ci-diagnostic-output 2>&1 || true
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
