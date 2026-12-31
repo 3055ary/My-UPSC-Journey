@@ -166,6 +166,14 @@ jobs:
           grep -E 'MavenArtifactFetcher|UnknownHostException|SocketTimeoutException|IOException' test-output.log | head -n 30 | sed 's/^/::error::/'
           exit 1
 
+      - name: Upload test output log (diagnostic)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-output-log
+          path: test-output.log
+          if-no-files-found: ignore
+
       - name: Prepare Permanent Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
