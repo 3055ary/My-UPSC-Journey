@@ -116,6 +116,15 @@ fun OmrPdfPracticeView(
     onReplacePdf: (OmrPdfAttachment) -> Unit,
     onRemovePdf: () -> Unit,
     bubbleContent: (@Composable () -> Unit)? = null,
+    // Landscape split layout: the screen's dark-green header carries the
+    // title/page/fullscreen/pagers (compactHeader hides the internal header
+    // row + slider), and the caller renders the bubble sheet in its own
+    // sidebar (showBubblePanel hides the compact panel under the page).
+    compactHeader: Boolean = false,
+    showBubblePanel: Boolean = true,
+    // Increment to ask this view to open its full-screen reader (used by the
+    // landscape header's "⛶ ફુલસ્ક્રીન" label).
+    externalFullscreenRequest: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -140,6 +149,10 @@ fun OmrPdfPracticeView(
     val fileExists = remember(sheet.pdfFilePath) { sheet.pdfFilePath.isNotBlank() && pdfFile.exists() }
     val pageStrokes = remember(strokes, page) { OmrPdfPractice.strokesForPage(strokes, page) }
 
+    LaunchedEffect(externalFullscreenRequest) {
+        if (externalFullscreenRequest > 0 && fileExists) fullscreenPage = true
+    }
+
     val replaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !replacing) {
             replacing = true
@@ -153,6 +166,9 @@ fun OmrPdfPracticeView(
 
     Column(modifier = modifier) {
         // ── Header: file name + pager ──────────────────────────────────────
+        // Hidden in the landscape split layout: the dark-green screen header
+        // carries the title, page label, fullscreen and ‹ › pagers instead.
+        if (!compactHeader) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -197,8 +213,9 @@ fun OmrPdfPracticeView(
                 }
             }
         }
+        }
 
-        if (totalPages > 3) {
+        if (!compactHeader && totalPages > 3) {
             var sliderPage by remember(page, totalPages) { mutableFloatStateOf(page.toFloat()) }
             Slider(
                 value = sliderPage,
@@ -364,7 +381,7 @@ fun OmrPdfPracticeView(
         // compact panel (review mode).
         if (bubbleContent != null) {
             bubbleContent()
-        } else {
+        } else if (showBubblePanel) {
         OmrPdfBubblePanel(
             sheet = sheet,
             responses = responses,
