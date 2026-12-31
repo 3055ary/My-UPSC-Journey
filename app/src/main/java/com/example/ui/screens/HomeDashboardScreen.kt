@@ -953,9 +953,13 @@ fun HomeDashboardScreen(
                                             tint = accent
                                         )
                                     }
-                                    // 🔗 copies this tile's link (only link tiles have one).
-                                    if (tile.linkUrl.isNotBlank()) {
-                                        LinkCopyButton(url = tile.linkUrl)
+                                    // 🔗 is shown on every custom tile; it copies the link when one is set,
+                                    // and is greyed out (disabled) on tiles without a link yet.
+                                    if (tile.isCustom || tile.linkUrl.isNotBlank()) {
+                                        LinkCopyButton(
+                                            url = tile.linkUrl,
+                                            contentDescription = if (tile.linkUrl.isBlank()) "લિંક નથી" else "લિંક કોપી કરો"
+                                        )
                                     }
                                 }
                                 Text(

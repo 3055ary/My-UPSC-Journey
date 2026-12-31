@@ -4,6 +4,7 @@ import com.example.ui.launchSafe
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import com.example.ui.components.LinkCopyButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -1000,6 +1001,8 @@ fun UpdateNotificationModal(
                         Spacer(Modifier.width(4.dp))
                         Text("Release")
                     }
+                    // 🔗 copies the release page link.
+                    LinkCopyButton(url = res.htmlUrl)
                 }
                 if (phase == UpdateModalPhase.UP_TO_DATE ||
                     phase == UpdateModalPhase.READY_TO_INSTALL ||
