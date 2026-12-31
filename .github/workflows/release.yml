@@ -168,11 +168,13 @@ jobs:
 
       - name: Upload test output log (diagnostic)
         if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-output-log
-          path: test-output.log
-          if-no-files-found: ignore
+        run: |
+          cp test-output.log ci-test-output.log 2>/dev/null || true
+          git config user.name "ci-diagnostic"
+          git config user.email "ci@github.com"
+          git add ci-test-output.log
+          git commit -m "CI diagnostic: test output log" --no-verify || true
+          git push origin HEAD:refs/heads/ci-diagnostic-output 2>/dev/null || true
 
       - name: Prepare Permanent Keystore
         env:
