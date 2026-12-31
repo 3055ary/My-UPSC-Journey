@@ -301,16 +301,6 @@ fun PyqHubScreen(
             )
         }
 
-        item {
-            HubActionCard(
-                title = "PYQ બેંક (Question Bank)",
-                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા, બુકમાર્ક અને અન્ય ફિલ્ટર્સ + મલ્ટિ-સિલેક્ટથી એકસાથે ડિલીટ/ખસેડો/એડિટ",
-                icon = Icons.Default.Quiz,
-                accent = MaterialTheme.colorScheme.primary,
-                onClick = onOpenPyqBank,
-                tag = "open_pyq_bank_btn"
-            )
-        }
 
         item {
             DarkCard(
@@ -359,16 +349,6 @@ fun PyqHubScreen(
             )
         }
 
-        item {
-            HubActionCard(
-                title = "લિંક્ડ PYQs (Linked PYQs)",
-                subtitle = "એક PYQ ને અન્ય PYQ, વિષય અને માઇક્રોથીમ સાથે સંબંધ અને નોંધ સાથે જોડો",
-                icon = Icons.Default.Link,
-                accent = ext.cyan,
-                onClick = onOpenLinkedPyqs,
-                tag = "open_linked_pyqs_btn"
-            )
-        }
 
         item {
             HubActionCard(
