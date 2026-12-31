@@ -145,14 +145,20 @@ jobs:
       - name: Upload test output log (diagnostic)
         if: failure()
         run: |
-          if [ -f test-output.log ]; then
-            tail -n 5000 test-output.log > ci-test-output.log
-            git config user.name "ci-diagnostic"
-            git config user.email "ci@github.com"
-            git add ci-test-output.log
-            git commit -m "CI diagnostic: test output log" --no-verify || true
-            git push origin HEAD:refs/heads/ci-diagnostic-output 2>&1 || true
-          fi
+          {
+            echo "=== GRADLE OUTPUT ==="
+            tail -n 5000 test-output.log 2>/dev/null || true
+            echo ""
+            echo "=== JUNIT XML RESULTS ==="
+            python3 -c $'import glob, xml.etree.ElementTree as ET\nfor p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):\n    try: r = ET.parse(p).getroot()\n    except Exception: continue\n    for tc in r.findall("testcase"):\n        for f in list(tc.findall("failure")) + list(tc.findall("error")):\n            msg = (f.attrib.get("message") or f.attrib.get("type") or "").strip().replace(chr(10), " | ")\n            print("JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)
+            print("FULL: " + (f.text or "")[:2000])
+' 2>/dev/null || true
+          } > ci-test-output.log
+          git config user.name "ci-diagnostic"
+          git config user.email "ci@github.com"
+          git add ci-test-output.log
+          git commit -m "CI diagnostic: test output log" --no-verify || true
+          git push origin HEAD:refs/heads/ci-diagnostic-output 2>&1 || true
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
