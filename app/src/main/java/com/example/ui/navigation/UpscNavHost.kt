@@ -1318,6 +1318,7 @@ private fun UpscNavGraph(
                 onArchiveColumn = taskBoardVm::archiveColumn,
                 onDeleteColumn = taskBoardVm::deleteColumn,
                 onRestoreDefaultColumns = taskBoardVm::restoreDefaultColumns,
+                onRestyleLegacyCards = { taskBoardVm.restyleLegacyCardColors() },
                 onSetSearch = taskBoardVm::setSearch,
                 onSetSubjectFilter = taskBoardVm::setSubjectFilter,
                 onSetPriorityFilter = taskBoardVm::setPriorityFilter,

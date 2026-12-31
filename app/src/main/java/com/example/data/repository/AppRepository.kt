@@ -57,6 +57,8 @@ import com.example.data.taskboard.isDoneColumn
 import com.example.data.taskboard.moveCardToColumn
 import com.example.data.taskboard.nextColumnSortOrder
 import com.example.data.taskboard.nextTaskCardColor
+import com.example.data.taskboard.reTapedStepColorHex
+import com.example.data.taskboard.stickyRestylePlan
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -3869,19 +3871,57 @@ class AppRepository(
      * [DatabaseMigrations.MIGRATION_22_23] as well as after restoring an older backup that
      * predates the board tables.
      */
+    /**
+     * Creates the four default steps on a board that has none, and re-tapes steps that still wear a
+     * colour the sticky-note palette retired. The re-tape only matches untouched system steps, so it
+     * is safe to run on every start: once the board is current nothing matches any more.
+     */
     suspend fun ensureTaskBoardSeeded(): Int = db.withTransaction {
-        if (taskBoardDao.getColumnCount() > 0) return@withTransaction 0
-        DEFAULT_TASK_COLUMNS.forEachIndexed { index, spec ->
-            taskBoardDao.upsertColumn(
-                TaskColumnEntity(
-                    name = spec.name,
-                    accentColorHex = spec.accentColorHex,
-                    sortOrder = index,
-                    isSystem = true
+        val inserted = if (taskBoardDao.getColumnCount() > 0) 0 else {
+            DEFAULT_TASK_COLUMNS.forEachIndexed { index, spec ->
+                taskBoardDao.upsertColumn(
+                    TaskColumnEntity(
+                        name = spec.name,
+                        accentColorHex = spec.accentColorHex,
+                        sortOrder = index,
+                        isSystem = true
+                    )
                 )
-            )
+            }
+            DEFAULT_TASK_COLUMNS.size
         }
-        DEFAULT_TASK_COLUMNS.size
+        reTapeLegacyTaskSteps()
+        inserted
+    }
+
+    /** Moves untouched default steps onto the reference photo's tape colours. Returns how many moved. */
+    suspend fun reTapeLegacyTaskSteps(): Int {
+        var changed = 0
+        taskBoardDao.getAllColumnsSync().forEach { column ->
+            val next = reTapedStepColorHex(column.accentColorHex, column.isSystem)
+            if (next != column.accentColorHex) {
+                taskBoardDao.upsertColumn(column.copy(accentColorHex = next))
+                changed++
+            }
+        }
+        return changed
+    }
+
+    /**
+     * Re-colours the notes that still wear a swatch the sticky palette dropped (old violet/cyan
+     * chips), nearest hue first, while keeping one colour per note inside a step. Cards the user
+     * painted with a palette colour are never touched, so this is safe to offer as an explicit tap.
+     */
+    suspend fun restyleLegacyTaskCards(): Int = db.withTransaction {
+        val plan = stickyRestylePlan(taskBoardDao.getAllCardsSync())
+        if (plan.isEmpty()) return@withTransaction 0
+        val now = System.currentTimeMillis()
+        plan.forEach { (cardId, colorHex) ->
+            taskBoardDao.getCardByIdSync(cardId)?.let { card ->
+                taskBoardDao.upsertCard(card.copy(colorHex = colorHex, updatedAt = now))
+            }
+        }
+        plan.size
     }
 
     suspend fun getAllTaskColumnsSync(): List<TaskColumnEntity> = taskBoardDao.getAllColumnsSync()

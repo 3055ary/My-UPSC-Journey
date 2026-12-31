@@ -5,6 +5,7 @@ import com.example.data.db.TaskColumnEntity
 import com.example.data.taskboard.DEFAULT_TASK_COLUMNS
 import com.example.data.taskboard.STICKY_TICK_GREEN
 import com.example.data.taskboard.TASK_CARD_PALETTE
+import com.example.data.taskboard.TASK_COLUMN_PALETTE
 import com.example.data.taskboard.TaskDueState
 import com.example.data.taskboard.TaskSubtask
 import com.example.data.taskboard.cardsForColumn
@@ -20,7 +21,11 @@ import com.example.data.taskboard.nextCardSortOrder
 import com.example.data.taskboard.nextColumnSortOrder
 import com.example.data.taskboard.nextTaskCardColor
 import com.example.data.taskboard.parseTaskColorHex
+import com.example.data.taskboard.isStickyCardColor
+import com.example.data.taskboard.nearestStickyColorHex
+import com.example.data.taskboard.reTapedStepColorHex
 import com.example.data.taskboard.reorderCardInColumn
+import com.example.data.taskboard.stickyRestylePlan
 import com.example.data.taskboard.stickyTiltDegrees
 import com.example.data.taskboard.taskClockLabel
 import com.example.data.taskboard.taskDueDateLabel
@@ -417,5 +422,61 @@ class TaskBoardLogicTest {
         assertEquals("DUE: 19.11.26", taskDueLabel(due.copy(dueTimeMinutes = -1), TaskDueState.LATER))
         assertEquals("DUE: આજે", taskDueLabel(due.copy(dueDateIso = null, dueTimeMinutes = -1), TaskDueState.TODAY))
         assertEquals("", taskDueLabel(due.copy(dueDateIso = null, dueTimeMinutes = -1), TaskDueState.NONE))
+    }
+
+    // --------------------------------------------------- photo pass: tapes + re-style
+
+    @Test
+    fun stepTapesComeFromTheNoteFamilyAndNoneNeedsReTaping() {
+        // The four shipped tapes are already the photo's colours — a fresh install is never re-taped.
+        DEFAULT_TASK_COLUMNS.forEach {
+            assertEquals(it.accentColorHex, reTapedStepColorHex(it.accentColorHex, isSystem = true))
+        }
+        assertEquals(4, DEFAULT_TASK_COLUMNS.map { it.accentColorHex }.distinct().size)
+        // Custom steps are dressed from the tape palette, so a new step matches the wall.
+        assertEquals(8, TASK_COLUMN_PALETTE.distinct().size)
+        assertTrue(TASK_COLUMN_PALETTE.all { it.length == 7 && it.startsWith("#") })
+    }
+
+    @Test
+    fun reTapingMovesUntouchedDefaultStepsAndNothingElse() {
+        assertEquals("#2FA0D8", reTapedStepColorHex("#2E9E6B", isSystem = true))
+        // a custom step the user painted emerald stays emerald
+        assertEquals("#2E9E6B", reTapedStepColorHex("#2E9E6B", isSystem = false))
+        // a system step the user re-coloured is theirs
+        assertEquals("#FF0000", reTapedStepColorHex("#FF0000", isSystem = true))
+        // the legacy lookup ignores hex case, and the replacement is the photo tape
+        assertEquals("#2FA0D8", reTapedStepColorHex("#2e9e6b", isSystem = true))
+        assertEquals("#2e9e6b", reTapedStepColorHex("#2e9e6b", isSystem = false))
+    }
+
+    @Test
+    fun retiredSwatchesBecomeTheirNearestStickyNote() {
+        assertEquals("#F2B01E", nearestStickyColorHex("#CF9517"))   // amber → marigold
+        assertEquals("#B58AFF", nearestStickyColorHex("#9255F5"))   // violet → lilac
+        assertEquals("#FF9F45", nearestStickyColorHex("#FF7A59"))   // coral → tangerine
+        assertEquals("#4FC3E8", nearestStickyColorHex("#22D3EE"))   // cyan → ice
+        assertTrue(isStickyCardColor("#F2B01E"))
+        assertTrue(isStickyCardColor(" f2b01e "))
+        assertFalse(isStickyCardColor("#9255F5"))
+    }
+
+    @Test
+    fun aRestylePlanSkipsFreshNotesAndKeepsTheirColorsDistinct() {
+        val cards = listOf(
+            card(1, 10, color = "#F2B01E"),   // already a note colour — never touched
+            card(2, 10, color = "#9255F5"),   // violet
+            card(3, 10, color = "#4C8DFF"),   // blue, also nearest to ice
+            card(4, 10, color = "#2E9E6B")    // emerald, still on the palette
+        )
+        val plan = stickyRestylePlan(cards)
+        assertEquals(setOf(2L, 3L), plan.keys)
+        plan.values.forEach { assertTrue("plan colour $it must be sticky", isStickyCardColor(it)) }
+        assertEquals(plan.size, plan.values.distinct().size)
+        val worn = cards.filter { isStickyCardColor(it.colorHex) }.map { it.colorHex.uppercase() }
+        plan.values.forEach { assertFalse("a neighbour already wears $it", worn.contains(it.uppercase())) }
+        // running it over the restyled board is a no-op, so the button can be pressed twice
+        val restyled = cards.map { it.copy(colorHex = plan[it.id] ?: it.colorHex) }
+        assertEquals(emptyMap<Long, String>(), stickyRestylePlan(restyled))
     }
 }

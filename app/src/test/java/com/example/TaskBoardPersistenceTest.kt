@@ -15,7 +15,9 @@ import com.example.data.db.TaskColumnEntity
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
+import com.example.data.taskboard.TASK_CARD_PALETTE
 import com.example.data.taskboard.cardsForColumn
+import com.example.data.taskboard.isStickyCardColor
 import com.example.data.taskboard.isDoneColumn
 import com.example.data.taskboard.decodeSubtasks
 import kotlinx.coroutines.flow.first
@@ -173,6 +175,45 @@ class TaskBoardPersistenceTest {
         assertEquals(5, columns.last().sortOrder)
         assertEquals("નવું સ્ટેપ", research.name)
         assertTrue(research.accentColorHex.isNotBlank())
+    }
+
+    // ------------------------------------------------ photo pass: tape + card re-style
+
+    @Test
+    fun openingAnOldBoardReTapesTheEmeraldStepOnly() = runBlocking {
+        repository.ensureTaskBoardSeeded()
+        val done = dao.getAllColumnsSync().first { it.name == "DONE" }
+        assertEquals("#2FA0D8", done.accentColorHex)
+        assertEquals(0, repository.reTapeLegacyTaskSteps())
+
+        // an install from before the photo pass still wears emerald tape — reopening fixes just that
+        dao.upsertColumn(done.copy(accentColorHex = "#2E9E6B"))
+        assertEquals(1, repository.reTapeLegacyTaskSteps())
+        assertEquals("#2FA0D8", dao.getColumnByIdSync(done.id)!!.accentColorHex)
+
+        // a custom step the user painted emerald is theirs to keep
+        val review = repository.addTaskColumn("REVIEW", "#2E9E6B")
+        assertEquals(0, repository.reTapeLegacyTaskSteps())
+        assertEquals("#2E9E6B", dao.getColumnByIdSync(review.id)!!.accentColorHex)
+    }
+
+    @Test
+    fun reStyleRewritesOldSwatchesAndLeavesChosenColorsAlone() = runBlocking {
+        repository.ensureTaskBoardSeeded()
+        val todo = dao.getAllColumnsSync().first { it.name == "TO-DO" }
+        val chosen = repository.addTaskCard(todo.id, "History revision", colorHex = "#F2B01E")
+        repository.addTaskCard(todo.id, "Geography maps", colorHex = "#9255F5")
+        repository.addTaskCard(todo.id, "Polity Laxmikanth", colorHex = "#22D3EE")
+
+        assertEquals(2, repository.restyleLegacyTaskCards())
+        val after = cardsForColumn(dao.getAllCardsSync(), todo.id)
+        assertEquals("#F2B01E", after.first { it.id == chosen.id }.colorHex)
+        after.forEach { assertTrue("colour ${it.colorHex} must be a note colour", isStickyCardColor(it.colorHex)) }
+        assertEquals(3, after.map { it.colorHex.uppercase() }.distinct().size)
+        assertEquals(listOf(0, 1, 2), after.map { it.sortOrder }.sorted()) // re-styling never re-orders
+        // pressing it again does nothing — the plan is empty and no rows are rewritten
+        assertEquals(0, repository.restyleLegacyTaskCards())
+        assertTrue(TASK_CARD_PALETTE.isNotEmpty())
     }
 
     // -------------------------------------------------------------------- cards

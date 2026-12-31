@@ -995,7 +995,7 @@ object TaskBoardSchemaSql {
         "INSERT INTO `task_columns` (`name`, `accentColorHex`, `sortOrder`, `isSystem`, `isArchived`, `createdAt`) VALUES " +
             "('TO-DO', '#E63276', 0, 1, 0, 0), " +
             "('PROGRESS', '#CF9517', 1, 1, 0, 0), " +
-            "('DONE', '#2E9E6B', 2, 1, 0, 0), " +
+            "('DONE', '#2FA0D8', 2, 1, 0, 0), " +
             "('BLOCKER', '#62969F', 3, 1, 0, 0)"
 }
 

@@ -245,6 +245,27 @@ class TaskBoardViewModel(
         }
     }
 
+    /**
+     * One tap that brings retired swatches onto the sticky-note palette. Cards already painted with
+     * a palette colour keep it, so this never overwrites a choice the user actually made.
+     */
+    fun restyleLegacyCardColors() {
+        launchSafe {
+            val changed = repository.restyleLegacyTaskCards()
+            val taped = repository.reTapeLegacyTaskSteps()
+            _state.update {
+                it.copy(
+                    statusMessage = when {
+                        changed > 0 && taped > 0 -> "$changed કાર્ડ + $taped સ્ટેપ નોટ-પેલેટમાં આવ્યા 🎨"
+                        changed > 0 -> "$changed કાર્ડ નોટ-પેલેટમાં આવ્યા 🎨"
+                        taped > 0 -> "$taped સ્ટેપના ટેપ-રંગ ફોટા પ્રમાણે થયા 🎨"
+                        else -> "બધા રંગ પહેલેથી નોટ-પેલેટમાં છે ✅"
+                    }
+                )
+            }
+        }
+    }
+
     // --------------------------------------------------------------- filters
 
     fun setSearch(query: String) = _state.update { it.copy(searchQuery = query) }
