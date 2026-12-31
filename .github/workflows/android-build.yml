@@ -150,20 +150,10 @@ jobs:
             tail -n 5000 test-output.log 2>/dev/null || true
             echo ""
             echo "=== JUNIT XML RESULTS ==="
-            cat > /tmp/parse_junit.py << 'PYEOF'
-import glob, xml.etree.ElementTree as ET
-for p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
-    try:
-        r = ET.parse(p).getroot()
-    except Exception:
-        continue
-    for tc in r.findall("testcase"):
-        for f in list(tc.findall("failure")) + list(tc.findall("error")):
-            msg = (f.attrib.get("message") or f.attrib.get("type") or "").strip().replace("\n", " | ")
-            print("JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)
-            print("FULL: " + (f.text or "")[:2000])
-PYEOF
-            python3 /tmp/parse_junit.py 2>/dev/null || true
+            for f in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+              echo "--- $f ---"
+              grep -E '<failure|<error|message=|expected:|but was:' "$f" 2>/dev/null || true
+            done
           } > ci-test-output.log
           git config user.name "ci-diagnostic"
           git config user.email "ci@github.com"
