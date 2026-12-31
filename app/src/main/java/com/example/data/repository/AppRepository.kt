@@ -663,7 +663,7 @@ class AppRepository(
                             contentHash = computeQuestionHash(stored.questionText, printed, stored.optionB)
                         )
                     )
-                } catch (_: android.database.SQLiteConstraintException) {
+                } catch (_: Exception) {
                     // New contentHash collides with an existing row.
                     // Apply the option fix without the hash change.
                     pyqDao.updateQuestion(
@@ -1145,7 +1145,7 @@ class AppRepository(
                             contentHash = repair.newHash
                         )
                     )
-                } catch (_: android.database.SQLiteConstraintException) {
+                } catch (_: Exception) {
                     // New contentHash collides with an existing row's hash.
                     // Skip the hash change but still apply the text repair so the
                     // question content is corrected; the hash stays as-is to
