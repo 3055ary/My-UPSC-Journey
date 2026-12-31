@@ -152,7 +152,7 @@ jobs:
             echo "=== JUNIT XML RESULTS ==="
             for f in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
               echo "--- $f ---"
-              grep -E '<failure|<error|message=|expected:|but was:' "$f" 2>/dev/null || true
+              grep -A 50 '<failure' "$f" 2>/dev/null || true
             done
           } > ci-test-output.log
           git config user.name "ci-diagnostic"
