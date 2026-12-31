@@ -98,6 +98,7 @@ import com.example.data.mains.DEFAULT_DAILY_AI_LIMIT
 import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.mainsBankRecords
 import com.example.data.db.isMainsSyllabusId
+import com.example.ui.components.parseCardLink
 import com.example.ui.components.AppStartupScreen
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
@@ -458,7 +459,18 @@ fun UpscAppShell(app: UpscApplication) {
         }
     }
 
-    val navigateByKey: (String) -> Unit = { key ->
+    val navigateByKey: (String) -> Unit = navKey@{ key ->
+        // In-app card link (🔗 from a card, or a shortcut tile made from one): open that card.
+        val card = parseCardLink(key)
+        if (card != null) {
+            when (card.kind) {
+                "pyq" -> navController.navigate(PyqDetailRoute(card.id))
+                "microtheme" -> navController.navigate(MicrothemeDetailRoute(card.id))
+                "subject" -> navController.navigate(SubjectTopicsRoute(card.id))
+                "deck" -> navController.navigate(FlashcardStudyRoute(card.id))
+            }
+            return@navKey
+        }
         when (key) {
             "home" -> navigateTopTab(HomeRoute)
             "syllabus" -> navigateTopTab(SyllabusRoute)

@@ -78,6 +78,8 @@ fun DarkCard(
     elevated: Boolean = false,
     accentBorder: Color? = null,
     onClick: (() -> Unit)? = null,
+    /** When set, a 🔗 button (top-right) copies this link. */
+    linkUrl: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = LocalUpscColors.current
@@ -102,10 +104,15 @@ fun DarkCard(
         tonalElevation = if (elevated) 4.dp else 1.dp,
         shadowElevation = if (futuristic || sciFi) 6.dp else 0.dp
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            content = content
-        )
+        Box(modifier = Modifier.padding(16.dp)) {
+            Column(content = content)
+            if (linkUrl != null) {
+                LinkCopyButton(
+                    url = linkUrl,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
+            }
+        }
     }
 }
 

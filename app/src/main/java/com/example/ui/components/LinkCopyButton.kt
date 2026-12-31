@@ -36,6 +36,10 @@ fun normalizeWebLink(raw: String): String? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return ""
     val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    // In-app card links are accepted as-is (only well-formed ones).
+    if (withScheme.startsWith("$CARD_LINK_SCHEME://", ignoreCase = true)) {
+        return if (parseCardLink(withScheme) != null) withScheme else null
+    }
     val uri = runCatching { Uri.parse(withScheme) }.getOrNull() ?: return null
     val scheme = uri.scheme?.lowercase()
     if (scheme != "http" && scheme != "https") return null

@@ -74,6 +74,8 @@ import com.example.data.db.CapsuleEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.pyqimport.QuestionSourceExtractor
+import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.cardLink
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
@@ -685,7 +687,7 @@ fun PreviousPapersScreen(
                         if (expandedKey == group.key) {
                             Spacer(Modifier.height(8.dp))
                             group.questions.forEach { question ->
-                                DarkCard(onClick = { onOpenQuestion(question.id) }, modifier = Modifier.padding(vertical = 3.dp)) {
+                                DarkCard(onClick = { onOpenQuestion(question.id) }, linkUrl = cardLink("pyq", question.id), modifier = Modifier.padding(vertical = 3.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(question.questionText.ifBlank { "[ફોટો પ્રશ્ન]" }, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                         com.example.ui.components.VerificationBadge(question.verificationStatus)
@@ -1079,7 +1081,7 @@ fun MistakeNotebookScreen(
                 item { EmptyStateCard(icon = Icons.Default.CheckCircle, title = "હજુ કોઈ ભૂલ નોંધાઈ નથી", subtitle = "PYQ પ્રેક્ટિસમાં ખોટો જવાબ આપ્યા પછી અહીં દેખાશે.") }
             } else {
                 items(mistakes, key = { it.id }) { question ->
-                    DarkCard(onClick = { onOpenQuestion(question.id) }, modifier = Modifier.testTag("mistake_${question.id}")) {
+                    DarkCard(onClick = { onOpenQuestion(question.id) }, linkUrl = cardLink("pyq", question.id), modifier = Modifier.testTag("mistake_${question.id}")) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             com.example.ui.components.TtsReadableText(
                                 contentKey = "mistake_${question.id}",
