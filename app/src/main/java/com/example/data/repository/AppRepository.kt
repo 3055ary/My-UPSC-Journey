@@ -644,6 +644,11 @@ class AppRepository(
      * repairs the stored row in place first, recomputing its content hash, and leaves every
      * other field — including anything the user has edited — untouched.
      */
+    /** Converts a bundled asset-relative image path to an `asset://` URI that Coil can load. */
+    private fun String.toAssetPath(): String =
+        if (startsWith("asset://") || startsWith("content://") || startsWith("file://")) this
+        else "asset://pyq/microthemes/" + this.trimStart('/')
+
     private suspend fun repairSti2024Q129Misprint() {
         val stem = "‘સ્મૃતિવન’ વિશે શું સાચું છે?"
         val misprint = "તે વિશ્વ સૌથી મોટી વિયાવાકી જંગલ ધરાવે છે."
@@ -651,12 +656,20 @@ class AppRepository(
         getAllQuestionsSync()
             .filter { it.questionText == stem && it.optionA == misprint }
             .forEach { stored ->
-                pyqDao.updateQuestion(
-                    stored.copy(
-                        optionA = printed,
-                        contentHash = computeQuestionHash(stored.questionText, printed, stored.optionB)
+                try {
+                    pyqDao.updateQuestion(
+                        stored.copy(
+                            optionA = printed,
+                            contentHash = computeQuestionHash(stored.questionText, printed, stored.optionB)
+                        )
                     )
-                )
+                } catch (_: android.database.SQLiteConstraintException) {
+                    // New contentHash collides with an existing row.
+                    // Apply the option fix without the hash change.
+                    pyqDao.updateQuestion(
+                        stored.copy(optionA = printed)
+                    )
+                }
             }
     }
 
@@ -1117,20 +1130,40 @@ class AppRepository(
         db.withTransaction {
             matches.forEach { (id, repair) ->
                 val old = pyqDao.getQuestionById(id) ?: return@forEach
-                pyqDao.updateQuestion(
-                    old.copy(
-                        questionText = repair.questionText,
-                        originalText = repair.originalText,
-                        optionA = repair.optionA,
-                        optionB = repair.optionB,
-                        optionC = repair.optionC,
-                        optionD = repair.optionD,
-                        correctOption = repair.correctOption,
-                        explanation = repair.explanation,
-                        statementsJson = repair.statementsJson,
-                        contentHash = repair.newHash
+                try {
+                    pyqDao.updateQuestion(
+                        old.copy(
+                            questionText = repair.questionText,
+                            originalText = repair.originalText,
+                            optionA = repair.optionA,
+                            optionB = repair.optionB,
+                            optionC = repair.optionC,
+                            optionD = repair.optionD,
+                            correctOption = repair.correctOption,
+                            explanation = repair.explanation,
+                            statementsJson = repair.statementsJson,
+                            contentHash = repair.newHash
+                        )
                     )
-                )
+                } catch (_: android.database.SQLiteConstraintException) {
+                    // New contentHash collides with an existing row's hash.
+                    // Skip the hash change but still apply the text repair so the
+                    // question content is corrected; the hash stays as-is to
+                    // avoid violating the UNIQUE constraint on pyq_questions.
+                    pyqDao.updateQuestion(
+                        old.copy(
+                            questionText = repair.questionText,
+                            originalText = repair.originalText,
+                            optionA = repair.optionA,
+                            optionB = repair.optionB,
+                            optionC = repair.optionC,
+                            optionD = repair.optionD,
+                            correctOption = repair.correctOption,
+                            explanation = repair.explanation,
+                            statementsJson = repair.statementsJson
+                        )
+                    )
+                }
             }
         }
     }
@@ -1357,10 +1390,12 @@ class AppRepository(
                         detectedLanguage = ""
                     ).code
                 }
+                val assetQuestionImages = q.questionImages.map { it.toAssetPath() }
+                val assetExplanationImages = q.explanationImages.map { it.toAssetPath() }
                 val richMediaJson = PyqRichMediaCodec.encode(
                     PyqRichMediaConfig(
-                        questionMedia = MediaSlot(imagePath = q.questionImages.joinToString("|")),
-                        explanationMedia = MediaSlot(imagePath = q.explanationImages.joinToString("|"))
+                        questionMedia = MediaSlot(imagePath = assetQuestionImages.joinToString("|")),
+                        explanationMedia = MediaSlot(imagePath = assetExplanationImages.joinToString("|"))
                     )
                 )
                 val notesText = buildString {
@@ -1407,7 +1442,7 @@ class AppRepository(
                         statementsJson = if (q.statements.isEmpty()) "[]" else Json.encodeToString(q.statements),
                         additionalNotes = notesText,
                         examId = examIdFor(q.exam.ifBlank { "UPSC" }),
-                        imagePathsJson = Json.encodeToString(q.questionImages + q.explanationImages),
+                        imagePathsJson = Json.encodeToString(assetQuestionImages + assetExplanationImages),
                         richMediaJson = richMediaJson,
                         stage = if (isMains) "MAINS" else "PRELIMS"
                     )
