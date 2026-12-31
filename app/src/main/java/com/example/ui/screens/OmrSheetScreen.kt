@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.res.Configuration
 import com.example.ui.launchSafe
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,15 +8,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +28,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
@@ -43,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,10 +70,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.OmrSheetEntity
 import com.example.data.omr.OmrCodecAndScorer
@@ -78,6 +88,7 @@ import com.example.ui.components.FilterPill
 import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
+import com.example.ui.theme.TileGreenDark
 import com.example.ui.viewmodel.PyqModuleUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -103,6 +114,9 @@ fun OmrSheetScreen(
 ) {
     val ext = LocalUpscColors.current
     val scope = rememberCoroutineScope()
+    // Landscape split layout (PDF left, bubbles right) — like the reference
+    // screenshot — is used for PDF practice when the device is rotated.
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     var phase by remember { mutableStateOf("SETUP") } // SETUP, FILLING, REVIEW
     var activeSheet by remember { mutableStateOf<OmrSheetEntity?>(null) }
@@ -147,6 +161,9 @@ fun OmrSheetScreen(
     var pdfCopyBusy by remember { mutableStateOf(false) }
     val pdfStrokes = remember { mutableStateListOf<PdfInkStroke>() }
     var pdfPage by remember { mutableIntStateOf(0) }
+    // Incremented by the landscape header's "⛶ ફુલસ્ક્રીન" label to ask the
+    // PDF practice view to open its full-screen reader.
+    var pdfFullscreenRequest by remember { mutableIntStateOf(0) }
     var pdfStrokeVersion by remember { mutableIntStateOf(0) }
     var pdfAutosaveArmed by remember { mutableStateOf(false) }
     var fillingView by remember { mutableStateOf("BUBBLES") } // BUBBLES | PDF
@@ -438,17 +455,69 @@ fun OmrSheetScreen(
                 "REVIEW" -> activeSheet?.title
                 else -> "${state.omrSheets.size} સાચવેલ OMR શીટ્સ"
             }
-            UpscTopBar(
-                title = topTitle,
-                subtitle = topSub,
-                onBack = {
-                    when (phase) {
-                        "FILLING" -> persistDraftAndExit()
-                        "REVIEW" -> phase = "SETUP"
-                        else -> onBack()
+            // Landscape PDF practice gets the reference layout's dark-green
+            // header: ✕ • sheet title + page/fullscreen • ‹ › pagers.
+            val landscapePdfHeader = isLandscape && phase == "FILLING" &&
+                activeSheet?.pdfFilePath?.isNotBlank() == true
+            if (landscapePdfHeader) {
+                val sheetNow = activeSheet!!
+                val totalPages = sheetNow.pdfPageCount.coerceAtLeast(1)
+                val pageNow = pdfPage.coerceIn(0, totalPages - 1)
+                Surface(color = TileGreenDark, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { persistDraftAndExit() }) {
+                            Icon(Icons.Default.Close, contentDescription = "બંધ કરો", tint = Color.White)
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f).clickable { pdfFullscreenRequest++ }
+                        ) {
+                            Text(
+                                text = sheetNow.title.ifBlank { "OMR પ્રેક્ટિસ" },
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "પાનું ${pageNow + 1} / $totalPages • ⛶ ફુલસ્ક્રીન",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.testTag("omr_landscape_page_label")
+                            )
+                        }
+                        IconButton(
+                            onClick = { if (pageNow > 0) pdfPage = pageNow - 1 },
+                            enabled = pageNow > 0,
+                            modifier = Modifier.testTag("omr_landscape_prev_btn")
+                        ) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "અગાઉનું પાનું", tint = Color.White)
+                        }
+                        IconButton(
+                            onClick = { if (pageNow < totalPages - 1) pdfPage = pageNow + 1 },
+                            enabled = pageNow < totalPages - 1,
+                            modifier = Modifier.testTag("omr_landscape_next_btn")
+                        ) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "પછીનું પાનું", tint = Color.White)
+                        }
                     }
                 }
-            )
+            } else {
+                UpscTopBar(
+                    title = topTitle,
+                    subtitle = topSub,
+                    onBack = {
+                        when (phase) {
+                            "FILLING" -> persistDraftAndExit()
+                            "REVIEW" -> phase = "SETUP"
+                            else -> onBack()
+                        }
+                    }
+                )
+            }
         }
     ) { padding ->
         when (phase) {
@@ -961,11 +1030,12 @@ fun OmrSheetScreen(
                     flaggedQuestions = if (qNo in flaggedQuestions) flaggedQuestions - qNo else flaggedQuestions + qNo
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                ) {
+                // ── Shared FILLING pieces ────────────────────────────────────
+                // Portrait: timer panel, content and action row stack in one
+                // column. Landscape (with a PDF attached): the reference
+                // layout — big PDF page on the left, timer + bubbles +
+                // draft/submit actions in a right sidebar.
+                val timerPanel: @Composable () -> Unit = {
                     // Sticky timer & progress panel
                     DarkCard(
                         elevated = true,
@@ -1032,7 +1102,9 @@ fun OmrSheetScreen(
                             }
                         }
 
-                        if (sheet.pdfFilePath.isNotBlank()) {
+                        // In landscape the sidebar always shows the bubbles,
+                        // so the PDF/BUBBLES view switch is not needed there.
+                        if (!isLandscape && sheet.pdfFilePath.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterPill(
@@ -1050,8 +1122,9 @@ fun OmrSheetScreen(
                             }
                         }
                     }
+                }
 
-                    // Shared bubble sheet list: full-screen in BUBBLES view and
+                // Shared bubble sheet list: full-screen in BUBBLES view and
                     // under the PDF page in PDF view, so during practice the
                     // paper (with pen/highlighter) and the bubbles are visible
                     // together on one screen.
@@ -1091,28 +1164,7 @@ fun OmrSheetScreen(
                     }
                     }
 
-                    if (fillingView == "PDF" && sheet.pdfFilePath.isNotBlank()) {
-                        OmrPdfPracticeView(
-                            sheet = sheet,
-                            responses = responses,
-                            answerKey = emptyMap(),
-                            flagged = flaggedQuestions,
-                            reviewMode = false,
-                            strokes = pdfStrokes,
-                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
-                            currentPage = pdfPage,
-                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
-                            onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
-                            onToggleFlag = { qNo -> toggleFlag(qNo) },
-                            onReplacePdf = { att -> replaceSheetPdf(att) },
-                            onRemovePdf = { removeSheetPdf() },
-                            bubbleContent = { bubbleList(Modifier.weight(1f).fillMaxWidth()) },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
-                    } else {
-                        bubbleList(Modifier.weight(1f).fillMaxWidth())
-                    }
-
+                val actionRow: @Composable () -> Unit = {
                     // Bottom Action Row
                     Row(
                         modifier = Modifier
@@ -1138,6 +1190,74 @@ fun OmrSheetScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("સબમિટ & આન્સર કી", color = Color.Black, fontWeight = FontWeight.Bold)
                         }
+                    }
+                }
+
+                val hasPdf = sheet.pdfFilePath.isNotBlank()
+                if (isLandscape && hasPdf) {
+                    // Reference landscape layout: PDF page large on the left
+                    // (tool pills + pen/highlighter above it), timer panel,
+                    // full bubble sheet and draft/submit in the right sidebar
+                    // — paper and bubbles visible together on one screen. The
+                    // dark-green screen header (topBar) carries the title,
+                    // page label + fullscreen and the ‹ › pagers.
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(padding)
+                    ) {
+                        OmrPdfPracticeView(
+                            sheet = sheet,
+                            responses = responses,
+                            answerKey = emptyMap(),
+                            flagged = flaggedQuestions,
+                            reviewMode = false,
+                            strokes = pdfStrokes,
+                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
+                            currentPage = pdfPage,
+                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
+                            onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
+                            onToggleFlag = { qNo -> toggleFlag(qNo) },
+                            onReplacePdf = { att -> replaceSheetPdf(att) },
+                            onRemovePdf = { removeSheetPdf() },
+                            compactHeader = true,
+                            showBubblePanel = false,
+                            externalFullscreenRequest = pdfFullscreenRequest,
+                            modifier = Modifier.weight(1.5f).fillMaxHeight()
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        ) {
+                            timerPanel()
+                            bubbleList(Modifier.weight(1f).fillMaxWidth())
+                            actionRow()
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(padding)
+                    ) {
+                        timerPanel()
+                        if (fillingView == "PDF" && hasPdf) {
+                            OmrPdfPracticeView(
+                                sheet = sheet,
+                                responses = responses,
+                                answerKey = emptyMap(),
+                                flagged = flaggedQuestions,
+                                reviewMode = false,
+                                strokes = pdfStrokes,
+                                onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
+                                currentPage = pdfPage,
+                                onPageChange = { newPage -> onPdfPageChanged(newPage) },
+                                onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
+                                onToggleFlag = { qNo -> toggleFlag(qNo) },
+                                onReplacePdf = { att -> replaceSheetPdf(att) },
+                                onRemovePdf = { removeSheetPdf() },
+                                bubbleContent = { bubbleList(Modifier.weight(1f).fillMaxWidth()) },
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        } else {
+                            bubbleList(Modifier.weight(1f).fillMaxWidth())
+                        }
+                        actionRow()
                     }
                 }
             }
