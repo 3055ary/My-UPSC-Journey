@@ -150,7 +150,7 @@ jobs:
             tail -n 5000 test-output.log 2>/dev/null || true
             echo ""
             echo "=== JUNIT XML RESULTS ==="
-            python3 /dev/stdin 2>/dev/null || true << 'PYEOF'
+            cat > /tmp/parse_junit.py << 'PYEOF'
 import glob, xml.etree.ElementTree as ET
 for p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
     try:
@@ -163,6 +163,7 @@ for p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
             print("JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)
             print("FULL: " + (f.text or "")[:2000])
 PYEOF
+            python3 /tmp/parse_junit.py 2>/dev/null || true
           } > ci-test-output.log
           git config user.name "ci-diagnostic"
           git config user.email "ci@github.com"
