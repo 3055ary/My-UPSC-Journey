@@ -633,8 +633,8 @@ class UpscComprehensiveRobolectricTest {
             composeRule.waitForIdle()
 
             // Launch Year-wise mode directly from PYQ Hub chip
-            composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("hub_practice_year_chip"))
-            composeRule.onNodeWithTag("hub_practice_year_chip").assertIsDisplayed().performClick()
+            // performScrollTo scrolls the list and the chip row to the node, matching the other hub checks.
+            composeRule.onNodeWithTag("hub_practice_year_chip").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
             // Verify all 3 mode tabs are visible and switchable in Setup
