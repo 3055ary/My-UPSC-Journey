@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import com.example.ui.components.LinkCopyButton
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -845,6 +846,8 @@ fun SettingsScreen(
                             Spacer(Modifier.width(4.dp))
                             Text("APK ડાઉનલોડ")
                         }
+                        // 🔗 copies the APK download link.
+                        LinkCopyButton(url = APK_DOWNLOAD_URL)
                         Button(
                             onClick = { createCloneDoc.launch("my_upsc_clone_${DateTimeUtils.todayIso()}.zip") },
                             colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),

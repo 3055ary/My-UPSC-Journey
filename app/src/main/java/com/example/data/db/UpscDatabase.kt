@@ -878,6 +878,14 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_22_23: Migration = object : Migration(22, 23) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            if (!tableColumnNames(db, "dashboard_tiles").contains("linkUrl")) {
+                db.execSQL("ALTER TABLE `dashboard_tiles` ADD COLUMN `linkUrl` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -899,7 +907,8 @@ object DatabaseMigrations {
         MIGRATION_18_19,
         MIGRATION_19_20,
         MIGRATION_20_21,
-        MIGRATION_21_22
+        MIGRATION_21_22,
+        MIGRATION_22_23
     )
 }
 
@@ -958,7 +967,7 @@ object TopicSchemaSql {
         NotebookSearchEntity::class,
         QuestionAnnotationEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
