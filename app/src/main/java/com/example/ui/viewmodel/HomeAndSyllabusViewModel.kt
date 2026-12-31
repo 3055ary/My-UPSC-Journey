@@ -308,9 +308,24 @@ class HomeAndSyllabusViewModel(
         repository.moveDashboardTile(tile, delta)
     }
 
-    fun renameDashboardTile(tile: DashboardTileConfigEntity, newTitle: String, newSubtitle: String) = launchSafe {
+    fun renameDashboardTile(
+        tile: DashboardTileConfigEntity,
+        newTitle: String,
+        newSubtitle: String,
+        newLink: String = tile.linkUrl
+    ) = launchSafe {
+        // An invalid link keeps the previous one (the dialog shows the error before saving).
+        // Links belong to custom shortcut tiles only; built-in tiles keep their screen.
+        val link = if (!tile.isCustom) "" else (com.example.ui.components.normalizeWebLink(newLink) ?: tile.linkUrl)
         if (newTitle.isNotBlank()) {
-            repository.upsertDashboardTile(tile.copy(title = newTitle.trim(), subtitle = newSubtitle.trim()))
+            val route = when {
+                link.isNotBlank() -> EXTERNAL_LINK_ROUTE
+                tile.routeKey == EXTERNAL_LINK_ROUTE -> "library" // link cleared: back to a real screen
+                else -> tile.routeKey
+            }
+            repository.upsertDashboardTile(
+                tile.copy(title = newTitle.trim(), subtitle = newSubtitle.trim(), linkUrl = link, routeKey = route)
+            )
         }
     }
 
@@ -322,19 +337,24 @@ class HomeAndSyllabusViewModel(
         }
     }
 
-    fun addCustomDashboardTile(title: String, subtitle: String, routeKey: String) = launchSafe {
+    fun addCustomDashboardTile(title: String, subtitle: String, routeKey: String, linkUrl: String = "") = launchSafe {
         if (title.isBlank()) return@launchSafe
+        // A link (when given) makes this a link tile: tapping it opens the link.
+        val link = com.example.ui.components.normalizeWebLink(linkUrl)
+        if (link == null) return@launchSafe
+        val effectiveRoute = if (link.isNotBlank()) EXTERNAL_LINK_ROUTE else routeKey
         val nextOrder = (uiState.value.dashboardTiles.maxOfOrNull { it.sortOrder } ?: 0) + 1
         repository.upsertDashboardTile(
             DashboardTileConfigEntity(
                 tileKey = "custom_${System.currentTimeMillis()}",
                 title = title.trim(),
                 subtitle = subtitle.trim().ifEmpty { "કસ્ટમ ફોલ્ડર / શોર્ટકટ" },
-                routeKey = routeKey,
+                routeKey = effectiveRoute,
                 sortOrder = nextOrder,
                 isVisible = true,
                 isCustom = true,
-                accentColorHex = "#8A6BFF"
+                accentColorHex = "#8A6BFF",
+                linkUrl = link
             )
         )
     }
@@ -532,3 +552,6 @@ private data class HomeBankGroup(
     val questionMicrothemeLinks: List<QuestionMicrothemeCrossRef>,
     val microthemeStats: List<MicrothemeStatsRow>
 )
+
+/** Route key of a dashboard tile that opens an external web link instead of a screen. */
+const val EXTERNAL_LINK_ROUTE = "external_link"

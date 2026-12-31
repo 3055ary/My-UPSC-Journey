@@ -650,7 +650,9 @@ data class DashboardTileConfigEntity(
     val sortOrder: Int,
     val isVisible: Boolean = true,
     val isCustom: Boolean = false,
-    val accentColorHex: String = "#9255F5"
+    val accentColorHex: String = "#9255F5",
+    /** Web link for a shortcut tile ("" = none). Tapping the tile opens it; 🔗 copies it. */
+    val linkUrl: String = ""
 )
 
 @Serializable

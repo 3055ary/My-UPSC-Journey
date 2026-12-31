@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.copyWebLink
+import com.example.ui.components.normalizeWebLink
+import com.example.ui.components.openWebLink
 import android.widget.Toast
 import com.example.data.backup.FolderBackupManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -175,9 +179,9 @@ fun HomeDashboardScreen(
     onAddQuickTask: (String, String, Int, Int, Long?, Boolean, Boolean) -> Unit,
     onLogStudyTime: (Int, Long?, String) -> Unit,
     onMoveTile: (DashboardTileConfigEntity, Int) -> Unit,
-    onRenameTile: (DashboardTileConfigEntity, String, String) -> Unit,
+    onRenameTile: (DashboardTileConfigEntity, String, String, String) -> Unit,
     onDeleteOrHideTile: (DashboardTileConfigEntity) -> Unit,
-    onAddCustomTile: (String, String, String) -> Unit,
+    onAddCustomTile: (String, String, String, String) -> Unit,
     onRestoreTiles: () -> Unit,
     capsules: List<CapsuleEntity> = emptyList(),
     driveSyncInProgress: Boolean = false,
@@ -198,6 +202,7 @@ fun HomeDashboardScreen(
     // keeps using the tree flow, which local providers handle fine. No Google
     // sign-in or OAuth verification is involved either way.
     val driveContext = LocalContext.current
+    val context = driveContext
     val driveDateFormat = remember {
         SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("gu", "IN"))
     }
@@ -915,7 +920,10 @@ fun HomeDashboardScreen(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(18.dp))
                                 .combinedClickable(
-                                    onClick = { onNavigateRoute(tile.routeKey) },
+                                    onClick = {
+                                        if (tile.linkUrl.isNotBlank()) openWebLink(context, tile.linkUrl)
+                                        else onNavigateRoute(tile.routeKey)
+                                    },
                                     onLongClick = { selectedTileForAction = tile }
                                 )
                                 .testTag("dashboard_tile_${tile.tileKey}"),
@@ -927,18 +935,28 @@ fun HomeDashboardScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(accent.copy(alpha = 0.2f)),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        imageVector = tileIconForRoute(tile.routeKey),
-                                        contentDescription = tile.title,
-                                        tint = accent
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(accent.copy(alpha = 0.2f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = tileIconForRoute(tile.routeKey),
+                                            contentDescription = tile.title,
+                                            tint = accent
+                                        )
+                                    }
+                                    // 🔗 copies this tile's link (only link tiles have one).
+                                    if (tile.linkUrl.isNotBlank()) {
+                                        LinkCopyButton(url = tile.linkUrl)
+                                    }
                                 }
                                 Text(
                                     text = tile.title,
@@ -1165,6 +1183,19 @@ fun HomeDashboardScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("નીચે ખસેડો (Move Down)")
                     }
+                    if (tile.linkUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                copyWebLink(context, tile.linkUrl)
+                                selectedTileForAction = null
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("tile_menu_copy_link")
+                        ) {
+                            Icon(Icons.Default.Link, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("લિંક કોપી કરો (Copy link)")
+                        }
+                    }
                     OutlinedButton(
                         onClick = {
                             showRenameTileDialog = tile
@@ -1174,7 +1205,7 @@ fun HomeDashboardScreen(
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("નામ / વિગત બદલો (Rename / Edit)")
+                        Text("નામ / વિગત / લિંક બદલો (Rename / Edit)")
                     }
                     Button(
                         onClick = {
@@ -1199,6 +1230,8 @@ fun HomeDashboardScreen(
     showRenameTileDialog?.let { tile ->
         var title by remember { mutableStateOf(tile.title) }
         var sub by remember { mutableStateOf(tile.subtitle) }
+        var link by remember { mutableStateOf(tile.linkUrl) }
+        val linkNormalized = normalizeWebLink(link)
         AlertDialog(
             onDismissRequest = { showRenameTileDialog = null },
             containerColor = ext.cardElevated,
@@ -1207,13 +1240,33 @@ fun HomeDashboardScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("શીર્ષક") })
                     OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("પેટા-શીર્ષક") })
+                    if (tile.isCustom) {
+                        OutlinedTextField(
+                            value = link,
+                            onValueChange = { link = it },
+                            label = { Text("લિંક (વૈકલ્પિક)") },
+                            placeholder = { Text("https://…") },
+                            singleLine = true,
+                            isError = linkNormalized == null,
+                            supportingText = {
+                                Text(
+                                    if (linkNormalized == null) "માન્ય http / https લિંક લખો"
+                                    else "ટૅપ કરતા આ લિંક ખૂલશે · 🔗 થી કોપી થશે"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("tile_edit_link_field")
+                        )
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onRenameTile(tile, title, sub)
-                    showRenameTileDialog = null
-                }) { Text("સાચવો") }
+                Button(
+                    onClick = {
+                        onRenameTile(tile, title, sub, link)
+                        showRenameTileDialog = null
+                    },
+                    enabled = linkNormalized != null
+                ) { Text("સાચવો") }
             },
             dismissButton = {
                 TextButton(onClick = { showRenameTileDialog = null }) { Text("રદ કરો") }
@@ -1225,6 +1278,8 @@ fun HomeDashboardScreen(
         var title by remember { mutableStateOf("") }
         var sub by remember { mutableStateOf("") }
         var route by remember { mutableStateOf("library") }
+        var link by remember { mutableStateOf("") }
+        val linkNormalized = normalizeWebLink(link)
         AlertDialog(
             onDismissRequest = { showAddTileDialog = false },
             containerColor = ext.cardElevated,
@@ -1233,18 +1288,39 @@ fun HomeDashboardScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("નામ") })
                     OutlinedTextField(value = sub, onValueChange = { sub = it }, label = { Text("વિગત") })
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "pyq_import" to "PYQ Import").forEach { (r, label) ->
-                            FilterPill(label, route == r, { route = r })
+                    OutlinedTextField(
+                        value = link,
+                        onValueChange = { link = it },
+                        label = { Text("લિંક (વૈકલ્પિક)") },
+                        placeholder = { Text("https://…") },
+                        singleLine = true,
+                        isError = linkNormalized == null,
+                        supportingText = {
+                            Text(
+                                if (linkNormalized == null) "માન્ય http / https લિંક લખો"
+                                else "લિંક આપો તો ટાઇલ ટૅપ કરતા આ લિંક ખૂલશે"
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("add_tile_link_field")
+                    )
+                    if (link.isBlank()) {
+                        Text("સ્ક્રીન પસંદ કરો:", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("library" to "લાઇબ્રેરી", "current_affairs" to "કરંટ અફેર્સ", "mains" to "મેઇન્સ", "flashcards" to "ફ્લેશકાર્ડ્સ", "pyq_import" to "PYQ Import").forEach { (r, label) ->
+                                FilterPill(label, route == r, { route = r })
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onAddCustomTile(title, sub, route)
-                    showAddTileDialog = false
-                }) { Text("ઉમેરો") }
+                Button(
+                    onClick = {
+                        onAddCustomTile(title, sub, route, link)
+                        showAddTileDialog = false
+                    },
+                    enabled = linkNormalized != null
+                ) { Text("ઉમેરો") }
             },
             dismissButton = {
                 TextButton(onClick = { showAddTileDialog = false }) { Text("રદ કરો") }
