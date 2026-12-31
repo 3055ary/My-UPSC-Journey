@@ -1792,7 +1792,7 @@ class PyqAndPracticeViewModel(
     }
 
     fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = launchSafe {
-        repository.deleteExam(exam, moveContentToExamId)
+        repository.deleteExam(exam, moveContentToExamId, mainsStage = _stageFilter.value == PyqStage.MAINS)
         statusMsg.value = if (moveContentToExamId != null) "પરીક્ષા ડિલીટ થઈ અને સામગ્રી ખસેડાઈ" else "પરીક્ષા ડિલીટ થઈ"
     }
 
@@ -1961,13 +1961,13 @@ class PyqAndPracticeViewModel(
     /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ બીજા વર્ષમાં ખસેડો. */
     fun movePyqsExamYear(fromYear: Int, toYear: Int) = launchSafe {
         if (fromYear == toYear || toYear !in 1990..2100) return@launchSafe
-        repository.movePyqsExamYear(fromYear, toYear)
+        repository.movePyqsExamYear(fromYear, toYear, mainsStage = _stageFilter.value == PyqStage.MAINS)
         statusMsg.value = "વર્ષ $fromYear ના બધા PYQ → $toYear ખસેડાયા"
     }
 
     /** બધા વર્ષ વિભાગ: એક વર્ષના બધા PYQ કાયમી ડિલીટ કરો. */
     fun deletePyqsByExamYear(year: Int) = launchSafe {
-        repository.deletePyqsByExamYear(year)
+        repository.deletePyqsByExamYear(year, mainsStage = _stageFilter.value == PyqStage.MAINS)
         statusMsg.value = "વર્ષ $year ના બધા PYQ ડિલીટ થયા"
     }
 

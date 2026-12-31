@@ -2948,23 +2948,31 @@ class AppRepository(
         }
     }
 
-    suspend fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) {
+    /**
+     * Deletes an exam for ONE stage only. Only that stage's subjects and questions are moved
+     * (or detached) from the exam; the other stage keeps its links. The exam row itself is
+     * removed only when neither stage still uses it, because it is one shared catalogue entry.
+     */
+    suspend fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null, mainsStage: Boolean) {
         db.withTransaction {
             val target = moveContentToExamId?.takeIf { it != exam.id }?.let { syllabusDao.getExamById(it) }
             if (target != null) {
-                syllabusDao.reassignSubjectExam(exam.id, target.id)
-                pyqDao.propagateExamRenameOrMove(
+                syllabusDao.reassignSubjectExamForStage(exam.id, target.id, mainsStage)
+                pyqDao.propagateExamMoveForStage(
                     oldExamId = exam.id,
                     oldName = exam.name,
                     newExamId = target.id,
                     newExamName = target.name,
-                    newExamCategory = target.shortCode.ifBlank { target.name }
+                    newExamCategory = target.shortCode.ifBlank { target.name },
+                    mains = mainsStage
                 )
             } else {
-                syllabusDao.reassignSubjectExam(exam.id, null)
-                pyqDao.clearExamIdOnQuestions(exam.id)
+                syllabusDao.reassignSubjectExamForStage(exam.id, null, mainsStage)
+                pyqDao.clearExamIdOnQuestionsForStage(exam.id, mainsStage)
             }
-            syllabusDao.deleteExam(exam)
+            val stillUsed = syllabusDao.countSubjectsWithExam(exam.id) > 0 ||
+                pyqDao.countQuestionsWithExam(exam.id) > 0
+            if (!stillUsed) syllabusDao.deleteExam(exam)
         }
     }
 
@@ -4469,11 +4477,13 @@ class AppRepository(
     }
 
     /** Bulk year management for the Everything tab (links cascade automatically). */
-    suspend fun deletePyqsByExamYear(year: Int) {
-        pyqDao.deleteQuestionsByExamYear(year)
+    /** Only the questions of the given stage; the other stage's questions in that year are untouched. */
+    suspend fun deletePyqsByExamYear(year: Int, mainsStage: Boolean) {
+        pyqDao.deleteQuestionsByExamYearForStage(year, mainsStage)
     }
 
-    suspend fun movePyqsExamYear(fromYear: Int, toYear: Int) = pyqDao.moveQuestionsExamYear(fromYear, toYear)
+    suspend fun movePyqsExamYear(fromYear: Int, toYear: Int, mainsStage: Boolean) =
+        pyqDao.moveQuestionsExamYearForStage(fromYear, toYear, mainsStage)
 
     suspend fun updateQuestion(question: PyqQuestionEntity) {
         pyqDao.updateQuestion(question)

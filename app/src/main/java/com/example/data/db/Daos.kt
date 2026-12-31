@@ -171,8 +171,12 @@ interface SyllabusDao {
     @Query("UPDATE microthemes SET name = :name, englishAlias = :englishAlias WHERE id = :id AND isCustom = 0 AND englishAlias = ''")
     suspend fun syncBuiltInMicrothemeLocalization(id: Long, name: String, englishAlias: String)
 
-    @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId")
-    suspend fun reassignSubjectExam(fromExamId: Long, toExamId: Long?)
+    /** Moves only one stage's subjects (Mains copies have ids >= 1_000_000). */
+    @Query("UPDATE subjects SET examId = :toExamId WHERE examId = :fromExamId AND ((id >= 1000000) = :mains)")
+    suspend fun reassignSubjectExamForStage(fromExamId: Long, toExamId: Long?, mains: Boolean)
+
+    @Query("SELECT COUNT(*) FROM subjects WHERE examId = :examId")
+    suspend fun countSubjectsWithExam(examId: Long): Int
 
     @Query("UPDATE microthemes SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
     suspend fun reassignMicrothemesSubject(fromSubjectId: Long, toSubjectId: Long)
@@ -276,12 +280,14 @@ interface PyqDao {
     @Query("DELETE FROM pyq_questions WHERE contentHash IN (:hashes)")
     suspend fun deleteQuestionsByContentHashes(hashes: List<String>): Int
 
-    @Query("DELETE FROM pyq_questions WHERE examYear = :year")
-    suspend fun deleteQuestionsByExamYear(year: Int)
+    /** Stage-scoped: [mains] = true touches only Mains questions, false only Prelims ones. */
+    @Query("DELETE FROM pyq_questions WHERE examYear = :year AND ((stage = 'MAINS') = :mains)")
+    suspend fun deleteQuestionsByExamYearForStage(year: Int, mains: Boolean)
 
-    @Query("UPDATE pyq_questions SET examYear = :toYear WHERE examYear = :fromYear")
-    suspend fun moveQuestionsExamYear(fromYear: Int, toYear: Int)
+    @Query("UPDATE pyq_questions SET examYear = :toYear WHERE examYear = :fromYear AND ((stage = 'MAINS') = :mains)")
+    suspend fun moveQuestionsExamYearForStage(fromYear: Int, toYear: Int, mains: Boolean)
 
+    /** Shared-exam rename: an exam is one catalogue object, so a rename applies to both stages. */
     @Query(
         """
         UPDATE pyq_questions
@@ -297,8 +303,29 @@ interface PyqDao {
         newExamCategory: String
     )
 
-    @Query("UPDATE pyq_questions SET examId = NULL WHERE examId = :examId")
-    suspend fun clearExamIdOnQuestions(examId: Long)
+    /** Stage-scoped move of an exam's questions; [mains] selects the stage. */
+    @Query(
+        """
+        UPDATE pyq_questions
+        SET examId = :newExamId, examName = :newExamName, examCategory = :newExamCategory
+        WHERE ((examId = :oldExamId OR UPPER(examName) = UPPER(:oldName) OR UPPER(examCategory) = UPPER(:oldName))
+            AND ((stage = 'MAINS') = :mains))
+        """
+    )
+    suspend fun propagateExamMoveForStage(
+        oldExamId: Long,
+        oldName: String,
+        newExamId: Long?,
+        newExamName: String,
+        newExamCategory: String,
+        mains: Boolean
+    )
+
+    @Query("UPDATE pyq_questions SET examId = NULL WHERE examId = :examId AND ((stage = 'MAINS') = :mains)")
+    suspend fun clearExamIdOnQuestionsForStage(examId: Long, mains: Boolean)
+
+    @Query("SELECT COUNT(*) FROM pyq_questions WHERE examId = :examId")
+    suspend fun countQuestionsWithExam(examId: Long): Int
 
     @Query("UPDATE pyq_questions SET subjectId = :toSubjectId WHERE subjectId = :fromSubjectId")
     suspend fun reassignQuestionsSubject(fromSubjectId: Long, toSubjectId: Long?)
