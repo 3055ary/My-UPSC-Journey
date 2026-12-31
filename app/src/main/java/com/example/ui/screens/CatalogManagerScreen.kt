@@ -73,6 +73,8 @@ import com.example.data.db.OmrSheetEntity
 import com.example.data.db.PyqQuestionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.mains.MainsPyqRecord
+import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.cardLink
 import com.example.ui.components.BulkPyqEditDialog
 import com.example.ui.components.BulkPyqEditLogic
 import com.example.ui.components.BulkPyqMoveDialog
@@ -716,7 +718,7 @@ fun CatalogManagerScreen(
                             items(filteredMicros, key = { it.id }) { micro ->
                                 val subj = subjectMap[micro.subjectId]
                                 val linkedCount = linksByMicro[micro.id] ?: 0
-                                DarkCard(onClick = { onOpenMicrothemeDetail(micro.id) }) {
+                                DarkCard(onClick = { onOpenMicrothemeDetail(micro.id) }, linkUrl = cardLink("microtheme", micro.id)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(micro.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -1099,7 +1101,7 @@ fun CatalogManagerScreen(
                         if ("micros" !in collapsedSections) {
                             val rows = state.microthemes.filter { it.matchesSearch(searchQuery) }
                             items(rows, key = { "mic_${it.id}" }) { micro ->
-                                DarkCard(onClick = { onOpenMicrothemeDetail(micro.id) }) {
+                                DarkCard(onClick = { onOpenMicrothemeDetail(micro.id) }, linkUrl = cardLink("microtheme", micro.id)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(micro.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

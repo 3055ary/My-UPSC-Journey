@@ -91,6 +91,8 @@ import coil.compose.AsyncImage
 import com.example.data.db.FlashcardDeckEntity
 import com.example.data.db.FlashcardEntity
 import com.example.data.seed.MicrothemeSeedData
+import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.cardLink
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.DarkCard
 import com.example.ui.components.DateTimeUtils
@@ -460,7 +462,8 @@ fun FlashcardsScreen(
                                 }
 
                                 Spacer(Modifier.height(6.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    LinkCopyButton(url = cardLink("deck", deck.id))
                                     Button(
                                         onClick = { onOpenDeckStudy(deck.id) },
                                         enabled = deckCards.isNotEmpty(),
