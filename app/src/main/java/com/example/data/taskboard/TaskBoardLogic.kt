@@ -34,10 +34,18 @@ val DEFAULT_TASK_COLUMNS: List<TaskColumnSpec> = listOf(
 )
 
 /** Card body colours offered in the colour picker (round-robin on add). */
+/**
+ * Sticky-note inks sampled from the reference board photo: marigold TO-DO notes, hot-magenta
+ * PROGRESS notes, ice-cyan and paper-white DONE notes. Light papers get dark ink automatically
+ * via [taskTextColorOn], so a card stays readable whichever swatch the user picks.
+ */
 val TASK_CARD_PALETTE: List<String> = listOf(
-    "#E63276", "#CF9517", "#2E9E6B", "#62969F",
-    "#9255F5", "#22D3EE", "#FF7A59", "#4C8DFF"
+    "#F2B01E", "#E63276", "#2E9E6B", "#4FC3E8",
+    "#FF9F45", "#9BE7DE", "#B58AFF", "#F5F1E4"
 )
+
+/** The green of a drawn ✅ — used for completed checklist ticks on the notes. */
+const val STICKY_TICK_GREEN: Long = 0xFF22A45D
 
 /** Extra step colours handed to user-created columns. */
 val TASK_COLUMN_PALETTE: List<String> = listOf(
@@ -286,6 +294,39 @@ fun taskDueStateLabel(state: TaskDueState): String = when (state) {
     TaskDueState.NONE -> ""
 }
 
+/**
+ * ISO date as written on the reference notes: "2026-11-19" → "19.11.26". Anything that is not a
+ * plain yyyy-mm-dd date passes through untouched rather than showing a mangled stamp.
+ */
+fun taskDueDateLabel(iso: String): String {
+    val parts = iso.split("-")
+    return if (parts.size == 3 && parts[0].length == 4 && parts[1].length == 2 && parts[2].length == 2) {
+        "${parts[2]}.${parts[1]}.${parts[0].takeLast(2)}"
+    } else {
+        iso
+    }
+}
+
+/** "12:30 PM" → "12PM", "9:00 AM" → "9AM" — the compressed clock a hand-written note uses. */
+fun taskClockLabel(minutesOfDay: Int): String =
+    taskTimeLabel(minutesOfDay).replace(":00", "").replace(" ", "")
+
+/**
+ * The whole `DUE:` line of a note: date, clock and the bucket label, e.g.
+ * `DUE: 19.11.26, 12PM · આજે`. Blank when the card carries no schedule at all.
+ */
+fun taskDueLabel(card: TaskCardEntity, due: TaskDueState): String {
+    val stamp = mutableListOf<String>()
+    card.dueDateIso?.let { stamp.add(taskDueDateLabel(it)) }
+    taskClockLabel(card.dueTimeMinutes).takeIf { it.isNotBlank() }?.let { stamp.add(it) }
+    val state = taskDueStateLabel(due).takeIf { it.isNotBlank() && it != "પછી" }
+    return when {
+        stamp.isNotEmpty() -> "DUE: " + stamp.joinToString(", ") + (state?.let { " · $it" } ?: "")
+        state != null -> "DUE: $state"
+        else -> ""
+    }
+}
+
 /** "12:30 PM" from minutes-of-day; blank when no time is set. */
 fun taskTimeLabel(minutesOfDay: Int): String {
     if (minutesOfDay < 0 || minutesOfDay > 1439) return ""
@@ -395,11 +436,23 @@ fun taskCardDepth(position: Int, count: Int, strength: Float = 1f): TaskCardDept
     val depthRatio = (position.toFloat() / count.toFloat()).coerceIn(0f, 1f)
     val s = strength.coerceIn(0f, 1f)
     return TaskCardDepth(
-        rotationY = -7f * s * (1f - depthRatio),
-        rotationX = 5f * s * depthRatio,
+        rotationY = -5.5f * s * (1f - depthRatio),
+        rotationX = 4f * s * depthRatio,
         lift = (1f - depthRatio) * 6f * s,
-        scale = 1f + (1f - depthRatio) * 0.04f * s
+        scale = 1f + (1f - depthRatio) * 0.03f * s
     )
+}
+
+/**
+ * A stable, tiny in-plane tilt in degrees for a note, derived from its id. Real sticky notes are
+ * never stuck on perfectly straight, so the same id always leans the same way and a stack of them
+ * reads as hand-placed paper instead of a spreadsheet.
+ */
+fun stickyTiltDegrees(cardId: Long, maxDegrees: Float = 1.7f): Float {
+    val limit = maxDegrees.coerceIn(0f, 12f)
+    val scrambled = kotlin.math.abs((cardId * 2654435761L) % 997L)
+    val unit = scrambled.toFloat() / 997f
+    return (unit * 2f - 1f) * limit
 }
 
 /** The picked-up (long-press dragging) pose: bigger, tilted toward the drag direction. */

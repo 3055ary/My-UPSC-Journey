@@ -3,6 +3,7 @@ package com.example
 import com.example.data.db.TaskCardEntity
 import com.example.data.db.TaskColumnEntity
 import com.example.data.taskboard.DEFAULT_TASK_COLUMNS
+import com.example.data.taskboard.STICKY_TICK_GREEN
 import com.example.data.taskboard.TASK_CARD_PALETTE
 import com.example.data.taskboard.TaskDueState
 import com.example.data.taskboard.TaskSubtask
@@ -20,6 +21,10 @@ import com.example.data.taskboard.nextColumnSortOrder
 import com.example.data.taskboard.nextTaskCardColor
 import com.example.data.taskboard.parseTaskColorHex
 import com.example.data.taskboard.reorderCardInColumn
+import com.example.data.taskboard.stickyTiltDegrees
+import com.example.data.taskboard.taskClockLabel
+import com.example.data.taskboard.taskDueDateLabel
+import com.example.data.taskboard.taskDueLabel
 import com.example.data.taskboard.taskBoardStats
 import com.example.data.taskboard.taskCardDepth
 import com.example.data.taskboard.taskCardProgressPercent
@@ -357,5 +362,59 @@ class TaskBoardLogicTest {
         val wild = com.example.data.taskboard.taskCardLiftedPose(100_000f)
         assertTrue(wild.rotationY <= 12f && wild.rotationY >= -12f)
         assertEquals(20f, wild.lift)
+    }
+
+    // -------------------------------------------------------------- sticky-note look
+    //
+    // The board is meant to read like the reference photo: a wall of hand-stuck notes whose
+    // colour, lean and "DUE:" wording all come from these rules.
+
+    @Test
+    fun everyPaletteColorIsAStickyNoteSomeoneCouldPeelOff() {
+        assertEquals(TASK_CARD_PALETTE.size, TASK_CARD_PALETTE.distinct().size)
+        TASK_CARD_PALETTE.forEach { hex ->
+            assertEquals("6-digit hex: $hex", 7, hex.length)
+            assertNotEquals("parses: $hex", 0, parseTaskColorHex(hex, fallback = 0))
+        }
+        // Paper-white notes take dark ink, magenta notes take light ink — both stay readable.
+        assertTrue(taskColorIsLight("#F5F1E4"))
+        assertFalse(taskColorIsLight("#E63276"))
+        assertNotEquals(taskTextColorOn("#F5F1E4"), taskTextColorOn("#E63276"))
+        // The ✅ tile is opaque green.
+        assertEquals(0xFF22A45D.toInt(), STICKY_TICK_GREEN.toInt())
+    }
+
+    @Test
+    fun notesLeanByATinyStableAmountLikeHandStuckPaper() {
+        assertEquals(0f, stickyTiltDegrees(7L, maxDegrees = 0f))
+        (1L..240L).forEach { id ->
+            val tilt = stickyTiltDegrees(id)
+            assertTrue("tilt in range for $id", tilt in -1.7f..1.7f)
+            assertEquals("tilt is stable for $id", tilt, stickyTiltDegrees(id))
+        }
+        // Enough spread that the stack never looks like a printed table.
+        assertTrue(
+            "tilts must vary",
+            (1L..240L).map { stickyTiltDegrees(it) }.distinct().size > 120
+        )
+        assertNotEquals(stickyTiltDegrees(1L), stickyTiltDegrees(2L))
+    }
+
+    @Test
+    fun theDueLineIsWrittenTheWayTheReferenceNotesSayIt() {
+        assertEquals("19.11.26", taskDueDateLabel("2026-11-19"))
+        assertEquals("2026-11-19", taskDueDateLabel("2026-11"))          // junk passes through
+        assertEquals("12PM", taskClockLabel(12 * 60))
+        assertEquals("12:30PM", taskClockLabel(12 * 60 + 30))
+        assertEquals("", taskClockLabel(-1))
+
+        val due = card(1, 10, due = "2026-11-19").copy(dueTimeMinutes = 12 * 60)
+        assertEquals(
+            "DUE: 19.11.26, 12PM · મુદત વીતી",
+            taskDueLabel(due, TaskDueState.OVERDUE)
+        )
+        assertEquals("DUE: 19.11.26", taskDueLabel(due.copy(dueTimeMinutes = -1), TaskDueState.LATER))
+        assertEquals("DUE: આજે", taskDueLabel(due.copy(dueDateIso = null, dueTimeMinutes = -1), TaskDueState.TODAY))
+        assertEquals("", taskDueLabel(due.copy(dueDateIso = null, dueTimeMinutes = -1), TaskDueState.NONE))
     }
 }

@@ -87,11 +87,16 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -101,6 +106,7 @@ import com.example.data.db.SubjectEntity
 import com.example.data.db.TaskCardEntity
 import com.example.data.db.TaskColumnEntity
 import com.example.data.taskboard.TASK_CARD_PALETTE
+import com.example.data.taskboard.STICKY_TICK_GREEN
 import com.example.data.taskboard.TASK_PRIORITIES
 import com.example.data.taskboard.TaskBoardStats
 import com.example.data.taskboard.TaskDueState
@@ -110,10 +116,13 @@ import com.example.data.taskboard.encodeSubtasks
 import com.example.data.taskboard.isBlockerColumn
 import com.example.data.taskboard.isDoneColumn
 import com.example.data.taskboard.newSubtaskId
+import com.example.data.taskboard.stickyTiltDegrees
 import com.example.data.taskboard.parseTaskColorHex
 import com.example.data.taskboard.taskCardDepth
 import com.example.data.taskboard.taskCardLiftedPose
+import com.example.data.taskboard.taskColorIsLight
 import com.example.data.taskboard.taskCardProgressPercent
+import com.example.data.taskboard.taskDueLabel
 import com.example.data.taskboard.taskDueState
 import com.example.data.taskboard.taskDueStateLabel
 import com.example.data.taskboard.taskPriorityLabel
@@ -251,14 +260,19 @@ fun TaskBoardScreen(
                 )
                 Spacer(Modifier.height(8.dp))
 
+                val liftedHeightPx = drag?.let { d ->
+                    cardBoxes[d.card.id]?.let { box -> (box.bottom - box.top).coerceAtLeast(0f) }
+                } ?: 0f
+                val liftedHeight = with(density) { liftedHeightPx.toDp() }
+
                 if (columns.isEmpty()) {
                     EmptyBoardHint(onAddColumn = { showAddColumn = true })
                 } else {
                     LazyRow(
                         state = boardState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         items(columns, key = { it.id }) { column ->
                             val cards = state.cardsOf(column.id)
@@ -268,6 +282,7 @@ fun TaskBoardScreen(
                                 cards = cards,
                                 isDropTarget = isTarget,
                                 draggingCardId = drag?.card?.id,
+                                ghostHeight = liftedHeight,
                                 insertionIndex = if (isTarget) hoverIndex else -1,
                                 todayEpochDay = state.todayEpochDay,
                                 onColumnBounds = { box -> columnBoxes[column.id] = box },
@@ -354,16 +369,18 @@ fun TaskBoardScreen(
                             cameraDistance = 18f * this.density
                             this.shadowElevation = 22f
                         }
-                        .shadow(24.dp, RoundedCornerShape(18.dp), clip = false)
+                        .shadow(24.dp, RoundedCornerShape(7.dp), clip = false)
                 ) {
+                    // No-op handlers keep the lifted note the exact size of the one it came from;
+                    // the drag pointer is already captured, so these can never fire.
                     TaskCard3D(
                         card = d.card,
                         column = columns.firstOrNull { it.id == d.card.columnId },
                         todayEpochDay = state.todayEpochDay,
                         isLifted = true,
                         onTap = null,
-                        onToggleDone = null,
-                        onCycleColor = null
+                        onToggleDone = {},
+                        onCycleColor = {}
                     )
                 }
             }
@@ -481,6 +498,7 @@ private fun BoardColumnPanel(
     onOpenCard: (TaskCardEntity) -> Unit,
     onToggleDone: (TaskCardEntity) -> Unit,
     onCycleColor: (TaskCardEntity) -> Unit,
+    ghostHeight: Dp,
     onDragStart: (TaskCardEntity, Float, Float, Float) -> Unit,
     onDrag: (Float, Float) -> Unit,
     onDragFinish: (Boolean) -> Unit
@@ -491,40 +509,34 @@ private fun BoardColumnPanel(
 
     Surface(
         modifier = Modifier
-            .width(282.dp)
+            .width(252.dp)
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInRoot()
                 onColumnBounds(BoardBox(b.left, b.top, b.right, b.bottom))
             }
             .graphicsLayer {
-                rotationY = if (isDropTarget) 0f else -2.2f
+                rotationY = if (isDropTarget) 0f else -1.6f
                 cameraDistance = 24f * this.density
                 scaleX = if (isDropTarget) 1.015f else 1f
                 scaleY = if (isDropTarget) 1.015f else 1f
             },
-        shape = RoundedCornerShape(24.dp),
-        color = ext.cardSurface.copy(alpha = if (isDropTarget) 0.99f else 0.94f),
+        shape = RoundedCornerShape(14.dp),
+        color = ext.cardSurface.copy(alpha = if (isDropTarget) 0.99f else 0.92f),
         border = BorderStroke(if (isDropTarget) 2.dp else 1.dp, if (isDropTarget) accent else ext.cardBorder),
-        shadowElevation = if (isDropTarget) 14.dp else 4.dp
+        shadowElevation = if (isDropTarget) 14.dp else 3.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 9.dp, vertical = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(11.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                )
-                Spacer(Modifier.width(7.dp))
                 Text(
-                    text = column.name,
+                    text = column.name.uppercase(),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.5.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -552,7 +564,22 @@ private fun BoardColumnPanel(
                     Icon(Icons.Default.Layers, contentDescription = "સ્ટેપ સેટિંગ્સ", modifier = Modifier.size(17.dp))
                 }
             }
+            Spacer(Modifier.height(5.dp))
+            // the coloured tape strip the reference board wears under every step name
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to accent,
+                            1f to accent.copy(alpha = 0.55f)
+                        )
+                    )
+            )
             if (isDoneColumn(column) || isBlockerColumn(column)) {
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (isDoneColumn(column)) "પૂર્ણ થયેલ કામ" else "અટકેલ કામ — કારણ નોંધો",
                     style = MaterialTheme.typography.labelSmall,
@@ -561,14 +588,14 @@ private fun BoardColumnPanel(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(8.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(13.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (cards.isEmpty()) {
                     EmptyColumnSlot(isDropTarget = isDropTarget, accent = accent)
@@ -578,7 +605,7 @@ private fun BoardColumnPanel(
                         DropSlotLine(accent = accent)
                     }
                     if (card.id == draggingCardId) {
-                        GhostCardSlot()
+                        GhostCardSlot(height = ghostHeight)
                     } else {
                         DraggableTaskCard(
                             card = card,
@@ -600,7 +627,7 @@ private fun BoardColumnPanel(
                 if (isDropTarget && insertionIndex >= cards.size && cards.isNotEmpty()) {
                     DropSlotLine(accent = accent)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
             }
         }
     }
@@ -624,8 +651,10 @@ private fun DraggableTaskCard(
 ) {
     val density = LocalDensity.current
     var sizePx by remember { mutableStateOf(Size.Zero) }
+
     var lifted by remember { mutableStateOf(false) }
     val depth = taskCardDepth(index, count)
+    val tilt = stickyTiltDegrees(card.id)
     val shadowColor = Color(parseTaskColorHex(card.colorHex, 0xFF14181F.toInt()))
     val elevation by animateDpAsState(
         targetValue = if (lifted) 18.dp else (2.dp + depth.lift.dp / 2f),
@@ -644,12 +673,13 @@ private fun DraggableTaskCard(
             .graphicsLayer {
                 rotationY = depth.rotationY
                 rotationX = depth.rotationX
+                rotationZ = if (lifted) 0f else tilt
                 scaleX = depth.scale
                 scaleY = depth.scale
                 transformOrigin = TransformOrigin(0.5f, 0.65f)
                 cameraDistance = 16f * this.density
             }
-            .shadow(elevation, RoundedCornerShape(18.dp), clip = false, ambientColor = shadowColor, spotColor = shadowColor)
+            .shadow(elevation, RoundedCornerShape(7.dp), clip = false, ambientColor = shadowColor, spotColor = shadowColor)
             .pointerInput(card.id) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset ->
@@ -684,7 +714,11 @@ private fun DraggableTaskCard(
     }
 }
 
-/** The coloured 3D slab: extruded lower face + bevel highlight + chip row + title + due line. */
+/**
+ * The note face, drawn like the reference photo: coloured paper whose height is only what the
+ * words need — an inline boxed [TAG] followed by the title on the same line, optional note lines,
+ * a `DUE:` line, and hand-sized ✅ ticks for the checklist instead of dots.
+ */
 @Composable
 private fun TaskCard3D(
     card: TaskCardEntity,
@@ -695,19 +729,26 @@ private fun TaskCard3D(
     onToggleDone: (() -> Unit)?,
     onCycleColor: (() -> Unit)?
 ) {
-    val body = Color(parseTaskColorHex(card.colorHex, 0xFF9255F5.toInt()))
+    val body = Color(parseTaskColorHex(card.colorHex, 0xFFF2B01E.toInt()))
     val ink = Color(taskTextColorOn(card.colorHex))
-    val done = card.progressPercent >= 100 || isDoneColumn(column)
-    val shape = RoundedCornerShape(18.dp)
+    val onPaper = taskColorIsLight(card.colorHex)
+    val subtasks = decodeSubtasks(card.subtasksJson)
+    // A note counts as finished when it sits in a done step, when its progress is full, or when
+    // every checklist item has been ticked — all three light up the ✅ the same way.
+    val checklistComplete = subtasks.isNotEmpty() && subtasks.all { it.isDone }
+    val done = card.progressPercent >= 100 || checklistComplete || isDoneColumn(column)
+    val percent = taskCardProgressPercent(card)
+    val tickGreen = Color(STICKY_TICK_GREEN)
+    val shape = RoundedCornerShape(7.dp)
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        // Fake thickness: a darker slab peeking out below/right of the card face.
-        Canvas(modifier = Modifier.matchParentSize().padding(top = 8.dp)) {
+        // Paper thickness: the note's own edge shadow, cast down-right like a stuck-on sticky.
+        Canvas(modifier = Modifier.matchParentSize().padding(top = 2.dp)) {
             drawRoundRect(
-                color = body.copy(alpha = 0.42f),
-                topLeft = Offset(5f, 10f),
-                size = Size(size.width - 10f, size.height - 14f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(20f, 20f)
+                color = Color.Black.copy(alpha = if (isLifted) 0.14f else 0.32f),
+                topLeft = Offset(3f, 5f),
+                size = Size(size.width - 5f, size.height - 7f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(9f, 9f)
             )
         }
         Column(
@@ -716,169 +757,150 @@ private fun TaskCard3D(
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
-                        0f to body.copy(alpha = 0.97f),
-                        0.55f to body,
-                        1f to body.copy(alpha = 0.86f)
+                        0f to body.copy(alpha = 1f),
+                        0.78f to body,
+                        1f to body.copy(alpha = 0.88f)
                     )
                 )
                 .border(
-                    width = if (isLifted) 1.6.dp else 1.dp,
-                    color = Color.White.copy(alpha = if (isLifted) 0.75f else 0.35f),
+                    width = 1.dp,
+                    color = if (onPaper) Color.Black.copy(alpha = 0.14f)
+                    else Color.White.copy(alpha = if (isLifted) 0.55f else 0.24f),
                     shape = shape
                 )
                 .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
-                .padding(start = 13.dp, end = 11.dp, top = 10.dp, bottom = 11.dp)
+                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.55f))
-            )
-            Spacer(Modifier.height(9.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (card.tag.isNotBlank()) {
-                    CardChip(text = card.tag.trim().uppercase(), ink = ink)
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (card.isPinned) {
-                    Icon(
-                        Icons.Default.PushPin,
-                        contentDescription = "પિન થયેલ કાર્ડ",
-                        tint = ink.copy(alpha = 0.92f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                if (onCycleColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.24f))
-                            .clickable(onClick = onCycleColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.Flag,
-                            contentDescription = "કાર્ડનો રંગ બદલો",
-                            tint = ink,
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(7.dp))
+            // ---- tag + title on ONE line, so the note is exactly as tall as its writing
             Text(
-                text = card.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
+                text = noteBodyText(card, ink),
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
                 color = ink,
-                maxLines = 3,
+                maxLines = 6,
                 overflow = TextOverflow.Ellipsis,
                 textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
             )
             if (card.notes.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = card.notes,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ink.copy(alpha = 0.86f),
-                    maxLines = 2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = ink.copy(alpha = 0.82f),
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            val subtasks = decodeSubtasks(card.subtasksJson)
-            val percent = taskCardProgressPercent(card)
-            if (subtasks.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+
+            // ---- due / priority / controls — every part conditional, no empty chrome
+            val dueText = taskDueLabel(card, taskDueState(card.dueDateIso, todayEpochDay))
+            val showsPriority = card.priority == "URGENT" || card.priority == "HIGH"
+            if (dueText.isNotBlank() || showsPriority || percent > 0 ||
+                onToggleDone != null || onCycleColor != null
+            ) {
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "ચેક ${subtasks.count { it.isDone }}/${subtasks.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ink.copy(alpha = 0.92f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    subtasks.take(7).forEach { item ->
+                    if (dueText.isNotBlank()) {
+                        Text(
+                            text = dueText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (showsPriority) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = taskPriorityLabel(card.priority),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ink.copy(alpha = 0.85f),
+                            maxLines = 1
+                        )
+                    }
+                    if (percent in 1..99) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "$percent%",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ink.copy(alpha = 0.85f)
+                        )
+                    }
+                    if (onCycleColor != null) {
+                        Spacer(Modifier.width(3.dp))
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Color.White.copy(alpha = if (item.isDone) 0.95f else 0.28f)
-                                )
-                        )
-                        Spacer(Modifier.width(3.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val due = taskDueState(card.dueDateIso, todayEpochDay)
-                val dueText = buildDueLabel(card, due)
-                if (dueText.isNotBlank()) {
-                    CardChip(
-                        text = dueText,
-                        ink = ink,
-                        strong = due == TaskDueState.OVERDUE || due == TaskDueState.TODAY
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (card.priority == "URGENT" || card.priority == "HIGH") {
-                    CardChip(
-                        text = taskPriorityLabel(card.priority),
-                        ink = ink,
-                        strong = card.priority == "URGENT"
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (onToggleDone != null || percent > 0) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (done) 0.95f else 0.24f))
-                            .then(if (onToggleDone != null) Modifier.clickable(onClick = onToggleDone) else Modifier),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (done) {
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (onPaper) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.20f))
+                                .clickable(onClick = onCycleColor),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                Icons.Default.Check,
-                                contentDescription = "પૂર્ણ",
-                                tint = body,
-                                modifier = Modifier.size(15.dp)
+                                Icons.Default.Flag,
+                                contentDescription = "કાર્ડનો રંગ બદલો",
+                                tint = ink,
+                                modifier = Modifier.size(12.dp)
                             )
-                        } else {
-                            Text(
-                                text = if (percent > 0) "$percent" else "·",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                color = ink
-                            )
+                        }
+                    }
+                    if (onToggleDone != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (done) tickGreen else ink.copy(alpha = 0.08f))
+                                .border(
+                                    width = 1.4.dp,
+                                    color = if (done) tickGreen else ink.copy(alpha = 0.5f),
+                                    shape = RoundedCornerShape(7.dp)
+                                )
+                                .clickable(onClick = onToggleDone),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (done) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = "પૂર્ણ",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (percent in 1..99 || subtasks.isNotEmpty()) {
-                Spacer(Modifier.height(9.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.25f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth((percent / 100f).coerceIn(0.03f, 1f))
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.95f))
+
+            // ---- checklist: ✅ for finished items, an empty box for the rest (no dots)
+            if (subtasks.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    subtasks.take(6).forEach { item ->
+                        StickyTick(done = item.isDone, side = 15.dp, ink = ink)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    if (subtasks.size > 6) {
+                        Text(
+                            text = "+${subtasks.size - 6}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ink.copy(alpha = 0.7f)
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${subtasks.count { it.isDone }}/${subtasks.size}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ink.copy(alpha = 0.85f)
                     )
                 }
             }
@@ -886,36 +908,54 @@ private fun TaskCard3D(
     }
 }
 
-private fun buildDueLabel(card: TaskCardEntity, due: TaskDueState): String {
-    val parts = mutableListOf<String>()
-    card.dueDateIso?.let { iso -> parts.add(shortDateLabel(iso)) }
-    taskTimeLabel(card.dueTimeMinutes).takeIf { it.isNotBlank() }?.let { parts.add(it) }
-    taskDueStateLabel(due).takeIf { it.isNotBlank() && it != "પછી" }?.let { parts.add(it) }
-    return parts.joinToString(" · ")
+/** `[LAW-1150] Catchup — week 2` written as one run, the tag boxed like a hand-drawn label. */
+private fun noteBodyText(card: TaskCardEntity, ink: Color): AnnotatedString = buildAnnotatedString {
+    val tag = card.tag.trim()
+    if (tag.isNotEmpty()) {
+        withStyle(
+            SpanStyle(
+                background = ink.copy(alpha = 0.16f),
+                color = ink,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.3.sp
+            )
+        ) {
+            append(" ${tag.uppercase()} ")
+        }
+        append(" ")
+    }
+    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold)) {
+        append(card.title)
+    }
 }
 
-/** "2026-01-05" → "05/01"; anything unparseable is shown as-is. */
-private fun shortDateLabel(iso: String): String {
-    val p = iso.split("-")
-    return if (p.size == 3) "${p[2]}/${p[1]}" else iso
-}
-
+/** A checklist mark drawn as ✅: a filled green tile with a white tick, or an empty ink outline. */
 @Composable
-private fun CardChip(text: String, ink: Color, strong: Boolean = false) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (strong) Color.Black.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.22f))
-            .padding(horizontal = 9.dp, vertical = 3.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (strong) Color.White else ink.copy(alpha = 0.95f)
+private fun StickyTick(done: Boolean, side: Dp, ink: Color) {
+    val shape = RoundedCornerShape(percent = 26)
+    if (done) {
+        Box(
+            modifier = Modifier
+                .size(side)
+                .clip(shape)
+                .background(Color(STICKY_TICK_GREEN)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = "થઈ ગયું",
+                tint = Color.White,
+                modifier = Modifier.size(side * 0.72f)
+            )
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .size(side)
+                .clip(shape)
+                .border(width = 1.4.dp, color = ink.copy(alpha = 0.45f), shape = shape)
+                .background(ink.copy(alpha = 0.05f))
         )
     }
 }
@@ -925,22 +965,26 @@ private fun DropSlotLine(accent: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(6.dp)
+            .height(4.dp)
             .clip(CircleShape)
             .background(accent)
     )
 }
 
+/** The gap a lifted note leaves behind — exactly the height the note had, so nothing jumps. */
 @Composable
-private fun GhostCardSlot() {
+private fun GhostCardSlot(height: Dp) {
     val ext = LocalUpscColors.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .then(
+                if (height > 0.dp) Modifier.height(height)
+                else Modifier.heightIn(min = 60.dp)
+            )
+            .clip(RoundedCornerShape(7.dp))
             .background(ext.cardBorder.copy(alpha = 0.3f))
-            .border(1.5.dp, ext.cardBorder, RoundedCornerShape(18.dp))
+            .border(1.5.dp, ext.cardBorder, RoundedCornerShape(7.dp))
     )
 }
 
@@ -950,8 +994,8 @@ private fun EmptyColumnSlot(isDropTarget: Boolean, accent: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 130.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .heightIn(min = 92.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(accent.copy(alpha = if (isDropTarget) 0.18f else 0.07f))
             .border(1.5.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp)),
         contentAlignment = Alignment.Center
@@ -971,20 +1015,20 @@ private fun AddStepCard(onClick: () -> Unit) {
     val ext = LocalUpscColors.current
     Surface(
         modifier = Modifier
-            .width(118.dp)
+            .width(104.dp)
             .fillMaxSize()
             .graphicsLayer {
-                rotationY = -3f
+                rotationY = -1.6f
                 cameraDistance = 24f * this.density
             },
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(14.dp),
         color = ext.cardElevated.copy(alpha = 0.6f),
         border = BorderStroke(1.5.dp, ext.cardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onClick),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
