@@ -140,6 +140,20 @@ jobs:
           grep -E 'MavenArtifactFetcher|UnknownHostException|SocketTimeoutException|IOException' test-output.log | head -n 30 | sed 's/^/::error::/'
           exit 1
 
+      - name: Upload test output log (diagnostic)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f test-output.log ]; then
+            ENCODED=$(base64 -w0 test-output.log)
+            gh api repos/3055ary/My-UPSC-Journey/contents/ci-test-output.log \
+              -X PUT \
+              -f message="CI diagnostic: test output log" \
+              -f content="$ENCODED" \
+              -f branch="arena/7d2f85a6-my-upsc-journey" 2>&1 || true
+          fi
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 

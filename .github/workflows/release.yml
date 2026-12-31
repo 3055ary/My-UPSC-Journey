@@ -168,13 +168,17 @@ jobs:
 
       - name: Upload test output log (diagnostic)
         if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp test-output.log ci-test-output.log 2>/dev/null || true
-          git config user.name "ci-diagnostic"
-          git config user.email "ci@github.com"
-          git add ci-test-output.log
-          git commit -m "CI diagnostic: test output log" --no-verify || true
-          git push origin HEAD:refs/heads/ci-diagnostic-output 2>/dev/null || true
+          if [ -f test-output.log ]; then
+            ENCODED=$(base64 -w0 test-output.log)
+            gh api repos/3055ary/My-UPSC-Journey/contents/ci-test-output.log \
+              -X PUT \
+              -f message="CI diagnostic: test output log" \
+              -f content="$ENCODED" \
+              -f branch="arena/7d2f85a6-my-upsc-journey" 2>&1 || true
+          fi
 
       - name: Prepare Permanent Keystore
         env:
