@@ -445,7 +445,9 @@ class TaskBoardLogicTest {
         assertEquals("#2E9E6B", reTapedStepColorHex("#2E9E6B", isSystem = false))
         // a system step the user re-coloured is theirs
         assertEquals("#FF0000", reTapedStepColorHex("#FF0000", isSystem = true))
-        assertEquals("#2E9E6B", reTapedStepColorHex("#2e9e6b", isSystem = true)) // case-insensitive
+        // the legacy lookup ignores hex case, and the replacement is the photo tape
+        assertEquals("#2FA0D8", reTapedStepColorHex("#2e9e6b", isSystem = true))
+        assertEquals("#2e9e6b", reTapedStepColorHex("#2e9e6b", isSystem = false))
     }
 
     @Test
