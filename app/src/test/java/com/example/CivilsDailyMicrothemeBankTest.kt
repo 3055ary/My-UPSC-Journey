@@ -73,10 +73,10 @@ class CivilsDailyMicrothemeBankTest {
             total += bank.questions.size
         }
         // 4,026 questions across the 21 bundled PDFs plus 239 Mains questions
-        // from the user-supplied pyq-156/pyq-114 PDFs, plus 4,301 questions
+        // from the user-supplied pyq-156/pyq-114 PDFs, plus 4,296 questions
         // from the UPSC Mains Microthemes 2026 full book (20 per-subject assets).
-        // Total: 8,564 bundled questions.
-        assertEquals(8564, total)
+        // Total: 8,559 bundled questions.
+        assertEquals(8559, total)
     }
 
     @Test
