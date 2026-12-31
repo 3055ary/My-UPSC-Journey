@@ -130,7 +130,7 @@ class CivilsDailyMicrothemeBankTest {
             topics[pollutionSources.topicId]?.name
         )
         assertEquals(
-            67,
+            71,
             links.count { it.microthemeId == pollutionSources.id }
         )
 
