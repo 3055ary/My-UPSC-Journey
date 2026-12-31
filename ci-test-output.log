@@ -1,0 +1,413 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: testDebugUnitTest
+> Task :app:preBuild UP-TO-DATE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResources FROM-CACHE
+> Task :app:processDebugGoogleServices FROM-CACHE
+> Task :app:javaPreCompileDebug FROM-CACHE
+> Task :app:packageDebugResources FROM-CACHE
+> Task :app:generateDebugBuildConfig
+> Task :app:mapDebugSourceSetPaths
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug FROM-CACHE
+> Task :app:processDebugNavigationResources FROM-CACHE
+> Task :app:parseDebugLocalResources FROM-CACHE
+> Task :app:generateDebugRFile FROM-CACHE
+> Task :app:mergeDebugResources FROM-CACHE
+> Task :app:compileDebugNavigationResources FROM-CACHE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:checkDebugAarMetadata
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:mergeDebugAssets
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugUnitTestManifest
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :app:kspDebugKotlin
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/UpscApplication.kt:79:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/UpscApplication.kt:81:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/UpscApplication.kt:139:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/UpscApplication.kt:154:66 'static field TRIM_MEMORY_RUNNING_LOW: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/UpscApplication.kt:161:26 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/UpscApplication.kt:390:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:69:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:126:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:152:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:175:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:181:43 Unnecessary non-null assertion (!!) on a non-null receiver of type 'AppBackgroundTask'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:181:75 Unnecessary non-null assertion (!!) on a non-null receiver of type 'AppBackgroundTask'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:182:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:187:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:200:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:205:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:208:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/BackgroundTaskManager.kt:316:58 Unused return value of 'getOrThrow'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/TaskKeepAliveService.kt:57:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/TaskKeepAliveService.kt:98:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/TaskKeepAliveService.kt:158:41 Unnecessary non-null assertion (!!) on a non-null receiver of type 'AppBackgroundTask'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/TaskKeepAliveService.kt:173:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/TaskKeepAliveService.kt:182:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/background/TaskKeepAliveService.kt:194:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/backup/FolderBackupManager.kt:54:58 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/backup/FolderBackupManager.kt:107:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/backup/FolderBackupManager.kt:138:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:74:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:88:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:126:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:152:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:173:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:187:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:344:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:407:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:585:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/diagnostics/CrashLogStore.kt:620:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/export/PyqResultExporter.kt:226:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/export/PyqResultExporter.kt:231:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/importengine/MediaStorageAndBitmapUtils.kt:41:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/library/PdfThumbnailAndFileManager.kt:57:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/library/PdfThumbnailAndFileManager.kt:191:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/library/PdfThumbnailAndFileManager.kt:348:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/library/PdfThumbnailAndFileManager.kt:351:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/mains/MainsFirestoreRepository.kt:67:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/mains/MainsTopperInsightStore.kt:44:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/mains/MainsVisionOcrService.kt:144:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/mains/MainsVisionOcrService.kt:166:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookExports.kt:31:36 This extension is shadowed by a member: 'fun displayText(): String' defined in 'com.example.data.db.NotebookPageEntity'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookExports.kt:31:74 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookRepository.kt:94:37 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookRepository.kt:119:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookRepository.kt:149:21 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookRepository.kt:179:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookRepository.kt:196:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/NotebookRepository.kt:204:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/SearchablePdfGenerator.kt:66:21 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/TesseractOcrEngine.kt:59:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/TesseractOcrEngine.kt:68:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/notebook/TesseractOcrEngine.kt:109:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/omr/OmrPdfPractice.kt:208:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pdf/PyqPdfImporter.kt:111:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pdf/PyqPdfImporter.kt:158:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/DraftAutoClassification.kt:120:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:124:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:157:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:182:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:332:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:374:49 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:387:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/OfflinePdfTextExtractor.kt:439:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/PdfAnswerMarks.kt:112:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPageCache.kt:73:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPageCache.kt:77:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPageCache.kt:139:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPageCache.kt:214:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPageCache.kt:230:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:186:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:532:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:533:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:534:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:541:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:901:40 Condition is always 'true'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/pyqimport/VerbatimPdfPyqService.kt:1466:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/repository/AppRepository.kt:273:10 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/repository/AppRepository.kt:1697:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/repository/AppRepository.kt:1709:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/repository/AppRepository.kt:1727:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/repository/AppRepository.kt:1764:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/repository/AppRepository.kt:2370:35 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/studyplan/StudyPlanBoxStore.kt:233:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:124:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:350:25 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:369:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:370:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:371:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:380:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:431:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:481:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:661:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/DocumentTranslatorService.kt:1002:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/SourcePdfVisualExtractor.kt:119:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/TranslatedPdfExporter.kt:66:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/TranslatedPdfExporter.kt:99:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/TranslatedPdfExporter.kt:907:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/TranslatedPdfExporter.kt:908:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/translator/TranslatorLocalStore.kt:75:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:124:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:561:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:572:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:634:20 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:635:20 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:636:17 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:642:42 'val allNetworkInfo: Array<(out) NetworkInfo!>' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/GlobalTtsManager.kt:642:67 'val isConnected: Boolean' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsReadingService.kt:118:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsReadingService.kt:135:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsReadingService.kt:151:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsReadingService.kt:152:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsReadingService.kt:166:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsReadingService.kt:167:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/tts/TtsTextSanitizer.kt:53:42 Redundant call of conversion method.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/update/ApkInstallerUtils.kt:358:75 Unused return value of 'getOrThrow'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/update/ApkInstallerUtils.kt:362:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/update/ApkInstallerUtils.kt:365:25 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/update/ApkInstallerUtils.kt:421:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/data/update/InstallResultReceiver.kt:45:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/LikhoEvaluationComponents.kt:1549:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/MainsFeedbackComponents.kt:55:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/MainsFeedbackComponents.kt:118:34 'val Icons.Filled.Article: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Article.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/MainsFeedbackComponents.kt:308:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/SelectablePyqText.kt:115:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/SpeakerButton.kt:66:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/SpeakerButton.kt:116:83 'val Icons.Filled.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/SpeakerButton.kt:134:36 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/SpeakerButton.kt:204:29 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/components/SpeakerButton.kt:239:76 'val Icons.Filled.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/mindmap/MindMapLayout.kt:80:42 Redundant call of conversion method.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/mindmap/MindMapLayout.kt:81:42 Redundant call of conversion method.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/navigation/UpscNavHost.kt:799:21 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/AnalyticsAndSettingsScreens.kt:370:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/AppUpdateSectionCard.kt:122:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/AppUpdateSectionCard.kt:451:70 Unused return value of 'getOrThrow'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/CatalogManagerScreen.kt:652:58 'val Icons.Filled.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/DiagnosticsSectionCard.kt:64:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/DocumentTranslatorScreen.kt:130:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/DocumentTranslatorScreen.kt:725:60 'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/FlashcardsScreens.kt:156:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/HomeDashboardScreen.kt:202:50 'constructor(p0: String!, p1: String!): Locale' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/LearningScreens.kt:431:50 'val Icons.Filled.MenuBook: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.MenuBook.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/LibraryScreen.kt:163:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/LibraryScreen.kt:175:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/MainsAndCurrentAffairsScreens.kt:287:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/MainsMockTestScreen.kt:336:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/McqTestScreen.kt:680:25 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/MindMapScreen.kt:403:21 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/OmrSheetScreen.kt:272:14 This declaration is in a preview state and can be changed in a backwards-incompatible manner with a best-effort migration. Its usage should be marked with '@kotlinx.coroutines.FlowPreview' or '@OptIn(kotlinx.coroutines.FlowPreview::class)' if you accept the drawback of relying on preview API
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/OmrSheetScreen.kt:806:79 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/PlannerAndRevisionScreens.kt:187:43 'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/PracticeAndLinkingScreens.kt:1023:25 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/PyqMicrothemeAnalysisScreen.kt:400:52 'val Icons.Filled.TrendingUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.TrendingUp.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/PyqMicrothemeAnalysisScreen.kt:1227:39 'val Icons.Filled.TrendingUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.TrendingUp.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/PyqScreens.kt:504:21 'val LocalClipboardManager: ProvidableCompositionLocal<ClipboardManager>' is deprecated. Use LocalClipboard instead which supports suspend functions.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/SmartNotesScreen.kt:278:45 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/StudyPlanningScreen.kt:533:51 'val Icons.Filled.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.OpenInNew.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/SyllabusAndMicrothemesScreens.kt:907:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/SyllabusAndMicrothemesScreens.kt:1798:48 Unnecessary safe call on a receiver of non-null type 'MicrothemeEntity'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/SyllabusAndMicrothemesScreens.kt:1812:48 Unnecessary safe call on a receiver of non-null type 'MicrothemeEntity'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/SyllabusAndMicrothemesScreens.kt:1813:44 Unnecessary safe call on a receiver of non-null type 'MicrothemeEntity'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/SyllabusAndMicrothemesScreens.kt:1823:48 Unnecessary safe call on a receiver of non-null type 'MicrothemeEntity'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:149:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:239:29 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:266:21 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:321:29 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:364:21 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:459:59 Unused return value of 'getOrThrow'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/UpdateNotificationModal.kt:991:29 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/screens/notebook/NotebookDetailScreens.kt:509:59 'val Icons.Filled.RotateRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.RotateRight.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:154:29 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:362:37 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:460:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:462:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:463:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:464:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:499:29 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/DocumentTranslatorViewModel.kt:585:21 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/NotebookViewModel.kt:212:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/NotebookViewModel.kt:277:22 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/NotebookViewModel.kt:286:22 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/NotebookViewModel.kt:296:22 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/NotebookViewModel.kt:316:42 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/NotebookViewModel.kt:353:45 Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/PlannerAndModulesViewModel.kt:531:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/PlannerAndModulesViewModel.kt:565:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/PyqAndPracticeViewModel.kt:238:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/PyqAndPracticeViewModel.kt:545:47 Condition is always 'true'.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/main/java/com/example/ui/viewmodel/PyqAndPracticeViewModel.kt:1645:9 Unused return value of 'runCatching'.
+
+> Task :app:processDebugJavaRes
+> Task :app:compileDebugJavaWithJavac
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:kspDebugUnitTestKotlin
+
+> Task :app:compileDebugUnitTestKotlin
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/FreeAccuracyImprovementsTest.kt:18:9 Expression is unused.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/FreeAccuracyImprovementsTest.kt:25:9 Expression is unused.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/FreeAccuracyImprovementsTest.kt:32:9 Expression is unused.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/FreeAccuracyImprovementsTest.kt:42:9 Expression is unused.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/ResilientDataFlowTest.kt:41:29 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/SmoothnessAndSafetyTest.kt:71:21 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/SmoothnessAndSafetyTest.kt:71:29 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/src/test/java/com/example/SmoothnessAndSafetyTest.kt:79:25 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+
+> Task :app:testDebugUnitTest
+
+CivilsDailyMicrothemeBankTest > importsEveryBookOnceFiledUnderTopicAndMicrotheme FAILED
+    java.lang.AssertionError at CivilsDailyMicrothemeBankTest.kt:81
+
+604 tests completed, 1 failed
+
+> Task :app:testDebugUnitTest FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_4-1798735612925.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:testDebugUnitTest'.
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.DefaultNodeExecutor.executeLocalTaskNode(DefaultNodeExecutor.java:55)
+	at org.gradle.execution.plan.DefaultNodeExecutor.execute(DefaultNodeExecutor.java:34)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:343)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:339)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:339)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:328)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+Caused by: org.gradle.api.internal.exceptions.MarkedVerificationException: There were failing tests. See the report at: file:///home/runner/work/My-UPSC-Journey/My-UPSC-Journey/app/build/reports/tests/testDebugUnitTest/index.html
+	at org.gradle.api.tasks.testing.AbstractTestTask.executeTests(AbstractTestTask.java:552)
+	at org.gradle.api.tasks.testing.Test.executeTests(Test.java:722)
+	at com.android.build.gradle.tasks.factory.AndroidUnitTest.executeTests(AndroidUnitTest.java:172)
+	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:259)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:244)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:227)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:210)
+	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:176)
+	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:110)
+	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:47)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:64)
+	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:61)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:61)
+	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:47)
+	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:51)
+	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:29)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:70)
+	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:40)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:62)
+	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:27)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:28)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:192)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeAndStoreInCache(BuildCacheStep.java:148)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$4(BuildCacheStep.java:104)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$executeWithCache$5(BuildCacheStep.java:104)
+	at org.gradle.internal.Try$Success.map(Try.java:170)
+	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithCache(BuildCacheStep.java:88)
+	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$0(BuildCacheStep.java:75)
+	at org.gradle.internal.Either$Left.fold(Either.java:116)
+	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:74)
+	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:49)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:63)
+	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:34)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:64)
+	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:42)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:77)
+	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:46)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:133)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:64)
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:77)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:43)
+	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:305)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:44)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:31)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+	... 30 more
+
+
+BUILD FAILED in 4m 17s
+33 actionable tasks: 22 executed, 11 from cache
+Configuration cache entry stored.
