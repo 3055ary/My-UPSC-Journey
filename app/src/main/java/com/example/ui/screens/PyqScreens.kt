@@ -88,6 +88,17 @@ import com.example.ui.components.BulkPyqEditDialog
 import com.example.ui.components.BulkPyqEditLogic
 import com.example.ui.components.BulkPyqMoveDialog
 import com.example.ui.components.BulkSelectionBar
+import com.example.ui.components.ExamDeleteDialog
+import com.example.ui.components.ExamEditorDialog
+import com.example.ui.components.MicrothemeDeleteDialog
+import com.example.ui.components.MicrothemeEditorDialog
+import com.example.ui.components.SubjectDeleteDialog
+import com.example.ui.components.SubjectEditorDialog
+import com.example.ui.components.YearMoveDialog
+import com.example.data.db.ExamEntity
+import com.example.data.db.SubjectEntity
+import com.example.data.db.MicrothemeEntity
+import com.example.data.db.isMainsSyllabusId
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DarkCard
 import com.example.ui.components.EmptyStateCard
@@ -281,12 +292,12 @@ fun PyqHubScreen(
 
         item {
             HubActionCard(
-                title = "પરીક્ષા • વિષય • માઇક્રોથીમ મેનેજર",
-                subtitle = "બધું એક જગ્યાએ — પરીક્ષા, વર્ષ, વિષય, માઇક્રોથીમ, PYQ અને અન્ય; મલ્ટિ-સિલેક્ટ કરી એકસાથે ડિલીટ/ખસેડો/એડિટ",
-                icon = Icons.Default.Tune,
-                accent = ext.lavenderAccent,
-                onClick = { onOpenCatalogManager(0) },
-                tag = "open_catalog_manager_btn"
+                title = "PYQ બેંક (Question Bank)",
+                subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા, બુકમાર્ક અને અન્ય ફિલ્ટર્સ + મલ્ટિ-સિલેક્ટથી એકસાથે ડિલીટ/ખસેડો/એડિટ",
+                icon = Icons.Default.Quiz,
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenPyqBank,
+                tag = "open_pyq_bank_btn"
             )
         }
 
@@ -448,7 +459,17 @@ fun PyqBankScreen(
     onRepairPyqs: (List<String>) -> Unit = {},
     onSetDuplicateOverride: (PyqQuestionEntity, Int) -> Unit = { _, _ -> },
     onSetDuplicateOverrideForIds: (List<Long>, Int) -> Unit = { _, _ -> },
-    onSelectStage: (String) -> Unit = {}
+    onSelectStage: (String) -> Unit = {},
+    // --- Catalog management (moved here from the Catalog manager) ---
+    onSaveExam: (ExamEntity) -> Unit = {},
+    onDeleteExam: (ExamEntity, Long?) -> Unit = { _, _ -> },
+    onSaveSubject: (SubjectEntity) -> Unit = {},
+    onDeleteSubject: (SubjectEntity, Long?) -> Unit = { _, _ -> },
+    onAddMicrotheme: (Long, String, Int, String) -> Unit = { _, _, _, _ -> },
+    onUpdateMicrotheme: (MicrothemeEntity) -> Unit = {},
+    onDeleteMicrotheme: (MicrothemeEntity, Long?) -> Unit = { _, _ -> },
+    onMovePyqsExamYear: (Int, Int) -> Unit = { _, _ -> },
+    onDeletePyqsByYear: (Int) -> Unit = {}
 ) {
     val ext = LocalUpscColors.current
     var searchQuery by remember { mutableStateOf("") }
@@ -496,6 +517,19 @@ fun PyqBankScreen(
     var showBulkDelete by remember { mutableStateOf(false) }
     var showBulkMove by remember { mutableStateOf(false) }
     var showBulkEdit by remember { mutableStateOf(false) }
+
+    // Catalog management state (exam / subject / microtheme editors and deletes, year actions).
+    var catShowExamEditor by remember { mutableStateOf(false) }
+    var catEditingExam by remember { mutableStateOf<ExamEntity?>(null) }
+    var catDeletingExam by remember { mutableStateOf<ExamEntity?>(null) }
+    var catShowSubjectEditor by remember { mutableStateOf(false) }
+    var catEditingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var catDeletingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var catShowMicroEditor by remember { mutableStateOf(false) }
+    var catEditingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var catMovingYear by remember { mutableStateOf<Int?>(null) }
+    var catDeletingMicro by remember { mutableStateOf<MicrothemeEntity?>(null) }
+    var catDeletingYear by remember { mutableStateOf<Int?>(null) }
 
     var showPyqEditor by remember { mutableStateOf(false) }
     var editingPyq by remember { mutableStateOf<PyqQuestionEntity?>(null) }
@@ -652,6 +686,94 @@ fun PyqBankScreen(
         ) {
         item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Overview ("બધું") and catalog add/edit/delete for the current stage.
+            val stageQuestionCount = remember(state.questions, state.stageFilter) {
+                state.questions.questionsForStage(state.stageFilter).size
+            }
+            DarkCard(modifier = Modifier.testTag("bank_overview_card")) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "બધું (${state.stageFilter})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.gold
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedExamId = null
+                                selectedSubjectId = -1L
+                                selectedMicrothemeId = -1L
+                                selectedYear = -1
+                                searchQuery = ""
+                            },
+                            modifier = Modifier.testTag("bank_show_all_btn")
+                        ) { Text("બધું બતાવો") }
+                    }
+                    Text(
+                        text = "પરીક્ષા ${state.exams.size} • વિષય ${state.subjects.size} • માઇક્રોથીમ ${state.microthemes.size} • પ્રશ્નો $stageQuestionCount",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { catEditingExam = null; catShowExamEditor = true },
+                            modifier = Modifier.testTag("bank_add_exam_btn")
+                        ) { Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("પરીક્ષા") }
+                        OutlinedButton(
+                            onClick = { catEditingSubject = null; catShowSubjectEditor = true },
+                            modifier = Modifier.testTag("bank_add_subject_btn")
+                        ) { Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("વિષય") }
+                        OutlinedButton(
+                            onClick = { catEditingMicro = null; catShowMicroEditor = true },
+                            modifier = Modifier.testTag("bank_add_micro_btn")
+                        ) { Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("માઇક્રોથીમ") }
+                    }
+                    // Edit/delete the exam or subject selected in the filters (exactly one).
+                    selectedExamId?.let { id ->
+                        state.exams.firstOrNull { it.id == id }?.let { ex ->
+                            Text("પરીક્ષા: ${ex.name}", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { catEditingExam = ex; catShowExamEditor = true }, modifier = Modifier.testTag("bank_edit_exam_btn")) { Icon(Icons.Default.Edit, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("નામ બદલો") }
+                                OutlinedButton(onClick = { catDeletingExam = ex }, modifier = Modifier.testTag("bank_delete_exam_btn")) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("કાઢો") }
+                            }
+                        }
+                    }
+                    selectedSubjectId.takeIf { it != -1L }?.let { id ->
+                        state.subjects.firstOrNull { it.id == id }?.let { sub ->
+                            Text("વિષય: ${sub.name}", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { catEditingSubject = sub; catShowSubjectEditor = true }, modifier = Modifier.testTag("bank_edit_subject_btn")) { Icon(Icons.Default.Edit, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("નામ બદલો") }
+                                OutlinedButton(onClick = { catDeletingSubject = sub }, modifier = Modifier.testTag("bank_delete_subject_btn")) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("કાઢો") }
+                            }
+                        }
+                    }
+                    selectedMicrothemeId.takeIf { it != -1L }?.let { id ->
+                        state.microthemes.firstOrNull { it.id == id }?.let { mt ->
+                            Text("માઇક્રોથીમ: ${mt.name}", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { catEditingMicro = mt; catShowMicroEditor = true }, modifier = Modifier.testTag("bank_edit_micro_btn")) { Icon(Icons.Default.Edit, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("નામ બદલો") }
+                                OutlinedButton(onClick = { catDeletingMicro = mt }, modifier = Modifier.testTag("bank_delete_micro_btn")) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("કાઢો") }
+                            }
+                        }
+                    }
+                    // Year actions for the year selected in the filters (move or delete all its PYQs).
+                    selectedYear.takeIf { it != -1 }?.let { year ->
+                        Text("વર્ષ: $year", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { catMovingYear = year }, modifier = Modifier.testTag("bank_move_year_btn")) { Text("વર્ષ ખસેડો") }
+                            OutlinedButton(onClick = { catDeletingYear = year }, modifier = Modifier.testTag("bank_delete_year_btn")) { Icon(Icons.Default.Delete, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("વર્ષ કાઢો") }
+                        }
+                    }
+                }
+            }
             state.statusMessage?.takeIf {
                 it.contains("રિપેર") || it.contains("4-ઓપ્શન") || it.contains("વોટરમાર્ક") ||
                     it.contains("ડુપ્લિકેટ")
@@ -1149,6 +1271,78 @@ fun PyqBankScreen(
         }
     }
 
+    // --- Catalog management dialogs (same behaviour as the Catalog manager) ---
+    if (catShowExamEditor) {
+        ExamEditorDialog(initial = catEditingExam, onDismiss = { catShowExamEditor = false }, onSave = onSaveExam)
+    }
+    catDeletingExam?.let { ex ->
+        ExamDeleteDialog(
+            exam = ex,
+            otherExams = state.exams.filter { it.id != ex.id },
+            onDismiss = { catDeletingExam = null },
+            onConfirmDelete = { moveTo -> onDeleteExam(ex, moveTo); catDeletingExam = null; selectedExamId = null }
+        )
+    }
+    if (catShowSubjectEditor) {
+        SubjectEditorDialog(
+            initial = catEditingSubject,
+            exams = state.exams,
+            defaultExamId = selectedExamId,
+            onDismiss = { catShowSubjectEditor = false },
+            onSave = onSaveSubject
+        )
+    }
+    catDeletingSubject?.let { sub ->
+        SubjectDeleteDialog(
+            subject = sub,
+            otherSubjects = state.subjects.filter { it.id != sub.id },
+            onDismiss = { catDeletingSubject = null },
+            onConfirmDelete = { moveTo -> onDeleteSubject(sub, moveTo); catDeletingSubject = null; selectedSubjectId = -1L }
+        )
+    }
+    if (catShowMicroEditor) {
+        MicrothemeEditorDialog(
+            initial = catEditingMicro,
+            subjects = state.subjects,
+            defaultSubjectId = selectedSubjectId.takeIf { it != -1L } ?: state.subjects.firstOrNull()?.id ?: 1L,
+            onDismiss = { catShowMicroEditor = false },
+            onSave = { sId, name, hist, notes, existing ->
+                if (existing == null) {
+                    onAddMicrotheme(sId, name, hist, notes)
+                } else {
+                    onUpdateMicrotheme(existing.copy(subjectId = sId, name = name, historicalQuestionCount = hist, notes = notes))
+                }
+            }
+        )
+    }
+    catDeletingMicro?.let { mt ->
+        MicrothemeDeleteDialog(
+            microtheme = mt,
+            // Only the same stage is a valid target: Prelims and Mains stay separate.
+            otherMicrothemes = state.allMicrothemes.filter {
+                it.id != mt.id && isMainsSyllabusId(it.subjectId) == isMainsSyllabusId(mt.subjectId)
+            },
+            subjects = state.allSubjects.filter { isMainsSyllabusId(it.id) == isMainsSyllabusId(mt.subjectId) },
+            onDismiss = { catDeletingMicro = null },
+            onConfirmDelete = { moveLinksTo -> onDeleteMicrotheme(mt, moveLinksTo); catDeletingMicro = null; selectedMicrothemeId = -1L }
+        )
+    }
+    catMovingYear?.let { year ->
+        YearMoveDialog(
+            fromYear = year,
+            questionCount = state.questions.questionsForStage(state.stageFilter).count { it.examYear == year },
+            onDismiss = { catMovingYear = null },
+            onConfirm = { target -> onMovePyqsExamYear(year, target); catMovingYear = null; selectedYear = -1 }
+        )
+    }
+    catDeletingYear?.let { year ->
+        ConfirmDeleteDialog(
+            title = "$year નાં બધા PYQs ડિલીટ કરો?",
+            message = "આ વર્ષના પ્રશ્નો કાયમ માટે દૂર થશે. આ ક્રિયા પાછી લઈ શકાશે નહીં.",
+            onDismiss = { catDeletingYear = null },
+            onConfirm = { onDeletePyqsByYear(year); catDeletingYear = null; selectedYear = -1 }
+        )
+    }
     if (showPyqEditor) {
         PyqEditorDialog(
             initial = editingPyq,
