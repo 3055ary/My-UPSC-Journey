@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -383,7 +384,9 @@ class HomeAndSyllabusViewModel(
     }
 
     fun deleteExam(exam: ExamEntity, moveContentToExamId: Long? = null) = launchSafe {
-        repository.deleteExam(exam, moveContentToExamId)
+        // Delete only in the stage the user is viewing; the other stage keeps its links.
+        val mains = repository.preferencesFlow.first().syllabusStageFilter == "MAINS"
+        repository.deleteExam(exam, moveContentToExamId, mainsStage = mains)
     }
 
     /**
