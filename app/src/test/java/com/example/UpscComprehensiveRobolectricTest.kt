@@ -607,6 +607,8 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    // Phone-sized window: the default 320x390dp Robolectric window leaves the hub practice chips off-screen.
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
     fun pyqPracticeSupportsYearSubjectAndMixModes() {
         val appRepo = (composeRule.activity.application as UpscApplication).repository
         runBlocking {
@@ -1082,6 +1084,8 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    // Phone-sized window: the default 320x390dp Robolectric window leaves the hub practice chips off-screen.
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
     fun advancedPyqPracticeConfigTimersPauseAndNegativeMarkingWork() {
         val appRepo = (composeRule.activity.application as UpscApplication).repository
         runBlocking {

@@ -270,14 +270,6 @@ fun PyqHubScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("+ નવો PYQ")
                     }
-                    OutlinedButton(
-                        onClick = { onOpenCatalogManager(0) },
-                        modifier = Modifier.weight(1f).testTag("hub_catalog_mgr_btn")
-                    ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("મેનેજર")
-                    }
                     if (state.questions.isNotEmpty()) {
                         IconButton(
                             onClick = { showDeleteAllConfirm = true },
@@ -298,17 +290,6 @@ fun PyqHubScreen(
                 accent = MaterialTheme.colorScheme.primary,
                 onClick = onOpenPyqBank,
                 tag = "open_pyq_bank_btn"
-            )
-        }
-
-        item {
-            HubActionCard(
-                title = "સંપૂર્ણ માઇક્રો થીમ એનાલિસિસ (PYQ Ranking)",
-                subtitle = "સૌથી વધુ થી ઓછા PYQs • Top 10, 20, 30 Imp વિશ્લેષણ અને પ્રેક્ટિસ",
-                icon = Icons.Default.Analytics,
-                accent = ext.gold,
-                onClick = onOpenMicrothemeAnalysis,
-                tag = "open_microtheme_analysis_btn"
             )
         }
 
