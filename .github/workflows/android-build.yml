@@ -150,9 +150,19 @@ jobs:
             tail -n 5000 test-output.log 2>/dev/null || true
             echo ""
             echo "=== JUNIT XML RESULTS ==="
-            python3 -c $'import glob, xml.etree.ElementTree as ET\nfor p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):\n    try: r = ET.parse(p).getroot()\n    except Exception: continue\n    for tc in r.findall("testcase"):\n        for f in list(tc.findall("failure")) + list(tc.findall("error")):\n            msg = (f.attrib.get("message") or f.attrib.get("type") or "").strip().replace(chr(10), " | ")\n            print("JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)
+            python3 /dev/stdin 2>/dev/null || true << 'PYEOF'
+import glob, xml.etree.ElementTree as ET
+for p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+    try:
+        r = ET.parse(p).getroot()
+    except Exception:
+        continue
+    for tc in r.findall("testcase"):
+        for f in list(tc.findall("failure")) + list(tc.findall("error")):
+            msg = (f.attrib.get("message") or f.attrib.get("type") or "").strip().replace("\n", " | ")
+            print("JUNIT " + tc.attrib.get("classname","") + "." + tc.attrib.get("name","") + ": " + msg)
             print("FULL: " + (f.text or "")[:2000])
-' 2>/dev/null || true
+PYEOF
           } > ci-test-output.log
           git config user.name "ci-diagnostic"
           git config user.email "ci@github.com"
