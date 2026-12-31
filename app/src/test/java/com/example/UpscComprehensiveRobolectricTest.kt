@@ -607,6 +607,8 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    // Phone-sized window: the default 320x390dp Robolectric window leaves the hub practice chips off-screen.
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
     fun pyqPracticeSupportsYearSubjectAndMixModes() {
         val appRepo = (composeRule.activity.application as UpscApplication).repository
         runBlocking {
@@ -633,21 +635,8 @@ class UpscComprehensiveRobolectricTest {
             composeRule.waitForIdle()
 
             // Launch Year-wise mode directly from PYQ Hub chip
-            // DIAG: report on-screen bounds when the chip cannot be reached.
-            val diag = runCatching {
-                composeRule.onNodeWithTag("hub_practice_year_chip").performScrollTo().assertIsDisplayed().performClick()
-            }
-            if (diag.isFailure) {
-                fun b(tag: String) = runCatching {
-                    composeRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.toString()
-                }.getOrElse { "missing: ${it.message?.take(80)}" }
-                throw AssertionError(
-                    "DIAG list=${b("pyq_hub_list")} practiceCard=${b("open_pyq_practice_btn")} " +
-                        "yearChip=${b("hub_practice_year_chip")} mixChip=${b("hub_practice_mix_chip")} " +
-                        "bankCard=${b("open_pyq_bank_btn")} importCard=${b("open_pyq_import_btn")}",
-                    diag.exceptionOrNull()
-                )
-            }
+            composeRule.onNodeWithTag("pyq_hub_list").performScrollToNode(hasTestTag("hub_practice_year_chip"))
+            composeRule.onNodeWithTag("hub_practice_year_chip").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
             // Verify all 3 mode tabs are visible and switchable in Setup
@@ -1095,6 +1084,8 @@ class UpscComprehensiveRobolectricTest {
     }
 
     @Test
+    // Phone-sized window: the default 320x390dp Robolectric window leaves the hub practice chips off-screen.
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
     fun advancedPyqPracticeConfigTimersPauseAndNegativeMarkingWork() {
         val appRepo = (composeRule.activity.application as UpscApplication).repository
         runBlocking {
