@@ -92,7 +92,11 @@ fun LinkCopyButton(
         Icon(
             imageVector = if (copied) Icons.Default.Check else Icons.Default.Link,
             contentDescription = if (copied) "લિંક કોપી થઈ" else contentDescription,
-            tint = if (copied) ext.emerald else ext.cyan,
+            tint = when {
+                copied -> ext.emerald
+                url.isBlank() -> ext.textMuted.copy(alpha = 0.4f)
+                else -> ext.cyan
+            },
             modifier = Modifier.size(18.dp)
         )
     }
