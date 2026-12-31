@@ -82,11 +82,11 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 4,280 unique rows: 4,296 questions across 20 uspc2026 books
-        // minus 16 within-uspc2026 duplicate hashes (sequential import with IGNORE).
-        assertEquals(4280, rows.size)
-        assertEquals(1946, rows.count { it.stage == "PRELIMS" })
-        assertEquals(2334, rows.count { it.stage == "MAINS" })
+        // 4,292 unique rows: 4,296 questions across 20 uspc2026 books
+        // minus 4 within-uspc2026 duplicate hashes (sequential import with IGNORE).
+        assertEquals(4292, rows.size)
+        assertEquals(1948, rows.count { it.stage == "PRELIMS" })
+        assertEquals(2344, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -151,6 +151,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(4280, repository.getAllPyqQuestionsSync().size)
+        assertEquals(4292, repository.getAllPyqQuestionsSync().size)
     }
 }
