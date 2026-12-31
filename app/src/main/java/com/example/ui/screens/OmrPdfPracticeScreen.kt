@@ -115,6 +115,7 @@ fun OmrPdfPracticeView(
     onToggleFlag: (Int) -> Unit,
     onReplacePdf: (OmrPdfAttachment) -> Unit,
     onRemovePdf: () -> Unit,
+    bubbleContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -307,7 +308,7 @@ fun OmrPdfPracticeView(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(1.15f)
                 .heightIn(min = 150.dp)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
@@ -358,7 +359,12 @@ fun OmrPdfPracticeView(
             }
         }
 
-        // ── Compact bubble panel (always live with the ink tools) ─────────
+        // ── Bubbles under the page: caller-provided full bubble sheet in
+        // practice (split view — paper and bubbles together), else the
+        // compact panel (review mode).
+        if (bubbleContent != null) {
+            bubbleContent()
+        } else {
         OmrPdfBubblePanel(
             sheet = sheet,
             responses = responses,
@@ -371,6 +377,7 @@ fun OmrPdfPracticeView(
             onToggleFlag = onToggleFlag,
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)
         )
+        }
     }
 
     // Full-screen reading mode: the same page, ink layer and tools, but the

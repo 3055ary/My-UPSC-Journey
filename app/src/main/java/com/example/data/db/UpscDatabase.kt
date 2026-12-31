@@ -878,7 +878,29 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * v22 → v23: 3D ટાસ્ક બોર્ડ (task board) tables. The live 3D mind map is gone; its hub slot
+     * now holds a kanban board whose steps (task_columns) and 3D cards (task_cards) are persisted.
+     * The SQL below is byte-for-byte what Room generates for [TaskColumnEntity] / [TaskCardEntity]
+     * — `TaskBoardMigrationTest` pins that down, because a mismatch makes Room refuse the
+     * migrated database and the app would fail to open.
+     */
     val MIGRATION_22_23: Migration = object : Migration(22, 23) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(TaskBoardSchemaSql.CREATE_TASK_COLUMNS)
+            db.execSQL(TaskBoardSchemaSql.CREATE_TASK_COLUMNS_INDEX)
+            db.execSQL(TaskBoardSchemaSql.CREATE_TASK_CARDS)
+            db.execSQL(TaskBoardSchemaSql.CREATE_TASK_CARDS_COLUMN_INDEX)
+            db.execSQL(TaskBoardSchemaSql.CREATE_TASK_CARDS_SUBJECT_INDEX)
+            db.execSQL(TaskBoardSchemaSql.CREATE_TASK_CARDS_DUE_INDEX)
+            // Seed the four default steps for existing installs. Fresh installs and restores
+            // that predate the board are covered by AppRepository.ensureTaskBoardSeeded(), which
+            // uses the same DEFAULT_TASK_COLUMNS list, so this is idempotent either way.
+            db.execSQL(TaskBoardSchemaSql.INSERT_DEFAULT_COLUMNS)
+        }
+    }
+
+    val MIGRATION_23_24: Migration = object : Migration(23, 24) {
         override fun migrate(db: SupportSQLiteDatabase) {
             if (!tableColumnNames(db, "dashboard_tiles").contains("linkUrl")) {
                 db.execSQL("ALTER TABLE `dashboard_tiles` ADD COLUMN `linkUrl` TEXT NOT NULL DEFAULT ''")
@@ -908,7 +930,8 @@ object DatabaseMigrations {
         MIGRATION_19_20,
         MIGRATION_20_21,
         MIGRATION_21_22,
-        MIGRATION_22_23
+        MIGRATION_22_23,
+        MIGRATION_23_24
     )
 }
 
@@ -934,6 +957,46 @@ object TopicSchemaSql {
 
     const val CREATE_MICROTHEME_TOPIC_INDEX: String =
         "CREATE INDEX IF NOT EXISTS `index_microthemes_topicId` ON `microthemes` (`topicId`)"
+}
+
+/**
+ * The exact SQL of the v22 → v23 task-board tables ([DatabaseMigrations.MIGRATION_22_23]), kept
+ * as constants so `TaskBoardMigrationTest` can compare them with the schema Room itself creates
+ * for [TaskColumnEntity] and [TaskCardEntity].
+ */
+object TaskBoardSchemaSql {
+    const val CREATE_TASK_COLUMNS: String =
+        "CREATE TABLE IF NOT EXISTS `task_columns` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`name` TEXT NOT NULL, `accentColorHex` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, " +
+            "`isSystem` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+
+    const val CREATE_TASK_COLUMNS_INDEX: String =
+        "CREATE INDEX IF NOT EXISTS `index_task_columns_sortOrder` ON `task_columns` (`sortOrder`)"
+
+    const val CREATE_TASK_CARDS: String =
+        "CREATE TABLE IF NOT EXISTS `task_cards` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`columnId` INTEGER NOT NULL, `title` TEXT NOT NULL, `notes` TEXT NOT NULL, " +
+            "`tag` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `subjectId` INTEGER, `dueDateIso` TEXT, " +
+            "`dueTimeMinutes` INTEGER NOT NULL, `priority` TEXT NOT NULL, `progressPercent` INTEGER NOT NULL, " +
+            "`subtasksJson` TEXT NOT NULL, `isPinned` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, " +
+            "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `completedAt` INTEGER)"
+
+    const val CREATE_TASK_CARDS_COLUMN_INDEX: String =
+        "CREATE INDEX IF NOT EXISTS `index_task_cards_columnId` ON `task_cards` (`columnId`)"
+
+    const val CREATE_TASK_CARDS_SUBJECT_INDEX: String =
+        "CREATE INDEX IF NOT EXISTS `index_task_cards_subjectId` ON `task_cards` (`subjectId`)"
+
+    const val CREATE_TASK_CARDS_DUE_INDEX: String =
+        "CREATE INDEX IF NOT EXISTS `index_task_cards_dueDateIso` ON `task_cards` (`dueDateIso`)"
+
+    /** Existing installs get the four default steps the moment the board tables appear. */
+    const val INSERT_DEFAULT_COLUMNS: String =
+        "INSERT INTO `task_columns` (`name`, `accentColorHex`, `sortOrder`, `isSystem`, `isArchived`, `createdAt`) VALUES " +
+            "('TO-DO', '#E63276', 0, 1, 0, 0), " +
+            "('PROGRESS', '#CF9517', 1, 1, 0, 0), " +
+            "('DONE', '#2E9E6B', 2, 1, 0, 0), " +
+            "('BLOCKER', '#62969F', 3, 1, 0, 0)"
 }
 
 @Database(
@@ -965,9 +1028,11 @@ object TopicSchemaSql {
         NotebookEntity::class,
         NotebookPageEntity::class,
         NotebookSearchEntity::class,
-        QuestionAnnotationEntity::class
+        QuestionAnnotationEntity::class,
+        TaskColumnEntity::class,
+        TaskCardEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -984,6 +1049,7 @@ abstract class UpscDatabase : RoomDatabase() {
     abstract fun notebookDao(): NotebookDao
     abstract fun notebookPageDao(): NotebookPageDao
     abstract fun questionAnnotationDao(): QuestionAnnotationDao
+    abstract fun taskBoardDao(): TaskBoardDao
 
     companion object {
         @Volatile

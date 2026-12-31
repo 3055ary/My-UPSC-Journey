@@ -808,3 +808,63 @@ interface QuestionAnnotationDao {
     @Query("DELETE FROM question_annotations WHERE questionId = :questionId")
     suspend fun delete(questionId: Long)
 }
+
+@Dao
+interface TaskBoardDao {
+    @Query("SELECT * FROM task_columns ORDER BY sortOrder ASC, id ASC")
+    fun observeColumns(): Flow<List<TaskColumnEntity>>
+
+    @Query("SELECT * FROM task_columns ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllColumnsSync(): List<TaskColumnEntity>
+
+    @Query("SELECT COUNT(*) FROM task_columns")
+    suspend fun getColumnCount(): Int
+
+    @Query("SELECT * FROM task_columns WHERE id = :columnId LIMIT 1")
+    suspend fun getColumnByIdSync(columnId: Long): TaskColumnEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertColumn(column: TaskColumnEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertColumnsIgnore(columns: List<TaskColumnEntity>)
+
+    @Delete
+    suspend fun deleteColumn(column: TaskColumnEntity)
+
+    @Query("DELETE FROM task_columns")
+    suspend fun deleteAllColumns()
+
+    @Query("SELECT * FROM task_cards ORDER BY columnId ASC, sortOrder ASC, id ASC")
+    fun observeCards(): Flow<List<TaskCardEntity>>
+
+    @Query("SELECT * FROM task_cards")
+    suspend fun getAllCardsSync(): List<TaskCardEntity>
+
+    @Query("SELECT * FROM task_cards WHERE columnId = :columnId ORDER BY sortOrder ASC, id ASC")
+    suspend fun getCardsForColumnSync(columnId: Long): List<TaskCardEntity>
+
+    @Query("SELECT * FROM task_cards WHERE id = :cardId LIMIT 1")
+    suspend fun getCardByIdSync(cardId: Long): TaskCardEntity?
+
+    @Query("SELECT COUNT(*) FROM task_cards")
+    suspend fun getCardCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCard(card: TaskCardEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCards(cards: List<TaskCardEntity>)
+
+    @Delete
+    suspend fun deleteCard(card: TaskCardEntity)
+
+    @Query("DELETE FROM task_cards WHERE id = :cardId")
+    suspend fun deleteCardById(cardId: Long)
+
+    @Query("DELETE FROM task_cards WHERE columnId = :columnId")
+    suspend fun deleteCardsForColumn(columnId: Long)
+
+    @Query("DELETE FROM task_cards")
+    suspend fun deleteAllCards()
+}

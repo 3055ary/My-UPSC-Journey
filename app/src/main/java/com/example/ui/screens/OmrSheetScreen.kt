@@ -1012,10 +1012,6 @@ fun OmrSheetScreen(
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = ext.cardBorder
                         )
-                        // Bubble-list filters/chunk jumps are only useful in the
-                        // BUBBLES view — hide them in PDF view so the paper gets
-                        // the vertical space instead of collapsing to nothing.
-                        if (fillingView != "PDF") {
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1034,7 +1030,6 @@ fun OmrSheetScreen(
                                     })
                                 }
                             }
-                        }
                         }
 
                         if (sheet.pdfFilePath.isNotBlank()) {
@@ -1056,31 +1051,14 @@ fun OmrSheetScreen(
                         }
                     }
 
-                    // PDF practice view (paper + pen/highlighter + live bubbles)
-                    // or the classic bubble sheet list — timer runs in both.
-                    if (fillingView == "PDF" && sheet.pdfFilePath.isNotBlank()) {
-                        OmrPdfPracticeView(
-                            sheet = sheet,
-                            responses = responses,
-                            answerKey = emptyMap(),
-                            flagged = flaggedQuestions,
-                            reviewMode = false,
-                            strokes = pdfStrokes,
-                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
-                            currentPage = pdfPage,
-                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
-                            onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
-                            onToggleFlag = { qNo -> toggleFlag(qNo) },
-                            onReplacePdf = { att -> replaceSheetPdf(att) },
-                            onRemovePdf = { removeSheetPdf() },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
-                    } else {
-                    // Bubble Sheet Grid
+                    // Shared bubble sheet list: full-screen in BUBBLES view and
+                    // under the PDF page in PDF view, so during practice the
+                    // paper (with pen/highlighter) and the bubbles are visible
+                    // together on one screen.
+                    val bubbleList: @Composable (Modifier) -> Unit = { listModifier ->
                     LazyColumn(
                         state = fillingListState,
-                        modifier = Modifier
-                            .weight(1f)
+                        modifier = listModifier
                             .fillMaxWidth()
                             .testTag("omr_bubble_list"),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -1111,6 +1089,28 @@ fun OmrSheetScreen(
                             }
                         }
                     }
+                    }
+
+                    if (fillingView == "PDF" && sheet.pdfFilePath.isNotBlank()) {
+                        OmrPdfPracticeView(
+                            sheet = sheet,
+                            responses = responses,
+                            answerKey = emptyMap(),
+                            flagged = flaggedQuestions,
+                            reviewMode = false,
+                            strokes = pdfStrokes,
+                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
+                            currentPage = pdfPage,
+                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
+                            onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
+                            onToggleFlag = { qNo -> toggleFlag(qNo) },
+                            onReplacePdf = { att -> replaceSheetPdf(att) },
+                            onRemovePdf = { removeSheetPdf() },
+                            bubbleContent = { bubbleList(Modifier.weight(1f).fillMaxWidth()) },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                    } else {
+                        bubbleList(Modifier.weight(1f).fillMaxWidth())
                     }
 
                     // Bottom Action Row

@@ -146,19 +146,24 @@ class UpscApplication : Application() {
         CrashLogStore.install(this)
         // Native crashes, ANRs and low-memory kills bypass the Java handler; pick them up
         // from the system's exit history (off the main thread, once per death).
+        CrashLogStore.recordLaunch(this)
         applicationScope.launch { CrashLogStore.recordHistoricalExits(this@UpscApplication) }
         // Memory-pressure signals from the system (before a low-memory kill), with the
         // numbers needed to see what used the RAM. Logged to the event list, off the main thread.
         registerComponentCallbacks(object : android.content.ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
-                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-                    applicationScope.launch { CrashLogStore.recordMemoryPressure(this@UpscApplication, level) }
+                // Cached (background) kills follow BACKGROUND/MODERATE/COMPLETE, not only RUNNING_LOW.
+                applicationScope.launch { CrashLogStore.recordMemoryPressure(this@UpscApplication, level) }
+                // Give back reloadable memory before the system has to kill the process.
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                    com.example.data.translator.TranslatorLocalStore.releaseMemory()
                 }
             }
 
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
 
             override fun onLowMemory() {
+                com.example.data.translator.TranslatorLocalStore.releaseMemory()
                 applicationScope.launch { CrashLogStore.recordMemoryPressure(this@UpscApplication, -1) }
             }
         })

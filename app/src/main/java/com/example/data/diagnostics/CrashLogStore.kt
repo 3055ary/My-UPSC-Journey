@@ -49,6 +49,10 @@ object CrashLogStore {
     private const val SESSION_FILE = "session.txt"
     private const val EXIT_PREFS = "crash_diagnostics"
     private const val EXIT_SEEN_KEY = "exit_seen_up_to"
+    private const val LAUNCHES_KEY = "launch_history"
+    private const val MEMORY_SIGNALS_KEY = "memory_signals"
+    private const val MAX_LAUNCH_RECORDS = 30
+    private const val MAX_MEMORY_SIGNALS = 12
     private const val STAGE_STARTED = "STARTED"
     private const val STAGE_READY = "READY"
     private const val MAX_EVENT_LINES = 80
@@ -194,6 +198,64 @@ object CrashLogStore {
     }
 
     /**
+     * Remembers which build and pid this process is, so a later exit record can name the
+     * build that actually died (the installed build may have been updated since).
+     * Call once at process start, before [recordHistoricalExits]. Never throws.
+     */
+    fun recordLaunch(context: Context, now: Long = System.currentTimeMillis()) {
+        runCatching {
+            val prefs = context.getSharedPreferences(EXIT_PREFS, Context.MODE_PRIVATE)
+            val entry = "${Process.myPid()}|${BuildConfig.VERSION_NAME}|${BuildConfig.VERSION_CODE}|$now"
+            val kept = (prefs.getString(LAUNCHES_KEY, "").orEmpty().split(';') + entry)
+                .filter { it.isNotBlank() }
+                .takeLast(MAX_LAUNCH_RECORDS)
+            prefs.edit().putString(LAUNCHES_KEY, kept.joinToString(";")).apply()
+        }.onFailure { Log.w(TAG, "Unable to record launch", it) }
+    }
+
+    /** The build recorded for [pid] at launch, e.g. "v1.0.301 (301)", or null if unknown. */
+    internal fun buildForPid(launches: String?, pid: Int): String? =
+        launches.orEmpty().split(';')
+            .map { it.split('|') }
+            .lastOrNull { it.size >= 3 && it[0] == pid.toString() }
+            ?.let { "v${it[1]} (${it[2]})" }
+
+    /** Plain-language meaning of an ApplicationExitInfo reason code. */
+    internal fun describeReason(reason: Int): String = when (reason) {
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY (system ran out of RAM and killed the app)"
+        android.app.ApplicationExitInfo.REASON_CRASH -> "CRASH (uncaught Java exception)"
+        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE (native code crash)"
+        android.app.ApplicationExitInfo.REASON_ANR -> "ANR (app did not respond)"
+        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE (CPU/wakelock/memory policy)"
+        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED (force stop)"
+        android.app.ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED (killed by a signal)"
+        else -> "code $reason"
+    }
+
+    /** Plain-language meaning of the importance the process had when it died. */
+    internal fun describeImportance(importance: Int): String = when {
+        importance >= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED ->
+            "cached (in background, not visible)"
+        importance >= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE ->
+            "service (background work running)"
+        importance >= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE ->
+            "visible (on screen behind something)"
+        else -> "foreground (in use)"
+    }
+
+    /** Human name of a ComponentCallbacks2 trim level. */
+    internal fun trimLevelName(level: Int): String = when (level) {
+        android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> "RUNNING_MODERATE"
+        android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> "RUNNING_LOW"
+        android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "RUNNING_CRITICAL"
+        android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "UI_HIDDEN"
+        android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "BACKGROUND"
+        android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE -> "MODERATE"
+        android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "COMPLETE"
+        else -> "level $level"
+    }
+
+    /**
      * Records process deaths the Java handler can never see: native crashes, ANRs
      * (app frozen > 5 s) and low-memory kills. Android 11+ keeps them in
      * [ActivityManager.getHistoricalProcessExitReasons]. Java crashes are skipped here
@@ -236,9 +298,16 @@ object CrashLogStore {
         val text = buildString {
             appendLine("CRASH: $kind: ${exit.description.orEmpty().take(300).ifBlank { "system recorded this process death" }}")
             appendLine(stamp(exit.timestamp))
-            appendLine("App : v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) (installed version now)")
+            val launches = context.getSharedPreferences(EXIT_PREFS, Context.MODE_PRIVATE).getString(LAUNCHES_KEY, null)
+            appendLine("App : ${buildForPid(launches, exit.pid) ?: "unknown build (no launch record for pid ${exit.pid})"}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("System: reason ${exit.reason} • status ${exit.status} • importance ${exit.importance} • pid ${exit.pid}")
+            appendLine("Meaning: ${describeReason(exit.reason)} • ${describeImportance(exit.importance)}")
+            val signal = lastMemorySignalBefore(context, exit.timestamp)
+            appendLine(
+                if (signal != null) "Last memory signal before this death: $signal"
+                else "Last memory signal before this death: none recorded (the system can kill a cached app without calling it)"
+            )
             appendLine("---")
             mainThreadStack(trace)?.let { stack ->
                 appendLine("Main thread stack (what the app was doing when it stopped responding):")
@@ -287,21 +356,38 @@ object CrashLogStore {
      */
     fun recordMemoryPressure(context: Context, level: Int, now: Long = System.currentTimeMillis()) {
         runCatching {
+            // UI_HIDDEN fires on every normal background, so it is not a pressure signal.
+            if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return@runCatching
             val mb = 1024L * 1024L
             val info = android.app.ActivityManager.MemoryInfo()
             context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info)
             val runtime = Runtime.getRuntime()
             val javaUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / mb
             val nativeMb = android.os.Debug.getNativeHeapAllocatedSize() / mb
-            val levelText = if (level < 0) "onLowMemory" else "trim level $level"
-            appendEventLine(
-                context,
-                "${stamp(now)} • MemoryPressure • $levelText • device avail ${info.availMem / mb} MB of " +
-                    "${info.totalMem / mb} MB • lowMemory ${info.lowMemory} • java heap $javaUsedMb MB • " +
-                    "native $nativeMb MB"
-            )
+            val levelText = if (level < 0) "onLowMemory" else "trim ${trimLevelName(level)}"
+            val line = "${stamp(now)} • MemoryPressure • $levelText • device avail ${info.availMem / mb} MB of " +
+                "${info.totalMem / mb} MB • lowMemory ${info.lowMemory} • java heap $javaUsedMb MB • " +
+                "native $nativeMb MB"
+            appendEventLine(context, line)
+            val prefs = context.getSharedPreferences(EXIT_PREFS, Context.MODE_PRIVATE)
+            val kept = (prefs.getString(MEMORY_SIGNALS_KEY, null).orEmpty().lines() + "$now\t$line")
+                .filter { it.isNotBlank() }
+                .takeLast(MAX_MEMORY_SIGNALS)
+            prefs.edit().putString(MEMORY_SIGNALS_KEY, kept.joinToString("\n")).apply()
         }.onFailure { error -> Log.w(TAG, "Unable to record memory pressure", error) }
     }
+
+    /** The latest memory-pressure line recorded at or before [timestampMs], or null. */
+    internal fun lastMemorySignalBefore(context: Context, timestampMs: Long): String? = runCatching {
+        val prefs = context.getSharedPreferences(EXIT_PREFS, Context.MODE_PRIVATE)
+        prefs.getString(MEMORY_SIGNALS_KEY, null).orEmpty().lines()
+            .mapNotNull { row ->
+                val tab = row.indexOf('\t')
+                if (tab < 0) null else row.substring(0, tab).toLongOrNull()?.let { it to row.substring(tab + 1) }
+            }
+            .lastOrNull { it.first <= timestampMs }
+            ?.let { (at, line) -> "$line (${(timestampMs - at) / 60_000} min before)" }
+    }.getOrNull()
 
     /** Records a caught-but-unexpected failure from anywhere in the app. Never throws. */
     fun recordNonFatal(tag: String, error: Throwable) {

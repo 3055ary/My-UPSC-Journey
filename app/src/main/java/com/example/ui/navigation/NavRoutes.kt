@@ -88,7 +88,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class NotebookPageRoute(val pageId: Long)
 
-@Serializable object MindMapRoute
+/** 3D ટાસ્ક બોર્ડ (task board) — replaced the old live 3D mind map. */
+@Serializable object TaskBoardRoute
 
 @Serializable object StudyPlanningRoute
 

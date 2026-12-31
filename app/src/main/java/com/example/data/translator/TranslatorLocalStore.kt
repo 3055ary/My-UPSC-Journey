@@ -44,6 +44,16 @@ object TranslatorLocalStore {
         return loaded
     }
 
+    /**
+     * Drops the in-memory copy of the saved translations. Every record is already on disk
+     * (saves write the file first), so the next read simply reloads it. Called when the
+     * system asks the app to free memory; no data is lost.
+     */
+    fun releaseMemory() {
+        cachedRecords = null
+        cachedPath = null
+    }
+
     suspend fun loadAll(context: Context): List<DocumentTranslationRecord> = withContext(Dispatchers.IO) {
         mutex.withLock {
             loadLocked(storeFile(context))

@@ -140,7 +140,7 @@ import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SubjectTopicsScreen
 import com.example.ui.screens.SyllabusScreen
 import com.example.ui.screens.SyllabusScopeUi
-import com.example.ui.screens.MindMapScreen
+import com.example.ui.screens.TaskBoardScreen
 import com.example.ui.screens.StudyPlanningScreen
 import com.example.ui.theme.LocalUpscColors
 import com.example.ui.viewmodel.DocumentTranslatorViewModel
@@ -154,6 +154,7 @@ import com.example.ui.viewmodel.NotebookViewModel
 import com.example.ui.viewmodel.PlannerAndModulesViewModel
 import com.example.ui.viewmodel.PyqAndPracticeViewModel
 import com.example.ui.viewmodel.StudyPlanViewModel
+import com.example.ui.viewmodel.TaskBoardViewModel
 import com.example.ui.viewmodel.UpscViewModelFactory
 import com.example.ui.screens.notebook.NotebookDetailScreen
 import com.example.ui.screens.notebook.NotebookHubScreen
@@ -234,6 +235,12 @@ fun UpscAppShell(app: UpscApplication) {
             }
         }
     )
+    val taskBoardVm: TaskBoardViewModel = viewModel(
+        key = "task_board_vm",
+        factory = viewModelFactory {
+            initializer { TaskBoardViewModel(app.repository) }
+        }
+    )
     val studyPlanVm: StudyPlanViewModel = viewModel(
         key = "study_plan_vm",
         factory = viewModelFactory {
@@ -293,6 +300,11 @@ fun UpscAppShell(app: UpscApplication) {
         evalVm.uiState.collectAsStateWithLifecycle()
     } else {
         remember { mutableStateOf(com.example.ui.viewmodel.MainsEvaluatorUiState()) }
+    }
+    val taskBoardState by if (warmUpStage >= 3) {
+        taskBoardVm.state.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.example.ui.viewmodel.TaskBoardUiState()) }
     }
     val studyPlanState by if (warmUpStage >= 2) {
         studyPlanVm.state.collectAsStateWithLifecycle()
@@ -463,7 +475,7 @@ fun UpscAppShell(app: UpscApplication) {
             "omr_sheet" -> navController.navigate(OmrSheetRoute())
             "planner" -> navController.navigate(PlannerRoute)
             "study_plan" -> navController.navigate(StudyPlanningRoute)
-            "mind_map" -> navController.navigate(MindMapRoute)
+            "task_board" -> navController.navigate(TaskBoardRoute)
             "revisions" -> navController.navigate(RevisionScheduleRoute)
             "mains" -> navController.navigate(MainsRoute)
             "mains_ai_evaluator" -> navController.navigate(MainsEvaluatorRoute())
@@ -657,6 +669,8 @@ fun UpscAppShell(app: UpscApplication) {
                                 evalState = evalState,
                                 studyPlanVm = studyPlanVm,
                                 studyPlanState = studyPlanState,
+                                taskBoardVm = taskBoardVm,
+                                taskBoardState = taskBoardState,
                                 cloudState = cloudState,
                                 currentUser = currentUser,
                                 onRefreshAuthUser = { currentUser = currentFirebaseUserOrNull() },
@@ -713,6 +727,8 @@ private fun UpscNavGraph(
     evalState: com.example.ui.viewmodel.MainsEvaluatorUiState,
     studyPlanVm: StudyPlanViewModel,
     studyPlanState: com.example.ui.viewmodel.StudyPlanUiState,
+    taskBoardVm: TaskBoardViewModel,
+    taskBoardState: com.example.ui.viewmodel.TaskBoardUiState,
     cloudState: MainsCloudUiState?,
     currentUser: FirebaseUser?,
     onRefreshAuthUser: () -> Unit,
@@ -1285,13 +1301,28 @@ private fun UpscNavGraph(
             )
         }
 
-        composable<MindMapRoute> {
-            MindMapScreen(
-                homeState = homeState,
+        composable<TaskBoardRoute> {
+            TaskBoardScreen(
+                state = taskBoardState,
                 onBack = { navController.popBackStack() },
-                onNavigateRoute = onNavigateKey,
-                onOpenSubject = { id -> navController.navigate(SubjectTopicsRoute(id)) },
-                onOpenMicrotheme = { id -> navController.navigate(MicrothemeDetailRoute(id)) }
+                onAddCard = taskBoardVm::addCard,
+                onSaveCard = taskBoardVm::saveCard,
+                onUpdateCard = { card -> taskBoardVm.updateCard(card) },
+                onSetCardColor = taskBoardVm::setCardColor,
+                onMoveCard = taskBoardVm::moveCard,
+                onDeleteCard = taskBoardVm::deleteCard,
+                onUndoDeleteCard = taskBoardVm::undoDeleteCard,
+                onAddColumn = taskBoardVm::addColumn,
+                onRenameColumn = taskBoardVm::renameColumn,
+                onMoveColumnOrder = taskBoardVm::moveColumnOrder,
+                onArchiveColumn = taskBoardVm::archiveColumn,
+                onDeleteColumn = taskBoardVm::deleteColumn,
+                onRestoreDefaultColumns = taskBoardVm::restoreDefaultColumns,
+                onSetSearch = taskBoardVm::setSearch,
+                onSetSubjectFilter = taskBoardVm::setSubjectFilter,
+                onSetPriorityFilter = taskBoardVm::setPriorityFilter,
+                onToggleOnlyDueSoon = taskBoardVm::toggleOnlyDueSoon,
+                onClearStatus = taskBoardVm::clearStatus
             )
         }
 
@@ -1660,7 +1691,14 @@ private fun UpscNavGraph(
                     navController.navigate(PyqPracticeRoute(microthemeId = microId))
                 },
                 onSelectStage = selectStageAppWide,
-                onAutoClassifyNatures = { announce -> pyqVm.autoClassifyQuestionNatures(announce) }
+                onAutoClassifyNatures = { announce -> pyqVm.autoClassifyQuestionNatures(announce) },
+                onSaveExam = pyqVm::saveExam,
+                onDeleteExam = pyqVm::deleteExam,
+                onSaveSubject = pyqVm::saveSubject,
+                onDeleteSubject = pyqVm::deleteSubject,
+                onAddMicrotheme = pyqVm::addCustomMicrotheme,
+                onUpdateMicrotheme = pyqVm::updateMicrotheme,
+                onDeleteMicrotheme = pyqVm::deleteMicrotheme
             )
         }
 
@@ -1860,7 +1898,7 @@ private fun resolveRouteKey(dest: androidx.navigation.NavDestination?): String? 
         dest.hasRoute<LibraryRoute>() -> "library"
         dest.hasRoute<SettingsRoute>() -> "settings"
         dest.hasRoute<StudyPlanningRoute>() -> "study_plan"
-        dest.hasRoute<MindMapRoute>() -> "mind_map"
+        dest.hasRoute<TaskBoardRoute>() -> "task_board"
         else -> null
     }
 }

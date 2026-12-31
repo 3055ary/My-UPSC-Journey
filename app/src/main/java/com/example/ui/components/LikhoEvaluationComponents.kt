@@ -1587,19 +1587,19 @@ fun EvaluationReportView(
         key3 = record.localPagePathsJson
     ) {
         value = withContext(Dispatchers.IO) {
-            val loaded = MainsVisionOcrService.loadPersistedPageBitmaps(pagePaths)
-            if (loaded.isNotEmpty()) {
-                loaded.mapIndexed { idx, raw ->
-                    val out = MainsAnnotatedSheetRenderer.renderAnnotatedPageBitmap(
-                        context = context,
-                        sourcePage = raw,
-                        pageNumber = idx + 1,
-                        annotations = pageAnnotations,
-                        languageCode = record.resolvedLanguageCode()
-                    )
-                    raw.recycle()
-                    out
-                }
+            // One full-resolution page at a time (see mapPersistedPageBitmaps): the output sheets
+            // are the same as before, but the source pages no longer all sit in memory together.
+            val rendered = MainsVisionOcrService.mapPersistedPageBitmaps(pagePaths) { idx, raw ->
+                MainsAnnotatedSheetRenderer.renderAnnotatedPageBitmap(
+                    context = context,
+                    sourcePage = raw,
+                    pageNumber = idx + 1,
+                    annotations = pageAnnotations,
+                    languageCode = record.resolvedLanguageCode()
+                )
+            }
+            if (rendered.isNotEmpty()) {
+                rendered
             } else if (record.answerText.isNotBlank()) {
                 listOf(MainsAnnotatedSheetRenderer.renderTypedAnswerSheetBitmap(context, record))
             } else {
