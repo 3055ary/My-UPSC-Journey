@@ -142,6 +142,8 @@ jobs:
 
       - name: Upload test output log (diagnostic)
         if: failure()
+        permissions:
+          contents: write
         run: |
           if [ -f test-output.log ]; then
             tail -n 5000 test-output.log > ci-test-output.log
