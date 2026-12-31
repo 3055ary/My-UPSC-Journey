@@ -1082,7 +1082,16 @@ private fun UpscNavGraph(
                 onRepairPyqs = pyqVm::repairPyqs,
                 onSetDuplicateOverride = pyqVm::setPyqDuplicateOverride,
                 onSetDuplicateOverrideForIds = pyqVm::setPyqDuplicateOverrideForIds,
-                onSelectStage = selectStageAppWide
+                onSelectStage = selectStageAppWide,
+                onSaveExam = pyqVm::saveExam,
+                onDeleteExam = pyqVm::deleteExam,
+                onSaveSubject = pyqVm::saveSubject,
+                onDeleteSubject = pyqVm::deleteSubject,
+                onAddMicrotheme = pyqVm::addCustomMicrotheme,
+                onUpdateMicrotheme = pyqVm::updateMicrotheme,
+                onDeleteMicrotheme = pyqVm::deleteMicrotheme,
+                onMovePyqsExamYear = pyqVm::movePyqsExamYear,
+                onDeletePyqsByYear = pyqVm::deletePyqsByExamYear
             )
         }
 
@@ -1692,14 +1701,7 @@ private fun UpscNavGraph(
                     navController.navigate(PyqPracticeRoute(microthemeId = microId))
                 },
                 onSelectStage = selectStageAppWide,
-                onAutoClassifyNatures = { announce -> pyqVm.autoClassifyQuestionNatures(announce) },
-                onSaveExam = pyqVm::saveExam,
-                onDeleteExam = pyqVm::deleteExam,
-                onSaveSubject = pyqVm::saveSubject,
-                onDeleteSubject = pyqVm::deleteSubject,
-                onAddMicrotheme = pyqVm::addCustomMicrotheme,
-                onUpdateMicrotheme = pyqVm::updateMicrotheme,
-                onDeleteMicrotheme = pyqVm::deleteMicrotheme
+                onAutoClassifyNatures = { announce -> pyqVm.autoClassifyQuestionNatures(announce) }
             )
         }
 
