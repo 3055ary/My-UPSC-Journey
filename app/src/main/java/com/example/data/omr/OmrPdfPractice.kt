@@ -275,7 +275,13 @@ object OmrPdfPractice {
                 )
             }
         }
-        return best
+        // Reliability guard: a mid-paper sub-run (e.g. 8…20 when 7 could not be
+        // read) must not be suggested as the paper's start. Only a run from 1,
+        // or from the smallest number found anywhere (papers starting at 101,
+        // or whose Q1/Q2 live only as images), is trustworthy.
+        val minCandidate = candidates.minOf { it.number }
+        val winner = best
+        return winner?.takeIf { it.startQuestionNumber == 1 || it.startQuestionNumber == minCandidate }
     }
 
     /** Extracts each page's text layer (first [MAX_DETECTION_PAGES] pages) and detects questions. */
