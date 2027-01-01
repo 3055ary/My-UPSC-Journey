@@ -82,6 +82,7 @@ import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
+import com.example.data.seed.UpscSubjectsPyqBank
 import com.example.data.seed.RetiredUpscSubjectBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
@@ -820,6 +821,24 @@ class AppRepository(
             )
             db.withTransaction { insertGpsc2025Bank(bank) }
             preferencesRepository.updateGpsc2025BankVersion(Gpsc2025PyqBank.VERSION)
+        }
+    }
+
+    /**
+     * Adds the UPSC Prelims subject-wise PYQ bank (2008-2026), 1,994 questions
+     * across 12 subjects and 225 microthemes ([UpscSubjectsPyqBank]) to the PYQ
+     * bank. Runs once per install/version so user edits and deletions are not
+     * overwritten. Questions already stored are re-filed in place by (contentHash,
+     * examYear) pair, so only new questions are added on a version bump.
+     */
+    suspend fun ensureUpscSubjectsPyqBank() {
+        seedMutex.withLock {
+            if (preferencesRepository.preferencesFlow.first().upscSubjectsBankVersion >= UpscSubjectsPyqBank.VERSION) return
+            val bank = UpscSubjectsPyqBank.parse(
+                context.assets.open(UpscSubjectsPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
+            )
+            db.withTransaction { insertUpscSubjectsBank(bank) }
+            preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
         }
     }
 
@@ -1576,6 +1595,124 @@ class AppRepository(
         val subject: String,
         val microtheme: String
     )
+
+    /**
+     * Inserts the UPSC subject-wise 2008-2026 bank. Unlike [insertPyqBank], each
+     * question carries its own year, so the (contentHash, examYear) dedup key is
+     * per-question. Questions whose (hash, year) pair already exists are skipped
+     * (version-bump re-run protection); same question in a different year is a
+     * separate row.
+     */
+    private suspend fun insertUpscSubjectsBank(bank: UpscSubjectsPyqBank) {
+        if (bank.source.isNotBlank()) pyqDao.moveSourceLabelToPaper(bank.source)
+        val exams = syllabusDao.getAllExamsSync()
+        val examId = exams.find { it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true) }?.id
+            ?: syllabusDao.upsertExam(
+                ExamEntity(name = bank.exam, shortCode = bank.exam, colorHex = "#1E40AF", sortOrder = exams.size + 1)
+            )
+
+        val allSubjects = syllabusDao.getAllSubjectsSync().toMutableList()
+        val subjectIds = bank.subjects.associate { wanted ->
+            val found = allSubjects.find {
+                it.englishAlias.isNotBlank() && it.englishAlias.equals(wanted.englishAlias, true)
+            } ?: allSubjects.find { it.name == wanted.name || it.gujaratiName == wanted.name }
+            val subject = found ?: SubjectEntity(
+                id = (allSubjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(MicrothemeSeedData.CSAT_SUBJECT_ID) + 1,
+                name = wanted.name,
+                gujaratiName = wanted.name,
+                paperTag = "GS \u2022 Prelims",
+                colorHex = "#1E40AF",
+                sortOrder = (allSubjects.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+                isCustom = true,
+                englishAlias = wanted.englishAlias
+            ).also {
+                syllabusDao.upsertSubject(it)
+                allSubjects.add(it)
+            }
+            wanted.englishAlias to subject.id
+        }
+
+        val allMicrothemes = syllabusDao.getAllMicrothemesSync().toMutableList()
+        var nextMicrothemeId = (allMicrothemes.maxOfOrNull { it.id } ?: 0L) + 1
+        val microthemeIds = bank.microthemes.associate { wanted ->
+            val subjectId = subjectIds.getValue(wanted.subject)
+            val siblings = allMicrothemes.filter { it.subjectId == subjectId }
+            val found = siblings.find {
+                it.name == wanted.name || it.englishAlias.equals(wanted.englishAlias, true)
+            }
+            val microtheme = found ?: MicrothemeEntity(
+                id = nextMicrothemeId++,
+                subjectId = subjectId,
+                srNo = (siblings.maxOfOrNull { it.srNo } ?: 0) + 1,
+                name = wanted.name,
+                historicalQuestionCount = 0,
+                isCustom = true,
+                englishAlias = wanted.englishAlias
+            ).also {
+                syllabusDao.upsertMicrotheme(it)
+                allMicrothemes.add(it)
+            }
+            (wanted.subject to wanted.name) to microtheme.id
+        }
+
+        // Look up which (contentHash, examYear) pairs already exist so a forced re-run
+        // (version bump) does not re-insert questions this bank already stored. Within a
+        // single run, duplicate hashes with different exam years are still inserted —
+        // the same question asked in two different years is a separate row.
+        val existingPairs = hashSetOf<Pair<String, Int>>()
+        val hashList = bank.questions.map { computeQuestionHash(it.question, it.optionA, it.optionB) }
+        hashList.distinct().chunked(100).forEach { chunk ->
+            pyqDao.getQuestionIdHashYears(chunk).forEach { row ->
+                existingPairs.add(row.contentHash to row.examYear)
+            }
+        }
+
+        bank.questions.forEachIndexed { idx, q ->
+            val subjectId = subjectIds.getValue(q.subject)
+            val hash = hashList[idx]
+            if (hash to q.year in existingPairs) return@forEachIndexed
+            val questionId = pyqDao.insertQuestionIgnore(
+                PyqQuestionEntity(
+                    questionText = q.question,
+                    optionA = q.optionA,
+                    optionB = q.optionB,
+                    optionC = q.optionC,
+                    optionD = q.optionD,
+                    correctOption = q.answer,
+                    explanation = q.explanation,
+                    examYear = q.year,
+                    subjectId = subjectId,
+                    topicName = q.microtheme,
+                    sourcePdfName = "",
+                    sourcePageNumber = q.page,
+                    verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
+                    needsReview = q.needsReview,
+                    contentHash = computeQuestionHash(q.question, q.optionA, q.optionB),
+                    examName = bank.exam,
+                    examCategory = bank.exam,
+                    examId = examId,
+                    paper = if (bank.source.isBlank()) "${bank.exam} Prelims" else "${bank.exam} Prelims \u2022 ${bank.source}",
+                    originalText = q.question,
+                    originalLanguage = "HI",
+                    questionType = OfflinePyqParsers.detectQuestionType(
+                        stem = q.question,
+                        statements = OfflinePyqParsers.extractStatementsFromStem(q.question),
+                        options = mapOf(
+                            "A" to q.optionA, "B" to q.optionB,
+                            "C" to q.optionC, "D" to q.optionD
+                        ),
+                        detectedLanguage = ""
+                    ).code,
+                    sourceBook = QuestionSourceExtractor.extractSource(q.question, q.explanation)
+                )
+            )
+            if (questionId > 0L) {
+                pyqDao.insertQuestionMicrothemeLink(
+                    QuestionMicrothemeCrossRef(questionId, microthemeIds.getValue(q.subject to q.microtheme))
+                )
+            }
+        }
+    }
 
     /**
      * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024, STI 2026, GPSC 2026, GPSC 2025).
