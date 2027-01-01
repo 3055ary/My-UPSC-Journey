@@ -662,6 +662,11 @@ class AppRepository(
      * repairs the stored row in place first, recomputing its content hash, and leaves every
      * other field — including anything the user has edited — untouched.
      */
+    /** Converts a bundled asset-relative image path to an `asset://` URI that Coil can load. */
+    private fun String.toAssetPath(): String =
+        if (startsWith("asset://") || startsWith("content://") || startsWith("file://")) this
+        else "asset://pyq/microthemes/" + this.trimStart('/')
+
     private suspend fun repairSti2024Q129Misprint() {
         val stem = "‘સ્મૃતિવન’ વિશે શું સાચું છે?"
         val misprint = "તે વિશ્વ સૌથી મોટી વિયાવાકી જંગલ ધરાવે છે."
@@ -669,12 +674,20 @@ class AppRepository(
         getAllQuestionsSync()
             .filter { it.questionText == stem && it.optionA == misprint }
             .forEach { stored ->
-                pyqDao.updateQuestion(
-                    stored.copy(
-                        optionA = printed,
-                        contentHash = computeQuestionHash(stored.questionText, printed, stored.optionB)
+                try {
+                    pyqDao.updateQuestion(
+                        stored.copy(
+                            optionA = printed,
+                            contentHash = computeQuestionHash(stored.questionText, printed, stored.optionB)
+                        )
                     )
-                )
+                } catch (_: Exception) {
+                    // New contentHash collides with an existing row.
+                    // Apply the option fix without the hash change.
+                    pyqDao.updateQuestion(
+                        stored.copy(optionA = printed)
+                    )
+                }
             }
     }
 
@@ -905,7 +918,6 @@ class AppRepository(
 
                 bank.questions.forEachIndexed { idx, q ->
                     val hash = hashes[idx]
-                    if (hash in existingIdsByHash) return@forEachIndexed
                     // A forced pass (applyCsatOnlyMicrothemePlanIfNeeded) only re-files the rows
                     // that are already stored: it never inserts a question, so a question the
                     // user deleted is never resurrected.
@@ -1135,20 +1147,40 @@ class AppRepository(
         db.withTransaction {
             matches.forEach { (id, repair) ->
                 val old = pyqDao.getQuestionById(id) ?: return@forEach
-                pyqDao.updateQuestion(
-                    old.copy(
-                        questionText = repair.questionText,
-                        originalText = repair.originalText,
-                        optionA = repair.optionA,
-                        optionB = repair.optionB,
-                        optionC = repair.optionC,
-                        optionD = repair.optionD,
-                        correctOption = repair.correctOption,
-                        explanation = repair.explanation,
-                        statementsJson = repair.statementsJson,
-                        contentHash = repair.newHash
+                try {
+                    pyqDao.updateQuestion(
+                        old.copy(
+                            questionText = repair.questionText,
+                            originalText = repair.originalText,
+                            optionA = repair.optionA,
+                            optionB = repair.optionB,
+                            optionC = repair.optionC,
+                            optionD = repair.optionD,
+                            correctOption = repair.correctOption,
+                            explanation = repair.explanation,
+                            statementsJson = repair.statementsJson,
+                            contentHash = repair.newHash
+                        )
                     )
-                )
+                } catch (_: Exception) {
+                    // New contentHash collides with an existing row's hash.
+                    // Skip the hash change but still apply the text repair so the
+                    // question content is corrected; the hash stays as-is to
+                    // avoid violating the UNIQUE constraint on pyq_questions.
+                    pyqDao.updateQuestion(
+                        old.copy(
+                            questionText = repair.questionText,
+                            originalText = repair.originalText,
+                            optionA = repair.optionA,
+                            optionB = repair.optionB,
+                            optionC = repair.optionC,
+                            optionD = repair.optionD,
+                            correctOption = repair.correctOption,
+                            explanation = repair.explanation,
+                            statementsJson = repair.statementsJson
+                        )
+                    )
+                }
             }
         }
     }
@@ -1313,10 +1345,8 @@ class AppRepository(
             }
 
             val baseTimestamp = System.currentTimeMillis()
-            val entitiesToInsert = ArrayList<PyqQuestionEntity>()
+            val entitiesToInsert = ArrayList<PyqQuestionEntity>(bank.questions.size)
             val entityMeta = ArrayList<Pair<String, Long>>() // hash -> microthemeId
-            val hashToFirstIndex = HashMap<String, Int>()
-            val pendingLinks = ArrayList<Pair<String, Long>>() // hash -> microthemeId (existing/duplicate rows)
             val hashes = ArrayList<String>(bank.questions.size)
 
             bank.questions.forEachIndexed { idx, q ->
@@ -1351,13 +1381,6 @@ class AppRepository(
                 val hash = computeQuestionHash(questionText, q.optionA, q.optionB)
                 hashes.add(hash)
                 val microId = micro?.id
-                if (hash in hashToFirstIndex) {
-                    // Same text+options repeated in the PDF (e.g. asked in two years):
-                    // the bank's unique content hash keeps one row; link it here too.
-                    if (microId != null) pendingLinks.add(hash to microId)
-                    return@forEachIndexed
-                }
-                hashToFirstIndex[hash] = idx
 
                 val questionType = when {
                     // Mains rows are not Prelims MCQs — keep the non-type marker.
@@ -1375,10 +1398,12 @@ class AppRepository(
                         detectedLanguage = ""
                     ).code
                 }
+                val assetQuestionImages = q.questionImages.map { it.toAssetPath() }
+                val assetExplanationImages = q.explanationImages.map { it.toAssetPath() }
                 val richMediaJson = PyqRichMediaCodec.encode(
                     PyqRichMediaConfig(
-                        questionMedia = MediaSlot(imagePath = q.questionImages.joinToString("|")),
-                        explanationMedia = MediaSlot(imagePath = q.explanationImages.joinToString("|"))
+                        questionMedia = MediaSlot(imagePath = assetQuestionImages.joinToString("|")),
+                        explanationMedia = MediaSlot(imagePath = assetExplanationImages.joinToString("|"))
                     )
                 )
                 val notesText = buildString {
@@ -1425,7 +1450,7 @@ class AppRepository(
                         statementsJson = if (q.statements.isEmpty()) "[]" else Json.encodeToString(q.statements),
                         additionalNotes = notesText,
                         examId = examIdFor(q.exam.ifBlank { "UPSC" }),
-                        imagePathsJson = Json.encodeToString(q.questionImages + q.explanationImages),
+                        imagePathsJson = Json.encodeToString(assetQuestionImages + assetExplanationImages),
                         richMediaJson = richMediaJson,
                         stage = if (isMains) "MAINS" else "PRELIMS"
                     )
@@ -1433,23 +1458,17 @@ class AppRepository(
                 entityMeta.add(hash to (microId ?: -1L))
             }
 
-            // Rows already in the bank (same hash): re-file, never duplicate.
+            // Rows already in the bank (same hash): used for repair, not for skipping.
+            // With the UNIQUE constraint on contentHash removed, duplicate questions
+            // are stored as separate rows, each with its own link.
             val existingIdsByHash = HashMap<String, Long>()
             hashes.distinct().chunked(100).forEach { chunk ->
                 pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
                     existingIdsByHash[row.contentHash] = row.id
                 }
             }
-            val idByHash = HashMap<String, Long>()
-            idByHash.putAll(existingIdsByHash)
             val linksToInsert = ArrayList<QuestionMicrothemeCrossRef>()
             val linkSeen = HashSet<Pair<Long, Long>>()
-            fun queueLink(hash: String, microId: Long) {
-                val qId = idByHash[hash] ?: return
-                if (microId > 0L && linkSeen.add(qId to microId)) {
-                    linksToInsert.add(QuestionMicrothemeCrossRef(questionId = qId, microthemeId = microId))
-                }
-            }
 
             if (entitiesToInsert.isNotEmpty()) {
                 entitiesToInsert.indices.chunked(100).forEach { indices ->
@@ -1457,12 +1476,14 @@ class AppRepository(
                     indices.forEachIndexed { pos, origIdx ->
                         val (hash, microId) = entityMeta[origIdx]
                         val insertedId = insertedIds.getOrNull(pos) ?: 0L
-                        if (insertedId > 0L) idByHash[hash] = insertedId
-                        queueLink(hash, microId)
+                        if (insertedId > 0L && microId > 0L) {
+                            if (linkSeen.add(insertedId to microId)) {
+                                linksToInsert.add(QuestionMicrothemeCrossRef(questionId = insertedId, microthemeId = microId))
+                            }
+                        }
                     }
                 }
             }
-            pendingLinks.forEach { (hash, microId) -> queueLink(hash, microId) }
 
             // Light, non-destructive repair of pre-existing rows we re-file.
             val plannedByHash = entitiesToInsert.associateBy { it.contentHash }
@@ -1601,74 +1622,48 @@ class AppRepository(
             (wanted.subject to wanted.name) to microtheme.id
         }
 
-        fun key(vararg parts: String) =
-            parts.joinToString("|").filterNot { it.isWhitespace() }.lowercase()
-        val existing = getAllQuestionsSync().associateBy { key(it.questionText, it.optionA, it.optionB) }
-
         questions.forEach { q ->
             val subjectId = subjectIds.getValue(q.subject)
-            val old = existing[key(q.question, q.optionA, q.optionB)]
-            val questionId = if (old != null) {
-                pyqDao.updateQuestion(
-                    old.copy(
-                        examId = examId,
-                        examName = exam,
-                        examCategory = exam,
-                        examYear = if (old.examYear == 0) examYear else old.examYear,
-                        subjectId = old.subjectId ?: subjectId,
-                        topicName = old.topicName.ifBlank { q.microtheme },
-                        correctOption = old.correctOption.ifBlank { q.answer },
-                        explanation = old.explanation.ifBlank { q.explanation },
-                        // Fill the source field when the question writes a source
-                        // (NCERT/BOOK/other) and none was stored before.
-                        sourceBook = old.sourceBook.ifBlank {
-                            QuestionSourceExtractor.extractSource(q.question, q.explanation)
-                        }
-                    )
+            val questionId = pyqDao.insertQuestionIgnore(
+                PyqQuestionEntity(
+                    questionText = q.question,
+                    optionA = q.optionA,
+                    optionB = q.optionB,
+                    optionC = q.optionC,
+                    optionD = q.optionD,
+                    correctOption = q.answer,
+                    explanation = q.explanation,
+                    examYear = examYear,
+                    subjectId = subjectId,
+                    topicName = q.microtheme,
+                    sourcePdfName = "",
+                    sourcePageNumber = q.page,
+                    verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
+                    needsReview = q.needsReview,
+                    contentHash = computeQuestionHash(q.question, q.optionA, q.optionB),
+                    examName = exam,
+                    examCategory = exam,
+                    examId = examId,
+                    paper = if (source.isBlank()) "$exam Prelims" else "$exam Prelims • $source",
+                    originalText = q.question,
+                    originalLanguage = "GU",
+                    // Auto-classify into the 13-type PDF taxonomy at insert time —
+                    // this bank seeds after the one-time type backfill, so rows must
+                    // carry their type the moment they are stored.
+                    questionType = OfflinePyqParsers.detectQuestionType(
+                        stem = q.question,
+                        statements = OfflinePyqParsers.extractStatementsFromStem(q.question),
+                        options = mapOf(
+                            "A" to q.optionA, "B" to q.optionB,
+                            "C" to q.optionC, "D" to q.optionD
+                        ),
+                        detectedLanguage = ""
+                    ).code,
+                    // Store the source only when the question writes one
+                    // (NCERT/BOOK/other); otherwise the field stays blank.
+                    sourceBook = QuestionSourceExtractor.extractSource(q.question, q.explanation)
                 )
-                old.id
-            } else {
-                pyqDao.insertQuestionIgnore(
-                    PyqQuestionEntity(
-                        questionText = q.question,
-                        optionA = q.optionA,
-                        optionB = q.optionB,
-                        optionC = q.optionC,
-                        optionD = q.optionD,
-                        correctOption = q.answer,
-                        explanation = q.explanation,
-                        examYear = examYear,
-                        subjectId = subjectId,
-                        topicName = q.microtheme,
-                        sourcePdfName = "",
-                        sourcePageNumber = q.page,
-                        verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
-                        needsReview = q.needsReview,
-                        contentHash = computeQuestionHash(q.question, q.optionA, q.optionB),
-                        examName = exam,
-                        examCategory = exam,
-                        examId = examId,
-                        paper = if (source.isBlank()) "$exam Prelims" else "$exam Prelims • $source",
-                        originalText = q.question,
-                        originalLanguage = "GU",
-                        // Auto-classify into the 13-type PDF taxonomy at insert time —
-                        // this bank seeds after the one-time type backfill, so rows must
-                        // carry their type the moment they are stored.
-                        questionType = OfflinePyqParsers.detectQuestionType(
-                            stem = q.question,
-                            statements = OfflinePyqParsers.extractStatementsFromStem(q.question),
-                            options = mapOf(
-                                "A" to q.optionA, "B" to q.optionB,
-                                "C" to q.optionC, "D" to q.optionD
-                            ),
-                            detectedLanguage = ""
-                        ).code,
-                        // Store the source only when the question writes one
-                        // (NCERT/BOOK/other); otherwise the field stays blank.
-                        sourceBook = QuestionSourceExtractor.extractSource(q.question, q.explanation)
-                    )
-                )
-            }
+            )
             if (questionId > 0L) {
                 pyqDao.insertQuestionMicrothemeLink(
                     QuestionMicrothemeCrossRef(questionId, microthemeIds.getValue(q.subject to q.microtheme))
