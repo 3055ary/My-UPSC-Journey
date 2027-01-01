@@ -186,4 +186,21 @@ class OmrPdfPracticeTest {
         assertTrue(OmrPdfPractice.decodeQuestionPageMap("not json").isEmpty())
         assertEquals("{}", OmrPdfPractice.encodeQuestionPageMap(emptyMap()))
     }
+
+    @Test
+    fun `dropped questions codec roundtrips and defaults empty on new sheets`() {
+        val dropped = setOf(3, 7, 42)
+        val decoded = OmrCodecAndScorer.decodeFlaggedSet(
+            OmrCodecAndScorer.encodeFlaggedSet(dropped)
+        )
+        assertEquals(dropped, decoded)
+        assertTrue(OmrCodecAndScorer.decodeFlaggedSet("[]").isEmpty())
+        assertTrue(OmrCodecAndScorer.decodeFlaggedSet("").isEmpty())
+
+        // A fresh sheet (and every pre-v26 row after migration) has no drops.
+        val sheet = OmrSheetEntity(title = "Dropped defaults")
+        assertEquals("[]", sheet.droppedQuestionsJson)
+        assertEquals("{}", sheet.pdfQuestionPageMapJson)
+        assertEquals(1f, sheet.pdfZoomLevel, 0.0001f)
+    }
 }

@@ -556,7 +556,6 @@ fun SyllabusScreen(
 
             DarkCard(
                 onClick = { onOpenSubject(subject.id) },
-                linkUrl = cardLink("subject", subject.id),
                 accentBorder = accent.copy(alpha = 0.4f),
                 modifier = Modifier.testTag("subject_card_${subject.id}")
             ) {
@@ -1005,7 +1004,7 @@ fun SubjectDetailScreen(
 
             itemsIndexed(microthemes, key = { _, micro -> micro.id }) { microIndex, micro ->
                 val stats = state.microthemeStats[micro.id]
-                DarkCard(onClick = { onOpenMicrotheme(micro.id) }, linkUrl = cardLink("microtheme", micro.id)) {
+                DarkCard(onClick = { onOpenMicrotheme(micro.id) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

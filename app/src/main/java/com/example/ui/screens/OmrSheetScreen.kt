@@ -5,18 +5,24 @@ import com.example.ui.launchSafe
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -38,11 +45,16 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.db.OmrSheetEntity
 import com.example.data.omr.OmrCodecAndScorer
 import com.example.data.omr.OmrPdfAttachment
@@ -89,7 +102,6 @@ import com.example.ui.components.FilterPill
 import com.example.ui.components.GradientHeroCard
 import com.example.ui.components.UpscTopBar
 import com.example.ui.theme.LocalUpscColors
-import com.example.ui.theme.TileGreenDark
 import com.example.ui.viewmodel.PyqModuleUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -146,6 +158,9 @@ fun OmrSheetScreen(
     val responses = remember { mutableStateMapOf<Int, String>() }
     val answerKey = remember { mutableStateMapOf<Int, String>() }
     var flaggedQuestions by remember { mutableStateOf(setOf<Int>()) }
+    // છોડેલ (dropped/skipped) questions — separate from bookmarks (flags).
+    var droppedQuestions by remember { mutableStateOf(setOf<Int>()) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
     var isTimerPaused by remember { mutableStateOf(false) }
     var showTimeUpDialog by remember { mutableStateOf(false) }
@@ -168,6 +183,15 @@ fun OmrSheetScreen(
     // Incremented by the landscape header's "⛶ ફુલસ્ક્રીન" label to ask the
     // PDF practice view to open its full-screen reader.
     var pdfFullscreenRequest by remember { mutableIntStateOf(0) }
+    // Reference exam layout (top-bar tools): the dark-green top bar owns the
+    // active tool plus one-shot undo/redo signals into the PDF view; the
+    // right panel can be hidden for a full-width page.
+    var pdfTool by remember { mutableStateOf("none") }
+    var pdfUndoRequest by remember { mutableIntStateOf(0) }
+    var pdfRedoRequest by remember { mutableIntStateOf(0) }
+    var pdfCanRedo by remember { mutableStateOf(false) }
+    var examPanelVisible by remember { mutableStateOf(true) }
+    var showExamOverflow by remember { mutableStateOf(false) }
     // Universal PDF exam state: reader zoom + printed question# → page map
     // (auto-detected at attach time, editable during practice), restored
     // from the sheet and written back by every save via sheetWithPdf().
@@ -221,6 +245,7 @@ fun OmrSheetScreen(
         answerKey.clear()
         answerKey.putAll(OmrCodecAndScorer.decodeOptionMap(sheet.answerKeyJson))
         flaggedQuestions = OmrCodecAndScorer.decodeFlaggedSet(sheet.flaggedQuestionsJson)
+        droppedQuestions = OmrCodecAndScorer.decodeFlaggedSet(sheet.droppedQuestionsJson)
         elapsedSeconds = sheet.elapsedSeconds
         isTimerPaused = false
         timeUpAlertShown = sheet.timerEnabled && sheet.elapsedSeconds >= sheet.durationMinutes * 60L
@@ -235,7 +260,11 @@ fun OmrSheetScreen(
         pdfPage = sheet.pdfLastPage.coerceIn(0, (sheet.pdfPageCount - 1).coerceAtLeast(0))
         pdfZoomLevel = sheet.pdfZoomLevel.takeIf { it > 0f }?.coerceIn(1f, 4f) ?: 1f
         pdfQuestionPageMap = OmrPdfPractice.decodeQuestionPageMap(sheet.pdfQuestionPageMapJson)
+        pdfTool = "none"
+        examPanelVisible = true
+        pdfCanRedo = false
         showSubmitConfirm = false
+        showClearAllConfirm = false
         showPageMapDialog = false
         pdfStrokeVersion = 0
         pdfAutosaveArmed = false
@@ -250,6 +279,7 @@ fun OmrSheetScreen(
         pdfLastPage = pdfPage.coerceAtLeast(0),
         pdfAnnotationsJson = OmrPdfPractice.encodeStrokes(pdfStrokes.toList()),
         pdfQuestionPageMapJson = OmrPdfPractice.encodeQuestionPageMap(pdfQuestionPageMap),
+        droppedQuestionsJson = OmrCodecAndScorer.encodeFlaggedSet(droppedQuestions),
         pdfZoomLevel = pdfZoomLevel.coerceIn(1f, 4f),
         pdfExamStartedAt = if (base.pdfExamStartedAt > 0L) base.pdfExamStartedAt else System.currentTimeMillis()
     )
@@ -337,6 +367,7 @@ fun OmrSheetScreen(
             pdfLastPage = 0,
             pdfAnnotationsJson = "[]",
             pdfQuestionPageMapJson = OmrPdfPractice.encodeQuestionPageMap(pdfQuestionPageMap),
+            droppedQuestionsJson = OmrCodecAndScorer.encodeFlaggedSet(droppedQuestions),
             pdfZoomLevel = 1f
         )
         activeSheet = updated
@@ -376,6 +407,7 @@ fun OmrSheetScreen(
             pdfLastPage = 0,
             pdfAnnotationsJson = "[]",
             pdfQuestionPageMapJson = "{}",
+            droppedQuestionsJson = OmrCodecAndScorer.encodeFlaggedSet(droppedQuestions),
             pdfZoomLevel = 1f
         )
         activeSheet = updated
@@ -534,46 +566,131 @@ fun OmrSheetScreen(
                 val sheetNow = activeSheet!!
                 val totalPages = sheetNow.pdfPageCount.coerceAtLeast(1)
                 val pageNow = pdfPage.coerceIn(0, totalPages - 1)
-                Surface(color = TileGreenDark, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { persistDraftAndExit() }) {
-                            Icon(Icons.Default.Close, contentDescription = "બંધ કરો", tint = Color.White)
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f).clickable { pdfFullscreenRequest++ }
+                Surface(color = Color(0xFF06402F), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.statusBarsPadding()) {
+                        // Row 1: ✕ • title + page/fullscreen • ‹ › • panel • overflow
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = sheetNow.title.ifBlank { "OMR પ્રેક્ટિસ" },
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "પાનું ${pageNow + 1} / $totalPages • ⛶ ફુલસ્ક્રીન",
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.testTag("omr_landscape_page_label")
-                            )
+                            IconButton(onClick = { persistDraftAndExit() }) {
+                                Icon(Icons.Default.Close, contentDescription = "બંધ કરો", tint = Color.White)
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f).clickable { pdfFullscreenRequest++ }
+                            ) {
+                                Text(
+                                    text = sheetNow.title.ifBlank { "OMR પ્રેક્ટિસ" },
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "પાનું ${pageNow + 1} / $totalPages • ⛶ ફુલસ્ક્રીન",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.testTag("omr_landscape_page_label")
+                                )
+                            }
+                            IconButton(
+                                onClick = { if (pageNow > 0) pdfPage = pageNow - 1 },
+                                enabled = pageNow > 0,
+                                modifier = Modifier.testTag("omr_landscape_prev_btn")
+                            ) {
+                                Icon(Icons.Default.ChevronLeft, contentDescription = "અગાઉનું પાનું", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = { if (pageNow < totalPages - 1) pdfPage = pageNow + 1 },
+                                enabled = pageNow < totalPages - 1,
+                                modifier = Modifier.testTag("omr_landscape_next_btn")
+                            ) {
+                                Icon(Icons.Default.ChevronRight, contentDescription = "પછીનું પાનું", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = { examPanelVisible = !examPanelVisible },
+                                modifier = Modifier.testTag("omr_exam_toggle_panel_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (examPanelVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (examPanelVisible) "પેનલ છુપાવો" else "પેનલ બતાવો",
+                                    tint = Color.White
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { showExamOverflow = true },
+                                    modifier = Modifier.testTag("omr_exam_overflow_btn")
+                                ) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "વધુ વિકલ્પો", tint = Color.White)
+                                }
+                                DropdownMenu(
+                                    expanded = showExamOverflow,
+                                    onDismissRequest = { showExamOverflow = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("↪ ફરી કરો (Redo)") },
+                                        enabled = pdfCanRedo,
+                                        onClick = {
+                                            pdfRedoRequest++
+                                            showExamOverflow = false
+                                        },
+                                        modifier = Modifier.testTag("omr_exam_menu_redo_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("ભરેલા પ્રશ્નો") },
+                                        onClick = {
+                                            fillingFilter = "FILLED"
+                                            showExamOverflow = false
+                                        },
+                                        modifier = Modifier.testTag("omr_exam_menu_filled_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("છોડેલ પ્રશ્નો") },
+                                        onClick = {
+                                            fillingFilter = "SKIPPED"
+                                            showExamOverflow = false
+                                        },
+                                        modifier = Modifier.testTag("omr_exam_menu_skipped_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("🔗 પાનું મેપ") },
+                                        onClick = {
+                                            pageMapDraftText = OmrPdfPractice.questionPageMapToAnchorText(pdfQuestionPageMap)
+                                            pageMapStatusText = if (pdfQuestionPageMap.isEmpty()) {
+                                                "હજી mapping નથી — Auto-detect ચલાવો અથવા anchors લખો."
+                                            } else {
+                                                ""
+                                            }
+                                            showPageMapDialog = true
+                                            showExamOverflow = false
+                                        },
+                                        modifier = Modifier.testTag("omr_exam_menu_pagemap_btn")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("🧹 બધા જવાબ સાફ") },
+                                        onClick = {
+                                            showClearAllConfirm = true
+                                            showExamOverflow = false
+                                        },
+                                        modifier = Modifier.testTag("omr_exam_menu_clearall_btn")
+                                    )
+                                }
+                            }
                         }
-                        IconButton(
-                            onClick = { if (pageNow > 0) pdfPage = pageNow - 1 },
-                            enabled = pageNow > 0,
-                            modifier = Modifier.testTag("omr_landscape_prev_btn")
+                        // Row 2: equal-width tool pills on the green bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.ChevronLeft, contentDescription = "અગાઉનું પાનું", tint = Color.White)
+                            ExamTopPill("✋ હાથ", pdfTool == "none", Modifier.weight(1f).testTag("omr_exam_tool_none")) { pdfTool = "none" }
+                            ExamTopPill("✎ પેન", pdfTool == "pen", Modifier.weight(1f).testTag("omr_exam_tool_pen")) { pdfTool = "pen" }
+                            ExamTopPill("🖍 હાઇલાઇટ", pdfTool == "highlighter", Modifier.weight(1f).testTag("omr_exam_tool_highlighter")) { pdfTool = "highlighter" }
+                            ExamTopPill("🧽 રબર", pdfTool == "eraser", Modifier.weight(1f).testTag("omr_exam_tool_eraser")) { pdfTool = "eraser" }
+                            ExamTopPill("↩ પાછું", false, Modifier.weight(1f).testTag("omr_exam_undo_btn")) { pdfUndoRequest++ }
                         }
-                        IconButton(
-                            onClick = { if (pageNow < totalPages - 1) pdfPage = pageNow + 1 },
-                            enabled = pageNow < totalPages - 1,
-                            modifier = Modifier.testTag("omr_landscape_next_btn")
-                        ) {
-                            Icon(Icons.Default.ChevronRight, contentDescription = "પછીનું પાનું", tint = Color.White)
-                        }
+                        Spacer(Modifier.height(4.dp))
                     }
                 }
             } else {
@@ -1094,7 +1211,8 @@ fun OmrSheetScreen(
                                         pdfLastPage = 0,
                                         pdfAnnotationsJson = "[]",
                                         pdfZoomLevel = 1f,
-                                        pdfExamStartedAt = 0L
+                                        pdfExamStartedAt = 0L,
+                                        droppedQuestionsJson = "[]"
                                     )
                                     loadSheetIntoSession(cloned, "FILLING")
                                     onSaveOmrSheet(cloned, false, null) { savedId ->
@@ -1121,7 +1239,10 @@ fun OmrSheetScreen(
                 val filledCount by remember(allQNos) {
                     derivedStateOf { allQNos.count { !responses[it].isNullOrBlank() } }
                 }
-                val blankCount = allQNos.size - filledCount
+                val droppedCount = allQNos.count { it in droppedQuestions }
+                // HTML palette semantics: pending (બાકી) excludes both answered
+                // and dropped questions.
+                val blankCount = (allQNos.size - filledCount - droppedCount).coerceAtLeast(0)
                 val totalSecs = sheet.durationMinutes.coerceAtLeast(1) * 60L
                 val remainingSecs = (totalSecs - elapsedSeconds).coerceAtLeast(0L)
                 val clockText = if (sheet.timerEnabled) {
@@ -1139,11 +1260,14 @@ fun OmrSheetScreen(
                     SimpleDateFormat("hh:mm a", Locale("gu", "IN")).format(Date(examStartTs))
                 }
 
-                val visibleQNos by remember(allQNos, fillingFilter, flaggedQuestions) {
+                val visibleQNos by remember(allQNos, fillingFilter, flaggedQuestions, droppedQuestions) {
                     derivedStateOf {
                         when (fillingFilter) {
                             "FILLED" -> allQNos.filter { !responses[it].isNullOrBlank() }
-                            "UNFILLED" -> allQNos.filter { responses[it].isNullOrBlank() }
+                            "UNFILLED" -> allQNos.filter {
+                                responses[it].isNullOrBlank() && it !in droppedQuestions
+                            }
+                            "SKIPPED" -> allQNos.filter { it in droppedQuestions }
                             "FLAGGED" -> allQNos.filter { it in flaggedQuestions }
                             else -> allQNos
                         }
@@ -1162,6 +1286,9 @@ fun OmrSheetScreen(
                 fun toggleFlag(qNo: Int) {
                     flaggedQuestions = if (qNo in flaggedQuestions) flaggedQuestions - qNo else flaggedQuestions + qNo
                 }
+                fun toggleDropped(qNo: Int) {
+                    droppedQuestions = if (qNo in droppedQuestions) droppedQuestions - qNo else droppedQuestions + qNo
+                }
                 fun jumpToQuestionPage(qNo: Int) {
                     val targetPage = OmrPdfPractice.pageForQuestion(
                         pdfQuestionPageMap, qNo, sheet.pdfPageCount
@@ -1175,32 +1302,39 @@ fun OmrSheetScreen(
                 // layout — big PDF page on the left, timer + bubbles +
                 // draft/submit actions in a right sidebar.
                 val timerPanel: @Composable () -> Unit = {
-                    // Sticky timer & progress panel
-                    DarkCard(
-                        elevated = true,
-                        modifier = Modifier.padding(
-                            horizontal = if (isLandscape) 8.dp else 16.dp,
-                            vertical = 8.dp
-                        )
-                    ) {
+                    // Sticky timer & progress panel. Landscape PDF exam uses
+                    // the reference HTML prototype's cream card (navy accents);
+                    // every other context keeps the app's standard DarkCard.
+                    val examChrome = sheet.pdfFilePath.isNotBlank()
+                    val examLayout = examChrome && isLandscape
+                    val effectiveTimerColor = if (examChrome && timerColor == ext.cyan) {
+                        Color(0xFF123F33)
+                    } else {
+                        timerColor
+                    }
+                    val timerCardContent: @Composable ColumnScope.() -> Unit = {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Timer, contentDescription = null, tint = timerColor, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Default.Timer, contentDescription = null, tint = effectiveTimerColor, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Column {
                                     Text(
                                         text = if (sheet.timerEnabled) "બાકી સમય: $clockText" else "સમય: $clockText",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = if (examChrome) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = timerColor,
+                                        color = effectiveTimerColor,
                                         modifier = Modifier.testTag("omr_timer_text")
                                     )
                                     Text(
-                                        text = "ભરેલા: $filledCount/${allQNos.size} • ખાલી: $blankCount • ડાઉટ: ${flaggedQuestions.size}",
+                                        text = if (examLayout) {
+                                            "ભરેલા: $filledCount/${allQNos.size} • ખાલી: $blankCount • ડાઉટ: ${flaggedQuestions.size}"
+                                        } else {
+                                            "ભરેલા: $filledCount/${allQNos.size} • બાકી: $blankCount • છોડેલ: $droppedCount • ડાઉટ: ${flaggedQuestions.size}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.textMuted
                                     )
@@ -1219,7 +1353,7 @@ fun OmrSheetScreen(
                                 Icon(
                                     imageVector = if (isTimerPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                                     contentDescription = if (isTimerPaused) "ટાઇમર ચાલુ કરો" else "ટાઇમર થોભાવો",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = if (examChrome) Color(0xFF1E3A5F) else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -1227,18 +1361,31 @@ fun OmrSheetScreen(
                         LinearProgressIndicator(
                             progress = { if (allQNos.isNotEmpty()) filledCount.toFloat() / allQNos.size else 0f },
                             modifier = Modifier.fillMaxWidth().height(6.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = ext.cardBorder
+                            color = if (examChrome) Color(0xFF1E3A5F) else MaterialTheme.colorScheme.primary,
+                            trackColor = if (examChrome) Color(0xFFE4DDC4) else ext.cardBorder
                         )
                         Spacer(Modifier.height(8.dp))
+                        if (examLayout) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                val examChipAccent = Color(0xFF1E3A5F)
+                                FilterPill("બધા (${allQNos.size})", fillingFilter == "ALL", { fillingFilter = "ALL" }, Modifier.weight(1f), accentColor = examChipAccent)
+                                FilterPill("ખાલી ($blankCount)", fillingFilter == "UNFILLED", { fillingFilter = "UNFILLED" }, Modifier.weight(1f), accentColor = examChipAccent)
+                                FilterPill("ડાઉટ (${flaggedQuestions.size})", fillingFilter == "FLAGGED", { fillingFilter = "FLAGGED" }, Modifier.weight(1f), accentColor = examChipAccent)
+                            }
+                        } else {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterPill("બધા (${allQNos.size})", fillingFilter == "ALL", { fillingFilter = "ALL" })
-                            FilterPill("ભરેલા ($filledCount)", fillingFilter == "FILLED", { fillingFilter = "FILLED" })
-                            FilterPill("ખાલી ($blankCount)", fillingFilter == "UNFILLED", { fillingFilter = "UNFILLED" })
-                            FilterPill("ડાઉટ (${flaggedQuestions.size})", fillingFilter == "FLAGGED", { fillingFilter = "FLAGGED" })
+                            val chipAccent = if (examChrome) Color(0xFF1E3A5F) else MaterialTheme.colorScheme.primary
+                            FilterPill("બધા (${allQNos.size})", fillingFilter == "ALL", { fillingFilter = "ALL" }, accentColor = chipAccent)
+                            FilterPill("ભરેલા ($filledCount)", fillingFilter == "FILLED", { fillingFilter = "FILLED" }, accentColor = chipAccent)
+                            FilterPill("બાકી ($blankCount)", fillingFilter == "UNFILLED", { fillingFilter = "UNFILLED" }, accentColor = chipAccent)
+                            FilterPill("છોડેલ ($droppedCount)", fillingFilter == "SKIPPED", { fillingFilter = "SKIPPED" }, accentColor = chipAccent)
+                            FilterPill("ડાઉટ (${flaggedQuestions.size})", fillingFilter == "FLAGGED", { fillingFilter = "FLAGGED" }, accentColor = chipAccent)
 
                             if (fillingFilter == "ALL" && allQNos.size > 25) {
                                 val chunks = allQNos.chunked(25)
@@ -1250,13 +1397,21 @@ fun OmrSheetScreen(
                                 }
                             }
                         }
+                        }
 
-                        if (sheet.pdfFilePath.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                        if (!examLayout) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterPill(
+                                "🧹 બધા જવાબ સાફ",
+                                false,
+                                { showClearAllConfirm = true },
+                                Modifier.testTag("omr_clear_all_answers_btn")
+                            )
+                            if (sheet.pdfFilePath.isNotBlank()) {
                                 FilterPill(
                                     "🔗 પાનું મેપ",
                                     false,
@@ -1273,17 +1428,37 @@ fun OmrSheetScreen(
                                 )
                                 if (pdfQuestionPageMap.isNotEmpty()) {
                                     Text(
-                                        text = "✓ પ્રશ્ન નંબર tap = પાનું",
+                                        text = "✓ tap = પાનું • long-press = છોડેલ",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.emerald
                                     )
                                 }
                             }
                         }
+                        }
 
-                        // In landscape the sidebar always shows the bubbles,
-                        // so the PDF/BUBBLES view switch is not needed there.
-                        if (!isLandscape && sheet.pdfFilePath.isNotBlank()) {
+                        // Mode toggle: in the landscape exam layout it sits in
+                        // the sidebar (PDF+પેન | બબલ શીટ); portrait keeps its
+                        // switch row below.
+                        if (examLayout) {
+                            Spacer(Modifier.height(2.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                FilterPill(
+                                    "📄 PDF+પેન",
+                                    fillingView == "PDF",
+                                    { fillingView = "PDF" },
+                                    Modifier.weight(1f),
+                                    accentColor = Color(0xFF1E3A5F)
+                                )
+                                FilterPill(
+                                    "▦ બબલ શીટ",
+                                    fillingView == "BUBBLES",
+                                    { fillingView = "BUBBLES" },
+                                    Modifier.weight(1f),
+                                    accentColor = Color(0xFF1E3A5F)
+                                )
+                            }
+                        } else if (!isLandscape && sheet.pdfFilePath.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterPill(
@@ -1300,6 +1475,24 @@ fun OmrSheetScreen(
                                 )
                             }
                         }
+                    }
+                    if (examChrome) {
+                        Surface(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFFFCF9EF),
+                            border = BorderStroke(1.dp, Color(0xFFE3DDC6))
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) { timerCardContent() }
+                        }
+                    } else {
+                        DarkCard(
+                            elevated = true,
+                            modifier = Modifier.padding(
+                                horizontal = if (isLandscape) 8.dp else 16.dp,
+                                vertical = 8.dp
+                            )
+                        ) { timerCardContent() }
                     }
                 }
 
@@ -1347,7 +1540,10 @@ fun OmrSheetScreen(
                                     onQuestionClick = if (mappedPage != null) {
                                         { jumpToQuestionPage(qNo) }
                                     } else null,
-                                    miniBubbles = isLandscape
+                                    miniBubbles = isLandscape,
+                                    examStyle = sheet.pdfFilePath.isNotBlank(),
+                                    dropped = qNo in droppedQuestions,
+                                    onToggleDropped = { toggleDropped(qNo) }
                                 )
                             }
                         }
@@ -1365,6 +1561,14 @@ fun OmrSheetScreen(
                     ) {
                         OutlinedButton(
                             onClick = { persistDraftAndExit() },
+                            colors = if (sheet.pdfFilePath.isNotBlank()) {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color(0xFF333333)
+                                )
+                            } else {
+                                ButtonDefaults.outlinedButtonColors()
+                            },
                             modifier = Modifier.weight(1f).testTag("save_omr_draft_btn")
                         ) {
                             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1385,42 +1589,67 @@ fun OmrSheetScreen(
 
                 val hasPdf = sheet.pdfFilePath.isNotBlank()
                 if (isLandscape && hasPdf) {
-                    // Reference landscape layout: PDF page large on the left
-                    // (tool pills + pen/highlighter above it), timer panel,
-                    // full bubble sheet and draft/submit in the right sidebar
-                    // — paper and bubbles visible together on one screen. The
-                    // dark-green screen header (topBar) carries the title,
-                    // page label + fullscreen and the ‹ › pagers.
-                    Row(
+                    // Reference exam layout (single screen, no page scroll):
+                    // dark-green top bar (title/page/pagers/tools) on top, then
+                    // PDF ~69% left and the cream panel ~31% (min 140dp) right —
+                    // timer card, 3 filter chips, mode toggle, scrolling bubble
+                    // list (the only scroller) and fixed draft/submit at the
+                    // bottom. The 👁 top-bar button hides the panel; the ⋮
+                    // overflow holds redo/filled/skipped/page-map/clear-all.
+                    BoxWithConstraints(
                         modifier = Modifier.fillMaxSize().padding(padding)
                     ) {
-                        OmrPdfPracticeView(
-                            sheet = sheet,
-                            responses = responses,
-                            answerKey = emptyMap(),
-                            flagged = flaggedQuestions,
-                            reviewMode = false,
-                            strokes = pdfStrokes,
-                            onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
-                            currentPage = pdfPage,
-                            onPageChange = { newPage -> onPdfPageChanged(newPage) },
-                            onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
-                            onToggleFlag = { qNo -> toggleFlag(qNo) },
-                            onReplacePdf = { att -> replaceSheetPdf(att) },
-                            onRemovePdf = { removeSheetPdf() },
-                            compactHeader = true,
-                            showBubblePanel = false,
-                            externalFullscreenRequest = pdfFullscreenRequest,
-                            zoomLevel = pdfZoomLevel,
-                            onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
-                            modifier = Modifier.weight(3f).fillMaxHeight()
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        ) {
-                            timerPanel()
-                            bubbleList(Modifier.weight(1f).fillMaxWidth())
-                            actionRow()
+                        val panelWidth = maxOf(maxWidth * 0.31f, 140.dp)
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (fillingView == "PDF") {
+                                OmrPdfPracticeView(
+                                    sheet = sheet,
+                                    responses = responses,
+                                    answerKey = emptyMap(),
+                                    flagged = flaggedQuestions,
+                                    reviewMode = false,
+                                    strokes = pdfStrokes,
+                                    onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
+                                    currentPage = pdfPage,
+                                    onPageChange = { newPage -> onPdfPageChanged(newPage) },
+                                    onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
+                                    onToggleFlag = { qNo -> toggleFlag(qNo) },
+                                    onReplacePdf = { att -> replaceSheetPdf(att) },
+                                    onRemovePdf = { removeSheetPdf() },
+                                    compactHeader = true,
+                                    hideToolbar = true,
+                                    externalTool = pdfTool,
+                                    onToolChange = { newTool -> pdfTool = newTool },
+                                    undoRequest = pdfUndoRequest,
+                                    redoRequest = pdfRedoRequest,
+                                    onRedoAvailableChange = { canRedo -> pdfCanRedo = canRedo },
+                                    showBubblePanel = false,
+                                    externalFullscreenRequest = pdfFullscreenRequest,
+                                    zoomLevel = pdfZoomLevel,
+                                    onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFEDEFE6))
+                                )
+                            }
+                            if (examPanelVisible || fillingView == "BUBBLES") {
+                                Column(
+                                    modifier = Modifier
+                                        .then(
+                                            if (fillingView == "PDF") {
+                                                Modifier.width(panelWidth)
+                                            } else {
+                                                Modifier.weight(1f)
+                                            }
+                                        )
+                                        .fillMaxHeight()
+                                        .background(Color(0xFFFCF7EA))
+                                        .padding(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    timerPanel()
+                                    bubbleList(Modifier.weight(1f).fillMaxWidth())
+                                    actionRow()
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1676,6 +1905,35 @@ fun OmrSheetScreen(
         }
     }
 
+    // Clear-all answers (reference prototype's "બધા સાફ" action): removes
+    // bubbled answers and dropped marks; bookmarks/flags are kept.
+    if (showClearAllConfirm && phase == "FILLING") {
+        AlertDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            containerColor = ext.cardElevated,
+            title = { Text("બધા જવાબ સાફ કરવા?") },
+            text = {
+                Text("ભરેલા જવાબો અને છોડેલ (dropped) માર્ક દૂર થશે. બુકમાર્ક/ડાઉટ અને PDF નોંધો રહેશે.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        responses.clear()
+                        droppedQuestions = emptySet()
+                        showClearAllConfirm = false
+                    },
+                    modifier = Modifier.testTag("omr_confirm_clear_all_btn")
+                ) { Text("સાફ કરો") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearAllConfirm = false },
+                    modifier = Modifier.testTag("omr_cancel_clear_all_btn")
+                ) { Text("રદ કરો") }
+            }
+        )
+    }
+
     // Submit confirmation: totals first, submit only on explicit confirm.
     // (The time-up dialog below still submits directly.)
     val confirmSheet = activeSheet
@@ -1684,6 +1942,10 @@ fun OmrSheetScreen(
             confirmSheet, responses.toMap(), answerKey.toMap()
         )
         val confirmFlagged = flaggedQuestions.count {
+            it in (confirmSheet.startQuestionNumber until
+                (confirmSheet.startQuestionNumber + confirmSheet.questionCount))
+        }
+        val confirmDropped = droppedQuestions.count {
             it in (confirmSheet.startQuestionNumber until
                 (confirmSheet.startQuestionNumber + confirmSheet.questionCount))
         }
@@ -1699,6 +1961,7 @@ fun OmrSheetScreen(
                     )
                     Text("જવાબ આપેલા: ${confirmSummary.attemptedCount}")
                     Text("ખાલી: ${confirmSummary.unattemptedCount}")
+                    Text("છોડેલ: $confirmDropped")
                     Text("Review (ડાઉટ): $confirmFlagged")
                     if (answerKey.isEmpty()) {
                         Text(
@@ -1866,6 +2129,35 @@ fun OmrSheetScreen(
                 showBulkKeyDialog = false
                 editKeyMode = false
             }
+        )
+    }
+}
+
+/** Equal-width tool pill on the dark-green exam top bar (reference layout). */
+@Composable
+private fun ExamTopPill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .background(if (selected) Color(0xFF042A1F) else Color.Transparent, shape)
+            .border(1.dp, Color(0xFF5E9E7C), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

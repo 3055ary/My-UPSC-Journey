@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.screenLink
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -1113,6 +1114,8 @@ fun MoreHubScreen(
             items(group.items, key = { it.routeKey }) { module ->
                 DarkCard(
                     onClick = { onNavigateRoute(module.routeKey) },
+                    // 🔗 copies this feature card's in-app link.
+                    linkUrl = screenLink(module.routeKey),
                     modifier = Modifier.testTag("more_item_${module.routeKey}")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

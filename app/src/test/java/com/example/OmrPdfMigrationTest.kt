@@ -129,4 +129,45 @@ class OmrPdfMigrationTest {
             helper.close()
         }
     }
+
+    @Test
+    fun migration26To27AddsDroppedQuestionsWithEmptyDefaultAndKeepsRows() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(25) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE omr_sheets (" +
+                                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                                "title TEXT NOT NULL, " +
+                                "pdfExamStartedAt INTEGER NOT NULL DEFAULT 0)"
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val db = helper.writableDatabase
+        try {
+            db.execSQL("INSERT INTO omr_sheets (id, title, pdfExamStartedAt) VALUES (11, 'Dropped Test', 42)")
+
+            DatabaseMigrations.MIGRATION_26_27.migrate(db)
+            // Idempotent second run must not throw or duplicate the column.
+            DatabaseMigrations.MIGRATION_26_27.migrate(db)
+
+            db.query(
+                "SELECT title, pdfExamStartedAt, droppedQuestionsJson FROM omr_sheets WHERE id = 11"
+            ).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Dropped Test", c.getString(0))
+                assertEquals(42L, c.getLong(1))
+                assertEquals("[]", c.getString(2))
+            }
+        } finally {
+            helper.close()
+        }
+    }
 }
