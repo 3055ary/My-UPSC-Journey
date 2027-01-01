@@ -431,7 +431,7 @@ class MainsEvaluatorViewModel(
         val first = records.firstOrNull() ?: return
         appScope.launch {
             val savedPaths = MainsScoringMath.decodeStringList(first.localPagePathsJson)
-            val persistedBitmaps = MainsVisionOcrService.loadPersistedPageBitmaps(savedPaths)
+            val persistedBitmaps = MainsVisionOcrService.loadPersistedPageBitmapsForAi(savedPaths)
             if (persistedBitmaps.isNotEmpty()) {
                 val paper = MainsPaperType.entries.find { it.code.equals(first.paperType, true) } ?: MainsPaperType.GS1
                 val config = EvaluationSetupConfig(

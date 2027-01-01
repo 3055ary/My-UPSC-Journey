@@ -929,10 +929,28 @@ object DatabaseMigrations {
     }
 
     /**
-     * v25 → v26: skipped/dropped questions on `omr_sheets` for the PDF exam
-     * palette. Existing sheets start with none dropped; idempotent as usual.
+     * v25 → v26: drop the UNIQUE constraint on `pyq_questions.contentHash`.
+     *
+     * The unique index was preventing the same question (same text + options A/B)
+     * from being stored more than once. Bundled banks legitimately contain the same
+     * question across different exam years or subject books — the user wants every
+     * instance stored. The index is recreated as non-unique so lookups by hash
+     * remain fast while duplicates are allowed.
      */
     val MIGRATION_25_26: Migration = object : Migration(25, 26) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Drop the unique index. SQLite doesn't support ALTER INDEX DROP, so we
+            // drop and recreate via sqlite_master.
+            db.execSQL("DROP INDEX IF EXISTS `index_pyq_questions_contentHash`")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_pyq_questions_contentHash` ON `pyq_questions` (`contentHash`)")
+        }
+    }
+
+    /**
+     * v26 → v27: skipped/dropped questions on `omr_sheets` for the PDF exam
+     * palette. Existing sheets start with none dropped; idempotent as usual.
+     */
+    val MIGRATION_26_27: Migration = object : Migration(26, 27) {
         override fun migrate(db: SupportSQLiteDatabase) {
             if (!tableColumnNames(db, "omr_sheets").contains("droppedQuestionsJson")) {
                 db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `droppedQuestionsJson` TEXT NOT NULL DEFAULT '[]'")
@@ -965,7 +983,8 @@ object DatabaseMigrations {
         MIGRATION_22_23,
         MIGRATION_23_24,
         MIGRATION_24_25,
-        MIGRATION_25_26
+        MIGRATION_25_26,
+        MIGRATION_26_27
     )
 }
 
@@ -1066,7 +1085,7 @@ object TaskBoardSchemaSql {
         TaskColumnEntity::class,
         TaskCardEntity::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
@@ -1091,18 +1110,48 @@ abstract class UpscDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): UpscDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    UpscDatabase::class.java,
-                    "my_upsc_journey.db"
-                )
-                    .addMigrations(*DatabaseMigrations.ALL)
-                    // WAL keeps reads (the whole UI is Room-Flow driven) responsive while the
-                    // startup seed / background import writes are still in flight.
-                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: try {
+                    buildDatabase(context.applicationContext)
+                } catch (error: Exception) {
+                    // The database failed to open: corruption, a failed migration, or a
+                    // schema mismatch. `by lazy` does NOT cache exceptions, so if we let
+                    // this throw, the next access (from MainActivity.setContent on the
+                    // main thread, after guarded() already swallowed the first failure)
+                    // would throw again — uncaught — and crash the app before it renders.
+                    //
+                    // The app can fully re-seed itself from bundled assets, so a fresh
+                    // database is always recoverable. Delete the corrupt file and retry.
+                    android.util.Log.e(
+                        "UpscDatabase",
+                        "Database open failed — deleting and retrying with a fresh database",
+                        error
+                    )
+                    runCatching {
+                        val dbFile = context.getDatabasePath("my_upsc_journey.db")
+                        dbFile.delete()
+                        dbFile.parentFile?.listFiles()?.forEach { f ->
+                            if (f.name.startsWith("my_upsc_journey.db")) f.delete()
+                        }
+                    }
+                    buildDatabase(context.applicationContext)
+                }.also { INSTANCE = it }
             }
         }
+
+        private fun buildDatabase(context: Context): UpscDatabase =
+            Room.databaseBuilder(
+                context,
+                UpscDatabase::class.java,
+                "my_upsc_journey.db"
+            )
+                .addMigrations(*DatabaseMigrations.ALL)
+                // Last-resort safety net: if a migration is missing or fails, wipe and
+                // recreate rather than crash. The app re-seeds everything from bundled
+                // assets on the next launch.
+                .fallbackToDestructiveMigration()
+                // WAL keeps reads (the whole UI is Room-Flow driven) responsive while the
+                // startup seed / background import writes are still in flight.
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .build()
     }
 }

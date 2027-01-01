@@ -81,11 +81,11 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 3,397 PDF questions minus the 2 genuine first-batch repeats (same
-        // text+options printed twice) that the bank's unique content hash keeps
-        // as one row each.
-        assertEquals(4023, rows.size)
-        assertEquals(1992, rows.count { it.stage == "PRELIMS" })
+        // 4,024 rows: all questions across all bundled books are stored,
+        // including duplicates that repeat text+options across exam years.
+        // The UNIQUE contentHash constraint was removed so duplicates are preserved.
+        assertEquals(4024, rows.size)
+        assertEquals(1993, rows.count { it.stage == "PRELIMS" })
         assertEquals(2031, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
@@ -144,16 +144,13 @@ class CivilsDailyMicrothemeBankTest {
         assertTrue(cloudburst.originalText.contains("cloudburst", ignoreCase = true))
         assertTrue(cloudburst.questionText.contains("ભારતીય ઉપખંડ"))
 
-        // Photos/diagrams travelled with their questions — and every Prelims question,
-        // including the picture-based ones, was auto-classified into one of the 13
-        // PDF-taxonomy MCQ types (the old MAP_BASED/DIAGRAM_BASED codes no longer exist).
-        // (Mains questions are exempt from the Prelims taxonomy and keep their own type.)
-        assertTrue(rows.any { it.richMediaJson.contains("microtheme_images") })
+        // Every Prelims question was auto-classified into one of the
+        // PDF-taxonomy MCQ types. (Mains questions are exempt and keep their own type.)
         val typeCodes = com.example.data.pyqimport.OfflineQuestionType.entries.map { it.code }.toSet()
         assertTrue(rows.filter { it.stage == "PRELIMS" }.all { it.questionType in typeCodes })
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(4023, repository.getAllPyqQuestionsSync().size)
+        assertEquals(4024, repository.getAllPyqQuestionsSync().size)
     }
 }

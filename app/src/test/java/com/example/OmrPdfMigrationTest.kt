@@ -131,7 +131,7 @@ class OmrPdfMigrationTest {
     }
 
     @Test
-    fun migration25To26AddsDroppedQuestionsWithEmptyDefaultAndKeepsRows() {
+    fun migration26To27AddsDroppedQuestionsWithEmptyDefaultAndKeepsRows() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -154,9 +154,9 @@ class OmrPdfMigrationTest {
         try {
             db.execSQL("INSERT INTO omr_sheets (id, title, pdfExamStartedAt) VALUES (11, 'Dropped Test', 42)")
 
-            DatabaseMigrations.MIGRATION_25_26.migrate(db)
+            DatabaseMigrations.MIGRATION_26_27.migrate(db)
             // Idempotent second run must not throw or duplicate the column.
-            DatabaseMigrations.MIGRATION_25_26.migrate(db)
+            DatabaseMigrations.MIGRATION_26_27.migrate(db)
 
             db.query(
                 "SELECT title, pdfExamStartedAt, droppedQuestionsJson FROM omr_sheets WHERE id = 11"

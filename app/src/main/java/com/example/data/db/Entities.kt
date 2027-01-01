@@ -147,7 +147,7 @@ object PyqDuplicateOverride {
         Index("subjectId"),
         Index("examYear"),
         Index("examId"),
-        Index(value = ["contentHash"], unique = true)
+        Index("contentHash")
     ]
 )
 data class PyqQuestionEntity(
