@@ -19,6 +19,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** A question-paper PDF copied into app-private storage for OMR practice. */

@@ -466,15 +466,16 @@ fun OmrPdfPracticeView(
                         .then(
                             if (tool == "none") {
                                 Modifier.pointerInput(sheet.id) {
-                                    detectTransformGestures(
-                                        onGestureEnd = { onZoomChange(pageScale) }
-                                    ) { _, panChange, zoomChange, _ ->
+                                    detectTransformGestures { _, panChange, zoomChange, _ ->
                                         val newScale = (pageScale * zoomChange).coerceIn(1f, 4f)
                                         pageScale = newScale
                                         pageOffset = if (newScale <= 1.01f) {
                                             Offset.Zero
                                         } else {
                                             clampPageOffset(pageOffset + panChange, newScale)
+                                        }
+                                        if (kotlin.math.abs(newScale - zoomLevel) > 0.05f) {
+                                            onZoomChange(newScale)
                                         }
                                     }
                                 }
@@ -669,15 +670,16 @@ fun OmrPdfPracticeView(
                         .then(
                             if (tool == "none") {
                                 Modifier.pointerInput(sheet.id) {
-                                    detectTransformGestures(
-                                        onGestureEnd = { onZoomChange(pageScale) }
-                                    ) { _, panChange, zoomChange, _ ->
+                                    detectTransformGestures { _, panChange, zoomChange, _ ->
                                         val newScale = (pageScale * zoomChange).coerceIn(1f, 4f)
                                         pageScale = newScale
                                         pageOffset = if (newScale <= 1.01f) {
                                             Offset.Zero
                                         } else {
                                             clampPageOffset(pageOffset + panChange, newScale)
+                                        }
+                                        if (kotlin.math.abs(newScale - zoomLevel) > 0.05f) {
+                                            onZoomChange(newScale)
                                         }
                                     }
                                 }
