@@ -5,7 +5,7 @@ import com.example.ui.components.LinkCopyButton
 import com.example.ui.components.copyWebLink
 import com.example.ui.components.normalizeWebLink
 import com.example.ui.components.openWebLink
-import com.example.ui.components.parseCardLink
+import com.example.ui.components.isInAppLink
 import android.widget.Toast
 import com.example.data.backup.FolderBackupManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -924,7 +924,7 @@ fun HomeDashboardScreen(
                                     onClick = {
                                         when {
                                             // In-app card link: open that card inside the app.
-                                            parseCardLink(tile.linkUrl) != null -> onNavigateRoute(tile.linkUrl)
+                                            isInAppLink(tile.linkUrl) -> onNavigateRoute(tile.linkUrl)
                                             tile.linkUrl.isNotBlank() -> openWebLink(context, tile.linkUrl)
                                             else -> onNavigateRoute(tile.routeKey)
                                         }
