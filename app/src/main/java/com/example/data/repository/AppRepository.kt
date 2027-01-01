@@ -179,6 +179,8 @@ class AppRepository(
     companion object {
         const val REASONING_TO_CSAT_MOVE_VERSION = 1
         const val MAINS_SYLLABUS_COPY_VERSION = 1
+        /** Bumped when the CivilsDaily import dedup key changes (hash + examYear). */
+        const val CIVILSDAILY_BANK_VERSION = 2
 
         /**
          * Version of the "empty syllabus" cleanup ([applySyllabusResetIfNeeded]).
@@ -1079,9 +1081,6 @@ class AppRepository(
      * Must run after the syllabus cleanup and the topic catalogue seed (it files into the
      * seeded subjects/topics/microthemes), hence its place near the end of startup.
      */
-    /** Bumped when the CivilsDaily import dedup key changes (hash + examYear). */
-    private const val CIVILSDAILY_BANK_VERSION = 2
-
     suspend fun ensureCivilsDailyMicrothemeBank() {
         seedMutex.withLock {
             // One-time correction for installs that imported the bundled JSON
