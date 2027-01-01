@@ -526,6 +526,8 @@ private fun BoardColumnPanel(
     val accent = Color(parseTaskColorHex(column.accentColorHex))
     val scroll = rememberScrollState()
 
+    // Straight columns: the drop target is signalled with colour and elevation only — rotating or
+    // scaling the panel made the notes inside it stop lining up with the step edges.
     Surface(
         modifier = Modifier
             .width(252.dp)
@@ -533,9 +535,7 @@ private fun BoardColumnPanel(
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInRoot()
                 onColumnBounds(BoardBox(b.left, b.top, b.right, b.bottom))
-            }
-            // Straight columns: the drop target is signalled with colour and elevation, never by
-            // rotating or scaling the panel, so notes always line up with the step edges.
+            },
         shape = RoundedCornerShape(14.dp),
         color = ext.cardSurface.copy(alpha = if (isDropTarget) 0.99f else 0.92f),
         border = BorderStroke(if (isDropTarget) 2.dp else 1.dp, if (isDropTarget) accent else ext.cardBorder),
