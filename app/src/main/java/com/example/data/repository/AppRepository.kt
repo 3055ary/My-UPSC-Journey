@@ -1622,8 +1622,21 @@ class AppRepository(
             (wanted.subject to wanted.name) to microtheme.id
         }
 
-        questions.forEach { q ->
+        // Look up which content hashes already exist so a forced re-run (version bump)
+        // does not re-insert questions this bank already stored. Within a single run,
+        // duplicate hashes are still inserted (the user wants every question instance).
+        val existingHashes = hashSetOf<String>()
+        val hashList = questions.map { computeQuestionHash(it.question, it.optionA, it.optionB) }
+        hashList.distinct().chunked(100).forEach { chunk ->
+            pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
+                existingHashes.add(row.contentHash)
+            }
+        }
+
+        questions.forEachIndexed { idx, q ->
             val subjectId = subjectIds.getValue(q.subject)
+            val hash = hashList[idx]
+            if (hash in existingHashes) return@forEachIndexed
             val questionId = pyqDao.insertQuestionIgnore(
                 PyqQuestionEntity(
                     questionText = q.question,
