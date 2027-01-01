@@ -174,6 +174,24 @@ object MainsVisionOcrService {
             out
         }
 
+    /**
+     * Same pages as [loadPersistedPageBitmaps], decoded as RGB_565 for AI input (Hard Refresh).
+     * Half the native memory per page; the saved JPEG files are not changed. PDF export keeps
+     * using [loadPersistedPageBitmaps], so exported output is untouched.
+     */
+    suspend fun loadPersistedPageBitmapsForAi(paths: List<String>): List<Bitmap> = withContext(Dispatchers.IO) {
+        paths.mapNotNull { path ->
+            runCatching {
+                val f = File(path)
+                if (!f.exists() || !f.canRead()) null
+                else BitmapFactory.decodeFile(f.absolutePath, rgb565Options())
+            }.getOrNull()
+        }
+    }
+
+    private fun rgb565Options(): BitmapFactory.Options =
+        BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+
     suspend fun loadPersistedPageBitmaps(paths: List<String>): List<Bitmap> = withContext(Dispatchers.IO) {
         paths.mapNotNull { path ->
             runCatching {
@@ -238,7 +256,9 @@ object MainsVisionOcrService {
         } while (stream.size() > maxBytesPerPage && quality >= 35)
 
         val bytes = stream.toByteArray()
-        val redecoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: bitmap
+        // RGB_565 halves the native memory of every kept page (JPEG has no alpha, and the pages
+        // are white paper). Kept pages were ARGB_8888 and peaked near 180 MB on a 12-page PDF.
+        val redecoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, rgb565Options()) ?: bitmap
         if (redecoded != bitmap) bitmap.recycle()
         return redecoded to bytes.size
     }
