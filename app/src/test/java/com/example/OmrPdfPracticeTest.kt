@@ -171,7 +171,7 @@ class OmrPdfPracticeTest {
         val anchors = OmrPdfPractice.parseQuestionPageMapText("1=1, 26=3, 51=5", totalPages = 10)
         assertEquals(mapOf(1 to 0, 26 to 2, 51 to 4), anchors)
 
-        val expanded = OmrPdfPractice.expandQuestionPageMap(anchors, 1..60)
+        val expanded = OmrPdfPractice.expandQuestionPageMap(anchors, (1..60).toList())
         assertEquals(0, expanded[25])
         assertEquals(2, expanded[30])
         assertEquals(4, expanded[60])
