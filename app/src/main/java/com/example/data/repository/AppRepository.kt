@@ -82,6 +82,7 @@ import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
+import com.example.data.seed.UpscSubjectsPyqBank
 import com.example.data.seed.RetiredUpscSubjectBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
@@ -1690,7 +1691,7 @@ class AppRepository(
                     examName = bank.exam,
                     examCategory = bank.exam,
                     examId = examId,
-                    paper = if (bank.source.isBlank()) "$exam Prelims" else "$exam Prelims \u2022 ${bank.source}",
+                    paper = if (bank.source.isBlank()) "${bank.exam} Prelims" else "${bank.exam} Prelims \u2022 ${bank.source}",
                     originalText = q.question,
                     originalLanguage = "HI",
                     questionType = OfflinePyqParsers.detectQuestionType(
