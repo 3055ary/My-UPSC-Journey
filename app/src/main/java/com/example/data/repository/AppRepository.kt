@@ -1103,12 +1103,13 @@ class AppRepository(
             // Version bump: when the (hash, examYear) dedup key changes, existing
             // installs must re-import so questions asked in different years are
             // stored as separate rows. Clear the book keys to force re-import.
-            if (prefs.civilsDailyBankVersion != CIVILSDAILY_BANK_VERSION) {
+            val needsReimport = prefs.civilsDailyBankVersion != CIVILSDAILY_BANK_VERSION
+            if (needsReimport) {
                 preferencesRepository.updateCivilsDailyImportedBookKeys(emptyList())
                 preferencesRepository.setCivilsDailyBankVersion(CIVILSDAILY_BANK_VERSION)
             }
-            val imported = prefs
-                .civilsDailyImportedBookKeys().toMutableSet()
+            val imported = if (needsReimport) mutableSetOf<String>()
+            else prefs.civilsDailyImportedBookKeys().toMutableSet()
             val pending = CivilsDailyMicrothemeBank.BOOKS.filter { it.key !in imported }
             if (pending.isEmpty()) return
             for (spec in pending) {
