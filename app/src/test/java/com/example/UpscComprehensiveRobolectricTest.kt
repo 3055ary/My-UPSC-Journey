@@ -741,6 +741,7 @@ class UpscComprehensiveRobolectricTest {
         // Verify live timer and 5th option E bubble appear
         composeRule.onNodeWithTag("omr_timer_text").assertIsDisplayed()
         composeRule.onNodeWithTag("omr_bubble_1_A").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("omr_bubble_list").performScrollToNode(hasTestTag("omr_bubble_2_B"))
         composeRule.onNodeWithTag("omr_bubble_2_B").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("omr_bubble_list").performScrollToNode(hasTestTag("omr_row_3"))
         composeRule.onNodeWithTag("omr_bubble_3_E").assertIsDisplayed().performClick()
