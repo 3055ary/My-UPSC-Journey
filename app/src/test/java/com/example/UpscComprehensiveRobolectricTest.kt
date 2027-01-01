@@ -745,8 +745,11 @@ class UpscComprehensiveRobolectricTest {
         composeRule.onNodeWithTag("omr_bubble_list").performScrollToNode(hasTestTag("omr_row_3"))
         composeRule.onNodeWithTag("omr_bubble_3_E").assertIsDisplayed().performClick()
 
-        // Submit OMR sheet and apply bulk answer key
+        // Submit OMR sheet (confirmation dialog first) and apply bulk answer key
         composeRule.onNodeWithTag("submit_omr_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("omr_submit_confirm_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("omr_confirm_submit_btn").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("omr_bulk_key_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()

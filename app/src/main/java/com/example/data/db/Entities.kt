@@ -693,7 +693,14 @@ data class OmrSheetEntity(
     val pdfName: String = "",
     val pdfPageCount: Int = 0,
     val pdfLastPage: Int = 0,
-    val pdfAnnotationsJson: String = "[]"
+    val pdfAnnotationsJson: String = "[]",
+    // Universal PDF exam extras (v25): printed question# → 0-based PDF page
+    // mapping (auto-detected and/or manually edited), the reader zoom the
+    // student left the page at, and when this attempt was first started.
+    // All defaulted so pre-v25 sheets behave exactly as before.
+    val pdfQuestionPageMapJson: String = "{}",
+    val pdfZoomLevel: Float = 1f,
+    val pdfExamStartedAt: Long = 0L
 )
 
 // ---------------------------------------------------------------------------

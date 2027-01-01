@@ -85,4 +85,48 @@ class OmrPdfMigrationTest {
             helper.close()
         }
     }
+
+    @Test
+    fun migration24To25AddsPdfExamColumnsWithDefaultsAndKeepsRows() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : SupportSQLiteOpenHelper.Callback(24) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "CREATE TABLE omr_sheets (" +
+                                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                                "title TEXT NOT NULL, " +
+                                "pdfFilePath TEXT NOT NULL DEFAULT '', " +
+                                "pdfAnnotationsJson TEXT NOT NULL DEFAULT '[]')"
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val db = helper.writableDatabase
+        try {
+            db.execSQL("INSERT INTO omr_sheets (id, title, pdfFilePath) VALUES (9, 'Universal PDF', '/data/omr_paper.pdf')")
+
+            DatabaseMigrations.MIGRATION_24_25.migrate(db)
+            // Idempotent: a second run must not throw or duplicate columns.
+            DatabaseMigrations.MIGRATION_24_25.migrate(db)
+
+            db.query(
+                "SELECT title, pdfQuestionPageMapJson, pdfZoomLevel, pdfExamStartedAt " +
+                    "FROM omr_sheets WHERE id = 9"
+            ).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Universal PDF", c.getString(0))
+                assertEquals("{}", c.getString(1))
+                assertEquals(1.0, c.getDouble(2), 0.0001)
+                assertEquals(0L, c.getLong(3))
+            }
+        } finally {
+            helper.close()
+        }
+    }
 }

@@ -62,6 +62,7 @@ fun OmrBubbleCircle(
     selected: Boolean,
     isSkippedStyle: Boolean = false,
     isCompact: Boolean = false,
+    isMini: Boolean = false,
     overrideFillColor: Color? = null,
     overrideBorderColor: Color? = null,
     onClick: () -> Unit,
@@ -93,7 +94,11 @@ fun OmrBubbleCircle(
 
     Box(
         modifier = modifier
-            .size(if (isCompact) 36.dp else 42.dp)
+            .size(when {
+                isMini -> 30.dp
+                isCompact -> 36.dp
+                else -> 42.dp
+            })
             .clip(CircleShape)
             .background(bgColor)
             .border(1.5.dp, borderColor, CircleShape)
@@ -103,7 +108,7 @@ fun OmrBubbleCircle(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = if (isMini) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
             fontWeight = if (selected || overrideFillColor != null) FontWeight.Bold else FontWeight.Medium,
             color = contentColor
         )
@@ -120,7 +125,13 @@ fun OmrFillingRowCard(
     lockSelectionMode: Boolean,
     isEvenRow: Boolean,
     onSelectOption: (String) -> Unit,
-    onToggleFlag: () -> Unit
+    onToggleFlag: () -> Unit,
+    // When a question→page mapping is known, the printed page (1-based) is
+    // shown under the number and tapping the number jumps the PDF there.
+    pageNumber: Int? = null,
+    onQuestionClick: (() -> Unit)? = null,
+    // Narrow sidebar (landscape 25% panel): render mini 30dp bubbles.
+    miniBubbles: Boolean = false
 ) {
     val ext = LocalUpscColors.current
     val rowBg = if (isEvenRow) ext.cardSurface else ext.cardElevated.copy(alpha = 0.72f)
@@ -141,7 +152,7 @@ fun OmrFillingRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = if (miniBubbles) 4.dp else 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -149,12 +160,36 @@ fun OmrFillingRowCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.width(62.dp)
             ) {
-                Text(
-                    text = String.format(Locale.US, "%03d", qNo),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selectedOption.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
+                Column {
+                    Text(
+                        text = String.format(Locale.US, "%03d", qNo),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectedOption.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .then(
+                                if (onQuestionClick != null) {
+                                    Modifier.clickable(onClick = onQuestionClick)
+                                        .testTag("omr_question_page_$qNo")
+                                } else Modifier
+                            )
+                            .semantics {
+                                contentDescription = if (pageNumber != null) {
+                                    "પ્રશ્ન $qNo • પાનું $pageNumber પર જાઓ"
+                                } else {
+                                    "પ્રશ્ન $qNo"
+                                }
+                            }
+                    )
+                    if (pageNumber != null) {
+                        Text(
+                            text = "પાનું $pageNumber",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.cyan,
+                            modifier = Modifier.testTag("omr_question_page_label_$qNo")
+                        )
+                    }
+                }
                 IconButton(
                     onClick = onToggleFlag,
                     modifier = Modifier
@@ -181,7 +216,8 @@ fun OmrFillingRowCard(
                         label = opt,
                         selected = isSel,
                         isSkippedStyle = opt == "E" && treatEAsUnattempted,
-                        isCompact = options.size > 4,
+                        isCompact = options.size > 4 || miniBubbles,
+                        isMini = miniBubbles,
                         onClick = { onSelectOption(opt) },
                         modifier = Modifier.testTag("omr_bubble_${qNo}_$opt")
                     )

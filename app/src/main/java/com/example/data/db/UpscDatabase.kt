@@ -908,6 +908,26 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * v24 → v25: universal PDF exam extras on `omr_sheets` (question→page map,
+     * reader zoom, attempt start time). Existing sheets get the no-map /
+     * zoom-1 / not-marked defaults; idempotent like the previous migrations.
+     */
+    val MIGRATION_24_25: Migration = object : Migration(24, 25) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val cols = tableColumnNames(db, "omr_sheets")
+            if ("pdfQuestionPageMapJson" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfQuestionPageMapJson` TEXT NOT NULL DEFAULT '{}'")
+            }
+            if ("pdfZoomLevel" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfZoomLevel` REAL NOT NULL DEFAULT 1.0")
+            }
+            if ("pdfExamStartedAt" !in cols) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `pdfExamStartedAt` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -931,7 +951,8 @@ object DatabaseMigrations {
         MIGRATION_20_21,
         MIGRATION_21_22,
         MIGRATION_22_23,
-        MIGRATION_23_24
+        MIGRATION_23_24,
+        MIGRATION_24_25
     )
 }
 
@@ -1032,7 +1053,7 @@ object TaskBoardSchemaSql {
         TaskColumnEntity::class,
         TaskCardEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {

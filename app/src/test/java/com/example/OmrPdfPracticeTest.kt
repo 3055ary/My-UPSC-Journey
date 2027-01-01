@@ -110,4 +110,80 @@ class OmrPdfPracticeTest {
         assertEquals(3.33, summary.marksObtained, 0.0001)
         assertEquals(8.0, summary.maxMarks, 0.0001)
     }
+
+    @Test
+    fun `detects a continuous english question sequence with page mapping`() {
+        val pages = (0..3).map { p ->
+            (1..25).map { q -> val n = p * 25 + q; "$n. Question $n text follows?" }
+                .joinToString("\n")
+        }
+        val det = OmrPdfPractice.detectQuestionSequence(pages)
+        assertEquals(1, det?.startQuestionNumber)
+        assertEquals(100, det?.questionCount)
+        assertEquals(0, det?.pageByQuestion?.get(1))
+        assertEquals(1, det?.pageByQuestion?.get(26))
+        assertEquals(3, det?.pageByQuestion?.get(100))
+    }
+
+    @Test
+    fun `detects gujarati-digit question numbers`() {
+        val gujDigits = "૦૧૨૩૪૫૬૭૮૯"
+        fun guj(n: Int): String = n.toString().map { ch -> gujDigits[ch.digitToInt()] }.joinToString("")
+        val pages = listOf(
+            (1..6).joinToString("\n") { n -> "પ્રશ્ન ${guj(n)}. વિગત $n અહીં છે" },
+            (7..12).joinToString("\n") { n -> "પ્રશ્ન ${guj(n)}. વિગત $n અહીં છે" }
+        )
+        val det = OmrPdfPractice.detectQuestionSequence(pages)
+        assertEquals(12, det?.questionCount)
+        assertEquals(0, det?.pageByQuestion?.get(1))
+        assertEquals(1, det?.pageByQuestion?.get(12))
+    }
+
+    @Test
+    fun `detects a sequence starting above one`() {
+        val pages = listOf(
+            (101..110).joinToString("\n") { n -> "$n. Question $n text?" },
+            (111..120).joinToString("\n") { n -> "$n. Question $n text?" }
+        )
+        val det = OmrPdfPractice.detectQuestionSequence(pages)
+        assertEquals(101, det?.startQuestionNumber)
+        assertEquals(20, det?.questionCount)
+        assertEquals(1, det?.pageByQuestion?.get(115))
+    }
+
+    @Test
+    fun `scanned or short lists yield no detection instead of a guess`() {
+        assertTrue(OmrPdfPractice.detectQuestionSequence(listOf("Scanned image page, no text layer")) == null)
+        val shortList = listOf("1. Alpha\n2. Beta\n3. Gamma")
+        assertTrue(OmrPdfPractice.detectQuestionSequence(shortList) == null)
+        val broken = listOf((1..20).filter { it != 7 }.joinToString("\n") { n -> "$n. Text $n?" })
+        // 1..6 then a gap: the longest reliable run from 1 is only 6.
+        assertTrue(OmrPdfPractice.detectQuestionSequence(broken) == null)
+    }
+
+    @Test
+    fun `question page map codec roundtrips and sparse anchors resolve`() {
+        val complete = (1..30).associateWith { if (it <= 25) 0 else 1 }
+        val decoded = OmrPdfPractice.decodeQuestionPageMap(OmrPdfPractice.encodeQuestionPageMap(complete))
+        assertEquals(complete, decoded)
+
+        // Manual 1-based anchors → 0-based internal pages.
+        val anchors = OmrPdfPractice.parseQuestionPageMapText("1=1, 26=3, 51=5", totalPages = 10)
+        assertEquals(mapOf(1 to 0, 26 to 2, 51 to 4), anchors)
+
+        val expanded = OmrPdfPractice.expandQuestionPageMap(anchors, 1..60)
+        assertEquals(0, expanded[25])
+        assertEquals(2, expanded[30])
+        assertEquals(4, expanded[60])
+
+        assertEquals(2, OmrPdfPractice.pageForQuestion(anchors, 30, 10))
+        assertEquals(0, OmrPdfPractice.pageForQuestion(anchors, 1, 10))
+        assertTrue(OmrPdfPractice.pageForQuestion(emptyMap(), 1, 10) == null)
+        assertTrue(OmrPdfPractice.pageForQuestion(anchors, 30, 0) == null)
+
+        assertEquals("1=1, 26=2", OmrPdfPractice.questionPageMapToAnchorText(complete))
+        assertTrue(OmrPdfPractice.decodeQuestionPageMap("").isEmpty())
+        assertTrue(OmrPdfPractice.decodeQuestionPageMap("not json").isEmpty())
+        assertEquals("{}", OmrPdfPractice.encodeQuestionPageMap(emptyMap()))
+    }
 }

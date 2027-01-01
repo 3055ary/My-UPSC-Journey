@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -125,6 +128,10 @@ fun OmrPdfPracticeView(
     // Increment to ask this view to open its full-screen reader (used by the
     // landscape header's "⛶ ફુલસ્ક્રીન" label).
     externalFullscreenRequest: Int = 0,
+    // Reader zoom persisted on the sheet (1f = fit page). Pinch/buttons update
+    // it locally and report the settled value through [onZoomChange].
+    zoomLevel: Float = 1f,
+    onZoomChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -142,6 +149,45 @@ fun OmrPdfPracticeView(
     // paper stays readable while pen/highlighter remain usable.
     var bubblesExpanded by remember(sheet.id) { mutableStateOf(true) }
     var fullscreenPage by remember(sheet.id) { mutableStateOf(false) }
+    // Reader zoom/pan (hand tool): scale is applied as a graphics layer over
+    // the fitted page, so ink coordinates stay in unscaled page space.
+    var pageScale by remember(sheet.id) { mutableFloatStateOf(zoomLevel.coerceIn(1f, 4f)) }
+    var pageOffset by remember(sheet.id) { mutableStateOf(Offset.Zero) }
+    var pageViewportSize by remember(sheet.id) { mutableStateOf(IntSize.Zero) }
+    // Redo stack: strokes popped by undo, in the order they should return.
+    var redoStrokes by remember(sheet.id) { mutableStateOf<List<PdfInkStroke>>(emptyList()) }
+
+    fun clampPageOffset(value: Offset, scale: Float): Offset {
+        if (pageViewportSize.width <= 0 || pageViewportSize.height <= 0 || scale <= 1f) return Offset.Zero
+        val maxX = pageViewportSize.width * (scale - 1f) / 2f
+        val maxY = pageViewportSize.height * (scale - 1f) / 2f
+        return Offset(value.x.coerceIn(-maxX, maxX), value.y.coerceIn(-maxY, maxY))
+    }
+
+    fun updateZoom(newScale: Float, persist: Boolean = true) {
+        val clamped = newScale.coerceIn(1f, 4f)
+        pageScale = clamped
+        pageOffset = if (clamped <= 1.01f) Offset.Zero else clampPageOffset(pageOffset, clamped)
+        if (persist) onZoomChange(clamped)
+    }
+
+    fun undoLastStroke() {
+        val popped = strokes.lastOrNull() ?: return
+        redoStrokes = listOf(popped) + redoStrokes
+        onStrokesChange(strokes.dropLast(1))
+    }
+
+    fun redoLastStroke() {
+        val next = redoStrokes.firstOrNull() ?: return
+        redoStrokes = redoStrokes.drop(1)
+        onStrokesChange(strokes + next)
+    }
+
+    /** Any fresh edit (draw/erase/clear) invalidates the redo stack. */
+    fun commitStrokes(newStrokes: List<PdfInkStroke>) {
+        redoStrokes = emptyList()
+        onStrokesChange(newStrokes)
+    }
 
     val totalPages = sheet.pdfPageCount.coerceAtLeast(1)
     val page = currentPage.coerceIn(0, totalPages - 1)
@@ -152,6 +198,17 @@ fun OmrPdfPracticeView(
     LaunchedEffect(externalFullscreenRequest) {
         if (externalFullscreenRequest > 0 && fileExists) fullscreenPage = true
     }
+
+    // External zoom changes (sheet reload / draft restore) adopt the saved
+    // value; a new PDF invalidates redo history from the previous paper.
+    LaunchedEffect(sheet.id, zoomLevel) {
+        val saved = zoomLevel.coerceIn(1f, 4f)
+        if (kotlin.math.abs(saved - pageScale) > 0.001f) pageScale = saved
+        if (saved <= 1.01f) pageOffset = Offset.Zero
+    }
+    LaunchedEffect(sheet.pdfFilePath) { redoStrokes = emptyList() }
+    // Keep the pan predictable when the reader jumps to another page.
+    LaunchedEffect(page) { pageOffset = Offset.Zero }
 
     val replaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !replacing) {
@@ -260,10 +317,43 @@ fun OmrPdfPracticeView(
                         Modifier.testTag("omr_pdf_tool_eraser")
                     )
                     FilterPill("↩ પાછું", false, {
-                        if (strokes.isNotEmpty()) onStrokesChange(strokes.dropLast(1))
+                        undoLastStroke()
                     }, Modifier.testTag("omr_pdf_undo_btn"))
+                    FilterPill(
+                        if (redoStrokes.isEmpty()) "↪ ફરી" else "↪ ફરી (${redoStrokes.size})",
+                        false,
+                        { redoLastStroke() },
+                        Modifier.testTag("omr_pdf_redo_btn")
+                    )
                     if (pageStrokes.isNotEmpty()) {
                         FilterPill("🗑 આ પાનું", false, { showClearConfirm = true }, Modifier.testTag("omr_pdf_clear_page_btn"))
+                    }
+                }
+                // Reader zoom controls (the hand tool also supports pinch).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("🔍", style = MaterialTheme.typography.labelLarge)
+                    FilterPill("−", false, { updateZoom(pageScale - 0.25f) }, Modifier.testTag("omr_pdf_zoom_out_btn"))
+                    Text(
+                        text = "${(pageScale * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("omr_pdf_zoom_label")
+                    )
+                    FilterPill("+", false, { updateZoom(pageScale + 0.25f) }, Modifier.testTag("omr_pdf_zoom_in_btn"))
+                    FilterPill("1:1", pageScale <= 1.01f, { updateZoom(1f) }, Modifier.testTag("omr_pdf_zoom_reset_btn"))
+                    if (tool == "none") {
+                        Text(
+                            text = "બે આંગળીથી pinch કરો • એક આંગળીથી pan",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 when (tool) {
@@ -311,7 +401,7 @@ fun OmrPdfPracticeView(
                         color = ext.textMuted
                     )
                     else -> Text(
-                        text = "હાથ મોડ: પાનું બદલો. પેન/હાઇલાઇટ પસંદ કરો — બંને સાથે ચાલશે.",
+                        text = "હાથ મોડ: pinch-zoom અને pan કરો. પેન/હાઇલાઇટ પસંદ કરો — બંને સાથે ચાલશે.",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.textMuted,
                         maxLines = 1,
@@ -325,9 +415,14 @@ fun OmrPdfPracticeView(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.15f)
+                // Portrait split: the page takes ~70% of the shared column
+                // height and the bubble sheet the rest (landscape gives the
+                // page the whole left column height either way).
+                .weight(2.3f)
                 .heightIn(min = 150.dp)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .onSizeChanged { pageViewportSize = it },
             contentAlignment = Alignment.Center
         ) {
             if (!fileExists) {
@@ -356,23 +451,55 @@ fun OmrPdfPracticeView(
                     }
                 }
             } else {
-                PdfPageWithInk(
-                    sheet = sheet,
-                    file = pdfFile,
-                    page = page,
-                    pageStrokes = pageStrokes,
-                    allStrokes = strokes,
-                    tool = tool,
-                    penColor = penColor,
-                    penAlpha = penAlpha,
-                    highlightColor = highlightColor,
-                    highlightAlpha = highlightAlpha,
-                    onStrokesChange = onStrokesChange,
-                    onReplacePdf = { replaceLauncher.launch(arrayOf("application/pdf")) },
-                    replacing = replacing,
-                    onRemovePdf = onRemovePdf,
-                    modifier = Modifier.fillMaxSize()
-                )
+                // Zoom/pan layer (hand tool only for gestures; the scale also
+                // applies while penning so notes track the visible page).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .graphicsLayer {
+                            scaleX = pageScale
+                            scaleY = pageScale
+                            translationX = pageOffset.x
+                            translationY = pageOffset.y
+                        }
+                        .then(
+                            if (tool == "none") {
+                                Modifier.pointerInput(sheet.id) {
+                                    detectTransformGestures(
+                                        onGestureEnd = { onZoomChange(pageScale) }
+                                    ) { _, panChange, zoomChange, _ ->
+                                        val newScale = (pageScale * zoomChange).coerceIn(1f, 4f)
+                                        pageScale = newScale
+                                        pageOffset = if (newScale <= 1.01f) {
+                                            Offset.Zero
+                                        } else {
+                                            clampPageOffset(pageOffset + panChange, newScale)
+                                        }
+                                    }
+                                }
+                            } else Modifier
+                        )
+                ) {
+                    PdfPageWithInk(
+                        sheet = sheet,
+                        file = pdfFile,
+                        page = page,
+                        pageStrokes = pageStrokes,
+                        allStrokes = strokes,
+                        tool = tool,
+                        penColor = penColor,
+                        penAlpha = penAlpha,
+                        highlightColor = highlightColor,
+                        highlightAlpha = highlightAlpha,
+                        onStrokesChange = { commitStrokes(it) },
+                        onReplacePdf = { replaceLauncher.launch(arrayOf("application/pdf")) },
+                        replacing = replacing,
+                        onRemovePdf = onRemovePdf,
+                        renderScale = kotlin.math.ceil(pageScale).toInt().coerceIn(1, 4).toFloat(),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 
@@ -471,8 +598,30 @@ fun OmrPdfPracticeView(
                         Modifier.testTag("omr_pdf_fs_tool_eraser")
                     )
                     FilterPill("↩ પાછું", false, {
-                        if (strokes.isNotEmpty()) onStrokesChange(strokes.dropLast(1))
+                        undoLastStroke()
                     }, Modifier.testTag("omr_pdf_fs_undo_btn"))
+                    FilterPill(
+                        if (redoStrokes.isEmpty()) "↪ ફરી" else "↪ ફરી (${redoStrokes.size})",
+                        false,
+                        { redoLastStroke() },
+                        Modifier.testTag("omr_pdf_fs_redo_btn")
+                    )
+                }
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("🔍", style = MaterialTheme.typography.labelLarge)
+                    FilterPill("−", false, { updateZoom(pageScale - 0.25f) }, Modifier.testTag("omr_pdf_fs_zoom_out_btn"))
+                    Text(
+                        text = "${(pageScale * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("omr_pdf_fs_zoom_label")
+                    )
+                    FilterPill("+", false, { updateZoom(pageScale + 0.25f) }, Modifier.testTag("omr_pdf_fs_zoom_in_btn"))
+                    FilterPill("1:1", pageScale <= 1.01f, { updateZoom(1f) }, Modifier.testTag("omr_pdf_fs_zoom_reset_btn"))
                 }
                 if (tool == "pen" || tool == "highlighter") {
                     val isHighlighter = tool == "highlighter"
@@ -504,27 +653,60 @@ fun OmrPdfPracticeView(
                         )
                     }
                 }
-                PdfPageWithInk(
-                    sheet = sheet,
-                    file = pdfFile,
-                    page = page,
-                    pageStrokes = OmrPdfPractice.strokesForPage(strokes, page),
-                    allStrokes = strokes,
-                    tool = tool,
-                    penColor = penColor,
-                    penAlpha = penAlpha,
-                    highlightColor = highlightColor,
-                    highlightAlpha = highlightAlpha,
-                    onStrokesChange = onStrokesChange,
-                    onReplacePdf = { replaceLauncher.launch(arrayOf("application/pdf")) },
-                    replacing = replacing,
-                    onRemovePdf = {
-                        fullscreenPage = false
-                        onRemovePdf()
-                    },
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("omr_pdf_fullscreen_page")
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .onSizeChanged { pageViewportSize = it }
+                        .graphicsLayer {
+                            scaleX = pageScale
+                            scaleY = pageScale
+                            translationX = pageOffset.x
+                            translationY = pageOffset.y
+                        }
+                        .then(
+                            if (tool == "none") {
+                                Modifier.pointerInput(sheet.id) {
+                                    detectTransformGestures(
+                                        onGestureEnd = { onZoomChange(pageScale) }
+                                    ) { _, panChange, zoomChange, _ ->
+                                        val newScale = (pageScale * zoomChange).coerceIn(1f, 4f)
+                                        pageScale = newScale
+                                        pageOffset = if (newScale <= 1.01f) {
+                                            Offset.Zero
+                                        } else {
+                                            clampPageOffset(pageOffset + panChange, newScale)
+                                        }
+                                    }
+                                }
+                            } else Modifier
+                        )
+                ) {
+                    PdfPageWithInk(
+                        sheet = sheet,
+                        file = pdfFile,
+                        page = page,
+                        pageStrokes = OmrPdfPractice.strokesForPage(strokes, page),
+                        allStrokes = strokes,
+                        tool = tool,
+                        penColor = penColor,
+                        penAlpha = penAlpha,
+                        highlightColor = highlightColor,
+                        highlightAlpha = highlightAlpha,
+                        onStrokesChange = { commitStrokes(it) },
+                        onReplacePdf = { replaceLauncher.launch(arrayOf("application/pdf")) },
+                        replacing = replacing,
+                        onRemovePdf = {
+                            fullscreenPage = false
+                            onRemovePdf()
+                        },
+                        renderScale = kotlin.math.ceil(pageScale).toInt().coerceIn(1, 4).toFloat(),
+                        modifier = Modifier.fillMaxSize()
+                            .testTag("omr_pdf_fullscreen_page")
+                    )
+                }
                 Text(
                     text = "અહીંની પેન/હાઇલાઇટ નોંધો શીટમાં સેવ થાય છે • બબલ્સ બહારના વ્યૂમાં ભરો",
                     style = MaterialTheme.typography.labelSmall,
@@ -544,7 +726,7 @@ fun OmrPdfPracticeView(
             confirmButton = {
                 Button(onClick = {
                     showClearConfirm = false
-                    onStrokesChange(strokes.filterNot { it.page == page })
+                    commitStrokes(strokes.filterNot { it.page == page })
                 }) { Text("ભૂંસો") }
             },
             dismissButton = {
@@ -571,6 +753,9 @@ private fun PdfPageWithInk(
     onReplacePdf: () -> Unit,
     replacing: Boolean,
     onRemovePdf: () -> Unit,
+    // Crispness multiplier for the rendered bitmap when the reader is zoomed
+    // (integer steps, so pinch gestures don't re-render every frame).
+    renderScale: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -581,11 +766,12 @@ private fun PdfPageWithInk(
     var containerWidthPx by remember { mutableIntStateOf(0) }
     var livePoints by remember { mutableStateOf<List<Float>>(emptyList()) }
 
-    LaunchedEffect(sheet.pdfFilePath, page, containerWidthPx, retryTick) {
+    LaunchedEffect(sheet.pdfFilePath, page, containerWidthPx, renderScale, retryTick) {
         if (containerWidthPx <= 0) return@LaunchedEffect
         renderFailed = false
         bitmap = null
-        val bmp = OmrPdfPractice.renderPage(context, file, page, containerWidthPx)
+        val targetWidthPx = (containerWidthPx * renderScale.coerceIn(1f, 4f)).roundToInt()
+        val bmp = OmrPdfPractice.renderPage(context, file, page, targetWidthPx)
         if (bmp != null) {
             bitmap = bmp
         } else {
