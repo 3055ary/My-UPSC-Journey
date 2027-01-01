@@ -344,17 +344,6 @@ fun PyqHubScreen(
 
         item {
             HubActionCard(
-                title = "MCQ ટેસ્ટ & આન્સર શીટ",
-                subtitle = "કસ્ટમ પ્રશ્ન સંખ્યા અને વિષય પસંદ કરી ફુલ ટેસ્ટ આપો તથા વિશ્લેષણ જુઓ",
-                icon = Icons.Default.EditNote,
-                accent = ext.pink,
-                onClick = onOpenMcqTest,
-                tag = "open_mcq_test_btn"
-            )
-        }
-
-        item {
-            HubActionCard(
                 title = "OMR શીટ પ્રેક્ટિસ (${state.omrSheets.size})",
                 subtitle = "પ્રશ્ન સંખ્યા, વિકલ્પ E સાથે/વિના, ટાઇમર અને આન્સર કી ચેકિંગ સાથે કસ્ટમ OMR",
                 icon = Icons.Default.GridView,

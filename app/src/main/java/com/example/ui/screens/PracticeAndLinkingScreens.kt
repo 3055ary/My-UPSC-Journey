@@ -217,6 +217,11 @@ fun PyqPracticeScreen(
     var questionCountLimit by remember { mutableIntStateOf(-1) } // -1 = All
     var shuffleQuestions by remember { mutableStateOf(true) }
     var instantCheckEnabled by remember { mutableStateOf(true) }
+    // Instant check (MCQ test parity): show the correct answer and/or the explanation on reveal.
+    var instantShowCorrect by remember { mutableStateOf(true) }
+    var instantShowExplanation by remember { mutableStateOf(true) }
+    // Optional test title (MCQ test parity); blank keeps the automatic title.
+    var customSessionTitle by remember { mutableStateOf("") }
     var presetMode by remember { mutableStateOf("PRACTICE") } // PRACTICE, SPEED, CUSTOM, UPSC, GPSC
     var totalTimerEnabled by remember { mutableStateOf(false) }
     var totalTestMinutes by remember { mutableIntStateOf(60) }
@@ -357,6 +362,7 @@ fun PyqPracticeScreen(
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
 
     fun buildSessionTitle(): String {
+        customSessionTitle.trim().takeIf { it.isNotBlank() }?.let { return it }
         val targetMicro = state.microthemes.find { it.id == selectedMicrothemeId }
         val examPrefix = selectedExamObj?.let { "${it.shortCode.ifBlank { it.name }} " } ?: ""
         return when {
@@ -692,6 +698,28 @@ fun PyqPracticeScreen(
                                     onCheckedChange = { instantCheckEnabled = it; presetMode = "CUSTOM" }
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("ત્વરિત સાચો જવાબ બતાવો", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = instantShowCorrect, onCheckedChange = { instantShowCorrect = it })
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("ત્વરિત સમજૂતી બતાવો", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = instantShowExplanation, onCheckedChange = { instantShowExplanation = it })
+                            }
+                            OutlinedTextField(
+                                value = customSessionTitle,
+                                onValueChange = { customSessionTitle = it },
+                                label = { Text("ટેસ્ટનું શીર્ષક (વૈકલ્પિક)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
 
@@ -1248,8 +1276,8 @@ fun PyqPracticeScreen(
 
                     items(practiceOptions) { (key, text) ->
                         val isSelected = chosen == key
-                        val isRightOpt = isRevealed && isCorrectPyqOption(q.correctOption, key)
-                        val isWrongSelected = isRevealed && isSelected && q.correctOption.isNotBlank() && !isRightOpt
+                        val isRightOpt = isRevealed && instantShowCorrect && isCorrectPyqOption(q.correctOption, key)
+                        val isWrongSelected = isRevealed && isSelected && q.correctOption.isNotBlank() && !isCorrectPyqOption(q.correctOption, key)
                         val optSlot = richMedia.optionSlot(key)
                         val hideOptText = optSlot.hasImage && optSlot.replaceText
                         Surface(
@@ -1391,7 +1419,7 @@ fun PyqPracticeScreen(
                                     onUndo = { undoAnno() },
                                     onSave = { persistAnnotation(record = false) }
                                     )
-                                    if (!hideExpText && q.explanation.isNotBlank()) {
+                                    if (!hideExpText && instantShowExplanation && q.explanation.isNotBlank()) {
                                         Spacer(Modifier.height(4.dp))
                                         com.example.ui.components.AnnotationPenBox(
                                             block = "EXP",
