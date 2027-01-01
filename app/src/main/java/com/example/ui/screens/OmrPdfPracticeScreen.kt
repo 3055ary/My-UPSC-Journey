@@ -132,6 +132,15 @@ fun OmrPdfPracticeView(
     // it locally and report the settled value through [onZoomChange].
     zoomLevel: Float = 1f,
     onZoomChange: (Float) -> Unit = {},
+    // Reference exam layout: the screen's dark-green top bar owns the tool
+    // pills (and undo/redo), so the caller can hide this view's toolbar card
+    // and drive the active tool externally. Null externalTool = internal.
+    hideToolbar: Boolean = false,
+    externalTool: String? = null,
+    onToolChange: (String) -> Unit = {},
+    undoRequest: Int = 0,
+    redoRequest: Int = 0,
+    onRedoAvailableChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -189,6 +198,11 @@ fun OmrPdfPracticeView(
         onStrokesChange(newStrokes)
     }
 
+    fun setTool(newTool: String) {
+        tool = newTool
+        onToolChange(newTool)
+    }
+
     val totalPages = sheet.pdfPageCount.coerceAtLeast(1)
     val page = currentPage.coerceIn(0, totalPages - 1)
     val pdfFile = remember(sheet.pdfFilePath) { File(sheet.pdfFilePath) }
@@ -197,6 +211,21 @@ fun OmrPdfPracticeView(
 
     LaunchedEffect(externalFullscreenRequest) {
         if (externalFullscreenRequest > 0 && fileExists) fullscreenPage = true
+    }
+
+    // Top-bar driven tools (reference exam layout): adopt the caller's tool,
+    // and honour one-shot undo/redo signals from the top-bar pills.
+    LaunchedEffect(externalTool) {
+        if (externalTool != null && externalTool != tool) tool = externalTool
+    }
+    LaunchedEffect(undoRequest) {
+        if (undoRequest > 0) undoLastStroke()
+    }
+    LaunchedEffect(redoRequest) {
+        if (redoRequest > 0) redoLastStroke()
+    }
+    LaunchedEffect(redoStrokes) {
+        onRedoAvailableChange(redoStrokes.isNotEmpty())
     }
 
     // External zoom changes (sheet reload / draft restore) adopt the saved
@@ -287,6 +316,9 @@ fun OmrPdfPracticeView(
         }
 
         // ── Drawing toolbar ────────────────────────────────────────────────
+        // Hidden in the reference exam layout: tools live in the screen's
+        // dark-green top bar; only the slim colour row below remains.
+        if (!hideToolbar) {
         DarkCard(
             elevated = true,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -297,23 +329,23 @@ fun OmrPdfPracticeView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterPill("✋ હાથ", tool == "none", { tool = "none" }, Modifier.testTag("omr_pdf_tool_none"))
+                    FilterPill("✋ હાથ", tool == "none", { setTool("none") }, Modifier.testTag("omr_pdf_tool_none"))
                     FilterPill(
                         if (tool == "pen") "✎ પેન ✓" else "✎ પેન",
                         tool == "pen",
-                        { tool = "pen" },
+                        { setTool("pen") },
                         Modifier.testTag("omr_pdf_tool_pen")
                     )
                     FilterPill(
                         if (tool == "highlighter") "🖍 હાઇલાઇટ ✓" else "🖍 હાઇલાઇટ",
                         tool == "highlighter",
-                        { tool = "highlighter" },
+                        { setTool("highlighter") },
                         Modifier.testTag("omr_pdf_tool_highlighter")
                     )
                     FilterPill(
                         if (tool == "eraser") "🧽 રબર ✓" else "🧽 રબર",
                         tool == "eraser",
-                        { tool = "eraser" },
+                        { setTool("eraser") },
                         Modifier.testTag("omr_pdf_tool_eraser")
                     )
                     FilterPill("↩ પાછું", false, {
@@ -408,6 +440,39 @@ fun OmrPdfPracticeView(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+        }
+
+        // Slim colour/alpha row for the top-bar layout (no hint texts, no
+        // zoom row — pinch still works in hand mode).
+        if (hideToolbar && (tool == "pen" || tool == "highlighter")) {
+            val slimIsHighlighter = tool == "highlighter"
+            val slimColor = if (slimIsHighlighter) highlightColor else penColor
+            val slimAlpha = if (slimIsHighlighter) highlightAlpha else penAlpha
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnnotationPalette.forEach { c ->
+                    PdfColorSwatch(
+                        colorHex = c,
+                        selected = slimColor.equals(c, ignoreCase = true),
+                        onClick = {
+                            if (slimIsHighlighter) highlightColor = c else penColor = c
+                        },
+                        modifier = Modifier.testTag("omr_pdf_topbar_color_$c")
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Slider(
+                    value = slimAlpha,
+                    onValueChange = {
+                        if (slimIsHighlighter) highlightAlpha = it else penAlpha = it
+                    },
+                    valueRange = if (slimIsHighlighter) 0.15f..0.65f else 0.2f..1f,
+                    modifier = Modifier.width(110.dp).testTag("omr_pdf_topbar_alpha_slider")
+                )
             }
         }
 
@@ -579,23 +644,23 @@ fun OmrPdfPracticeView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterPill("✋ હાથ", tool == "none", { tool = "none" }, Modifier.testTag("omr_pdf_fs_tool_none"))
+                    FilterPill("✋ હાથ", tool == "none", { setTool("none") }, Modifier.testTag("omr_pdf_fs_tool_none"))
                     FilterPill(
                         if (tool == "pen") "✎ પેન ✓" else "✎ પેન",
                         tool == "pen",
-                        { tool = "pen" },
+                        { setTool("pen") },
                         Modifier.testTag("omr_pdf_fs_tool_pen")
                     )
                     FilterPill(
                         if (tool == "highlighter") "🖍 હાઇલાઇટ ✓" else "🖍 હાઇલાઇટ",
                         tool == "highlighter",
-                        { tool = "highlighter" },
+                        { setTool("highlighter") },
                         Modifier.testTag("omr_pdf_fs_tool_highlighter")
                     )
                     FilterPill(
                         if (tool == "eraser") "🧽 રબર ✓" else "🧽 રબર",
                         tool == "eraser",
-                        { tool = "eraser" },
+                        { setTool("eraser") },
                         Modifier.testTag("omr_pdf_fs_tool_eraser")
                     )
                     FilterPill("↩ પાછું", false, {
