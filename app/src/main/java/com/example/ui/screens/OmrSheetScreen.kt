@@ -558,11 +558,12 @@ fun OmrSheetScreen(
                 "REVIEW" -> activeSheet?.title
                 else -> "${state.omrSheets.size} સાચવેલ OMR શીટ્સ"
             }
-            // Landscape PDF practice gets the reference layout's dark-green
-            // header: ✕ • sheet title + page/fullscreen • ‹ › pagers.
-            val landscapePdfHeader = isLandscape && phase == "FILLING" &&
+            // PDF exam gets the reference layout's dark-green header in both
+            // orientations: ✕ • title + page/fullscreen • ‹ › • 👁 • ⋮,
+            // with the equal-width tool pills row underneath.
+            val pdfExamHeader = phase == "FILLING" &&
                 activeSheet?.pdfFilePath?.isNotBlank() == true
-            if (landscapePdfHeader) {
+            if (pdfExamHeader) {
                 val sheetNow = activeSheet!!
                 val totalPages = sheetNow.pdfPageCount.coerceAtLeast(1)
                 val pageNow = pdfPage.coerceIn(0, totalPages - 1)
@@ -1297,16 +1298,20 @@ fun OmrSheetScreen(
                 }
 
                 // ── Shared FILLING pieces ────────────────────────────────────
-                // Portrait: timer panel, content and action row stack in one
-                // column. Landscape (with a PDF attached): the reference
-                // layout — big PDF page on the left, timer + bubbles +
-                // draft/submit actions in a right sidebar.
+                // Non-PDF sheets: timer panel, content and action row stack
+                // in one column. PDF exam (any orientation): the reference
+                // layout — PDF page plus a cream panel holding the timer
+                // card, filter chips, mode toggle, scrolling bubble list and
+                // the fixed draft/submit actions.
                 val timerPanel: @Composable () -> Unit = {
                     // Sticky timer & progress panel. Landscape PDF exam uses
                     // the reference HTML prototype's cream card (navy accents);
                     // every other context keeps the app's standard DarkCard.
                     val examChrome = sheet.pdfFilePath.isNotBlank()
-                    val examLayout = examChrome && isLandscape
+                    // Reference exam layout applies to PDF sheets in BOTH
+                    // orientations (landscape: right sidebar; portrait:
+                    // cream panel stacked below the PDF page).
+                    val examLayout = examChrome
                     val effectiveTimerColor = if (examChrome && timerColor == ext.cyan) {
                         Color(0xFF123F33)
                     } else {
@@ -1437,9 +1442,8 @@ fun OmrSheetScreen(
                         }
                         }
 
-                        // Mode toggle: in the landscape exam layout it sits in
-                        // the sidebar (PDF+પેન | બબલ શીટ); portrait keeps its
-                        // switch row below.
+                        // Mode toggle (PDF exam, both orientations): sits in
+                        // the cream panel — 📄 PDF+પેન | ▦ બબલ શીટ.
                         if (examLayout) {
                             Spacer(Modifier.height(2.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1447,31 +1451,15 @@ fun OmrSheetScreen(
                                     "📄 PDF+પેન",
                                     fillingView == "PDF",
                                     { fillingView = "PDF" },
-                                    Modifier.weight(1f),
+                                    Modifier.weight(1f).testTag("omr_filling_pdf_view_btn"),
                                     accentColor = Color(0xFF1E3A5F)
                                 )
                                 FilterPill(
                                     "▦ બબલ શીટ",
                                     fillingView == "BUBBLES",
                                     { fillingView = "BUBBLES" },
-                                    Modifier.weight(1f),
+                                    Modifier.weight(1f).testTag("omr_filling_bubbles_view_btn"),
                                     accentColor = Color(0xFF1E3A5F)
-                                )
-                            }
-                        } else if (!isLandscape && sheet.pdfFilePath.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterPill(
-                                    "📄 PDF + પેન/હાઇલાઇટ",
-                                    fillingView == "PDF",
-                                    { fillingView = "PDF" },
-                                    Modifier.testTag("omr_filling_pdf_view_btn")
-                                )
-                                FilterPill(
-                                    "▦ બબલ શીટ",
-                                    fillingView == "BUBBLES",
-                                    { fillingView = "BUBBLES" },
-                                    Modifier.testTag("omr_filling_bubbles_view_btn")
                                 )
                             }
                         }
@@ -1652,12 +1640,18 @@ fun OmrSheetScreen(
                             }
                         }
                     }
-                } else {
+                } else if (hasPdf) {
+                    // Portrait PDF exam: the same reference layout stacked —
+                    // PDF page on top (internal toolbar hidden; the green
+                    // top bar owns the tools), cream panel below with the
+                    // timer card, filter chips, mode toggle, scrolling
+                    // bubble list and fixed draft/submit actions. The 👁
+                    // top-bar button hides the panel (page goes full-area);
+                    // બબલ શીટ mode shows the panel full-width.
                     Column(
                         modifier = Modifier.fillMaxSize().padding(padding)
                     ) {
-                        timerPanel()
-                        if (fillingView == "PDF" && hasPdf) {
+                        if (fillingView == "PDF") {
                             OmrPdfPracticeView(
                                 sheet = sheet,
                                 responses = responses,
@@ -1672,14 +1666,44 @@ fun OmrSheetScreen(
                                 onToggleFlag = { qNo -> toggleFlag(qNo) },
                                 onReplacePdf = { att -> replaceSheetPdf(att) },
                                 onRemovePdf = { removeSheetPdf() },
-                                bubbleContent = { bubbleList(Modifier.weight(1f).fillMaxWidth()) },
+                                compactHeader = true,
+                                hideToolbar = true,
+                                externalTool = pdfTool,
+                                onToolChange = { newTool -> pdfTool = newTool },
+                                undoRequest = pdfUndoRequest,
+                                redoRequest = pdfRedoRequest,
+                                onRedoAvailableChange = { canRedo -> pdfCanRedo = canRedo },
+                                showBubblePanel = false,
+                                externalFullscreenRequest = pdfFullscreenRequest,
                                 zoomLevel = pdfZoomLevel,
                                 onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
-                                modifier = Modifier.weight(1f).fillMaxWidth()
+                                modifier = Modifier
+                                    .weight(if (examPanelVisible) 1.15f else 1f)
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFEDEFE6))
                             )
-                        } else {
-                            bubbleList(Modifier.weight(1f).fillMaxWidth())
                         }
+                        if (examPanelVisible || fillingView == "BUBBLES") {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFFCF7EA))
+                                    .padding(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                timerPanel()
+                                bubbleList(Modifier.weight(1f).fillMaxWidth())
+                                actionRow()
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(padding)
+                    ) {
+                        timerPanel()
+                        bubbleList(Modifier.weight(1f).fillMaxWidth())
                         actionRow()
                     }
                 }
