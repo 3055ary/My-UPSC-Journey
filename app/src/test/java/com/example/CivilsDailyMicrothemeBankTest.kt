@@ -81,12 +81,12 @@ class CivilsDailyMicrothemeBankTest {
         seedCatalogueAndImport()
 
         val rows = repository.getAllPyqQuestionsSync()
-        // 4,296 rows: all questions across 20 uspc2026 books are stored,
-        // including the 2 questions that repeat text+options (different years).
+        // 4,024 rows: all questions across all bundled books are stored,
+        // including duplicates that repeat text+options across exam years.
         // The UNIQUE contentHash constraint was removed so duplicates are preserved.
-        assertEquals(4296, rows.size)
-        assertEquals(1948, rows.count { it.stage == "PRELIMS" })
-        assertEquals(2348, rows.count { it.stage == "MAINS" })
+        assertEquals(4024, rows.size)
+        assertEquals(1993, rows.count { it.stage == "PRELIMS" })
+        assertEquals(2031, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -151,6 +151,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(4296, repository.getAllPyqQuestionsSync().size)
+        assertEquals(4024, repository.getAllPyqQuestionsSync().size)
     }
 }
