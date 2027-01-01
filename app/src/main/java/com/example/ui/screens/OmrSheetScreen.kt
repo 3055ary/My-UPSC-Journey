@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -97,6 +98,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun OmrSheetScreen(
@@ -164,6 +168,17 @@ fun OmrSheetScreen(
     // Incremented by the landscape header's "⛶ ફુલસ્ક્રીન" label to ask the
     // PDF practice view to open its full-screen reader.
     var pdfFullscreenRequest by remember { mutableIntStateOf(0) }
+    // Universal PDF exam state: reader zoom + printed question# → page map
+    // (auto-detected at attach time, editable during practice), restored
+    // from the sheet and written back by every save via sheetWithPdf().
+    var pdfZoomLevel by remember { mutableFloatStateOf(1f) }
+    var pdfQuestionPageMap by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
+    var manualPageMapText by remember { mutableStateOf("") }
+    var showSubmitConfirm by remember { mutableStateOf(false) }
+    var showPageMapDialog by remember { mutableStateOf(false) }
+    var pageMapDraftText by remember { mutableStateOf("") }
+    var pageMapDetectBusy by remember { mutableStateOf(false) }
+    var pageMapStatusText by remember { mutableStateOf("") }
     var pdfStrokeVersion by remember { mutableIntStateOf(0) }
     var pdfAutosaveArmed by remember { mutableStateOf(false) }
     var fillingView by remember { mutableStateOf("BUBBLES") } // BUBBLES | PDF
@@ -177,6 +192,13 @@ fun OmrSheetScreen(
                 if (att != null) {
                     val previous = pendingPdf
                     pendingPdf = att
+                    manualPageMapText = ""
+                    // Reliable text-layer detection pre-fills the setup fields;
+                    // the student can still edit them before creating the sheet.
+                    if (att.detectedQuestionCount > 0) {
+                        startQNoText = att.detectedStartQuestionNumber.toString()
+                        questionCountText = att.detectedQuestionCount.coerceIn(1, 250).toString()
+                    }
                     if (previous != null && previous.filePath != att.filePath) {
                         withContext(Dispatchers.IO) { runCatching { File(previous.filePath).delete() } }
                     }
@@ -211,6 +233,10 @@ fun OmrSheetScreen(
         pdfStrokes.clear()
         pdfStrokes.addAll(OmrPdfPractice.decodeStrokes(sheet.pdfAnnotationsJson))
         pdfPage = sheet.pdfLastPage.coerceIn(0, (sheet.pdfPageCount - 1).coerceAtLeast(0))
+        pdfZoomLevel = sheet.pdfZoomLevel.takeIf { it > 0f }?.coerceIn(1f, 4f) ?: 1f
+        pdfQuestionPageMap = OmrPdfPractice.decodeQuestionPageMap(sheet.pdfQuestionPageMapJson)
+        showSubmitConfirm = false
+        showPageMapDialog = false
         pdfStrokeVersion = 0
         pdfAutosaveArmed = false
         pendingPdf = null
@@ -219,10 +245,13 @@ fun OmrSheetScreen(
         phase = targetPhase
     }
 
-    /** Merges the live PDF page + ink into a sheet copy before any save. */
+    /** Merges the live PDF page + ink + zoom + question map into a sheet copy before any save. */
     fun sheetWithPdf(base: OmrSheetEntity): OmrSheetEntity = base.copy(
         pdfLastPage = pdfPage.coerceAtLeast(0),
-        pdfAnnotationsJson = OmrPdfPractice.encodeStrokes(pdfStrokes.toList())
+        pdfAnnotationsJson = OmrPdfPractice.encodeStrokes(pdfStrokes.toList()),
+        pdfQuestionPageMapJson = OmrPdfPractice.encodeQuestionPageMap(pdfQuestionPageMap),
+        pdfZoomLevel = pdfZoomLevel.coerceIn(1f, 4f),
+        pdfExamStartedAt = if (base.pdfExamStartedAt > 0L) base.pdfExamStartedAt else System.currentTimeMillis()
     )
 
     fun deletePdfFileIfUnreferenced(path: String, excludeSheetId: Long = -1L) {
@@ -254,7 +283,7 @@ fun OmrSheetScreen(
         }
     }
 
-    LaunchedEffect(pdfStrokeVersion, pdfPage) {
+    LaunchedEffect(pdfStrokeVersion, pdfPage, pdfZoomLevel) {
         if (!pdfAutosaveArmed) return@LaunchedEffect
         delay(1200L)
         persistPdfAutosave()
@@ -297,12 +326,18 @@ fun OmrSheetScreen(
         pdfPage = 0
         pdfStrokeVersion = 0
         pdfAutosaveArmed = false
+        pdfZoomLevel = 1f
+        // Keep only detected mappings that belong to this sheet's range.
+        val endNo = sheet.startQuestionNumber + sheet.questionCount - 1
+        pdfQuestionPageMap = att.questionPageMap.filterKeys { it in sheet.startQuestionNumber..endNo }
         val updated = sheet.copy(
             pdfFilePath = att.filePath,
             pdfName = att.displayName,
             pdfPageCount = att.pageCount,
             pdfLastPage = 0,
-            pdfAnnotationsJson = "[]"
+            pdfAnnotationsJson = "[]",
+            pdfQuestionPageMapJson = OmrPdfPractice.encodeQuestionPageMap(pdfQuestionPageMap),
+            pdfZoomLevel = 1f
         )
         activeSheet = updated
         val evaluated = OmrCodecAndScorer.applyEvaluation(
@@ -312,7 +347,12 @@ fun OmrSheetScreen(
             flagged = flaggedQuestions,
             markEvaluatedIfKeyPresent = false
         )
-        onSaveOmrSheet(evaluated, false, "નવી PDF જોડાઈ") { savedId ->
+        val notice = if (att.detectedQuestionCount > 0) {
+            "નવી PDF જોડાઈ • ${att.detectedQuestionCount} પ્રશ્નો ઓળખાયા"
+        } else {
+            "નવી PDF જોડાઈ"
+        }
+        onSaveOmrSheet(evaluated, false, notice) { savedId ->
             activeSheet = activeSheet?.copy(id = savedId)
         }
         if (oldPath.isNotBlank() && oldPath != att.filePath) deletePdfFileIfUnreferenced(oldPath, sheet.id)
@@ -325,6 +365,8 @@ fun OmrSheetScreen(
         pdfPage = 0
         pdfStrokeVersion = 0
         pdfAutosaveArmed = false
+        pdfZoomLevel = 1f
+        pdfQuestionPageMap = emptyMap()
         fillingView = "BUBBLES"
         reviewView = "LIST"
         val updated = sheet.copy(
@@ -332,7 +374,9 @@ fun OmrSheetScreen(
             pdfName = "",
             pdfPageCount = 0,
             pdfLastPage = 0,
-            pdfAnnotationsJson = "[]"
+            pdfAnnotationsJson = "[]",
+            pdfQuestionPageMapJson = "{}",
+            pdfZoomLevel = 1f
         )
         activeSheet = updated
         val evaluated = OmrCodecAndScorer.applyEvaluation(
@@ -358,6 +402,32 @@ fun OmrSheetScreen(
     fun onPdfPageChanged(newPage: Int) {
         pdfPage = newPage
         pdfAutosaveArmed = true
+    }
+
+    fun onPdfZoomChanged(newZoom: Float) {
+        val clamped = newZoom.coerceIn(1f, 4f)
+        if (kotlin.math.abs(clamped - pdfZoomLevel) > 0.001f) {
+            pdfZoomLevel = clamped
+            pdfAutosaveArmed = true
+        }
+    }
+
+    /** Saves an edited (detected or manual) question→page mapping on the sheet. */
+    fun applyPdfQuestionPageMap(map: Map<Int, Int>) {
+        val sheet = activeSheet ?: return
+        pdfQuestionPageMap = map
+        val updated = sheetWithPdf(sheet.copy(elapsedSeconds = elapsedSeconds))
+        activeSheet = updated
+        val evaluated = OmrCodecAndScorer.applyEvaluation(
+            sheet = updated,
+            responses = responses.toMap(),
+            answerKey = answerKey.toMap(),
+            flagged = flaggedQuestions,
+            markEvaluatedIfKeyPresent = false
+        )
+        onSaveOmrSheet(evaluated, false, "પ્રશ્ન→પાનું મેપિંગ સેવ થયું") { savedId ->
+            activeSheet = activeSheet?.copy(id = savedId)
+        }
     }
 
     LaunchedEffect(initialSheetId, state.omrSheets) {
@@ -407,6 +477,7 @@ fun OmrSheetScreen(
     }
 
     fun submitFillingToReview() {
+        showSubmitConfirm = false
         val sheet = activeSheet ?: return
         val base = sheetWithPdf(
             sheet.copy(
@@ -832,7 +903,7 @@ fun OmrSheetScreen(
                                 ) {
                                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = ext.coral, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text(if (pdfCopyBusy) "PDF કૉપી થાય છે…" else "📄 PDF પસંદ કરો")
+                                    Text(if (pdfCopyBusy) "PDF કૉપી અને પ્રશ્નો શોધાય છે…" else "📄 PDF પસંદ કરો")
                                 }
                             } else {
                                 Row(
@@ -871,6 +942,7 @@ fun OmrSheetScreen(
                                         onClick = {
                                             val oldPath = att.filePath
                                             pendingPdf = null
+                                            manualPageMapText = ""
                                             scope.launch {
                                                 withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
                                             }
@@ -878,6 +950,50 @@ fun OmrSheetScreen(
                                         modifier = Modifier.testTag("omr_remove_pending_pdf_btn")
                                     ) { Text("હટાવો", color = ext.coral) }
                                 }
+                                if (att.detectedQuestionCount > 0) {
+                                    Spacer(Modifier.height(8.dp))
+                                    val detectedEnd = att.detectedStartQuestionNumber + att.detectedQuestionCount - 1
+                                    Text(
+                                        text = "✓ ${att.detectedStartQuestionNumber} થી $detectedEnd સુધી ${att.detectedQuestionCount} પ્રશ્નો ઓળખાયા • પ્રશ્ન નંબર પર tap કરવાથી તેનું પાનું ખુલશે",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ext.emerald,
+                                        modifier = Modifier.testTag("omr_pdf_detected_info")
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            startQNoText = att.detectedStartQuestionNumber.toString()
+                                            questionCountText = att.detectedQuestionCount.coerceIn(1, 250).toString()
+                                        },
+                                        modifier = Modifier.testTag("omr_pdf_apply_detection_btn")
+                                    ) { Text("ઓળખાયેલા પ્રશ્નો વાપરો") }
+                                } else {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = "આ PDF scanned હોય અથવા પ્રશ્ન નંબર ટેક્સ્ટમાંથી વિશ્વાસપૂર્વક ન મળ્યા — કુલ પ્રશ્નો ઉપર મેન્યુઅલી સેટ કરો.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                val parsedManualMap = remember(manualPageMapText, att.pageCount) {
+                                    OmrPdfPractice.parseQuestionPageMapText(manualPageMapText, att.pageCount)
+                                }
+                                OutlinedTextField(
+                                    value = manualPageMapText,
+                                    onValueChange = { manualPageMapText = it },
+                                    label = { Text("પ્રશ્ન→પાનું Mapping (વૈકલ્પિક) — ex. 1=1, 26=3") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("omr_manual_page_map_input")
+                                )
+                                Text(
+                                    text = when {
+                                        manualPageMapText.isBlank() -> "ખાલી રાખશો તો auto-detected mapping વપરાશે (જો મળ્યું હોય તો)."
+                                        parsedManualMap.isEmpty() -> "⚠ Mapping સમજાયું નહીં — '1=1, 26=3' ફોર્મેટ વાપરો."
+                                        else -> "✓ ${parsedManualMap.size} anchors મળ્યા"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (parsedManualMap.isNotEmpty()) ext.emerald else ext.textMuted
+                                )
                             }
                         }
                     }
@@ -890,6 +1006,12 @@ fun OmrSheetScreen(
                                 val durationMins = (durationMinutesText.toIntOrNull() ?: 120).coerceIn(1, 360)
                                 val posMarks = (marksCorrectText.toDoubleOrNull() ?: 2.0).coerceAtLeast(0.25)
                                 val negMarks = (negativeWrongText.toDoubleOrNull() ?: 0.67).coerceAtLeast(0.0)
+                                val manualMap = OmrPdfPractice.parseQuestionPageMapText(
+                                    manualPageMapText, pendingPdf?.pageCount ?: 0
+                                )
+                                val endNo = startNo + count - 1
+                                val initialMap = (if (manualMap.isNotEmpty()) manualMap else pendingPdf?.questionPageMap.orEmpty())
+                                    .filterKeys { it in startNo..endNo }
                                 val newSheet = OmrSheetEntity(
                                     title = titleInput.trim().ifBlank { "OMR શીટ ($count Qs)" },
                                     subjectId = selectedSubjectId,
@@ -909,7 +1031,10 @@ fun OmrSheetScreen(
                                     pdfName = pendingPdf?.displayName ?: "",
                                     pdfPageCount = pendingPdf?.pageCount ?: 0,
                                     pdfLastPage = 0,
-                                    pdfAnnotationsJson = "[]"
+                                    pdfAnnotationsJson = "[]",
+                                    pdfQuestionPageMapJson = OmrPdfPractice.encodeQuestionPageMap(initialMap),
+                                    pdfZoomLevel = 1f,
+                                    pdfExamStartedAt = System.currentTimeMillis()
                                 )
                                 loadSheetIntoSession(newSheet, "FILLING")
                                 onSaveOmrSheet(newSheet, false, null) { savedId ->
@@ -964,9 +1089,12 @@ fun OmrSheetScreen(
                                         accuracyPercent = 0.0,
                                         createdAt = System.currentTimeMillis(),
                                         completedAt = null,
-                                        // Same paper, fresh attempt: keep the PDF, clear ink + page.
+                                        // Same paper, fresh attempt: keep the PDF + mapping,
+                                        // clear ink + page; zoom/start reset for the new try.
                                         pdfLastPage = 0,
-                                        pdfAnnotationsJson = "[]"
+                                        pdfAnnotationsJson = "[]",
+                                        pdfZoomLevel = 1f,
+                                        pdfExamStartedAt = 0L
                                     )
                                     loadSheetIntoSession(cloned, "FILLING")
                                     onSaveOmrSheet(cloned, false, null) { savedId ->
@@ -1006,10 +1134,15 @@ fun OmrSheetScreen(
                     sheet.timerEnabled && remainingSecs <= 300L -> ext.gold
                     else -> ext.cyan
                 }
+                val examStartTs = sheet.pdfExamStartedAt.takeIf { it > 0L } ?: sheet.createdAt
+                val examStartText = remember(examStartTs) {
+                    SimpleDateFormat("hh:mm a", Locale("gu", "IN")).format(Date(examStartTs))
+                }
 
                 val visibleQNos by remember(allQNos, fillingFilter, flaggedQuestions) {
                     derivedStateOf {
                         when (fillingFilter) {
+                            "FILLED" -> allQNos.filter { !responses[it].isNullOrBlank() }
                             "UNFILLED" -> allQNos.filter { responses[it].isNullOrBlank() }
                             "FLAGGED" -> allQNos.filter { it in flaggedQuestions }
                             else -> allQNos
@@ -1029,6 +1162,12 @@ fun OmrSheetScreen(
                 fun toggleFlag(qNo: Int) {
                     flaggedQuestions = if (qNo in flaggedQuestions) flaggedQuestions - qNo else flaggedQuestions + qNo
                 }
+                fun jumpToQuestionPage(qNo: Int) {
+                    val targetPage = OmrPdfPractice.pageForQuestion(
+                        pdfQuestionPageMap, qNo, sheet.pdfPageCount
+                    ) ?: return
+                    onPdfPageChanged(targetPage)
+                }
 
                 // ── Shared FILLING pieces ────────────────────────────────────
                 // Portrait: timer panel, content and action row stack in one
@@ -1039,7 +1178,10 @@ fun OmrSheetScreen(
                     // Sticky timer & progress panel
                     DarkCard(
                         elevated = true,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (isLandscape) 8.dp else 16.dp,
+                            vertical = 8.dp
+                        )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1061,6 +1203,12 @@ fun OmrSheetScreen(
                                         text = "ભરેલા: $filledCount/${allQNos.size} • ખાલી: $blankCount • ડાઉટ: ${flaggedQuestions.size}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.textMuted
+                                    )
+                                    Text(
+                                        text = "શરૂઆત: $examStartText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.textMuted,
+                                        modifier = Modifier.testTag("omr_exam_start_time")
                                     )
                                 }
                             }
@@ -1088,6 +1236,7 @@ fun OmrSheetScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             FilterPill("બધા (${allQNos.size})", fillingFilter == "ALL", { fillingFilter = "ALL" })
+                            FilterPill("ભરેલા ($filledCount)", fillingFilter == "FILLED", { fillingFilter = "FILLED" })
                             FilterPill("ખાલી ($blankCount)", fillingFilter == "UNFILLED", { fillingFilter = "UNFILLED" })
                             FilterPill("ડાઉટ (${flaggedQuestions.size})", fillingFilter == "FLAGGED", { fillingFilter = "FLAGGED" })
 
@@ -1098,6 +1247,36 @@ fun OmrSheetScreen(
                                     FilterPill(label, false, {
                                         scope.launchSafe { fillingListState.animateScrollToItem(idx * 25) }
                                     })
+                                }
+                            }
+                        }
+
+                        if (sheet.pdfFilePath.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterPill(
+                                    "🔗 પાનું મેપ",
+                                    false,
+                                    {
+                                        pageMapDraftText = OmrPdfPractice.questionPageMapToAnchorText(pdfQuestionPageMap)
+                                        pageMapStatusText = if (pdfQuestionPageMap.isEmpty()) {
+                                            "હજી mapping નથી — Auto-detect ચલાવો અથવા anchors લખો."
+                                        } else {
+                                            ""
+                                        }
+                                        showPageMapDialog = true
+                                    },
+                                    Modifier.testTag("omr_page_map_btn")
+                                )
+                                if (pdfQuestionPageMap.isNotEmpty()) {
+                                    Text(
+                                        text = "✓ પ્રશ્ન નંબર tap = પાનું",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.emerald
+                                    )
                                 }
                             }
                         }
@@ -1134,7 +1313,10 @@ fun OmrSheetScreen(
                         modifier = listModifier
                             .fillMaxWidth()
                             .testTag("omr_bubble_list"),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (isLandscape) 6.dp else 16.dp,
+                            vertical = 6.dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (visibleQNos.isEmpty()) {
@@ -1148,6 +1330,9 @@ fun OmrSheetScreen(
                         } else {
                             items(visibleQNos, key = { it }) { qNo ->
                                 val chosen = responses[qNo].orEmpty()
+                                val mappedPage = OmrPdfPractice.pageForQuestion(
+                                    pdfQuestionPageMap, qNo, sheet.pdfPageCount
+                                )
                                 OmrFillingRowCard(
                                     qNo = qNo,
                                     options = options,
@@ -1157,7 +1342,12 @@ fun OmrSheetScreen(
                                     lockSelectionMode = sheet.lockSelectionMode,
                                     isEvenRow = qNo % 2 == 0,
                                     onSelectOption = { opt -> selectOption(qNo, opt) },
-                                    onToggleFlag = { toggleFlag(qNo) }
+                                    onToggleFlag = { toggleFlag(qNo) },
+                                    pageNumber = mappedPage?.plus(1),
+                                    onQuestionClick = if (mappedPage != null) {
+                                        { jumpToQuestionPage(qNo) }
+                                    } else null,
+                                    miniBubbles = isLandscape
                                 )
                             }
                         }
@@ -1182,7 +1372,7 @@ fun OmrSheetScreen(
                             Text("ડ્રાફ્ટ સાચવો")
                         }
                         Button(
-                            onClick = { submitFillingToReview() },
+                            onClick = { showSubmitConfirm = true },
                             colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
                             modifier = Modifier.weight(1.3f).testTag("submit_omr_btn")
                         ) {
@@ -1221,7 +1411,9 @@ fun OmrSheetScreen(
                             compactHeader = true,
                             showBubblePanel = false,
                             externalFullscreenRequest = pdfFullscreenRequest,
-                            modifier = Modifier.weight(1.5f).fillMaxHeight()
+                            zoomLevel = pdfZoomLevel,
+                            onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
+                            modifier = Modifier.weight(3f).fillMaxHeight()
                         )
                         Column(
                             modifier = Modifier.weight(1f).fillMaxHeight()
@@ -1252,6 +1444,8 @@ fun OmrSheetScreen(
                                 onReplacePdf = { att -> replaceSheetPdf(att) },
                                 onRemovePdf = { removeSheetPdf() },
                                 bubbleContent = { bubbleList(Modifier.weight(1f).fillMaxWidth()) },
+                                zoomLevel = pdfZoomLevel,
+                                onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
                                 modifier = Modifier.weight(1f).fillMaxWidth()
                             )
                         } else {
@@ -1274,6 +1468,13 @@ fun OmrSheetScreen(
                     }
                 }
                 val avgSecsPerQ = if (summary.attemptedCount > 0) elapsedSeconds / summary.attemptedCount else 0L
+                val examTimesText = remember(sheet.pdfExamStartedAt, sheet.createdAt, sheet.completedAt) {
+                    val fmt = SimpleDateFormat("hh:mm a", Locale("gu", "IN"))
+                    val startTs = sheet.pdfExamStartedAt.takeIf { it > 0L } ?: sheet.createdAt
+                    val startLabel = fmt.format(Date(startTs))
+                    val endLabel = sheet.completedAt?.let { fmt.format(Date(it)) } ?: "—"
+                    "શરૂઆત: $startLabel • પૂર્ણ: $endLabel"
+                }
 
                 val filteredReviewQNos by remember(allQNos, reviewFilter, flaggedQuestions) {
                     derivedStateOf {
@@ -1330,6 +1531,8 @@ fun OmrSheetScreen(
                             onToggleFlag = {},
                             onReplacePdf = { att -> replaceSheetPdf(att) },
                             onRemovePdf = { removeSheetPdf() },
+                            zoomLevel = pdfZoomLevel,
+                            onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
                     } else {
@@ -1370,6 +1573,12 @@ fun OmrSheetScreen(
                                 text = "કુલ સમય: ${OmrCodecAndScorer.formatDurationClock(elapsedSeconds)} • સરેરાશ: ${avgSecsPerQ}s/પ્રશ્ન",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ext.cyan
+                            )
+                            Text(
+                                text = examTimesText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.textMuted,
+                                modifier = Modifier.testTag("omr_exam_times_text")
                             )
 
                             Spacer(Modifier.height(10.dp))
@@ -1465,6 +1674,152 @@ fun OmrSheetScreen(
                 }
             }
         }
+    }
+
+    // Submit confirmation: totals first, submit only on explicit confirm.
+    // (The time-up dialog below still submits directly.)
+    val confirmSheet = activeSheet
+    if (showSubmitConfirm && phase == "FILLING" && confirmSheet != null) {
+        val confirmSummary = OmrCodecAndScorer.evaluate(
+            confirmSheet, responses.toMap(), answerKey.toMap()
+        )
+        val confirmFlagged = flaggedQuestions.count {
+            it in (confirmSheet.startQuestionNumber until
+                (confirmSheet.startQuestionNumber + confirmSheet.questionCount))
+        }
+        AlertDialog(
+            onDismissRequest = { showSubmitConfirm = false },
+            containerColor = ext.cardElevated,
+            title = { Text("ટેસ્ટ સબમિટ કરો?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "કુલ પ્રશ્નો: ${confirmSummary.totalQuestions}",
+                        modifier = Modifier.testTag("omr_submit_confirm_summary")
+                    )
+                    Text("જવાબ આપેલા: ${confirmSummary.attemptedCount}")
+                    Text("ખાલી: ${confirmSummary.unattemptedCount}")
+                    Text("Review (ડાઉટ): $confirmFlagged")
+                    if (answerKey.isEmpty()) {
+                        Text(
+                            text = "Answer key હજી ઉપલબ્ધ નથી — સબમિટ પછી Key ઉમેરી શકાશે. સાચા/ખોટા પોતાની રીતે નક્કી થશે નહીં.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.gold
+                        )
+                    } else {
+                        Text("સાચા: ${confirmSummary.correctCount} • ખોટા: ${confirmSummary.incorrectCount}")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSubmitConfirm = false
+                        submitFillingToReview()
+                    },
+                    modifier = Modifier.testTag("omr_confirm_submit_btn")
+                ) { Text("સબમિટ કરો") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSubmitConfirm = false },
+                    modifier = Modifier.testTag("omr_cancel_submit_btn")
+                ) { Text("પાછા જાઓ") }
+            }
+        )
+    }
+
+    // Question → page mapping editor: anchors like "1=1, 26=3" (question =
+    // 1-based page), with one-tap auto-detect for text-layer PDFs.
+    val mapSheet = activeSheet
+    if (showPageMapDialog && mapSheet != null && mapSheet.pdfPageCount > 0) {
+        val allMapQNos = (mapSheet.startQuestionNumber until
+            (mapSheet.startQuestionNumber + mapSheet.questionCount)).toList()
+        val parsedAnchors = remember(pageMapDraftText, mapSheet.pdfPageCount) {
+            OmrPdfPractice.parseQuestionPageMapText(pageMapDraftText, mapSheet.pdfPageCount)
+        }
+        val expandedPreview = remember(parsedAnchors, allMapQNos) {
+            OmrPdfPractice.expandQuestionPageMap(parsedAnchors, allMapQNos)
+        }
+        AlertDialog(
+            onDismissRequest = { showPageMapDialog = false },
+            containerColor = ext.cardElevated,
+            title = { Text("પ્રશ્ન → પાનું મેપિંગ") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Format: 1=1, 26=3, 51=5 (પ્રશ્ન = પાનું નંબર). ખાલી રાખીને લાગુ કરશો તો mapping સાફ થશે.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted
+                    )
+                    OutlinedTextField(
+                        value = pageMapDraftText,
+                        onValueChange = {
+                            pageMapDraftText = it
+                            pageMapStatusText = ""
+                        },
+                        label = { Text("Anchors") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("omr_page_map_input")
+                    )
+                    Text(
+                        text = when {
+                            pageMapDraftText.isBlank() -> "Mapping નથી"
+                            parsedAnchors.isEmpty() -> "⚠ Format સમજાયું નહીં"
+                            else -> "✓ ${expandedPreview.size} પ્રશ્નો mapped"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (parsedAnchors.isNotEmpty()) ext.emerald else ext.textMuted,
+                        modifier = Modifier.testTag("omr_page_map_preview")
+                    )
+                    if (pageMapStatusText.isNotBlank()) {
+                        Text(
+                            text = pageMapStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.gold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            pageMapDetectBusy = true
+                            pageMapStatusText = ""
+                            scope.launch {
+                                val det = OmrPdfPractice.detectQuestionsFromPdf(
+                                    pdfContext, File(mapSheet.pdfFilePath)
+                                )
+                                pageMapDetectBusy = false
+                                if (det != null) {
+                                    pageMapDraftText = OmrPdfPractice.questionPageMapToAnchorText(det.pageByQuestion)
+                                    val detEnd = det.startQuestionNumber + det.questionCount - 1
+                                    pageMapStatusText =
+                                        "✓ ${det.questionCount} પ્રશ્નો ઓળખાયા (${det.startQuestionNumber}–$detEnd)"
+                                } else {
+                                    pageMapStatusText =
+                                        "⚠ આ PDF માંથી પ્રશ્નો વિશ્વાસપૂર્વક ન મળ્યા (scanned PDF?). Anchors મેન્યુઅલી લખો."
+                                }
+                            }
+                        },
+                        enabled = !pageMapDetectBusy,
+                        modifier = Modifier.testTag("omr_page_map_auto_btn")
+                    ) {
+                        Text(if (pageMapDetectBusy) "શોધાય છે…" else "🔍 Auto-detect")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        applyPdfQuestionPageMap(expandedPreview)
+                        showPageMapDialog = false
+                    },
+                    enabled = pageMapDraftText.isBlank() || parsedAnchors.isNotEmpty(),
+                    modifier = Modifier.testTag("omr_page_map_apply_btn")
+                ) { Text("લાગુ કરો") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPageMapDialog = false }) { Text("રદ કરો") }
+            }
+        )
     }
 
     if (showTimeUpDialog) {
