@@ -43,7 +43,7 @@ data class Sti2026PyqBank(
 
     companion object {
         const val ASSET_PATH = "pyq/sti_2026_adv27.json"
-        const val VERSION = 1
+        const val VERSION = 2
 
         fun parse(json: String): Sti2026PyqBank = Json.decodeFromString(serializer(), json)
     }

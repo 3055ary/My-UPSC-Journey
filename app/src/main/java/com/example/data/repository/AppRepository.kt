@@ -905,10 +905,10 @@ class AppRepository(
                 }
 
                 val hashes = bank.questions.map { computeQuestionHash(it.questionText, it.optionA, it.optionB) }
-                val existingIdsByHash = HashMap<String, Long>()
+                val existingPairs = HashMap<Pair<String, Int>, Long>()
                 hashes.distinct().chunked(100).forEach { chunk ->
-                    pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
-                        existingIdsByHash[row.contentHash] = row.id
+                    pyqDao.getQuestionIdHashYears(chunk).forEach { row ->
+                        existingPairs[row.contentHash to row.examYear] = row.id
                     }
                 }
 
@@ -922,6 +922,8 @@ class AppRepository(
                     // that are already stored: it never inserts a question, so a question the
                     // user deleted is never resurrected.
                     if (force) return@forEachIndexed
+                    // Skip questions whose (hash, year) pair already exists in DB.
+                    if ((hash to q.year) in existingPairs) return@forEachIndexed
                     val basePaper = q.paper.ifBlank { bank.paper.ifBlank { "Prelims CSAT" } }
                     val rawSource = q.sourcePdfName.trim().ifBlank { q.sourceBook.trim() }
                     val resolvedPaper = if (rawSource.isNotBlank()) {
@@ -987,11 +989,11 @@ class AppRepository(
                             val insertedId = insertedIds[pos]
                             val (q, hash) = entityMeta[origIdx]
                             val qId = if (insertedId > 0L) {
-                                existingIdsByHash[hash] = insertedId
+                                existingPairs[hash to q.year] = insertedId
                                 newlyInsertedIds.add(insertedId)
                                 insertedId
                             } else {
-                                existingIdsByHash[hash]
+                                existingPairs[hash to q.year]
                             } ?: return@forEachIndexed
                             val refs = if (q.microthemes.isNotEmpty()) {
                                 q.microthemes
@@ -1009,13 +1011,13 @@ class AppRepository(
                 }
 
                 // Also attach any missing microtheme links for pre-existing rows (non-destructive)
-                if (existingIdsByHash.isNotEmpty() && existingIdsByHash.size > newlyInsertedIds.size) {
+                if (existingPairs.isNotEmpty() && existingPairs.size > newlyInsertedIds.size) {
                     val existingLinks = pyqDao.getAllQuestionMicrothemeLinksSync()
                         .map { it.questionId to it.microthemeId }
                     existingLinks.forEach { linkSeen.add(it) }
                     bank.questions.forEachIndexed { idx, q ->
                         val hash = hashes[idx]
-                        val qId = existingIdsByHash[hash] ?: return@forEachIndexed
+                        val qId = existingPairs[hash to q.year] ?: return@forEachIndexed
                         if (qId in newlyInsertedIds) return@forEachIndexed
                         // Repair: older versions stored the CSAT import label in sourceBook.
                         // A source is valid only when written in the question text, so clear
@@ -1077,6 +1079,9 @@ class AppRepository(
      * Must run after the syllabus cleanup and the topic catalogue seed (it files into the
      * seeded subjects/topics/microthemes), hence its place near the end of startup.
      */
+    /** Bumped when the CivilsDaily import dedup key changes (hash + examYear). */
+    private const val CIVILSDAILY_BANK_VERSION = 2
+
     suspend fun ensureCivilsDailyMicrothemeBank() {
         seedMutex.withLock {
             // One-time correction for installs that imported the bundled JSON
@@ -1094,7 +1099,15 @@ class AppRepository(
             // Matched by old content hash and applied in place, so ids,
             // microtheme links and user progress are preserved. Idempotent.
             repairBundledQuestionTexts()
-            val imported = preferencesRepository.preferencesFlow.first()
+            val prefs = preferencesRepository.preferencesFlow.first()
+            // Version bump: when the (hash, examYear) dedup key changes, existing
+            // installs must re-import so questions asked in different years are
+            // stored as separate rows. Clear the book keys to force re-import.
+            if (prefs.civilsDailyBankVersion != CIVILSDAILY_BANK_VERSION) {
+                preferencesRepository.updateCivilsDailyImportedBookKeys(emptyList())
+                preferencesRepository.setCivilsDailyBankVersion(CIVILSDAILY_BANK_VERSION)
+            }
+            val imported = prefs
                 .civilsDailyImportedBookKeys().toMutableSet()
             val pending = CivilsDailyMicrothemeBank.BOOKS.filter { it.key !in imported }
             if (pending.isEmpty()) return
@@ -1458,23 +1471,37 @@ class AppRepository(
                 entityMeta.add(hash to (microId ?: -1L))
             }
 
-            // Rows already in the bank (same hash): used for repair, not for skipping.
-            // With the UNIQUE constraint on contentHash removed, duplicate questions
-            // are stored as separate rows, each with its own link.
-            val existingIdsByHash = HashMap<String, Long>()
+            // Rows already in the bank (same hash + year): used for repair, not for skipping.
+            // With the UNIQUE constraint on contentHash removed, the same question asked in
+            // different years is stored as separate rows. On a re-run (version bump), a question
+            // whose (hash, year) pair already exists is skipped; a question with the same hash
+            // but a different year is inserted as a new row.
+            val existingPairs = HashMap<Pair<String, Int>, Long>()
             hashes.distinct().chunked(100).forEach { chunk ->
-                pyqDao.getQuestionIdsByContentHashes(chunk).forEach { row ->
-                    existingIdsByHash[row.contentHash] = row.id
+                pyqDao.getQuestionIdHashYears(chunk).forEach { row ->
+                    existingPairs[row.contentHash to row.examYear] = row.id
                 }
             }
             val linksToInsert = ArrayList<QuestionMicrothemeCrossRef>()
             val linkSeen = HashSet<Pair<Long, Long>>()
 
-            if (entitiesToInsert.isNotEmpty()) {
-                entitiesToInsert.indices.chunked(100).forEach { indices ->
-                    val insertedIds = pyqDao.insertQuestionsIgnore(indices.map { entitiesToInsert[it] })
+            // Filter entities: skip questions whose (hash, year) already exists.
+            val entitiesToInsertFiltered = ArrayList<PyqQuestionEntity>()
+            val filteredMeta = ArrayList<Pair<String, Long>>()
+            entitiesToInsert.forEachIndexed { idx, e ->
+                val (hash, microId) = entityMeta[idx]
+                if ((hash to e.examYear) !in existingPairs) {
+                    entitiesToInsertFiltered.add(e)
+                    filteredMeta.add(hash to microId)
+                }
+            }
+
+            if (entitiesToInsertFiltered.isNotEmpty()) {
+                entitiesToInsertFiltered.indices.chunked(100).forEach { indices ->
+                    val batchEntities = indices.map { entitiesToInsertFiltered[it] }
+                    val insertedIds = pyqDao.insertQuestionsIgnore(batchEntities)
                     indices.forEachIndexed { pos, origIdx ->
-                        val (hash, microId) = entityMeta[origIdx]
+                        val (hash, microId) = filteredMeta[origIdx]
                         val insertedId = insertedIds.getOrNull(pos) ?: 0L
                         if (insertedId > 0L && microId > 0L) {
                             if (linkSeen.add(insertedId to microId)) {
@@ -1487,7 +1514,8 @@ class AppRepository(
 
             // Light, non-destructive repair of pre-existing rows we re-file.
             val plannedByHash = entitiesToInsert.associateBy { it.contentHash }
-            existingIdsByHash.forEach { (hash, qId) ->
+            existingPairs.forEach { (pair, qId) ->
+                val (hash, _) = pair
                 val entity = plannedByHash[hash] ?: return@forEach
                 val old = pyqDao.getQuestionById(qId) ?: return@forEach
                 var repaired = old
@@ -1622,8 +1650,22 @@ class AppRepository(
             (wanted.subject to wanted.name) to microtheme.id
         }
 
-        questions.forEach { q ->
+        // Look up which (contentHash, examYear) pairs already exist so a forced re-run
+        // (version bump) does not re-insert questions this bank already stored. Within a
+        // single run, duplicate hashes with different exam years are still inserted —
+        // the same question asked in two different years is a separate row.
+        val existingPairs = hashSetOf<Pair<String, Int>>()
+        val hashList = questions.map { computeQuestionHash(it.question, it.optionA, it.optionB) }
+        hashList.distinct().chunked(100).forEach { chunk ->
+            pyqDao.getQuestionIdHashYears(chunk).forEach { row ->
+                existingPairs.add(row.contentHash to row.examYear)
+            }
+        }
+
+        questions.forEachIndexed { idx, q ->
             val subjectId = subjectIds.getValue(q.subject)
+            val hash = hashList[idx]
+            if (hash to examYear in existingPairs) return@forEachIndexed
             val questionId = pyqDao.insertQuestionIgnore(
                 PyqQuestionEntity(
                     questionText = q.question,

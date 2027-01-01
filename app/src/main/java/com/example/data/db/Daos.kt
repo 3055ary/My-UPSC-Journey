@@ -34,6 +34,12 @@ data class QuestionIdHashRow(
     val contentHash: String
 )
 
+data class QuestionIdHashYearRow(
+    val id: Long,
+    val contentHash: String,
+    val examYear: Int
+)
+
 @Dao
 interface SyllabusDao {
     @Query("SELECT * FROM exams ORDER BY sortOrder ASC, id ASC")
@@ -224,6 +230,9 @@ interface PyqDao {
 
     @Query("SELECT id, contentHash FROM pyq_questions WHERE contentHash IN (:hashes)")
     suspend fun getQuestionIdsByContentHashes(hashes: List<String>): List<QuestionIdHashRow>
+
+    @Query("SELECT id, contentHash, examYear FROM pyq_questions WHERE contentHash IN (:hashes)")
+    suspend fun getQuestionIdHashYears(hashes: List<String>): List<QuestionIdHashYearRow>
 
     @Query("UPDATE pyq_questions SET examYear = :toYear WHERE examYear = :fromYear AND questionText LIKE :textPrefix || '%'")
     suspend fun retagExamYearByTextPrefix(textPrefix: String, fromYear: Int, toYear: Int): Int

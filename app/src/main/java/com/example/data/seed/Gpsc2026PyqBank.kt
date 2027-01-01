@@ -47,7 +47,7 @@ data class Gpsc2026PyqBank(
 
     companion object {
         const val ASSET_PATH = "pyq/gpsc_2026_05.json"
-        const val VERSION = 1
+        const val VERSION = 2
 
         fun parse(json: String): Gpsc2026PyqBank = Json.decodeFromString(serializer(), json)
     }
