@@ -55,7 +55,7 @@ data class StiPyqBank(
          * reads "મિયાવાકી જંગલ". The bump re-runs the bank so that AppRepository can
          * repair the stored row in place — see repairSti2024Q129Misprint().
          */
-        const val VERSION = 3
+        const val VERSION = 4
 
         fun parse(json: String): StiPyqBank = Json.decodeFromString(serializer(), json)
     }

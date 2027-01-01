@@ -54,6 +54,7 @@ data class UserPreferences(
     val gpsc2026BankVersion: Int = 0,
     val gpsc2025BankVersion: Int = 0,
     val upscCsatBankVersion: Int = 0,
+    val civilsDailyBankVersion: Int = 0,
     val upscSubjectsBankVersion: Int = 0,
     /**
      * Version of the one-time "empty syllabus" cleanup (0 = never): every subject and
@@ -185,6 +186,7 @@ class UserPreferencesRepository internal constructor(
         val GPSC_2026_BANK_VERSION = intPreferencesKey("gpsc_2026_bank_version")
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
         val UPSC_CSAT_BANK_VERSION = intPreferencesKey("upsc_csat_bank_version")
+        val CIVILSDAILY_BANK_VERSION = intPreferencesKey("civilsdaily_bank_version")
         val UPSC_SUBJECTS_BANK_VERSION = intPreferencesKey("upsc_subjects_bank_version")
         val SYLLABUS_RESET_VERSION = intPreferencesKey("syllabus_reset_version")
         val SUBJECT_CATALOG_VERSION = intPreferencesKey("subject_catalog_version")
@@ -253,6 +255,7 @@ class UserPreferencesRepository internal constructor(
             gpsc2026BankVersion = prefs[Keys.GPSC_2026_BANK_VERSION] ?: 0,
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
             upscCsatBankVersion = prefs[Keys.UPSC_CSAT_BANK_VERSION] ?: 0,
+            civilsDailyBankVersion = prefs[Keys.CIVILSDAILY_BANK_VERSION] ?: 0,
             upscSubjectsBankVersion = prefs[Keys.UPSC_SUBJECTS_BANK_VERSION] ?: 0,
             syllabusResetVersion = prefs[Keys.SYLLABUS_RESET_VERSION] ?: 0,
             subjectCatalogVersion = prefs[Keys.SUBJECT_CATALOG_VERSION] ?: 0,
@@ -470,6 +473,10 @@ class UserPreferencesRepository internal constructor(
             it[Keys.CIVILSDAILY_IMPORTED_BOOKS] =
                 keys.map { k -> k.trim() }.filter { k -> k.isNotBlank() }.distinct().joinToString(",")
         }
+    }
+
+    suspend fun setCivilsDailyBankVersion(version: Int) {
+        prefsEdit { it[Keys.CIVILSDAILY_BANK_VERSION] = version }
     }
 
     suspend fun addCustomExamYear(year: Int) {

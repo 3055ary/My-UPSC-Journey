@@ -41,7 +41,7 @@ data class DysoPyqBank(
 
     companion object {
         const val ASSET_PATH = "pyq/dyso_2025_adv08.json"
-        const val VERSION = 1
+        const val VERSION = 2
 
         fun parse(json: String): DysoPyqBank = Json.decodeFromString(serializer(), json)
     }
