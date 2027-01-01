@@ -117,7 +117,6 @@ import com.example.data.taskboard.encodeSubtasks
 import com.example.data.taskboard.isBlockerColumn
 import com.example.data.taskboard.isDoneColumn
 import com.example.data.taskboard.newSubtaskId
-import com.example.data.taskboard.stickyTiltDegrees
 import com.example.data.taskboard.parseTaskColorHex
 import com.example.data.taskboard.taskCardDepth
 import com.example.data.taskboard.taskCardLiftedPose
@@ -535,12 +534,8 @@ private fun BoardColumnPanel(
                 val b = coords.boundsInRoot()
                 onColumnBounds(BoardBox(b.left, b.top, b.right, b.bottom))
             }
-            .graphicsLayer {
-                rotationY = if (isDropTarget) 0f else -1.6f
-                cameraDistance = 24f * this.density
-                scaleX = if (isDropTarget) 1.015f else 1f
-                scaleY = if (isDropTarget) 1.015f else 1f
-            },
+            // Straight columns: the drop target is signalled with colour and elevation, never by
+            // rotating or scaling the panel, so notes always line up with the step edges.
         shape = RoundedCornerShape(14.dp),
         color = ext.cardSurface.copy(alpha = if (isDropTarget) 0.99f else 0.92f),
         border = BorderStroke(if (isDropTarget) 2.dp else 1.dp, if (isDropTarget) accent else ext.cardBorder),
@@ -594,7 +589,7 @@ private fun BoardColumnPanel(
                     .background(
                         Brush.horizontalGradient(
                             0f to accent,
-                            1f to accent.copy(alpha = 0.55f)
+                            1f to accent.copy(alpha = if (isDropTarget) 0.95f else 0.55f)
                         )
                     )
             )
@@ -669,12 +664,9 @@ private fun DraggableTaskCard(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit
 ) {
-    val density = LocalDensity.current
     var sizePx by remember { mutableStateOf(Size.Zero) }
-
     var lifted by remember { mutableStateOf(false) }
     val depth = taskCardDepth(index, count)
-    val tilt = stickyTiltDegrees(card.id)
     val shadowColor = Color(parseTaskColorHex(card.colorHex, 0xFF14181F.toInt()))
     val elevation by animateDpAsState(
         targetValue = if (lifted) 18.dp else (2.dp + depth.lift.dp / 2f),
@@ -689,15 +681,6 @@ private fun DraggableTaskCard(
                 sizePx = coords.size.toSize()
                 val b = coords.boundsInRoot()
                 onBounds(BoardBox(b.left, b.top, b.right, b.bottom))
-            }
-            .graphicsLayer {
-                rotationY = depth.rotationY
-                rotationX = depth.rotationX
-                rotationZ = if (lifted) 0f else tilt
-                scaleX = depth.scale
-                scaleY = depth.scale
-                transformOrigin = TransformOrigin(0.5f, 0.65f)
-                cameraDistance = 16f * this.density
             }
             .shadow(elevation, RoundedCornerShape(7.dp), clip = false, ambientColor = shadowColor, spotColor = shadowColor)
             .pointerInput(card.id) {
@@ -765,10 +748,10 @@ private fun TaskCard3D(
         // Paper thickness: the note's own edge shadow, cast down-right like a stuck-on sticky.
         Canvas(modifier = Modifier.matchParentSize().padding(top = 2.dp)) {
             drawRoundRect(
-                color = Color.Black.copy(alpha = if (isLifted) 0.14f else 0.32f),
-                topLeft = Offset(3f, 5f),
-                size = Size(size.width - 5f, size.height - 7f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(9f, 9f)
+                color = Color.Black.copy(alpha = if (isLifted) 0.12f else 0.34f),
+                topLeft = Offset(3f, 6f),
+                size = Size(size.width - 5f, size.height - 8f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
             )
         }
         Column(
@@ -1036,11 +1019,7 @@ private fun AddStepCard(onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .width(104.dp)
-            .fillMaxSize()
-            .graphicsLayer {
-                rotationY = -1.6f
-                cameraDistance = 24f * this.density
-            },
+            .fillMaxSize(),
         shape = RoundedCornerShape(14.dp),
         color = ext.cardElevated.copy(alpha = 0.6f),
         border = BorderStroke(1.5.dp, ext.cardBorder)

@@ -26,7 +26,6 @@ import com.example.data.taskboard.nearestStickyColorHex
 import com.example.data.taskboard.reTapedStepColorHex
 import com.example.data.taskboard.reorderCardInColumn
 import com.example.data.taskboard.stickyRestylePlan
-import com.example.data.taskboard.stickyTiltDegrees
 import com.example.data.taskboard.taskClockLabel
 import com.example.data.taskboard.taskDueDateLabel
 import com.example.data.taskboard.taskDueLabel
@@ -348,24 +347,29 @@ class TaskBoardLogicTest {
     // ------------------------------------------------------------------------ 3D depth
 
     @Test
-    fun cardDepthLeansTheStackAndStaysClamped() {
-        val back = taskCardDepth(position = 0, count = 4)
-        val front = taskCardDepth(position = 3, count = 4)
-        assertTrue("top card leans more", kotlin.math.abs(back.rotationY) > kotlin.math.abs(front.rotationY))
-        assertTrue("front cards sit lower/tilted back", front.rotationX > back.rotationX)
-        assertTrue(back.scale > front.scale)
-        // Degenerate inputs never produce NaN / inverted stacks.
-        assertEquals(0f, taskCardDepth(0, 0).rotationY)
-        (0..30).forEach { i ->
-            val depth = taskCardDepth(i, 30)
-            assertTrue(depth.rotationY in -7f..0f)
-            assertTrue(depth.rotationX in 0f..5f)
-            assertTrue(depth.scale in 1f..1.04f)
+    fun restingNotesLieSquareSoTheirEdgesLineUpWithTheStep() {
+        // The board reads 3D through shadow and lift, not through skew: a resting note is never
+        // rotated and never scaled, so its edges sit exactly on the step's content box.
+        (0..30).forEach { position ->
+            val depth = taskCardDepth(position, 30)
+            assertEquals(0f, depth.rotationY)
+            assertEquals(0f, depth.rotationX)
+            assertEquals(1f, depth.scale)
+            assertTrue("lift is a shadow, never a fold", depth.lift in 0f..6f)
         }
-        assertEquals(0f, kotlin.math.abs(taskCardDepth(2, 4, strength = 0f).rotationY))
-        // Huge drag velocities clamp so the card can never fold through the board.
+        assertTrue(
+            "top notes cast a deeper shadow than the ones below them",
+            taskCardDepth(0, 4).lift > taskCardDepth(3, 4).lift
+        )
+        // Degenerate inputs stay flat; strength only dims the shadow.
+        assertTrue(taskCardDepth(0, 0).isFlat)
+        assertEquals(0f, taskCardDepth(2, 4, strength = 0f).lift)
+        // A note that is picked up may lean with the drag — that is the 3D interaction — but it
+        // can never fold through the board no matter how hard the finger is flicked.
         val wild = com.example.data.taskboard.taskCardLiftedPose(100_000f)
         assertTrue(wild.rotationY <= 12f && wild.rotationY >= -12f)
+        assertTrue(kotlin.math.abs(wild.rotationX) <= 8f)
+        assertTrue(wild.scale > 1f)
         assertEquals(20f, wild.lift)
     }
 
@@ -387,22 +391,6 @@ class TaskBoardLogicTest {
         assertNotEquals(taskTextColorOn("#F5F1E4"), taskTextColorOn("#E63276"))
         // The ✅ tile is opaque green.
         assertEquals(0xFF22A45D.toInt(), STICKY_TICK_GREEN.toInt())
-    }
-
-    @Test
-    fun notesLeanByATinyStableAmountLikeHandStuckPaper() {
-        assertEquals(0f, stickyTiltDegrees(7L, maxDegrees = 0f))
-        (1L..240L).forEach { id ->
-            val tilt = stickyTiltDegrees(id)
-            assertTrue("tilt in range for $id", tilt in -1.7f..1.7f)
-            assertEquals("tilt is stable for $id", tilt, stickyTiltDegrees(id))
-        }
-        // Enough spread that the stack never looks like a printed table.
-        assertTrue(
-            "tilts must vary",
-            (1L..240L).map { stickyTiltDegrees(it) }.distinct().size > 120
-        )
-        assertNotEquals(stickyTiltDegrees(1L), stickyTiltDegrees(2L))
     }
 
     @Test

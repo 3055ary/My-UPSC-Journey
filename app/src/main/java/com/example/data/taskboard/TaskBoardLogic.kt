@@ -527,37 +527,30 @@ data class TaskCardDepth(val rotationY: Float, val rotationX: Float, val lift: F
 }
 
 /**
- * Fakes perspective without a real 3D engine: cards higher in a column lean slightly and sit
- * deeper, cards at the front are flat and a hair larger. [position] is 0 for the top card,
- * [count] the cards in that column. Values stay clamped so long columns never fold through zero.
+ * The resting pose of a note. Leaning every card in perspective (and scaling the front ones) made
+ * the writing look slanted and stopped the note edges lining up with the step, so a note now rests
+ * perfectly square at full width. Depth is carried by [TaskCardDepth.lift] instead — elevation plus
+ * the extruded paper edge — and [position] only ramps that shadow: 0 for the top card, [count] the
+ * cards in the column. The 3D tilt comes back only while a note is picked up, see
+ * [taskCardLiftedPose].
  */
 fun taskCardDepth(position: Int, count: Int, strength: Float = 1f): TaskCardDepth {
     if (count <= 0) return TaskCardDepth(0f, 0f, 0f, 1f)
     val depthRatio = (position.toFloat() / count.toFloat()).coerceIn(0f, 1f)
     val s = strength.coerceIn(0f, 1f)
     return TaskCardDepth(
-        rotationY = -5.5f * s * (1f - depthRatio),
-        rotationX = 4f * s * depthRatio,
+        rotationY = 0f,
+        rotationX = 0f,
         lift = (1f - depthRatio) * 6f * s,
-        scale = 1f + (1f - depthRatio) * 0.03f * s
+        scale = 1f
     )
 }
 
 /**
- * A stable, tiny in-plane tilt in degrees for a note, derived from its id. Real sticky notes are
- * never stuck on perfectly straight, so the same id always leans the same way and a stack of them
- * reads as hand-placed paper instead of a spreadsheet.
+ * The picked-up (long-press dragging) pose — the only place a note is ever rotated: it leans a few
+ * degrees with the finger, grows slightly and floats higher. Set it down and the note returns square.
  */
-fun stickyTiltDegrees(cardId: Long, maxDegrees: Float = 1.7f): Float {
-    val limit = maxDegrees.coerceIn(0f, 12f)
-    if (limit == 0f) return 0f
-    val scrambled = kotlin.math.abs((cardId * 2654435761L) % 997L)
-    val unit = scrambled.toFloat() / 997f
-    return (unit * 2f - 1f) * limit
-}
-
-/** The picked-up (long-press dragging) pose: bigger, tilted toward the drag direction. */
 fun taskCardLiftedPose(dragVelocityPx: Float): TaskCardDepth {
-    val lean = (dragVelocityPx / 60f).coerceIn(-12f, 12f)
-    return TaskCardDepth(rotationY = lean, rotationX = -6f, lift = 20f, scale = 1.08f)
+    val lean = (dragVelocityPx / 70f).coerceIn(-8f, 8f)
+    return TaskCardDepth(rotationY = lean, rotationX = -4f, lift = 20f, scale = 1.06f)
 }
