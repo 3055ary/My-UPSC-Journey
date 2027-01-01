@@ -700,7 +700,11 @@ data class OmrSheetEntity(
     // All defaulted so pre-v25 sheets behave exactly as before.
     val pdfQuestionPageMapJson: String = "{}",
     val pdfZoomLevel: Float = 1f,
-    val pdfExamStartedAt: Long = 0L
+    val pdfExamStartedAt: Long = 0L,
+    // Questions the student marked as skipped/dropped (છોડેલ) during the
+    // attempt — distinct from bookmarks/flags and from answered bubbles.
+    // A dropped question simply stays unattempted; v26, defaulted empty.
+    val droppedQuestionsJson: String = "[]"
 )
 
 // ---------------------------------------------------------------------------

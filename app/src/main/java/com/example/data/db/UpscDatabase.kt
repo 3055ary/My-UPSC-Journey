@@ -928,6 +928,18 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * v25 → v26: skipped/dropped questions on `omr_sheets` for the PDF exam
+     * palette. Existing sheets start with none dropped; idempotent as usual.
+     */
+    val MIGRATION_25_26: Migration = object : Migration(25, 26) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            if (!tableColumnNames(db, "omr_sheets").contains("droppedQuestionsJson")) {
+                db.execSQL("ALTER TABLE `omr_sheets` ADD COLUMN `droppedQuestionsJson` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -952,7 +964,8 @@ object DatabaseMigrations {
         MIGRATION_21_22,
         MIGRATION_22_23,
         MIGRATION_23_24,
-        MIGRATION_24_25
+        MIGRATION_24_25,
+        MIGRATION_25_26
     )
 }
 
@@ -1053,7 +1066,7 @@ object TaskBoardSchemaSql {
         TaskColumnEntity::class,
         TaskCardEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = false
 )
 abstract class UpscDatabase : RoomDatabase() {
