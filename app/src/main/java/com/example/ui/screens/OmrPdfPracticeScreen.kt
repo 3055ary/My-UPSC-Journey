@@ -48,8 +48,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -207,7 +209,13 @@ fun OmrPdfPracticeView(
     val page = currentPage.coerceIn(0, totalPages - 1)
     val pdfFile = remember(sheet.pdfFilePath) { File(sheet.pdfFilePath) }
     val fileExists = remember(sheet.pdfFilePath) { sheet.pdfFilePath.isNotBlank() && pdfFile.exists() }
-    val pageStrokes = remember(strokes, page) { OmrPdfPractice.strokesForPage(strokes, page) }
+    // derivedStateOf: in the exam the caller passes a live SnapshotStateList
+    // (stable identity), so a plain remember(strokes, page) would freeze the
+    // page's strokes at first composition — fresh ink vanished the moment the
+    // finger lifted (pen seemed to "not work" during practice).
+    val pageStrokes by remember(strokes, page) {
+        derivedStateOf { OmrPdfPractice.strokesForPage(strokes, page) }
+    }
 
     LaunchedEffect(externalFullscreenRequest) {
         if (externalFullscreenRequest > 0 && fileExists) fullscreenPage = true
@@ -831,7 +839,7 @@ private fun PdfPageWithInk(
     var renderFailed by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
     var containerWidthPx by remember { mutableIntStateOf(0) }
-    var livePoints by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var livePoints by remember(page) { mutableStateOf<List<Float>>(emptyList()) }
 
     LaunchedEffect(sheet.pdfFilePath, page, containerWidthPx, renderScale, retryTick) {
         if (containerWidthPx <= 0) return@LaunchedEffect
@@ -872,12 +880,22 @@ private fun PdfPageWithInk(
                 contentScale = ContentScale.Fit
             )
             val inkActive = tool == "pen" || tool == "highlighter" || tool == "eraser"
+            // Latest strokes/colors for the gesture detector, read via
+            // rememberUpdatedState. They must NOT be pointerInput keys: every
+            // new list instance (commit/autosave landing) restarted the
+            // detector and cancelled the stroke being drawn.
+            val currentPageStrokes by rememberUpdatedState(pageStrokes)
+            val currentAllStrokes by rememberUpdatedState(allStrokes)
+            val currentPenColor by rememberUpdatedState(penColor)
+            val currentPenAlpha by rememberUpdatedState(penAlpha)
+            val currentHighlightColor by rememberUpdatedState(highlightColor)
+            val currentHighlightAlpha by rememberUpdatedState(highlightAlpha)
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
                         if (inkActive) {
-                            Modifier.pointerInput(tool, page, safeBmp.width, safeBmp.height, pageStrokes, allStrokes, penColor, penAlpha, highlightColor, highlightAlpha) {
+                            Modifier.pointerInput(tool, page, safeBmp.width, safeBmp.height) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     down.consume()
@@ -913,22 +931,22 @@ private fun PdfPageWithInk(
                                     }
                                     if (isEraser) {
                                         val threshold = 20.dp.toPx()
-                                        val hits = pageStrokes.filter { strokeHitByDrag(it, rect, dragPx, threshold) }
+                                        val hits = currentPageStrokes.filter { strokeHitByDrag(it, rect, dragPx, threshold) }
                                         if (hits.isNotEmpty()) {
-                                            onStrokesChange(allStrokes.filterNot { it in hits })
+                                            onStrokesChange(currentAllStrokes.filterNot { it in hits })
                                         }
                                     } else {
                                         val committed = if (livePoints.size >= 2) livePoints else normalize(lastPos)
                                         val stroke = PdfInkStroke(
                                             page = page,
-                                            color = if (isHighlighter) highlightColor else penColor,
-                                            alpha = if (isHighlighter) highlightAlpha else penAlpha,
+                                            color = if (isHighlighter) currentHighlightColor else currentPenColor,
+                                            alpha = if (isHighlighter) currentHighlightAlpha else currentPenAlpha,
                                             widthDp = if (isHighlighter) OmrPdfPractice.HIGHLIGHTER_WIDTH_DP else OmrPdfPractice.PEN_WIDTH_DP,
                                             highlighter = isHighlighter,
                                             points = committed
                                         )
                                         livePoints = emptyList()
-                                        onStrokesChange(allStrokes + stroke)
+                                        onStrokesChange(currentAllStrokes + stroke)
                                     }
                                 }
                             }
