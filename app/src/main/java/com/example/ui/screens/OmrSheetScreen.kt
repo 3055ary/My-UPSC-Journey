@@ -203,12 +203,11 @@ fun OmrSheetScreen(
     var examPanelVisible by rememberSaveable { mutableStateOf(true) }
     var showExamOverflow by remember { mutableStateOf(false) }
     // Resizable practice split (drag the divider between page and panel):
-    // landscape = panel share of width (default 20%, so 80% PDF+pen),
-    // portrait = panel share of height. Saveable — survives rotation.
+    // panel share of width beside the page — landscape default 20%
+    // (80% PDF+pen), portrait default 42%. Saveable — survives rotation.
     var examLandscapePanelFraction by rememberSaveable { mutableStateOf(0.20f) }
     var examPortraitPanelFraction by rememberSaveable { mutableStateOf(0.42f) }
-    var examLandscapeWidthPx by remember { mutableIntStateOf(0) }
-    var examPortraitHeightPx by remember { mutableIntStateOf(0) }
+    var examSplitContainerWidthPx by remember { mutableIntStateOf(0) }
     // Universal PDF exam state: reader zoom + printed question# → page map
     // (auto-detected at attach time, editable during practice), restored
     // from the sheet and written back by every save via sheetWithPdf().
@@ -222,7 +221,6 @@ fun OmrSheetScreen(
     var pageMapStatusText by remember { mutableStateOf("") }
     var pdfStrokeVersion by remember { mutableIntStateOf(0) }
     var pdfAutosaveArmed by remember { mutableStateOf(false) }
-    var fillingView by rememberSaveable { mutableStateOf("BUBBLES") } // BUBBLES | PDF
     var reviewView by remember { mutableStateOf("LIST") } // LIST | PDF
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !pdfCopyBusy) {
@@ -287,7 +285,6 @@ fun OmrSheetScreen(
         pdfStrokeVersion = 0
         pdfAutosaveArmed = false
         pendingPdf = null
-        fillingView = if (sheet.pdfFilePath.isNotBlank()) "PDF" else "BUBBLES"
         reviewView = if (sheet.pdfFilePath.isNotBlank()) "PDF" else "LIST"
         phase = targetPhase
     }
@@ -445,7 +442,6 @@ fun OmrSheetScreen(
         pdfAutosaveArmed = false
         pdfZoomLevel = 1f
         pdfQuestionPageMap = emptyMap()
-        fillingView = "BUBBLES"
         reviewView = "LIST"
         val updated = sheet.copy(
             pdfFilePath = "",
@@ -1507,27 +1503,8 @@ fun OmrSheetScreen(
                         }
                         }
 
-                        // Mode toggle (PDF exam, both orientations): sits in
-                        // the cream panel — 📄 PDF+પેન | ▦ બબલ શીટ.
-                        if (examLayout) {
-                            Spacer(Modifier.height(2.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                FilterPill(
-                                    "📄 PDF+પેન",
-                                    fillingView == "PDF",
-                                    { fillingView = "PDF" },
-                                    Modifier.weight(1f).testTag("omr_filling_pdf_view_btn"),
-                                    accentColor = Color(0xFF1E3A5F)
-                                )
-                                FilterPill(
-                                    "▦ બબલ શીટ",
-                                    fillingView == "BUBBLES",
-                                    { fillingView = "BUBBLES" },
-                                    Modifier.weight(1f).testTag("omr_filling_bubbles_view_btn"),
-                                    accentColor = Color(0xFF1E3A5F)
-                                )
-                            }
-                        }
+                        // No mode toggle: PDF+pen and the bubble sheet always
+                        // share the screen side by side (panel right).
                     }
                     if (examChrome) {
                         Surface(
@@ -1560,7 +1537,7 @@ fun OmrSheetScreen(
                             .fillMaxWidth()
                             .testTag("omr_bubble_list"),
                         contentPadding = PaddingValues(
-                            horizontal = if (isLandscape) 6.dp else 16.dp,
+                            horizontal = if (isLandscape || sheet.pdfFilePath.isNotBlank()) 6.dp else 16.dp,
                             vertical = 6.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1593,7 +1570,7 @@ fun OmrSheetScreen(
                                     onQuestionClick = if (mappedPage != null) {
                                         { jumpToQuestionPage(qNo) }
                                     } else null,
-                                    miniBubbles = isLandscape,
+                                    miniBubbles = isLandscape || sheet.pdfFilePath.isNotBlank(),
                                     examStyle = sheet.pdfFilePath.isNotBlank(),
                                     dropped = qNo in droppedQuestions,
                                     onToggleDropped = { toggleDropped(qNo) }
@@ -1641,24 +1618,28 @@ fun OmrSheetScreen(
                 }
 
                 val hasPdf = sheet.pdfFilePath.isNotBlank()
-                if (isLandscape && hasPdf) {
+                if (hasPdf) {
                     // Reference exam layout (single screen, no page scroll):
-                    // dark-green top bar (title/page/pagers/tools) on top, then
-                    // PDF left and the cream panel right (default 80/20,
-                    // draggable divider, panel min 140dp) — timer card,
-                    // 3 filter chips, mode toggle, scrolling bubble list
-                    // (the only scroller) and fixed draft/submit at the
-                    // bottom. The 👁 top-bar button hides the panel; the ⋮
-                    // overflow holds redo/filled/skipped/page-map/clear-all.
+                    // dark-green top bar on top; below it the PDF page and
+                    // the cream bubble panel side by side in BOTH
+                    // orientations (landscape default 80/20, portrait
+                    // default 58/42; draggable divider, panel min 140dp) —
+                    // always together, no PDF/bubbles mode toggle. The PDF
+                    // scrolls continuously; the 👁 button hides the panel;
+                    // the ⋮ overflow holds redo/filters/page-map/clear-all.
                     BoxWithConstraints(
                         modifier = Modifier.fillMaxSize().padding(padding)
-                            .onSizeChanged { examLandscapeWidthPx = it.width }
+                            .onSizeChanged { examSplitContainerWidthPx = it.width }
                     ) {
-                        val panelWidth = maxOf(maxWidth * examLandscapePanelFraction, 140.dp)
-                            .coerceAtMost(maxWidth * 0.55f)
+                        val panelFraction = if (isLandscape) {
+                            examLandscapePanelFraction
+                        } else {
+                            examPortraitPanelFraction
+                        }
+                        val panelWidth = maxOf(maxWidth * panelFraction, 140.dp)
+                            .coerceAtMost(maxWidth * 0.62f)
                         Row(modifier = Modifier.fillMaxSize()) {
-                            if (fillingView == "PDF") {
-                                OmrPdfPracticeView(
+                            OmrPdfPracticeView(
                                     sheet = sheet,
                                     responses = responses,
                                     answerKey = emptyMap(),
@@ -1680,27 +1661,33 @@ fun OmrSheetScreen(
                                     redoRequest = pdfRedoRequest,
                                     onRedoAvailableChange = { canRedo -> pdfCanRedo = canRedo },
                                     showBubblePanel = false,
+                                    continuousScroll = true,
                                     externalFullscreenRequest = pdfFullscreenRequest,
                                     zoomLevel = pdfZoomLevel,
                                     onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
                                     modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFEDEFE6))
                                 )
-                            }
-                            if (fillingView == "PDF" && examPanelVisible) {
+                            if (examPanelVisible) {
                                 // Drag handle: resizes the PDF/panel split
                                 // (drag right = wider PDF, narrower panel).
                                 Box(
                                     modifier = Modifier
                                         .width(16.dp)
                                         .fillMaxHeight()
-                                        .pointerInput(Unit) {
+                                        .pointerInput(isLandscape) {
                                             detectHorizontalDragGestures { change, dragAmount ->
                                                 change.consume()
-                                                val containerPx = examLandscapeWidthPx
+                                                val containerPx = examSplitContainerWidthPx
                                                 if (containerPx > 0) {
-                                                    examLandscapePanelFraction = (
-                                                        examLandscapePanelFraction - dragAmount / containerPx
-                                                        ).coerceIn(0.15f, 0.45f)
+                                                    if (isLandscape) {
+                                                        examLandscapePanelFraction = (
+                                                            examLandscapePanelFraction - dragAmount / containerPx
+                                                            ).coerceIn(0.15f, 0.45f)
+                                                    } else {
+                                                        examPortraitPanelFraction = (
+                                                            examPortraitPanelFraction - dragAmount / containerPx
+                                                            ).coerceIn(0.30f, 0.60f)
+                                                    }
                                                 }
                                             }
                                         }
@@ -1716,16 +1703,10 @@ fun OmrSheetScreen(
                                     )
                                 }
                             }
-                            if (examPanelVisible || fillingView == "BUBBLES") {
+                            if (examPanelVisible) {
                                 Column(
                                     modifier = Modifier
-                                        .then(
-                                            if (fillingView == "PDF") {
-                                                Modifier.width(panelWidth)
-                                            } else {
-                                                Modifier.weight(1f)
-                                            }
-                                        )
+                                        .width(panelWidth)
                                         .fillMaxHeight()
                                         .background(Color(0xFFFCF7EA))
                                         .padding(5.dp),
@@ -1735,96 +1716,6 @@ fun OmrSheetScreen(
                                     bubbleList(Modifier.weight(1f).fillMaxWidth())
                                     actionRow()
                                 }
-                            }
-                        }
-                    }
-                } else if (hasPdf) {
-                    // Portrait PDF exam: the same reference layout stacked —
-                    // PDF page on top (internal toolbar hidden; the green
-                    // top bar owns the tools), cream panel below with the
-                    // timer card, filter chips, mode toggle, scrolling
-                    // bubble list and fixed draft/submit actions. The 👁
-                    // top-bar button hides the panel (page goes full-area);
-                    // બબલ શીટ mode shows the panel full-width. The divider
-                    // between page and panel is draggable.
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(padding)
-                            .onSizeChanged { examPortraitHeightPx = it.height }
-                    ) {
-                        if (fillingView == "PDF") {
-                            OmrPdfPracticeView(
-                                sheet = sheet,
-                                responses = responses,
-                                answerKey = emptyMap(),
-                                flagged = flaggedQuestions,
-                                reviewMode = false,
-                                strokes = pdfStrokes,
-                                onStrokesChange = { newStrokes -> onPdfStrokesChanged(newStrokes) },
-                                currentPage = pdfPage,
-                                onPageChange = { newPage -> onPdfPageChanged(newPage) },
-                                onSelectOption = { qNo, opt -> selectOption(qNo, opt) },
-                                onToggleFlag = { qNo -> toggleFlag(qNo) },
-                                onReplacePdf = { att -> replaceSheetPdf(att) },
-                                onRemovePdf = { removeSheetPdf() },
-                                compactHeader = true,
-                                hideToolbar = true,
-                                externalTool = pdfTool,
-                                onToolChange = { newTool -> pdfTool = newTool },
-                                undoRequest = pdfUndoRequest,
-                                redoRequest = pdfRedoRequest,
-                                onRedoAvailableChange = { canRedo -> pdfCanRedo = canRedo },
-                                showBubblePanel = false,
-                                externalFullscreenRequest = pdfFullscreenRequest,
-                                zoomLevel = pdfZoomLevel,
-                                onZoomChange = { newZoom -> onPdfZoomChanged(newZoom) },
-                                modifier = Modifier
-                                    .weight(if (examPanelVisible) 1f - examPortraitPanelFraction else 1f)
-                                    .fillMaxWidth()
-                                    .background(Color(0xFFEDEFE6))
-                            )
-                        }
-                        if (examPanelVisible || fillingView == "BUBBLES") {
-                            if (fillingView == "PDF" && examPanelVisible) {
-                                // Drag handle: resizes the page/panel split
-                                // (drag down = taller panel, drag up = bigger page).
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(16.dp)
-                                        .pointerInput(Unit) {
-                                            detectVerticalDragGestures { change, dragAmount ->
-                                                change.consume()
-                                                val containerPx = examPortraitHeightPx
-                                                if (containerPx > 0) {
-                                                    examPortraitPanelFraction = (
-                                                        examPortraitPanelFraction + dragAmount / containerPx
-                                                        ).coerceIn(0.22f, 0.62f)
-                                                }
-                                            }
-                                        }
-                                        .testTag("omr_exam_split_handle"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0xFFE6D9B8)))
-                                    Box(
-                                        Modifier
-                                            .width(28.dp)
-                                            .height(4.dp)
-                                            .background(Color(0xFF5E9E7C), RoundedCornerShape(2.dp))
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(if (fillingView == "PDF") examPortraitPanelFraction else 1f)
-                                    .fillMaxWidth()
-                                    .background(Color(0xFFFCF7EA))
-                                    .padding(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                timerPanel()
-                                bubbleList(Modifier.weight(1f).fillMaxWidth())
-                                actionRow()
                             }
                         }
                     }

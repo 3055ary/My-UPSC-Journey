@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -51,7 +56,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +79,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -143,6 +152,9 @@ fun OmrPdfPracticeView(
     undoRequest: Int = 0,
     redoRequest: Int = 0,
     onRedoAvailableChange: (Boolean) -> Unit = {},
+    // Exam reading mode: all pages in one vertically scrolling column
+    // (hand tool scrolls/pinch-zooms, ink tools lock the list to draw).
+    continuousScroll: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -246,6 +258,28 @@ fun OmrPdfPracticeView(
     LaunchedEffect(sheet.pdfFilePath) { redoStrokes = emptyList() }
     // Keep the pan predictable when the reader jumps to another page.
     LaunchedEffect(page) { pageOffset = Offset.Zero }
+
+    // Continuous-scroll reading (exam): the LazyColumn position and the
+    // shared current page stay in sync both ways — scrolling updates the
+    // page label/pagers, external jumps (bubble tap, ‹ ›) scroll the list.
+    val continuousListState = rememberLazyListState()
+    val pageAspects = remember(sheet.id) { mutableStateMapOf<Int, Float>() }
+    val currentPageState by rememberUpdatedState(page)
+    val currentTotalPages by rememberUpdatedState(totalPages)
+    val currentZoomLevel by rememberUpdatedState(zoomLevel)
+    if (continuousScroll) {
+        LaunchedEffect(continuousListState) {
+            snapshotFlow { continuousListState.firstVisibleItemIndex }
+                .collect { idx ->
+                    if (idx in 0 until currentTotalPages && idx != currentPageState) onPageChange(idx)
+                }
+        }
+        LaunchedEffect(page) {
+            if (continuousListState.firstVisibleItemIndex != page) {
+                continuousListState.scrollToItem(page)
+            }
+        }
+    }
 
     val replaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !replacing) {
@@ -520,6 +554,74 @@ fun OmrPdfPracticeView(
                         ) { Text(if (replacing) "લોડ થાય છે…" else "📄 નવી PDF પસંદ કરો") }
                         TextButton(onClick = onRemovePdf, modifier = Modifier.testTag("omr_pdf_remove_btn2")) {
                             Text("PDF હટાવો", color = ext.coral)
+                        }
+                    }
+                }
+            } else if (continuousScroll) {
+                // Continuous reading: every page in one scrolling column,
+                // like a normal PDF viewer. The hand tool scrolls between
+                // pages and pinch-zooms; choosing pen/highlighter/eraser
+                // locks the list so strokes land on the page under the finger.
+                LazyColumn(
+                    state = continuousListState,
+                    userScrollEnabled = tool == "none",
+                    modifier = Modifier.fillMaxSize().testTag("omr_pdf_continuous_list"),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(totalPages, key = { it }) { pageNo ->
+                        val itemStrokes by remember(strokes, pageNo) {
+                            derivedStateOf { OmrPdfPractice.strokesForPage(strokes, pageNo) }
+                        }
+                        val aspect = pageAspects[pageNo] ?: 1.414f
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(aspect)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                .graphicsLayer {
+                                    scaleX = pageScale
+                                    scaleY = pageScale
+                                    translationX = pageOffset.x
+                                }
+                                .then(
+                                    if (tool == "none") {
+                                        Modifier.pointerInput(sheet.id) {
+                                            detectContinuousPinchZoom(
+                                                getScale = { pageScale },
+                                                getOffset = { pageOffset },
+                                                clampOffset = { value, scale -> clampPageOffset(value, scale) },
+                                                onTransform = { newScale, newOffset ->
+                                                    pageScale = newScale
+                                                    pageOffset = newOffset
+                                                    if (kotlin.math.abs(newScale - currentZoomLevel) > 0.05f) {
+                                                        onZoomChange(newScale)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    } else Modifier
+                                )
+                        ) {
+                            PdfPageWithInk(
+                                sheet = sheet,
+                                file = pdfFile,
+                                page = pageNo,
+                                pageStrokes = itemStrokes,
+                                allStrokes = strokes,
+                                tool = tool,
+                                penColor = penColor,
+                                penAlpha = penAlpha,
+                                highlightColor = highlightColor,
+                                highlightAlpha = highlightAlpha,
+                                onStrokesChange = { commitStrokes(it) },
+                                onReplacePdf = { replaceLauncher.launch(arrayOf("application/pdf")) },
+                                replacing = replacing,
+                                onRemovePdf = onRemovePdf,
+                                renderScale = kotlin.math.ceil(pageScale).toInt().coerceIn(1, 4).toFloat(),
+                                onBitmapAspect = { pageAspects[pageNo] = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }
@@ -831,6 +933,9 @@ private fun PdfPageWithInk(
     // Crispness multiplier for the rendered bitmap when the reader is zoomed
     // (integer steps, so pinch gestures don't re-render every frame).
     renderScale: Float = 1f,
+    // Reports the rendered bitmap's aspect ratio (the continuous-scroll
+    // layout sizes page slots from it before/after the bitmap arrives).
+    onBitmapAspect: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalUpscColors.current
@@ -840,6 +945,10 @@ private fun PdfPageWithInk(
     var retryTick by remember { mutableIntStateOf(0) }
     var containerWidthPx by remember { mutableIntStateOf(0) }
     var livePoints by remember(page) { mutableStateOf<List<Float>>(emptyList()) }
+
+    LaunchedEffect(bitmap) {
+        bitmap?.let { onBitmapAspect(it.width.toFloat() / it.height.coerceAtLeast(1)) }
+    }
 
     LaunchedEffect(sheet.pdfFilePath, page, containerWidthPx, renderScale, retryTick) {
         if (containerWidthPx <= 0) return@LaunchedEffect
@@ -1003,6 +1112,98 @@ private fun PdfPageWithInk(
             }
         }
     }
+}
+
+/**
+ * Pinch-zoom + horizontal pan for the continuous-scroll reader (hand tool).
+ * Single-finger drags are left unconsumed so the surrounding LazyColumn
+ * scrolls between pages; once a second finger lands, this detector takes
+ * over the gesture (zoom/pan) and consumes the rest of it. When already
+ * zoomed in, a single-finger drag pans horizontally instead of scrolling.
+ */
+private suspend fun PointerInputScope.detectContinuousPinchZoom(
+    getScale: () -> Float,
+    getOffset: () -> Offset,
+    clampOffset: (Offset, Float) -> Offset,
+    onTransform: (Float, Offset) -> Unit
+) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var pinchActive = false
+        var lastCentroid = Offset.Zero
+        var lastDistance = -1f
+        var lastSinglePos = Offset.Zero
+        var singleSeen = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.isEmpty()) break
+            if (pressed.size >= 2) {
+                val centroid = pressed.fastCentroid()
+                val distance = pressed.fastDistance()
+                if (!pinchActive) {
+                    pinchActive = true
+                    lastCentroid = centroid
+                    lastDistance = distance
+                } else {
+                    val zoomChange = if (lastDistance > 0f) {
+                        (distance / lastDistance).coerceIn(0.9f, 1.1f)
+                    } else {
+                        1f
+                    }
+                    val newScale = (getScale() * zoomChange).coerceIn(1f, 4f)
+                    val newOffset = if (newScale <= 1.01f) {
+                        Offset.Zero
+                    } else {
+                        clampOffset(getOffset() + Offset(centroid.x - lastCentroid.x, 0f), newScale)
+                    }
+                    onTransform(newScale, newOffset)
+                    lastCentroid = centroid
+                    lastDistance = distance
+                }
+                pressed.forEach { it.consume() }
+            } else {
+                val change = pressed.first()
+                if (pinchActive) {
+                    // Second finger lifted — swallow the tail of the gesture
+                    // so the list doesn't jump-scroll with the remaining finger.
+                    change.consume()
+                } else if (getScale() > 1.01f) {
+                    // Zoomed in: horizontal pan follows the finger.
+                    if (singleSeen) {
+                        val delta = change.position - lastSinglePos
+                        onTransform(
+                            getScale(),
+                            clampOffset(getOffset() + Offset(delta.x, 0f), getScale())
+                        )
+                    }
+                    change.consume()
+                }
+                // else: leave unconsumed — the list scrolls to the next page.
+                lastSinglePos = change.position
+                singleSeen = true
+            }
+            if (event.changes.none { it.pressed }) break
+        }
+    }
+}
+
+private fun List<PointerInputChange>.fastCentroid(): Offset {
+    var x = 0f
+    var y = 0f
+    forEach {
+        x += it.position.x
+        y += it.position.y
+    }
+    val n = size.coerceAtLeast(1)
+    return Offset(x / n, y / n)
+}
+
+private fun List<PointerInputChange>.fastDistance(): Float {
+    if (size < 2) return -1f
+    val dx = this[0].position.x - this[1].position.x
+    val dy = this[0].position.y - this[1].position.y
+    return kotlin.math.sqrt(dx * dx + dy * dy)
 }
 
 /** Compact, always-visible bubble grid shown under the PDF page. */
