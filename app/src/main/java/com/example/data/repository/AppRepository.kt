@@ -1372,7 +1372,7 @@ class AppRepository(
                     // Full Hindi text (stem + numbered statements inline), NOT the stem alone:
                     // thousands of PYQs share the generic stem "निम्नलिखित कथनों पर विचार
                     // कीजिए…" with generic options, so stem-only text would collide in the
-                    // bank's unique content hash and silently drop distinct questions. The
+                    // content hash. The full text keeps each question's hash distinct. The
                     // split statements still go to statementsJson for statement-based display.
                     questionText = q.hi.ifBlank { q.stemHi }
                     originalText = q.hi
