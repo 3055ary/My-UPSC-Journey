@@ -73,7 +73,7 @@ class CivilsDailyMicrothemeBankTest {
             total += bank.questions.size
         }
         // 2,418 questions across the 11 first-batch PDFs.
-        assertEquals(4024, total)
+        assertEquals(4294, total)
     }
 
     @Test
@@ -84,9 +84,9 @@ class CivilsDailyMicrothemeBankTest {
         // 4,024 rows: all questions across all bundled books are stored,
         // including duplicates that repeat text+options across exam years.
         // The UNIQUE contentHash constraint was removed so duplicates are preserved.
-        assertEquals(4024, rows.size)
+        assertEquals(4294, rows.size)
         assertEquals(1993, rows.count { it.stage == "PRELIMS" })
-        assertEquals(2031, rows.count { it.stage == "MAINS" })
+        assertEquals(2301, rows.count { it.stage == "MAINS" })
         assertTrue(rows.all { it.questionText.isNotBlank() && it.subjectId != null })
         assertTrue(rows.all { it.examName == "UPSC" || it.examName == "GPSC" })
 
@@ -151,6 +151,6 @@ class CivilsDailyMicrothemeBankTest {
 
         // Second run is a no-op (preferences-gated per book).
         repository.ensureCivilsDailyMicrothemeBank()
-        assertEquals(4024, repository.getAllPyqQuestionsSync().size)
+        assertEquals(4294, repository.getAllPyqQuestionsSync().size)
     }
 }

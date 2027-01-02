@@ -84,28 +84,28 @@ data class CivilsDailyMicrothemeBank(
     companion object {
         /** The first batch (11 books). Later batches append new specs; done keys are skipped. */
         val BOOKS: List<BookSpec> = listOf(
-            BookSpec("agriculture_v3", "pyq/microthemes/agriculture.json"),
-            BookSpec("art_v4", "pyq/microthemes/art.json"),
-            BookSpec("disaster_v3", "pyq/microthemes/disaster.json"),
-            BookSpec("ecodev_v4", "pyq/microthemes/ecodev.json"),
-            BookSpec("environment_v4", "pyq/microthemes/environment.json"),
+            BookSpec("agriculture_v4", "pyq/microthemes/agriculture.json"),
+            BookSpec("art_v5", "pyq/microthemes/art.json"),
+            BookSpec("disaster_v4", "pyq/microthemes/disaster.json"),
+            BookSpec("ecodev_v5", "pyq/microthemes/ecodev.json"),
+            BookSpec("environment_v5", "pyq/microthemes/environment.json"),
             BookSpec("essay_v4", "pyq/microthemes/essay.json"),
-            BookSpec("ethics_v3", "pyq/microthemes/ethics.json"),
-            BookSpec("ethicscase_v2", "pyq/microthemes/ethicscase.json"),
-            BookSpec("geography_v3", "pyq/microthemes/geography.json"),
+            BookSpec("ethics_v4", "pyq/microthemes/ethics.json"),
+            BookSpec("ethicscase_v3", "pyq/microthemes/ethicscase.json"),
+            BookSpec("geography_v4", "pyq/microthemes/geography.json"),
             BookSpec("geoprelims_v3", "pyq/microthemes/geoprelims.json"),
-            BookSpec("governance_v3", "pyq/microthemes/governance.json"),
+            BookSpec("governance_v4", "pyq/microthemes/governance.json"),
             // Second batch (5 more PDFs, 979 questions).
-            BookSpec("internalsecurity_v2", "pyq/microthemes/internalsecurity.json"),
-            BookSpec("intlrelations_v3", "pyq/microthemes/intlrelations.json"),
-            BookSpec("modernhistory_v3", "pyq/microthemes/modernhistory.json"),
-            BookSpec("offtopic_v3", "pyq/microthemes/offtopic.json"),
-            BookSpec("polity_v3", "pyq/microthemes/polity.json"),
+            BookSpec("internalsecurity_v3", "pyq/microthemes/internalsecurity.json"),
+            BookSpec("intlrelations_v4", "pyq/microthemes/intlrelations.json"),
+            BookSpec("modernhistory_v4", "pyq/microthemes/modernhistory.json"),
+            BookSpec("offtopic_v4", "pyq/microthemes/offtopic.json"),
+            BookSpec("polity_v4", "pyq/microthemes/polity.json"),
             // Third batch (5 more PDFs, 619 questions).
-            BookSpec("postindependence_v3", "pyq/microthemes/postindependence.json"),
-            BookSpec("sciencetech_v3", "pyq/microthemes/sciencetech.json"),
-            BookSpec("socialjustice_v3", "pyq/microthemes/socialjustice.json"),
-            BookSpec("society_v3", "pyq/microthemes/society.json"),
+            BookSpec("postindependence_v4", "pyq/microthemes/postindependence.json"),
+            BookSpec("sciencetech_v4", "pyq/microthemes/sciencetech.json"),
+            BookSpec("socialjustice_v4", "pyq/microthemes/socialjustice.json"),
+            BookSpec("society_v4", "pyq/microthemes/society.json"),
             BookSpec("worldhistory_v2", "pyq/microthemes/worldhistory.json")
         )
 
