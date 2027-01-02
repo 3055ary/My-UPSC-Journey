@@ -113,6 +113,11 @@ data class OfflineImportUiSlice(
 
 data class PyqModuleUiState(
     val exams: List<ExamEntity> = emptyList(),
+    /**
+     * False until the first database snapshot arrives (cold start after the app process was
+     * killed in the background). Lets the screen show a loading state instead of "no PYQ".
+     */
+    val loaded: Boolean = false,
     /** Years the user added on the Syllabus screen; merged into every year filter. */
     val customYears: List<Int> = emptyList(),
     /** Stage selected in the UI — subjects/microthemes below are filtered to it. */
@@ -280,6 +285,7 @@ class PyqAndPracticeViewModel(
         combine(repository.examsFlow, customYearsFlow) { examList, customYears -> examList to customYears }
     ) { a, b, l, off, examAndYears ->
         PyqModuleUiState(
+            loaded = true,
             exams = examAndYears.first,
             customYears = examAndYears.second,
             subjects = a.a,
