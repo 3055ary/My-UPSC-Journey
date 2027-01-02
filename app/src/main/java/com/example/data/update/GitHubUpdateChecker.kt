@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -401,6 +402,54 @@ object GitHubUpdateChecker {
         return if (check.isSuccess) cachedFile else null
     }
 
+    /** Partially downloaded APK; kept across failed attempts so the next attempt resumes. */
+    internal const val PARTIAL_APK_NAME = "app-release.apk.part"
+    internal const val PARTIAL_META_NAME = "app-release.apk.part.meta"
+
+    /** Validator + full size of the download a partial file belongs to. */
+    internal data class PartialMeta(val etag: String?, val total: Long)
+
+    /** Parses `bytes START-END/TOTAL` (total may be `*`, which yields -1). Null when malformed. */
+    internal fun parseContentRange(header: String?): Triple<Long, Long, Long>? {
+        val m = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""").find(header.orEmpty().trim()) ?: return null
+        val start = m.groupValues[1].toLongOrNull() ?: return null
+        val end = m.groupValues[2].toLongOrNull() ?: return null
+        val total = m.groupValues[3].toLongOrNull() ?: -1L
+        return Triple(start, end, total)
+    }
+
+    internal fun parsePartialMeta(text: String): PartialMeta? {
+        var etag: String? = null
+        var total = -1L
+        text.lineSequence().forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx <= 0) return@forEach
+            when (line.substring(0, idx)) {
+                "etag" -> etag = line.substring(idx + 1).takeIf { it.isNotBlank() }
+                "total" -> total = line.substring(idx + 1).toLongOrNull() ?: -1L
+            }
+        }
+        return if (total > 0L) PartialMeta(etag, total) else null
+    }
+
+    private fun readPartialMeta(metaFile: File): PartialMeta? =
+        runCatching { parsePartialMeta(metaFile.readText(Charsets.UTF_8)) }.getOrNull()
+
+    private fun writePartialMeta(metaFile: File, meta: PartialMeta) {
+        metaFile.writeText("etag=${meta.etag.orEmpty()}\ntotal=${meta.total}\n", Charsets.UTF_8)
+    }
+
+    private fun discardPartial(partFile: File, metaFile: File) {
+        partFile.delete()
+        metaFile.delete()
+    }
+
+    /**
+     * Downloads the latest APK. An interrupted download is kept as `.part` and the next call
+     * resumes it with an HTTP Range request (validated with If-Range/ETag and the total size),
+     * so bytes already transferred are not downloaded again. A partial from a different file
+     * is discarded and the download restarts from byte 0.
+     */
     fun downloadApk(
         context: Context,
         apkUrl: String,
@@ -409,28 +458,77 @@ object GitHubUpdateChecker {
         if (!isValidHttpsUrl(apkUrl)) {
             throw IllegalArgumentException("અમાન્ય APK ડાઉનલોડ URL.")
         }
-
         val updateDir = File(context.cacheDir, "updates")
         if (!updateDir.exists()) updateDir.mkdirs()
-        val tempFile = File(updateDir, "app-release.apk.tmp")
+        // A previously completed APK is replaced by the new download attempt.
+        File(updateDir, "app-release.apk").takeIf { it.exists() }?.delete()
+
+        downloadOnce(updateDir, apkUrl, onProgress, allowResume = true)
+    }
+
+    private fun downloadOnce(
+        updateDir: File,
+        apkUrl: String,
+        onProgress: (Int) -> Unit,
+        allowResume: Boolean
+    ): File {
+        val partFile = File(updateDir, PARTIAL_APK_NAME)
+        val metaFile = File(updateDir, PARTIAL_META_NAME)
         val finalFile = File(updateDir, "app-release.apk")
-        if (tempFile.exists()) tempFile.delete()
-        if (finalFile.exists()) finalFile.delete()
+
+        val saved = if (allowResume && partFile.exists()) readPartialMeta(metaFile) else null
+        var offset = if (saved != null) partFile.length() else 0L
+        if (saved == null || offset <= 0L || offset >= saved.total) {
+            discardPartial(partFile, metaFile)
+            offset = 0L
+        }
+
+        val extraHeaders = HashMap<String, String>()
+        if (offset > 0L) {
+            extraHeaders["Range"] = "bytes=$offset-"
+            saved?.etag?.let { extraHeaders["If-Range"] = it }
+        }
 
         val connection = openFollowingRedirects(
             urlStr = apkUrl,
             connectTimeoutMs = 15_000,
             readTimeoutMs = 30_000,
-            acceptHeader = "application/vnd.android.package-archive, application/octet-stream, */*"
+            acceptHeader = "application/vnd.android.package-archive, application/octet-stream, */*",
+            extraHeaders = extraHeaders
         )
         try {
             val statusCode = connection.responseCode
-            if (statusCode != HttpURLConnection.HTTP_OK) {
-                throw IOException("APK ડાઉનલોડ નિષ્ફળ (HTTP $statusCode).")
+            val resumed: Boolean
+            var total: Long
+            when {
+                offset > 0L && statusCode == HttpURLConnection.HTTP_PARTIAL -> {
+                    val range = parseContentRange(connection.getHeaderField("Content-Range"))
+                    if (range == null || range.first != offset || (saved!!.total > 0L && range.third != saved.total)) {
+                        // The server is serving a different file than the partial: start over.
+                        connection.disconnect()
+                        discardPartial(partFile, metaFile)
+                        return downloadOnce(updateDir, apkUrl, onProgress, allowResume = false)
+                    }
+                    resumed = true
+                    total = range.third
+                }
+                offset > 0L && statusCode == 416 -> {
+                    connection.disconnect()
+                    discardPartial(partFile, metaFile)
+                    return downloadOnce(updateDir, apkUrl, onProgress, allowResume = false)
+                }
+                statusCode == HttpURLConnection.HTTP_OK -> {
+                    resumed = false
+                    offset = 0L
+                    total = -1L
+                    discardPartial(partFile, metaFile)
+                }
+                else -> throw IOException("APK ડાઉનલોડ નિષ્ફળ (HTTP $statusCode).")
             }
 
             val contentType = connection.contentType.orEmpty().lowercase(Locale.US)
             if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                discardPartial(partFile, metaFile)
                 throw IOException("APK ને બદલે સર્વર તરફથી અમાન્ય પ્રતિસાદ મળ્યો ($contentType).")
             }
 
@@ -438,15 +536,20 @@ object GitHubUpdateChecker {
             if (fileLen in 1L..1023L) {
                 throw IOException("ડાઉનલોડ થયેલ APK ફાઇલનું કદ ખૂબ જ નાનું છે.")
             }
+            if (total <= 0L && !resumed && fileLen > 0L) total = fileLen
+            if (total > 0L) {
+                writePartialMeta(metaFile, PartialMeta(connection.getHeaderField("ETag"), total))
+            }
 
             val bufferSize = 256 * 1024
             val data = ByteArray(bufferSize)
-            var totalBytesRead = 0L
+            var written = offset
             var lastProgress = -1
-            var headerChecked = false
+            var headerChecked = resumed
+            if (total > 0L && written > 0L) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
 
             connection.inputStream.buffered(bufferSize).use { input ->
-                tempFile.outputStream().buffered(bufferSize).use { output ->
+                FileOutputStream(partFile, resumed).buffered(bufferSize).use { output ->
                     while (true) {
                         val read = input.read(data)
                         if (read == -1) break
@@ -457,13 +560,14 @@ object GitHubUpdateChecker {
                                 data[2] == 0x03.toByte() &&
                                 data[3] == 0x04.toByte()
                             if (!isZipMagic) {
+                                discardPartial(partFile, metaFile)
                                 throw IOException("ડાઉનલોડ કરેલ ફાઇલ માન્ય APK (ZIP આર્કાઇવ) નથી, HTML અથવા અમાન્ય ડેટા છે.")
                             }
                         }
-                        totalBytesRead += read
+                        written += read
                         output.write(data, 0, read)
-                        if (fileLen > 0L) {
-                            val progress = ((totalBytesRead * 100L) / fileLen).toInt().coerceIn(0, 100)
+                        if (total > 0L) {
+                            val progress = ((written * 100L) / total).toInt().coerceIn(0, 100)
                             if (progress == 100 || progress - lastProgress >= 2 || lastProgress < 0) {
                                 lastProgress = progress
                                 onProgress(progress)
@@ -474,20 +578,23 @@ object GitHubUpdateChecker {
                 }
             }
 
-            if (!tempFile.exists() || tempFile.length() < 1024L || !isValidApkMagicHeader(tempFile)) {
-                tempFile.delete()
+            if (!partFile.exists() || partFile.length() < 1024L || !isValidApkMagicHeader(partFile)) {
+                discardPartial(partFile, metaFile)
                 throw IOException("ડાઉનલોડ થયેલ APK ફાઇલ અધૂરી અથવા અમાન્ય છે.")
             }
-
-            if (!tempFile.renameTo(finalFile)) {
-                tempFile.copyTo(finalFile, overwrite = true)
-                tempFile.delete()
+            if (total > 0L && partFile.length() != total) {
+                // Connection ended early: keep the partial so the next attempt resumes from here.
+                throw IOException("ડાઉનલોડ અધૂરું રહ્યું (${partFile.length()} / $total બાઇટ). ફરી પ્રયાસ કરતાં ત્યાંથી ચાલુ થશે.")
             }
+
+            if (finalFile.exists()) finalFile.delete()
+            if (!partFile.renameTo(finalFile)) {
+                partFile.copyTo(finalFile, overwrite = true)
+                partFile.delete()
+            }
+            metaFile.delete()
             onProgress(100)
-            finalFile
-        } catch (t: Throwable) {
-            tempFile.delete()
-            throw t
+            return finalFile
         } finally {
             connection.disconnect()
         }
@@ -570,7 +677,8 @@ object GitHubUpdateChecker {
         connectTimeoutMs: Int,
         readTimeoutMs: Int,
         acceptHeader: String,
-        method: String = "GET"
+        method: String = "GET",
+        extraHeaders: Map<String, String> = emptyMap()
     ): HttpURLConnection {
         var currentUrl = urlStr
         var redirects = 0
@@ -586,6 +694,7 @@ object GitHubUpdateChecker {
                 setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate")
                 setRequestProperty("Pragma", "no-cache")
                 setRequestProperty("Expires", "0")
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             val code = conn.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {

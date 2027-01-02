@@ -457,7 +457,7 @@ fun UpdateNotificationModal(
                         apkFile = apkFile,
                         expectedMinVersionCode = avail.latestVersionCode
                     )
-                    verRes.onFailure { apkFile.delete() }.getOrThrow()
+                    verRes.getOrThrow()
                     apkFile
                 }
             }
