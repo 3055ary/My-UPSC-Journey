@@ -1002,4 +1002,23 @@ class PyqAnalysisLogicTest {
         assertEquals(1, after.rows.first { it.subjectId == 20L }.total)
         assertEquals(1, after.rows.first { it.subjectId == 20L }.byYear[2024])
     }
+
+    @Test
+    fun gpscPatternScansMixedExamsAndKeepsMainsAsLeftover() {
+        val questions = listOf(
+            patternQ(1, subjectId = 10, examId = 1, examName = "UPSC CSE", examCategory = "UPSC", answer = "B"),
+            patternQ(2, subjectId = 10, examId = 2, examName = "GPSC", examCategory = "GPSC", answer = "A"),
+            patternQ(3, subjectId = 10, examId = 3, examName = "DY.SO.", examCategory = "DYSO", answer = "C"),
+            patternQ(4, subjectId = 10, examId = 1, examName = "UPSC CSE", examCategory = "UPSC", answer = "A")
+                .copy(stage = PyqStage.MAINS)
+        )
+        val analysis = PyqAnalysisLogic.gpscQuestionPatternAnalysis(questions, patternSubjects, patternExams)
+        val upscBucket = PyqAnalysisLogic.GpscPatternExamBucket("UPSC", "UPSC")
+
+        assertEquals(4, analysis.scopedCount)
+        assertEquals(3, analysis.classifiedCount)
+        assertEquals(1, analysis.unclassifiedCounts[PyqAnalysisLogic.MAINS_NOT_MCQ])
+        assertTrue(upscBucket in analysis.examBuckets)
+        assertEquals(1, analysis.examTotal(upscBucket))
+    }
 }
