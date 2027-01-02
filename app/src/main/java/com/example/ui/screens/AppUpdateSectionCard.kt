@@ -448,7 +448,7 @@ fun AppUpdateSectionCard(
                                         context = context,
                                         apkFile = apkFile,
                                         expectedMinVersionCode = avail.latestVersionCode
-                                    ).onFailure { apkFile.delete() }.getOrThrow()
+                                    ).getOrThrow()
                                     apkFile
                                 }
                             }

@@ -29,6 +29,7 @@ object ApkInstallerUtils {
     )
 
     private val verificationCache = AtomicReference<CachedVerification?>(null)
+    private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
     fun clearVerificationCache() {
         verificationCache.set(null)
@@ -46,7 +47,11 @@ object ApkInstallerUtils {
         val files = updateDir.listFiles().orEmpty()
         for (file in files) {
             if (!file.isFile) continue
-            val isTemp = file.name.endsWith(".tmp") || file.name.endsWith(".part")
+            // Partial downloads (.part + meta) are kept so an interrupted update resumes; they are
+            // only removed once they are a week old. Leftover .tmp files are always removed.
+            val isTemp = file.name.endsWith(".tmp") ||
+                ((file.name.endsWith(".part") || file.name.endsWith(".part.meta")) &&
+                    file.lastModified() < System.currentTimeMillis() - PARTIAL_MAX_AGE_MS)
             val isUnusableApk = file.name.endsWith(".apk") &&
                 (!GitHubUpdateChecker.isValidApkMagicHeader(file) || runCatching {
                     val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
