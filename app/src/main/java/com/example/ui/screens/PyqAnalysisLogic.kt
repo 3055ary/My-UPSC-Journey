@@ -1097,7 +1097,9 @@ object PyqAnalysisLogic {
         selectedExamIds: Set<Long>
     ): Boolean {
         if (selectedExamIds.isEmpty()) return true
-        question.examId?.let { return it in selectedExamIds }
+        // The question's own exam row, or any selected exam with the same name / short code:
+        // one exam can exist as more than one row, and each row's questions must still match.
+        question.examId?.let { if (it in selectedExamIds) return true }
         return exams.any { exam ->
             exam.id in selectedExamIds &&
                 (exam.name.equals(question.examName, ignoreCase = true) ||

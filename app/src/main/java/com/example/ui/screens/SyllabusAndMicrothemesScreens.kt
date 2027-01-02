@@ -343,7 +343,8 @@ fun SyllabusScreen(
     // Prelims and Mains never share ids (see SyllabusStage.kt), so every lookup below is by
     // exact id within the selected stage. Exam/year narrow the lists; the stage narrows the
     // catalogue (Mains-only uses the Mains rows) and the questions.
-    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    // Exam, year OR stage selection narrows the tree to the matching questions.
+    val scopeActive = scope.active
     val stageLabel = when {
         PyqStage.PRELIMS in scope.stages && PyqStage.MAINS in scope.stages -> "પ્રિલિમ્સ + મેઇન્સ"
         PyqStage.MAINS in scope.stages -> "મેઇન્સ"
@@ -842,7 +843,8 @@ fun SubjectDetailScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    // Exam, year OR stage selection narrows the tree to the matching questions.
+    val scopeActive = scope.active
     val subjectTopics = remember(state.topics, state.mainsTopics, subjectId) {
         (state.topics + state.mainsTopics)
             .filter { it.subjectId == subjectId }
@@ -1291,7 +1293,8 @@ fun MicrothemeListScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    // Exam, year OR stage selection narrows the tree to the matching questions.
+    val scopeActive = scope.active
     val baseMicrothemes = remember(catalogMicrothemes, scopeData, scopeActive) {
         if (scopeActive) catalogMicrothemes.filter { it.id in scopeData.microthemeIds } else catalogMicrothemes
     }
@@ -1568,7 +1571,8 @@ fun MicrothemeDetailScreen(
             selectedStages = scope.stages
         )
     }
-    val scopeActive = scope.examIds.isNotEmpty() || scope.years.isNotEmpty()
+    // Exam, year OR stage selection narrows the tree to the matching questions.
+    val scopeActive = scope.active
     val linkedQuestions = remember(stageQuestions, linkedQuestionIds, scopeActive, scopeData) {
         stageQuestions.filter { it.id in linkedQuestionIds }
             .let { if (scopeActive) it.filter { q -> q.id in scopeData.questionIds } else it }
