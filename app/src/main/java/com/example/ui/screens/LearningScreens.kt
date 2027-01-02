@@ -141,34 +141,9 @@ fun DashboardMissionCard(
         else -> 0
     }
 
-    // Quote and subline colours keep cycling through their palettes (different periods so they drift apart).
-    val cycle = rememberInfiniteTransition(label = "quoteColorCycle")
-    val quoteColor by cycle.animateColor(
-        initialValue = QuoteMintPalette[0],
-        targetValue = QuoteMintPalette[0],
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 6000
-                QuoteMintPalette.forEachIndexed { i, c -> c at (i * 6000 / QuoteMintPalette.size) using LinearEasing }
-                QuoteMintPalette[0] at 6000
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "quoteColor"
-    )
-    val sublineColor by cycle.animateColor(
-        initialValue = SublineLavenderPalette[0],
-        targetValue = SublineLavenderPalette[0],
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 8000
-                SublineLavenderPalette.forEachIndexed { i, c -> c at (i * 8000 / SublineLavenderPalette.size) using LinearEasing }
-                SublineLavenderPalette[0] at 8000
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sublineColor"
-    )
+    // Static quote colours (isolating a CI failure; the colour cycle is disabled in this commit).
+    val quoteColor = QuoteMintPalette[0]
+    val sublineColor = SublineLavenderPalette[0]
 
     GradientHeroCard(modifier = Modifier.testTag("dashboard_mission_card")) {
         Row(
