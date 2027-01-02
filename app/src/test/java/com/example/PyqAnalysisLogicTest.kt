@@ -647,14 +647,14 @@ class PyqAnalysisLogicTest {
         val dyso = PyqAnalysisLogic.GpscPatternExamBucket.DYSO
         val sti = PyqAnalysisLogic.GpscPatternExamBucket.STI
         val gpscOther = PyqAnalysisLogic.GpscPatternExamBucket.GPSC_OTHER
-        val otherExam = PyqAnalysisLogic.GpscPatternExamBucket.OTHER
+        val otherExam = PyqAnalysisLogic.GpscPatternExamBucket("UPSC", "UPSC")
 
         assertEquals(9, analysis.scopedCount)
         assertEquals(9, analysis.classifiedCount)
         assertEquals(0, analysis.missingAnswerCount)
         assertTrue(analysis.unclassifiedCounts.isEmpty())
 
-        // PDF column order: DySO, STI, then the extra series the app actually holds.
+        // Column order: DySO, STI, then every other exam in the scope (GPSC, UPSC).
         assertEquals(listOf(dyso, sti, gpscOther, otherExam), analysis.examBuckets)
         assertEquals(7, analysis.subjectGroups.size)
         assertEquals(otherSubject, analysis.subjectGroups.last())

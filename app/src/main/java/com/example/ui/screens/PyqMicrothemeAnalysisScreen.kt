@@ -1882,8 +1882,8 @@ private fun GpscQuestionPatternCard(
                 )
             }
             Text(
-                text = "DySO 1-8 અને STI 1-27 ના PDF ચાર્ટ મુજબ — વિષય × પરીક્ષા × પ્રશ્નસ્વરૂપ" +
-                    " × સાચો વિકલ્પ • એપના પ્રશ્નોમાં ફેરફાર થાય ત્યારે અહીં સ્વયં બદલાય",
+                text = "પસંદ કરેલી દરેક પરીક્ષા (UPSC, GPSC, DySO, STI …) ની અલગ કૉલમ — " +
+                    "વિષય × પરીક્ષા × પ્રશ્નસ્વરૂપ × સાચો વિકલ્પ • એપના પ્રશ્નોમાં ફેરફાર થાય ત્યારે અહીં સ્વયં બદલાય",
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.textMuted
             )
