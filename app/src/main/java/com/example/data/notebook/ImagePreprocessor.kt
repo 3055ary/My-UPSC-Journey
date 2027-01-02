@@ -50,18 +50,25 @@ object ImagePreprocessor {
      * smoothing, grayscale + contrast boost, then conservative deskew.
      */
     fun prepareForOcr(source: Bitmap, applyDeskew: Boolean = true): Bitmap {
+        // Each step returns a new full-size bitmap. The previous intermediate is recycled as soon as
+        // it is replaced, so only one page-sized buffer is alive per step (the caller owns [source]).
         var bmp = normalizeResolution(source)
-        bmp = smooth(bmp)
-        bmp = grayscaleWithContrast(bmp)
+        bmp = replacing(source, bmp) { smooth(it) }
+        bmp = replacing(source, bmp) { grayscaleWithContrast(it) }
         if (applyDeskew) {
             val skew = estimateSkewDegrees(bmp)
             if (abs(skew) >= MIN_SKEW_TO_APPLY) {
-                val rotated = rotate(bmp, skew)
-                if (rotated != bmp) bmp.recycle()
-                bmp = rotated
+                bmp = replacing(source, bmp) { rotate(it, skew) }
             }
         }
         return bmp
+    }
+
+    /** Runs [transform] on [current]; recycles [current] when it is replaced and is not [source]. */
+    private inline fun replacing(source: Bitmap, current: Bitmap, transform: (Bitmap) -> Bitmap): Bitmap {
+        val next = transform(current)
+        if (next !== current && current !== source && !current.isRecycled) current.recycle()
+        return next
     }
 
     /** Keeps width in [TARGET_WIDTH_MIN, TARGET_WIDTH_MAX] preserving aspect ratio. */

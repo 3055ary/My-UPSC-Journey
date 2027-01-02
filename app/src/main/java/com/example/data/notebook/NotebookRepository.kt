@@ -147,24 +147,35 @@ class NotebookRepository(
                 val count = renderer.pageCount.coerceAtMost(maxPages)
                 for (index in 0 until count) {
                     runCatching {
-                        val page = renderer.openPage(index)
-                        val scale = (1600f / page.width.toFloat()).coerceIn(1f, 2.4f)
-                        val w = (page.width * scale).toInt().coerceAtLeast(800)
-                        val h = (page.height * scale).toInt().coerceAtLeast(600)
-                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        android.graphics.Canvas(bitmap).drawColor(android.graphics.Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        page.close()
-                        val path = saveBitmap(notebookId, bitmap, "pdfp")
-                        bitmap.recycle()
-                        pages.insertPage(
-                            NotebookPageEntity(
-                                notebookId = notebookId,
-                                pageNumber = nextPageNumber(notebookId),
-                                originalImagePath = path
+                        // The page is closed as soon as it has been rendered; the bitmap is recycled in
+                        // the finally below even if saving or inserting the page fails.
+                        val bitmap = renderer.openPage(index).use { page ->
+                            val scale = (1600f / page.width.toFloat()).coerceIn(1f, 2.4f)
+                            val w = (page.width * scale).toInt().coerceAtLeast(800)
+                            val h = (page.height * scale).toInt().coerceAtLeast(600)
+                            val rendered = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            try {
+                                android.graphics.Canvas(rendered).drawColor(android.graphics.Color.WHITE)
+                                page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            } catch (t: Throwable) {
+                                rendered.recycle()
+                                throw t
+                            }
+                            rendered
+                        }
+                        try {
+                            val path = saveBitmap(notebookId, bitmap, "pdfp")
+                            pages.insertPage(
+                                NotebookPageEntity(
+                                    notebookId = notebookId,
+                                    pageNumber = nextPageNumber(notebookId),
+                                    originalImagePath = path
+                                )
                             )
-                        )
-                        added++
+                            added++
+                        } finally {
+                            bitmap.recycle()
+                        }
                     }
                 }
             }

@@ -146,22 +146,30 @@ object MediaStorageAndBitmapUtils {
     ): String? = withContext(Dispatchers.IO) {
         if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
         runCatching {
-            val page = renderer.openPage(pageIndex)
-            val targetW = (page.width * 2).coerceIn(800, MAX_LOCAL_DIMENSION_PX)
-            val ratio = targetW.toFloat() / page.width.coerceAtLeast(1).toFloat()
-            val targetH = (page.height * ratio).toInt().coerceAtLeast(100)
-            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-            Canvas(bitmap).drawColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            page.close()
-
-            val safeTag = sourceNameTag.replace(Regex("[^A-Za-z0-9]"), "_").take(24)
-            val outFile = File(ensureMediaDir(context), "${safeTag}_p${pageIndex + 1}_${UUID.randomUUID().toString().take(6)}.jpg")
-            FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+            val bitmap = renderer.openPage(pageIndex).use { page ->
+                val targetW = (page.width * 2).coerceIn(800, MAX_LOCAL_DIMENSION_PX)
+                val ratio = targetW.toFloat() / page.width.coerceAtLeast(1).toFloat()
+                val targetH = (page.height * ratio).toInt().coerceAtLeast(100)
+                val rendered = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                try {
+                    Canvas(rendered).drawColor(Color.WHITE)
+                    page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                } catch (t: Throwable) {
+                    rendered.recycle()
+                    throw t
+                }
+                rendered
             }
-            bitmap.recycle()
-            outFile.absolutePath
+            try {
+                val safeTag = sourceNameTag.replace(Regex("[^A-Za-z0-9]"), "_").take(24)
+                val outFile = File(ensureMediaDir(context), "${safeTag}_p${pageIndex + 1}_${UUID.randomUUID().toString().take(6)}.jpg")
+                FileOutputStream(outFile).use { fos ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+                }
+                outFile.absolutePath
+            } finally {
+                bitmap.recycle()
+            }
         }.getOrNull()
     }
 
