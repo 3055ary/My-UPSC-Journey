@@ -583,6 +583,7 @@ fun OmrPdfPracticeView(
                                     scaleX = pageScale
                                     scaleY = pageScale
                                     translationX = pageOffset.x
+                                    translationY = pageOffset.y
                                 }
                                 .then(
                                     if (tool == "none") {
@@ -1115,11 +1116,13 @@ private fun PdfPageWithInk(
 }
 
 /**
- * Pinch-zoom + horizontal pan for the continuous-scroll reader (hand tool).
- * Single-finger drags are left unconsumed so the surrounding LazyColumn
- * scrolls between pages; once a second finger lands, this detector takes
- * over the gesture (zoom/pan) and consumes the rest of it. When already
- * zoomed in, a single-finger drag pans horizontally instead of scrolling.
+ * Pinch-zoom + free two-axis pan for the continuous-scroll reader (hand
+ * tool). Single-finger drags are left unconsumed so the surrounding
+ * LazyColumn scrolls between pages; once a second finger lands, this
+ * detector takes over the gesture (zoom/pan both axes) and consumes the
+ * rest of it. When already zoomed in, a single-finger drag pans the page
+ * in both axes — and once the pan reaches the page edge, the drag is left
+ * unconsumed again so the list scrolls on to the next/previous page.
  */
 private suspend fun PointerInputScope.detectContinuousPinchZoom(
     getScale: () -> Float,
@@ -1155,7 +1158,7 @@ private suspend fun PointerInputScope.detectContinuousPinchZoom(
                     val newOffset = if (newScale <= 1.01f) {
                         Offset.Zero
                     } else {
-                        clampOffset(getOffset() + Offset(centroid.x - lastCentroid.x, 0f), newScale)
+                        clampOffset(getOffset() + (centroid - lastCentroid), newScale)
                     }
                     onTransform(newScale, newOffset)
                     lastCentroid = centroid
@@ -1169,15 +1172,21 @@ private suspend fun PointerInputScope.detectContinuousPinchZoom(
                     // so the list doesn't jump-scroll with the remaining finger.
                     change.consume()
                 } else if (getScale() > 1.01f) {
-                    // Zoomed in: horizontal pan follows the finger.
+                    // Zoomed in: pan freely in BOTH axes so every part of the
+                    // enlarged page can be reached. At the pan edge, leave
+                    // the drag unconsumed — the list scrolls to the
+                    // next/previous page instead.
                     if (singleSeen) {
                         val delta = change.position - lastSinglePos
-                        onTransform(
-                            getScale(),
-                            clampOffset(getOffset() + Offset(delta.x, 0f), getScale())
-                        )
+                        val current = getOffset()
+                        val clamped = clampOffset(current + delta, getScale())
+                        if (clamped != current) {
+                            onTransform(getScale(), clamped)
+                            change.consume()
+                        }
+                    } else {
+                        change.consume()
                     }
-                    change.consume()
                 }
                 // else: leave unconsumed — the list scrolls to the next page.
                 lastSinglePos = change.position
