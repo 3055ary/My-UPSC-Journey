@@ -69,6 +69,7 @@ import com.example.data.pyqimport.QuestionSourceExtractor
 import com.example.data.seed.BundledTextRepair
 import com.example.data.seed.BundledTextRepairs
 import com.example.data.seed.BundledQuestionDeletions
+import com.example.data.seed.RetiredUpscSubjectBank
 import com.example.data.seed.BundledQuestionRelinks
 import com.example.data.seed.CivilsDailyMicrothemeBank
 import com.example.data.seed.DysoPyqBank
@@ -190,6 +191,8 @@ class AppRepository(
         const val CSAT_RESTORE_PREFS = "csat_restore_flags"
         const val CSAT_RESTORE_KEY = "statement_and_argument_1550_v1"
         const val CSAT_RESTORE_MICRO_ID = 1550L
+        /** One-time purge of the retired UPSC subject-wise bank rows (see purgeRetiredUpscBankRowsIfNeeded). */
+        const val RETIRED_BANK_PURGE_KEY = "retired_upsc_bank_purge_v1"
         /** One-time CSAT classifier link repair (see restoreCsatQuestionLinksIfNeeded). */
         const val CSAT_RELINK_KEY = "csat_classifier_relink_v4"
 
@@ -2146,6 +2149,32 @@ class AppRepository(
         }
         flags.edit().putBoolean(CSAT_RESTORE_KEY, true).apply()
         restored
+    }
+
+    /**
+     * One-time purge of the rows of the retired subject-wise UPSC bank (1,994 questions, 2008–2026).
+     *
+     * The original [applySyllabusResetIfNeeded] deleted them, but it is gated by
+     * [UserPreferences.syllabusResetVersion]: installs that had already reached that version
+     * kept the rows. This runs on every install once, deleting exactly the rows whose stored
+     * content hash is in [RetiredUpscSubjectBank]. Matched by hash only, never by exam name.
+     *
+     * @return the number of question rows deleted.
+     */
+    suspend fun purgeRetiredUpscBankRowsIfNeeded(): Int = seedMutex.withLock {
+        val flags = context.getSharedPreferences(CSAT_RESTORE_PREFS, Context.MODE_PRIVATE)
+        if (flags.getBoolean(RETIRED_BANK_PURGE_KEY, false)) return@withLock 0
+        val hashes = RetiredUpscSubjectBank.parse(
+            context.assets.open(RetiredUpscSubjectBank.ASSET_PATH).bufferedReader().use { it.readText() }
+        )
+        var removed = 0
+        db.withTransaction {
+            hashes.chunked(100).forEach { chunk ->
+                removed += pyqDao.deleteQuestionsByContentHashes(chunk)
+            }
+        }
+        flags.edit().putBoolean(RETIRED_BANK_PURGE_KEY, true).apply()
+        removed
     }
 
     /**
