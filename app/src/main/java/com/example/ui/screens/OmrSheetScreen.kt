@@ -1508,12 +1508,12 @@ fun OmrSheetScreen(
                     }
                     if (examChrome) {
                         Surface(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                             shape = RoundedCornerShape(14.dp),
                             color = Color(0xFFFCF9EF),
                             border = BorderStroke(1.dp, Color(0xFFE3DDC6))
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) { timerCardContent() }
+                            Column(modifier = Modifier.padding(8.dp)) { timerCardContent() }
                         }
                     } else {
                         DarkCard(
@@ -1581,38 +1581,66 @@ fun OmrSheetScreen(
                     }
 
                 val actionRow: @Composable () -> Unit = {
-                    // Bottom Action Row
+                    // Bottom Action Row. In the narrow exam side panel the
+                    // buttons stay compact at a fixed small height (icon-only
+                    // draft + short submit label) whatever the panel width —
+                    // the full-size labels are kept for regular sheets.
+                    val examPanel = sheet.pdfFilePath.isNotBlank()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(
+                                horizontal = if (examPanel) 4.dp else 16.dp,
+                                vertical = if (examPanel) 4.dp else 10.dp
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(if (examPanel) 6.dp else 10.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { persistDraftAndExit() },
-                            colors = if (sheet.pdfFilePath.isNotBlank()) {
-                                ButtonDefaults.outlinedButtonColors(
+                        if (examPanel) {
+                            OutlinedButton(
+                                onClick = { persistDraftAndExit() },
+                                colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = Color.White,
                                     contentColor = Color(0xFF333333)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(40.dp).testTag("save_omr_draft_btn")
+                            ) {
+                                Icon(
+                                    Icons.Default.Save,
+                                    contentDescription = "ડ્રાફ્ટ સાચવો",
+                                    modifier = Modifier.size(17.dp)
                                 )
-                            } else {
-                                ButtonDefaults.outlinedButtonColors()
-                            },
-                            modifier = Modifier.weight(1f).testTag("save_omr_draft_btn")
-                        ) {
-                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ડ્રાફ્ટ સાચવો")
-                        }
-                        Button(
-                            onClick = { showSubmitConfirm = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
-                            modifier = Modifier.weight(1.3f).testTag("submit_omr_btn")
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("સબમિટ & આન્સર કી", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = { showSubmitConfirm = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f).height(40.dp).testTag("submit_omr_btn")
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("સબમિટ", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { persistDraftAndExit() },
+                                colors = ButtonDefaults.outlinedButtonColors(),
+                                modifier = Modifier.weight(1f).testTag("save_omr_draft_btn")
+                            ) {
+                                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("ડ્રાફ્ટ સાચવો")
+                            }
+                            Button(
+                                onClick = { showSubmitConfirm = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = ext.emerald),
+                                modifier = Modifier.weight(1.3f).testTag("submit_omr_btn")
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("સબમિટ & આન્સર કી", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
