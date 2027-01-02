@@ -297,6 +297,9 @@ object PyqAnalysisLogic {
             groups.sumOf { it.total(exam) }
     }
 
+    /** Leftover reason for Mains questions, which have no options to classify. */
+    const val MAINS_NOT_MCQ = "MAINS_NOT_MCQ"
+
     /** Gujarati label for a leftover reason of [gpscQuestionPatternAnalysis]. */
     fun gpscPatternUnclassifiedLabel(reason: String): String = when (reason) {
         "MISSING_ANSWER" -> "સાચો વિકલ્પ નથી"
@@ -308,6 +311,7 @@ object PyqAnalysisLogic {
         "STATEMENT_OPTION_UNCLEAR" -> "વિધાનોનો સાચો વિકલ્પ સ્પષ્ટ નથી"
         "HOW_MANY_OPTION_UNCLEAR" -> "કેટલા સાચાનો જવાબ સ્પષ્ટ નથી"
         "TRUE_FALSE_OPTION_UNCLEAR" -> "સાચું/ખોટુંનો જવાબ સ્પષ્ટ નથી"
+        MAINS_NOT_MCQ -> "મુખ્ય પરીક્ષાના પ્રશ્ન (A–D વિકલ્પ નથી)"
         else -> reason
     }
 
@@ -432,7 +436,10 @@ object PyqAnalysisLogic {
 
         // Only the exams actually in the selected scope become columns: DySO and STI first
         // (the PDF's series), then every other exam alphabetically.
-        val examBuckets = questions.map { gpscPatternExamBucket(it, examById) }.toSet()
+        // Mains questions carry no A–D options, so they never sit in a cell: they are only
+        // counted as leftovers. Columns come from the MCQ (non-Mains) questions only.
+        val mcqQuestions = questions.filter { it.stage != PyqStage.MAINS }
+        val examBuckets = mcqQuestions.map { gpscPatternExamBucket(it, examById) }.toSet()
             .sortedWith(compareBy<GpscPatternExamBucket>({ examColumnPriority(it) }, { it.label }))
 
         val tallies = mutableMapOf<Pair<GpscPatternSubjectGroup, GpscPatternExamBucket>, MutableMap<Pair<String, String>, Int>>()
@@ -440,6 +447,10 @@ object PyqAnalysisLogic {
         var missingAnswer = 0
         val unclassified = mutableMapOf<String, Int>()
         questions.forEach { question ->
+            if (question.stage == PyqStage.MAINS) {
+                unclassified[MAINS_NOT_MCQ] = (unclassified[MAINS_NOT_MCQ] ?: 0) + 1
+                return@forEach
+            }
             val result = classifyGpscPattern(question)
             val placement = result.first
             if (placement != null) {

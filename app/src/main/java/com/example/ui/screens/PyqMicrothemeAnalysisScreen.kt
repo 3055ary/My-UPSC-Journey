@@ -272,8 +272,10 @@ fun PyqMicrothemeAnalysisScreen(
         selectedExamIds, selectedSubjectIds, selectedYears
     ) {
         value = withContext(Dispatchers.Default) {
+            // Every question in the exam + year + subject selection (both stages). Mains
+            // questions are listed as leftovers inside the card, never dropped.
             val prelimsScope = PyqAnalysisLogic.scopeQuestions(
-                questions = state.questions.questionsForStage(PyqStage.PRELIMS),
+                questions = state.questions,
                 exams = state.exams,
                 selectedExamIds = selectedExamIds,
                 selectedSubjectIds = selectedSubjectIds,
@@ -1895,7 +1897,7 @@ private fun GpscQuestionPatternCard(
             )
             if (analysis.scopedCount == 0) {
                 Text(
-                    text = "પસંદગીમાં બતાવવા જેટલા પ્રિલિમ્સ પ્રશ્નો નથી.",
+                    text = "પસંદગીમાં બતાવવા જેટલા પ્રશ્નો નથી.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textMuted
                 )
