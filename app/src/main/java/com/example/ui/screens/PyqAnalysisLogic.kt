@@ -193,12 +193,26 @@ object PyqAnalysisLogic {
         OTHER("અન્ય વિષયો", "Other")
     }
 
-    /** Exam columns of the GPSC question-pattern table: the PDF's DySO / STI series first. */
-    enum class GpscPatternExamBucket(val label: String, val shortLabel: String) {
-        DYSO("DySO", "DySO"),
-        STI("STI", "STI"),
-        GPSC_OTHER("GPSC અન્ય", "GPSC"),
-        OTHER("અન્ય પરીક્ષા", "અન્ય")
+    /**
+     * One exam column of the question-pattern table. Every exam present in the selected
+     * scope gets its own column (UPSC, GPSC, DySO, STI, ...), keyed by its first name word,
+     * so UPSC questions are counted under UPSC instead of a catch-all bucket.
+     */
+    data class GpscPatternExamBucket(val label: String, val shortLabel: String) {
+        companion object {
+            val DYSO = GpscPatternExamBucket("DySO", "DySO")
+            val STI = GpscPatternExamBucket("STI", "STI")
+            val GPSC_OTHER = GpscPatternExamBucket("GPSC", "GPSC")
+            val UPSC = GpscPatternExamBucket("UPSC", "UPSC")
+            val OTHER = GpscPatternExamBucket("અન્ય", "અન્ય")
+
+            /** Column for a question's exam name: its first word ("UPSC CSE" -> UPSC). */
+            fun forExamName(name: String): GpscPatternExamBucket {
+                val first = name.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+                    .take(8)
+                return if (first.isEmpty()) OTHER else GpscPatternExamBucket(first, first)
+            }
+        }
     }
 
     /** One sub-row of the pattern table (e.g. match-question answer "C"). */
@@ -416,17 +430,10 @@ object PyqAnalysisLogic {
             fixedSubjects
         }
 
-        val bucketsPresent = questions.map { gpscPatternExamBucket(it, examById) }.toSet()
-        val examBuckets = buildList {
-            add(GpscPatternExamBucket.DYSO)
-            add(GpscPatternExamBucket.STI)
-            if (GpscPatternExamBucket.GPSC_OTHER in bucketsPresent) {
-                add(GpscPatternExamBucket.GPSC_OTHER)
-            }
-            if (GpscPatternExamBucket.OTHER in bucketsPresent) {
-                add(GpscPatternExamBucket.OTHER)
-            }
-        }
+        // Only the exams actually in the selected scope become columns: DySO and STI first
+        // (the PDF's series), then every other exam alphabetically.
+        val examBuckets = questions.map { gpscPatternExamBucket(it, examById) }.toSet()
+            .sortedWith(compareBy<GpscPatternExamBucket>({ examColumnPriority(it) }, { it.label }))
 
         val tallies = mutableMapOf<Pair<GpscPatternSubjectGroup, GpscPatternExamBucket>, MutableMap<Pair<String, String>, Int>>()
         var classified = 0
@@ -521,6 +528,12 @@ object PyqAnalysisLogic {
     }
 
     /** The PDF exam series a question belongs to, from its exam label / paper / source text. */
+    private fun examColumnPriority(bucket: GpscPatternExamBucket): Int = when (bucket) {
+        GpscPatternExamBucket.DYSO -> 0
+        GpscPatternExamBucket.STI -> 1
+        else -> 2
+    }
+
     private fun gpscPatternExamBucket(
         question: PyqQuestionEntity,
         examById: Map<Long, ExamEntity>
@@ -538,8 +551,8 @@ object PyqAnalysisLogic {
             squished.contains("DYSO") -> GpscPatternExamBucket.DYSO
             STI_TOKEN_REGEX.containsMatchIn(upper) ||
                 squished.contains("STIADV") -> GpscPatternExamBucket.STI
-            upper.contains("GPSC") -> GpscPatternExamBucket.GPSC_OTHER
-            else -> GpscPatternExamBucket.OTHER
+            // Any other exam: its own column named after the exam (UPSC, GPSC, ...).
+            else -> GpscPatternExamBucket.forExamName(examLabel(question, examById))
         }
     }
 
