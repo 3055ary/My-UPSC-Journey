@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,12 +43,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.OmrSheetEntity
@@ -63,6 +66,11 @@ fun OmrBubbleCircle(
     isSkippedStyle: Boolean = false,
     isCompact: Boolean = false,
     isMini: Boolean = false,
+    // Exam-palette colours for the selected state (reference HTML prototype:
+    // green fill, white letter). Null keeps the app-theme behaviour.
+    selectedFillColor: Color? = null,
+    selectedBorderColor: Color? = null,
+    selectedTextColor: Color? = null,
     overrideFillColor: Color? = null,
     overrideBorderColor: Color? = null,
     onClick: () -> Unit,
@@ -71,12 +79,14 @@ fun OmrBubbleCircle(
     val ext = LocalUpscColors.current
     val targetBg = when {
         overrideFillColor != null -> overrideFillColor
+        selected && selectedFillColor != null -> selectedFillColor
         selected && isSkippedStyle -> ext.cyan.copy(alpha = 0.85f)
         selected -> MaterialTheme.colorScheme.primary
         else -> ext.cardElevated
     }
     val targetBorder = when {
         overrideBorderColor != null -> overrideBorderColor
+        selected && selectedBorderColor != null -> selectedBorderColor
         selected && isSkippedStyle -> ext.cyan
         selected -> MaterialTheme.colorScheme.primary
         isSkippedStyle -> ext.cyan.copy(alpha = 0.45f)
@@ -85,6 +95,7 @@ fun OmrBubbleCircle(
     val bgColor by animateColorAsState(targetValue = targetBg, animationSpec = spring(), label = "omrBg")
     val borderColor by animateColorAsState(targetValue = targetBorder, animationSpec = spring(), label = "omrBorder")
     val contentColor = when {
+        selected && selectedTextColor != null -> selectedTextColor
         overrideFillColor != null -> Color.Black
         selected && isSkippedStyle -> Color.Black
         selected -> MaterialTheme.colorScheme.onPrimary
@@ -131,19 +142,39 @@ fun OmrFillingRowCard(
     pageNumber: Int? = null,
     onQuestionClick: (() -> Unit)? = null,
     // Narrow sidebar (landscape 25% panel): render mini 30dp bubbles.
-    miniBubbles: Boolean = false
+    miniBubbles: Boolean = false,
+    // Reference HTML exam palette: white row, green border/pill when answered,
+    // strikethrough + faded row when dropped (છોડેલ). Long-pressing the
+    // number toggles dropped; tapping jumps to the PDF page when mapped,
+    // otherwise it also toggles dropped.
+    examStyle: Boolean = false,
+    dropped: Boolean = false,
+    onToggleDropped: (() -> Unit)? = null
 ) {
     val ext = LocalUpscColors.current
-    val rowBg = if (isEvenRow) ext.cardSurface else ext.cardElevated.copy(alpha = 0.72f)
+    val examGreen = Color(0xFF12A47B)
+    val examLine = Color(0xFFD9D3BD)
+    val answered = selectedOption.isNotBlank()
+    val rowBg = if (examStyle) {
+        Color.White
+    } else if (isEvenRow) {
+        ext.cardSurface
+    } else {
+        ext.cardElevated.copy(alpha = 0.72f)
+    }
     val rowBorder = when {
+        examStyle && answered -> examGreen
+        examStyle && isFlagged -> ext.gold.copy(alpha = 0.65f)
+        examStyle -> examLine
         isFlagged -> ext.gold.copy(alpha = 0.65f)
-        selectedOption.isNotBlank() -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        answered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
         else -> ext.cardBorder
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (dropped) Modifier.alpha(0.55f) else Modifier)
             .testTag("omr_row_$qNo"),
         shape = RoundedCornerShape(16.dp),
         color = rowBg,
@@ -161,23 +192,50 @@ fun OmrFillingRowCard(
                 modifier = Modifier.width(62.dp)
             ) {
                 Column {
+                    val qnumTapEnabled = onQuestionClick != null || onToggleDropped != null
                     Text(
                         text = String.format(Locale.US, "%03d", qNo),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            textDecoration = if (dropped) {
+                                TextDecoration.LineThrough
+                            } else {
+                                TextDecoration.None
+                            }
+                        ),
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedOption.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        color = when {
+                            examStyle && answered -> Color.White
+                            examStyle && dropped -> ext.textMuted
+                            examStyle -> Color(0xFF222222)
+                            answered -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
                         modifier = Modifier
+                            .background(
+                                color = if (examStyle && answered) examGreen else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp)
+                            )
                             .then(
-                                if (onQuestionClick != null) {
-                                    Modifier.clickable(onClick = onQuestionClick)
-                                        .testTag("omr_question_page_$qNo")
+                                if (qnumTapEnabled) {
+                                    Modifier.combinedClickable(
+                                        onClick = {
+                                            if (onQuestionClick != null) {
+                                                onQuestionClick()
+                                            } else {
+                                                onToggleDropped?.invoke()
+                                            }
+                                        },
+                                        onLongClick = onToggleDropped
+                                    ).testTag("omr_question_page_$qNo")
                                 } else Modifier
                             )
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
                             .semantics {
-                                contentDescription = if (pageNumber != null) {
-                                    "પ્રશ્ન $qNo • પાનું $pageNumber પર જાઓ"
-                                } else {
-                                    "પ્રશ્ન $qNo"
+                                contentDescription = buildString {
+                                    append("પ્રશ્ન $qNo")
+                                    if (pageNumber != null) append(" • પાનું $pageNumber પર જાઓ")
+                                    if (dropped) append(" • છોડેલ")
+                                    if (onToggleDropped != null) append(" • લાંબો પ્રેસ = છોડેલ ટોગલ")
                                 }
                             }
                     )
@@ -216,8 +274,11 @@ fun OmrFillingRowCard(
                         label = opt,
                         selected = isSel,
                         isSkippedStyle = opt == "E" && treatEAsUnattempted,
-                        isCompact = options.size > 4 || miniBubbles,
+                        isCompact = options.size > 4 || miniBubbles || examStyle,
                         isMini = miniBubbles,
+                        selectedFillColor = if (examStyle && !(opt == "E" && treatEAsUnattempted)) examGreen else null,
+                        selectedBorderColor = if (examStyle && !(opt == "E" && treatEAsUnattempted)) examGreen else null,
+                        selectedTextColor = if (examStyle && !(opt == "E" && treatEAsUnattempted)) Color.White else null,
                         onClick = { onSelectOption(opt) },
                         modifier = Modifier.testTag("omr_bubble_${qNo}_$opt")
                     )

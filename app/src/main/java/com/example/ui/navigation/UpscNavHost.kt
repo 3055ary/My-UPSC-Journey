@@ -99,6 +99,7 @@ import com.example.data.mains.MainsPyqRecord
 import com.example.data.mains.mainsBankRecords
 import com.example.data.db.isMainsSyllabusId
 import com.example.ui.components.parseCardLink
+import com.example.ui.components.parseScreenLink
 import com.example.ui.components.AppStartupScreen
 import com.example.ui.components.UpscTopBar
 import com.example.ui.screens.AnalyticsScreen
@@ -461,7 +462,9 @@ fun UpscAppShell(app: UpscApplication) {
 
     val navigateByKey: (String) -> Unit = navKey@{ key ->
         // In-app card link (🔗 from a card, or a shortcut tile made from one): open that card.
-        val card = parseCardLink(key)
+        // In-app screen link from a feature card (🔗): resolve to the same route key.
+        val resolvedKey = parseScreenLink(key) ?: key
+        val card = parseCardLink(resolvedKey)
         if (card != null) {
             when (card.kind) {
                 "pyq" -> navController.navigate(PyqDetailRoute(card.id))
@@ -471,7 +474,7 @@ fun UpscAppShell(app: UpscApplication) {
             }
             return@navKey
         }
-        when (key) {
+        when (resolvedKey) {
             "home" -> navigateTopTab(HomeRoute)
             "syllabus" -> navigateTopTab(SyllabusRoute)
             "pyq_hub" -> navigateTopTab(PyqHubRoute)

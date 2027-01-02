@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.screenLink
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -180,7 +181,7 @@ fun AnalyticsScreen(
             }
         }
         item {
-            DarkCard(
+            DarkCard(linkUrl = screenLink("analytics"), 
                 onClick = onOpenMicrothemeAnalysis,
                 accentBorder = ext.gold.copy(alpha = 0.5f),
                 modifier = Modifier.testTag("analytics_microtheme_analysis_card")
@@ -215,7 +216,7 @@ fun AnalyticsScreen(
                     "MAINS" -> mainsScore
                     else -> overallScore
                 }
-                DarkCard(elevated = true) {
+                DarkCard(linkUrl = screenLink("analytics"), elevated = true) {
                     Text("કુલ પરીક્ષા સજ્જતા (Readiness)", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -259,11 +260,11 @@ fun AnalyticsScreen(
 
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DarkCard(modifier = Modifier.weight(1f)) {
+                    DarkCard(linkUrl = screenLink("analytics"), modifier = Modifier.weight(1f)) {
                         Text("કુલ અભ્યાસ", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         Text("${"%.1f".format(totalHours)} કલાક", style = MaterialTheme.typography.titleMedium, color = ext.cyan)
                     }
-                    DarkCard(modifier = Modifier.weight(1f)) {
+                    DarkCard(linkUrl = screenLink("analytics"), modifier = Modifier.weight(1f)) {
                         Text("અભ્યાસ સાતત્ય", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         Text("${state.preferences.studyStreakDays} દિવસ", style = MaterialTheme.typography.titleMedium, color = ext.gold)
                     }
@@ -272,12 +273,12 @@ fun AnalyticsScreen(
 
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DarkCard(modifier = Modifier.weight(1f)) {
+                    DarkCard(linkUrl = screenLink("analytics"), modifier = Modifier.weight(1f)) {
                         Text("PYQ પ્રયાસ & ચોકસાઈ", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         Text("${responsesAttempted.size} (${pyqAccuracy.toInt()}%)", style = MaterialTheme.typography.titleMedium, color = ext.emerald)
                         Text("✓ $pyqCorrect  ✗ $pyqIncorrect", style = MaterialTheme.typography.labelSmall)
                     }
-                    DarkCard(modifier = Modifier.weight(1f)) {
+                    DarkCard(linkUrl = screenLink("analytics"), modifier = Modifier.weight(1f)) {
                         Text("ફ્લેશકાર્ડ & રિવિઝન", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         Text("$knownCards/$totalCards કાર્ડ્સ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         Text("રિવિઝન: $completedRevisions/${revisions.size}", style = MaterialTheme.typography.labelSmall)
@@ -1113,6 +1114,8 @@ fun MoreHubScreen(
             items(group.items, key = { it.routeKey }) { module ->
                 DarkCard(
                     onClick = { onNavigateRoute(module.routeKey) },
+                    // 🔗 copies this feature card's in-app link.
+                    linkUrl = screenLink(module.routeKey),
                     modifier = Modifier.testTag("more_item_${module.routeKey}")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -84,6 +84,9 @@ import com.example.data.db.formatPyqCorrectAnswerDisplay
 import com.example.data.db.isCorrectPyqOption
 import com.example.data.db.isDeletedPyqQuestion
 import com.example.data.db.resolvePyqImageModel
+import com.example.ui.components.LinkCopyButton
+import com.example.ui.components.screenLink
+import com.example.ui.components.cardLink
 import com.example.ui.components.BulkPyqEditDialog
 import com.example.ui.components.BulkPyqEditLogic
 import com.example.ui.components.BulkPyqMoveDialog
@@ -250,7 +253,7 @@ fun PyqHubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            DarkCard(elevated = true) {
+            DarkCard(linkUrl = screenLink("pyq_hub"), elevated = true) {
                 Text("PYQ & પ્રેક્ટિસ સેન્ટર", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -283,7 +286,7 @@ fun PyqHubScreen(
         }
 
         item {
-            HubActionCard(
+            HubActionCard(linkUrl = screenLink("pyq_bank"), 
                 title = "PYQ બેંક (Question Bank)",
                 subtitle = "વર્ષ, વિષય, માઇક્રોથીમ, સાચા/ખોટા, બુકમાર્ક અને અન્ય ફિલ્ટર્સ + મલ્ટિ-સિલેક્ટથી એકસાથે ડિલીટ/ખસેડો/એડિટ",
                 icon = Icons.Default.Quiz,
@@ -295,7 +298,7 @@ fun PyqHubScreen(
 
 
         item {
-            DarkCard(
+            DarkCard(linkUrl = screenLink("pyq_practice"), 
                 onClick = { onOpenPracticeMode("MIX") },
                 accentBorder = ext.emerald.copy(alpha = 0.45f),
                 modifier = Modifier.testTag("open_pyq_practice_btn")
@@ -332,18 +335,25 @@ fun PyqHubScreen(
         }
 
         item {
-            LavenderFeatureCard(
-                title = "PYQ ઇમ્પોર્ટ સેન્ટર (100% Offline)",
-                subtitle = "PDF ટેક્સ્ટ, નોર્મલ બલ્ક ટેક્સ્ટ અને સ્ટ્રક્ચર્ડ બેચ દ્વારા UPSC/GPSC પ્રશ્નો ઉમેરો",
-                icon = Icons.Default.PictureAsPdf,
-                onClick = onOpenPdfImport,
-                modifier = Modifier.testTag("open_pyq_import_btn")
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                LavenderFeatureCard(
+                    title = "PYQ ઇમ્પોર્ટ સેન્ટર (100% Offline)",
+                    subtitle = "PDF ટેક્સ્ટ, નોર્મલ બલ્ક ટેક્સ્ટ અને સ્ટ્રક્ચર્ડ બેચ દ્વારા UPSC/GPSC પ્રશ્નો ઉમેરો",
+                    icon = Icons.Default.PictureAsPdf,
+                    onClick = onOpenPdfImport,
+                    modifier = Modifier.testTag("open_pyq_import_btn")
+                )
+                // 🔗 copies this feature card's in-app link.
+                LinkCopyButton(
+                    url = screenLink("pyq_import"),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)
+                )
+            }
         }
 
 
         item {
-            HubActionCard(
+            HubActionCard(linkUrl = screenLink("omr_sheet"), 
                 title = "OMR શીટ પ્રેક્ટિસ (${state.omrSheets.size})",
                 subtitle = "પ્રશ્ન સંખ્યા, વિકલ્પ E સાથે/વિના, ટાઇમર અને આન્સર કી ચેકિંગ સાથે કસ્ટમ OMR",
                 icon = Icons.Default.GridView,
@@ -388,10 +398,12 @@ private fun HubActionCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accent: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
-    tag: String
+    tag: String,
+    linkUrl: String? = null
 ) {
     DarkCard(
         onClick = onClick,
+        linkUrl = linkUrl,
         accentBorder = accent.copy(alpha = 0.45f),
         modifier = Modifier.testTag(tag)
     ) {

@@ -232,10 +232,8 @@ class UpscApplication : Application() {
                 guarded("the STI 2026 question paper") { repository.ensureSti2026PyqBank() }
                 guarded("the GPSC 2026 question paper") { repository.ensureGpsc2026PyqBank() }
                 guarded("the GPSC 2025 question paper") { repository.ensureGpsc2025PyqBank() }
+                guarded("the UPSC subject-wise (2008-2026) question bank") { repository.ensureUpscSubjectsPyqBank() }
                 guarded("the UPSC CSAT (2014-2024) question bank") { repository.ensureUpscCsatPyqBank() }
-                // The bundled subject-wise UPSC bank (2008–2026) is retired: nothing seeds it
-                // any more, and applySyllabusResetIfNeeded() below removes the rows an older
-                // build already inserted.
                 // After every bank above is loaded, so fresh installs classify bundled questions too.
                 guarded("question types for stored PYQs") {
                     val typed = repository.backfillQuestionTypesIfNeeded()

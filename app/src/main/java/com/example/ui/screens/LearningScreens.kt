@@ -88,6 +88,18 @@ import com.example.ui.viewmodel.ModulesUiState
 import com.example.ui.viewmodel.PyqModuleUiState
 import com.example.ui.viewmodel.HomeSyllabusUiState
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateColor
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 
 /**
  * Merged home hero: the mission summary (stats, readiness ring, response
@@ -129,6 +141,35 @@ fun DashboardMissionCard(
         else -> 0
     }
 
+    // Quote and subline colours keep cycling through their palettes (different periods so they drift apart).
+    val cycle = rememberInfiniteTransition(label = "quoteColorCycle")
+    val quoteColor by cycle.animateColor(
+        initialValue = QuoteMintPalette[0],
+        targetValue = QuoteMintPalette[0],
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 6000
+                QuoteMintPalette.forEachIndexed { i, c -> c at (i * 6000 / QuoteMintPalette.size) using LinearEasing }
+                QuoteMintPalette[0] at 6000
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "quoteColor"
+    )
+    val sublineColor by cycle.animateColor(
+        initialValue = SublineLavenderPalette[0],
+        targetValue = SublineLavenderPalette[0],
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 8000
+                SublineLavenderPalette.forEachIndexed { i, c -> c at (i * 8000 / SublineLavenderPalette.size) using LinearEasing }
+                SublineLavenderPalette[0] at 8000
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sublineColor"
+    )
+
     GradientHeroCard(modifier = Modifier.testTag("dashboard_mission_card")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -148,7 +189,7 @@ fun DashboardMissionCard(
                         "UPSC • GPSC મિશન",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = ext.gold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -158,13 +199,13 @@ fun DashboardMissionCard(
                     Text(
                         DateTimeUtils.gujaratiDateBanner(today),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = ext.gold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "\u201C${quote.first}\u201D",
                         style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
+                        color = quoteColor,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -173,7 +214,7 @@ fun DashboardMissionCard(
                     Text(
                         quote.second,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.84f),
+                        color = sublineColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -236,17 +277,27 @@ fun DashboardMissionCard(
             MissionAction("ગત વર્ષના પેપર", onOpenPreviousPapers)
             MissionAction("કૅપ્સ્યૂલ", onOpenCapsules)
             MissionAction("ફોકસ ટાઇમર", onOpenFocusTimer)
-            TextButton(onClick = onOpenAnalytics) { Text("વિગતવાર એનાલિટિક્સ", color = Color.White) }
+            MissionAction("વિગતવાર એનાલિટિક્સ", onOpenAnalytics)
             if (quote != null) {
-                TextButton(onClick = onLogTime) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                    Spacer(Modifier.width(4.dp))
-                    Text("સમય ઉમેરો", color = Color.White)
-                }
+                MissionAction(
+                    "સમય ઉમેરો",
+                    onLogTime,
+                    leading = {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                )
             }
         }
     }
 }
+
+private val QuoteMintPalette = listOf(
+    Color(0xFF9CF5C8), Color(0xFF7FE7F0), Color(0xFFA8F5A0), Color(0xFF5EE6C4)
+)
+private val SublineLavenderPalette = listOf(
+    Color(0xFFD0B8FF), Color(0xFFFFA8D8), Color(0xFFB7C8FF), Color(0xFFE3A6FF)
+)
 
 private data class MissionStat(val label: String, val value: String, val color: Color)
 
@@ -299,15 +350,40 @@ private fun MissionStatGrid(rows: List<List<MissionStat>>) {
 }
 
 @Composable
-private fun MissionAction(label: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.clip(RoundedCornerShape(50)),
-        shape = RoundedCornerShape(50),
-        color = Color.White.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
+private fun MissionAction(label: String, onClick: () -> Unit, leading: (@Composable () -> Unit)? = null) {
+    // Raised 3D pill: a dark offset layer underneath, a light-to-dark gradient face and a bright rim.
+    // Sized to its label (no Material min-width), so it is only as wide as the text plus padding.
+    val shape = RoundedCornerShape(50)
+    val depth = 3.dp
+    Box(
+        modifier = Modifier
+            .padding(bottom = depth)
+            .drawBehind {
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    topLeft = Offset(0f, depth.toPx()),
+                    size = size,
+                    cornerRadius = CornerRadius(size.height / 2f)
+                )
+            }
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.12f),
+                        Color.Black.copy(alpha = 0.18f)
+                    )
+                ),
+                shape
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.50f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            leading?.invoke()
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
