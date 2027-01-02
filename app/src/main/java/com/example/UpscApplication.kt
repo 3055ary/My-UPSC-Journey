@@ -266,6 +266,12 @@ class UpscApplication : Application() {
                         Log.i(TAG, "CSAT plan: 52 themes filed in Prelims and Mains, other microthemes removed")
                     }
                 }
+                // Rows of the retired subject-wise UPSC bank that builds before the syllabus reset
+                // left behind (the reset skipped them on installs already past its version).
+                guarded("the retired UPSC bank purge") {
+                    val removed = repository.purgeRetiredUpscBankRowsIfNeeded()
+                    if (removed > 0) Log.i(TAG, "Purged $removed retired UPSC bank question row(s)")
+                }
                 // One-time, targeted: brings back CSAT #50 "વિધાન અને તર્ક" and its one bank question
                 // (deleted by the user). Runs after the plan above, which would otherwise remove it.
                 guarded("the restored CSAT microtheme #50") {
