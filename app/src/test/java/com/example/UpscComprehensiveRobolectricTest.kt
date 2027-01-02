@@ -45,7 +45,6 @@ import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.OfflineSubjectMapper
 import com.example.data.repository.AppRepository
 import com.example.data.repository.DuplicatePdfPolicy
-import com.example.data.seed.BundledSeedHashes
 import com.example.ui.components.DateTimeUtils
 import com.example.ui.screens.FlashcardCardType
 import kotlinx.coroutines.flow.first
@@ -274,45 +273,6 @@ class UpscComprehensiveRobolectricTest {
             emptyList()
         )
         assertEquals(1, repository.pyqQuestionsFlow.first().size)
-        // Forcing the one-time bundled-row purge to run again must spare user rows
-        repository.preferencesRepository.updatePyqSeedVersion(3)
-        repository.ensureInitialSeedData()
-        val afterReSeed = repository.pyqQuestionsFlow.first()
-        assertTrue(
-            "user-added PYQ must survive the bundled purge",
-            afterReSeed.any { it.questionText == "User Added PYQ" }
-        )
-        assertEquals("purge must never touch user rows", 1, afterReSeed.size)
-
-        // A row carrying a bundled contentHash IS removed by the purge
-        val bundledHash = BundledSeedHashes.ALL.first()
-        repository.addManualPyq(
-            PyqQuestionEntity(
-                questionText = "Row carrying a bundled hash",
-                optionA = "A",
-                optionB = "B",
-                optionC = "C",
-                optionD = "D",
-                correctOption = "A",
-                examYear = 2020,
-                subjectId = s1.id,
-                contentHash = bundledHash
-            ),
-            listOf(m1.id)
-        )
-        assertEquals(2, repository.pyqQuestionsFlow.first().size)
-        repository.preferencesRepository.updatePyqSeedVersion(3)
-        repository.ensureInitialSeedData()
-        val afterPurge = repository.pyqQuestionsFlow.first()
-        assertFalse(
-            "bundled-hash row must be purged",
-            afterPurge.any { it.contentHash == bundledHash }
-        )
-        assertTrue(
-            "user rows survive the purge",
-            afterPurge.any { it.questionText == "User Added PYQ" }
-        )
-
         // Verify user renames and deletions on built-in subjects/microthemes survive re-running seed/upgrade
         val renamedSubj = s1.copy(name = "Custom Renamed Polity", gujaratiName = "Custom Renamed Polity")
         repository.addOrUpdateSubject(renamedSubj)

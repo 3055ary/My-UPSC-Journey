@@ -47,7 +47,6 @@ data class UserPreferences(
     val studyStreakDays: Int = 0,
     val lastStudyDateIso: String = "",
     val fatal5CriteriaCsv: String = "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
-    val pyqSeedVersion: Int = 0,
     val dysoBankVersion: Int = 0,
     val stiBankVersion: Int = 0,
     val sti2026BankVersion: Int = 0,
@@ -55,7 +54,6 @@ data class UserPreferences(
     val gpsc2025BankVersion: Int = 0,
     val upscCsatBankVersion: Int = 0,
     val civilsDailyBankVersion: Int = 0,
-    val upscSubjectsBankVersion: Int = 0,
     /**
      * Version of the one-time "empty syllabus" cleanup (0 = never): every subject and
      * microtheme is deleted, the retired UPSC subject-wise bank's questions are removed, and
@@ -179,7 +177,6 @@ class UserPreferencesRepository internal constructor(
         val STUDY_STREAK = intPreferencesKey("study_streak")
         val LAST_STUDY_DATE = stringPreferencesKey("last_study_date")
         val FATAL5_CRITERIA = stringPreferencesKey("fatal5_criteria")
-        val PYQ_SEED_VERSION = intPreferencesKey("pyq_seed_version")
         val DYSO_BANK_VERSION = intPreferencesKey("dyso_bank_version")
         val STI_BANK_VERSION = intPreferencesKey("sti_bank_version")
         val STI_2026_BANK_VERSION = intPreferencesKey("sti_2026_bank_version")
@@ -187,7 +184,6 @@ class UserPreferencesRepository internal constructor(
         val GPSC_2025_BANK_VERSION = intPreferencesKey("gpsc_2025_bank_version")
         val UPSC_CSAT_BANK_VERSION = intPreferencesKey("upsc_csat_bank_version")
         val CIVILSDAILY_BANK_VERSION = intPreferencesKey("civilsdaily_bank_version")
-        val UPSC_SUBJECTS_BANK_VERSION = intPreferencesKey("upsc_subjects_bank_version")
         val SYLLABUS_RESET_VERSION = intPreferencesKey("syllabus_reset_version")
         val SUBJECT_CATALOG_VERSION = intPreferencesKey("subject_catalog_version")
         val INITIAL_CATALOG_SEEDED = booleanPreferencesKey("initial_catalog_seeded")
@@ -248,7 +244,6 @@ class UserPreferencesRepository internal constructor(
             lastStudyDateIso = prefs[Keys.LAST_STUDY_DATE] ?: "",
             fatal5CriteriaCsv = prefs[Keys.FATAL5_CRITERIA]
                 ?: "Introduction & Context,Core Structure & Subheadings,Data / Constitutional Articles / Committees,Diagrams / Flowcharts,Way Forward & Conclusion",
-            pyqSeedVersion = prefs[Keys.PYQ_SEED_VERSION] ?: 0,
             dysoBankVersion = prefs[Keys.DYSO_BANK_VERSION] ?: 0,
             stiBankVersion = prefs[Keys.STI_BANK_VERSION] ?: 0,
             sti2026BankVersion = prefs[Keys.STI_2026_BANK_VERSION] ?: 0,
@@ -256,7 +251,6 @@ class UserPreferencesRepository internal constructor(
             gpsc2025BankVersion = prefs[Keys.GPSC_2025_BANK_VERSION] ?: 0,
             upscCsatBankVersion = prefs[Keys.UPSC_CSAT_BANK_VERSION] ?: 0,
             civilsDailyBankVersion = prefs[Keys.CIVILSDAILY_BANK_VERSION] ?: 0,
-            upscSubjectsBankVersion = prefs[Keys.UPSC_SUBJECTS_BANK_VERSION] ?: 0,
             syllabusResetVersion = prefs[Keys.SYLLABUS_RESET_VERSION] ?: 0,
             subjectCatalogVersion = prefs[Keys.SUBJECT_CATALOG_VERSION] ?: 0,
             initialCatalogSeeded = prefs[Keys.INITIAL_CATALOG_SEEDED] ?: false,
@@ -386,10 +380,6 @@ class UserPreferencesRepository internal constructor(
         prefsEdit { it[Keys.FATAL5_CRITERIA] = csv }
     }
 
-    suspend fun updatePyqSeedVersion(version: Int) {
-        prefsEdit { it[Keys.PYQ_SEED_VERSION] = version }
-    }
-
     suspend fun updateDysoBankVersion(version: Int) {
         prefsEdit { it[Keys.DYSO_BANK_VERSION] = version }
     }
@@ -416,10 +406,6 @@ class UserPreferencesRepository internal constructor(
 
     suspend fun updateUpscCsatBankVersion(version: Int) {
         prefsEdit { it[Keys.UPSC_CSAT_BANK_VERSION] = version }
-    }
-
-    suspend fun updateUpscSubjectsBankVersion(version: Int) {
-        prefsEdit { it[Keys.UPSC_SUBJECTS_BANK_VERSION] = version }
     }
 
     suspend fun updateSyllabusResetVersion(version: Int) {

@@ -8,7 +8,6 @@ import com.example.data.db.QuestionMicrothemeCrossRef
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
-import com.example.data.seed.RetiredUpscSubjectBank
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -25,11 +24,10 @@ import java.io.File
 import java.util.UUID
 
 /**
- * The user (2026-12-27) asked for the app to carry **no** subjects and microthemes at all, for
- * the retired bundled UPSC subject-wise bank (2008–2026) to be deleted, and for every other
- * paper's questions to stay — with their subject and microtheme erased, nothing else touched.
+ * The user (2026-12-27) asked for the app to carry **no** subjects and microthemes at all, and
+ * for every paper's questions to stay — with their subject and microtheme erased, nothing else touched.
  *
- * This is the destructive path, so it is pinned here: what is deleted (the retired bank's rows,
+ * This is the destructive path, so it is pinned here: what is deleted (
  * every subject, every microtheme, every link, every written topic name) and what survives
  * (question text, options, answer, explanation, paper, સોર્સ, and the CSAT / other papers).
  */
@@ -67,37 +65,13 @@ class SyllabusResetTest {
         testPrefsFile.delete()
     }
 
-    private fun retiredHash(): String {
-        val raw = context.assets.open(RetiredUpscSubjectBank.ASSET_PATH)
-            .bufferedReader().use { it.readText() }
-        return RetiredUpscSubjectBank.parse(raw).first()
-    }
-
     @Test
-    fun removesEverySubjectAndMicrothemeAndTheRetiredUpscBankQuestions() = runBlocking {
+    fun removesEverySubjectAndMicrotheme() = runBlocking {
         val subject = repository.subjectsFlow.first().first()
         val microthemes = repository.microthemesFlow.first().filter { it.subjectId == subject.id }
         assertTrue("the seed should give this subject microthemes", microthemes.isNotEmpty())
 
-        // 1) A question the removed UPSC subject-wise bank had inserted (matched by its hash).
-        val bankQuestionId = db.pyqDao().insertQuestionIgnore(
-            PyqQuestionEntity(
-                questionText = "જૂની UPSC બેંકનો પ્રશ્ન",
-                optionA = "A", optionB = "B", optionC = "C", optionD = "D", correctOption = "A",
-                examYear = 2015,
-                examName = "UPSC", examCategory = "UPSC",
-                paper = "UPSC Prelims 2015",
-                subjectId = subject.id,
-                topicName = microthemes.first().name,
-                contentHash = retiredHash()
-            )
-        )
-        db.pyqDao().insertQuestionMicrothemeLink(
-            QuestionMicrothemeCrossRef(bankQuestionId, microthemes.first().id)
-        )
-
-        // 2) A question from another paper (the CSAT bank / any paper the user keeps): must
-        //    survive with its content intact and lose only subject + microtheme.
+        // A question from a paper the user keeps: must survive with its content intact and lose only subject + microtheme.
         val keptId = db.pyqDao().insertQuestionIgnore(
             PyqQuestionEntity(
                 questionText = "રહેવાનો પ્રશ્ન",
@@ -127,7 +101,6 @@ class SyllabusResetTest {
         assertTrue(repository.mainsMicrothemesFlow.first().isEmpty())
         assertTrue(db.pyqDao().getAllQuestionMicrothemeLinksSync().isEmpty())
 
-        // The retired bank's question is gone; the other one is not.
         val remaining = repository.getAllPyqQuestionsSync()
         assertEquals(listOf(keptId), remaining.map { it.id })
 

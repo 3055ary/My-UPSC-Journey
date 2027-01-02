@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.UpscDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
-import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.DysoPyqBank
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -54,7 +53,6 @@ class DysoPyqBankTest {
         assertEquals(5, bank.questions.count { it.answer.isEmpty() })
         val hashes = bank.questions.map { repository.computeQuestionHash(it.question, it.optionA, it.optionB) }
         assertEquals(200, hashes.toSet().size)
-        assertTrue(hashes.none { it in BundledSeedHashes.ALL })
     }
 
     @Test
