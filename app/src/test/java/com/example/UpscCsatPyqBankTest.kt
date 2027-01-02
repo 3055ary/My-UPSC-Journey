@@ -18,7 +18,6 @@ import com.example.data.db.mergeSourceLabelIntoPaper
 import com.example.data.db.resolvePyqImageModel
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.AppRepository
-import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.MicrothemeSeedData
 import com.example.data.seed.UpscCsatPyqBank
 import kotlinx.coroutines.flow.first
@@ -111,12 +110,10 @@ class UpscCsatPyqBankTest {
         assertEquals(2, deletedQs.size)
         assertTrue(deletedQs.all { isDeletedPyqQuestion(it.correctOption, it.explanation) })
 
-        // Content hashes must be unique and disjoint from BundledSeedHashes.ALL.
         val hashes = bank.questions.map {
             repository.computeQuestionHash(it.questionText, it.optionA, it.optionB)
         }
         assertEquals(874, hashes.toSet().size)
-        assertTrue("CSAT hashes must not collide with BundledSeedHashes.ALL", hashes.none { it in BundledSeedHashes.ALL })
 
         // Every referenced asset:// PNG must exist in bundled Android assets and decode into PyqRichMediaConfig.
         val checkedAssets = HashSet<String>()

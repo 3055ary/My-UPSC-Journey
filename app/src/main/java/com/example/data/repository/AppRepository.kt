@@ -66,7 +66,6 @@ import com.example.data.pyqimport.OfflinePyqParsers
 import com.example.data.pyqimport.QuestionHashes
 import com.example.data.pyqimport.QuestionTypeBackfill
 import com.example.data.pyqimport.QuestionSourceExtractor
-import com.example.data.seed.BundledSeedHashes
 import com.example.data.seed.BundledTextRepair
 import com.example.data.seed.BundledTextRepairs
 import com.example.data.seed.BundledQuestionDeletions
@@ -82,8 +81,6 @@ import com.example.data.seed.ReasoningToCsatClassifier
 import com.example.data.seed.Sti2026PyqBank
 import com.example.data.seed.StiPyqBank
 import com.example.data.seed.UpscCsatPyqBank
-import com.example.data.seed.UpscSubjectsPyqBank
-import com.example.data.seed.RetiredUpscSubjectBank
 import com.example.data.util.resilient
 import com.example.ui.components.DateTimeUtils
 import kotlinx.coroutines.CoroutineScope
@@ -512,14 +509,6 @@ class AppRepository(
             if (!seededFreshFullCatalog && !syllabusRetired) {
                 ensureCsatCatalogIfNeeded()
             }
-            // The bundled PYQ bank (upsc_pyq_seed.json) was removed from the APK: never
-            // seed it again, and purge any bundled rows this device already received —
-            // exactly once. User imports and manual adds carry other hashes (or a
-            // force-save suffix) and are never matched by the purge.
-            if (prefs.pyqSeedVersion < BundledSeedHashes.PURGE_VERSION) {
-                purgeBundledSeedQuestions()
-                preferencesRepository.updatePyqSeedVersion(BundledSeedHashes.PURGE_VERSION)
-            }
             // Bundled papers carried their label in sourcePdfName; it belongs in the paper
             // name now ("STI Prelims • STI ADV 28/2024-25"). Idempotent and cheap: after
             // the first pass no row matches, so later startups change nothing — and
@@ -568,23 +557,6 @@ class AppRepository(
                     db.openHelper.writableDatabase.execSQL(MainsSyllabusCopySql.MICROTHEMES)
                 }
                 preferencesRepository.updateMainsSyllabusCopyVersion(MAINS_SYLLABUS_COPY_VERSION)
-            }
-        }
-    }
-
-    /**
-     * One-time removal of the bundled PYQ bank rows (see BundledSeedHashes): deletes
-     * only questions whose contentHash matches a bundled row. Cascade foreign keys
-     * clear the microtheme links, annotations and practice responses with them, and
-     * user-added questions are never matched. Chunked because SQLite caps the number
-     * of bound parameters in a single statement.
-     */
-    suspend fun purgeBundledSeedQuestions() {
-        val hashes = BundledSeedHashes.ALL
-        if (hashes.isEmpty()) return
-        db.withTransaction {
-            hashes.chunked(500).forEach { chunk ->
-                pyqDao.deleteQuestionsByContentHashes(chunk)
             }
         }
     }
@@ -821,24 +793,6 @@ class AppRepository(
             )
             db.withTransaction { insertGpsc2025Bank(bank) }
             preferencesRepository.updateGpsc2025BankVersion(Gpsc2025PyqBank.VERSION)
-        }
-    }
-
-    /**
-     * Adds the UPSC Prelims subject-wise PYQ bank (2008-2026), 1,994 questions
-     * across 12 subjects and 225 microthemes ([UpscSubjectsPyqBank]) to the PYQ
-     * bank. Runs once per install/version so user edits and deletions are not
-     * overwritten. Questions already stored are re-filed in place by (contentHash,
-     * examYear) pair, so only new questions are added on a version bump.
-     */
-    suspend fun ensureUpscSubjectsPyqBank() {
-        seedMutex.withLock {
-            if (preferencesRepository.preferencesFlow.first().upscSubjectsBankVersion >= UpscSubjectsPyqBank.VERSION) return
-            val bank = UpscSubjectsPyqBank.parse(
-                context.assets.open(UpscSubjectsPyqBank.ASSET_PATH).bufferedReader().use { it.readText() }
-            )
-            db.withTransaction { insertUpscSubjectsBank(bank) }
-            preferencesRepository.updateUpscSubjectsBankVersion(UpscSubjectsPyqBank.VERSION)
         }
     }
 
@@ -1597,124 +1551,6 @@ class AppRepository(
     )
 
     /**
-     * Inserts the UPSC subject-wise 2008-2026 bank. Unlike [insertPyqBank], each
-     * question carries its own year, so the (contentHash, examYear) dedup key is
-     * per-question. Questions whose (hash, year) pair already exists are skipped
-     * (version-bump re-run protection); same question in a different year is a
-     * separate row.
-     */
-    private suspend fun insertUpscSubjectsBank(bank: UpscSubjectsPyqBank) {
-        if (bank.source.isNotBlank()) pyqDao.moveSourceLabelToPaper(bank.source)
-        val exams = syllabusDao.getAllExamsSync()
-        val examId = exams.find { it.name.equals(bank.exam, true) || it.shortCode.equals(bank.exam, true) }?.id
-            ?: syllabusDao.upsertExam(
-                ExamEntity(name = bank.exam, shortCode = bank.exam, colorHex = "#1E40AF", sortOrder = exams.size + 1)
-            )
-
-        val allSubjects = syllabusDao.getAllSubjectsSync().toMutableList()
-        val subjectIds = bank.subjects.associate { wanted ->
-            val found = allSubjects.find {
-                it.englishAlias.isNotBlank() && it.englishAlias.equals(wanted.englishAlias, true)
-            } ?: allSubjects.find { it.name == wanted.name || it.gujaratiName == wanted.name }
-            val subject = found ?: SubjectEntity(
-                id = (allSubjects.maxOfOrNull { it.id } ?: 0L).coerceAtLeast(MicrothemeSeedData.CSAT_SUBJECT_ID) + 1,
-                name = wanted.name,
-                gujaratiName = wanted.name,
-                paperTag = "GS \u2022 Prelims",
-                colorHex = "#1E40AF",
-                sortOrder = (allSubjects.maxOfOrNull { it.sortOrder } ?: 0) + 1,
-                isCustom = true,
-                englishAlias = wanted.englishAlias
-            ).also {
-                syllabusDao.upsertSubject(it)
-                allSubjects.add(it)
-            }
-            wanted.englishAlias to subject.id
-        }
-
-        val allMicrothemes = syllabusDao.getAllMicrothemesSync().toMutableList()
-        var nextMicrothemeId = (allMicrothemes.maxOfOrNull { it.id } ?: 0L) + 1
-        val microthemeIds = bank.microthemes.associate { wanted ->
-            val subjectId = subjectIds.getValue(wanted.subject)
-            val siblings = allMicrothemes.filter { it.subjectId == subjectId }
-            val found = siblings.find {
-                it.name == wanted.name || it.englishAlias.equals(wanted.englishAlias, true)
-            }
-            val microtheme = found ?: MicrothemeEntity(
-                id = nextMicrothemeId++,
-                subjectId = subjectId,
-                srNo = (siblings.maxOfOrNull { it.srNo } ?: 0) + 1,
-                name = wanted.name,
-                historicalQuestionCount = 0,
-                isCustom = true,
-                englishAlias = wanted.englishAlias
-            ).also {
-                syllabusDao.upsertMicrotheme(it)
-                allMicrothemes.add(it)
-            }
-            (wanted.subject to wanted.name) to microtheme.id
-        }
-
-        // Look up which (contentHash, examYear) pairs already exist so a forced re-run
-        // (version bump) does not re-insert questions this bank already stored. Within a
-        // single run, duplicate hashes with different exam years are still inserted —
-        // the same question asked in two different years is a separate row.
-        val existingPairs = hashSetOf<Pair<String, Int>>()
-        val hashList = bank.questions.map { computeQuestionHash(it.question, it.optionA, it.optionB) }
-        hashList.distinct().chunked(100).forEach { chunk ->
-            pyqDao.getQuestionIdHashYears(chunk).forEach { row ->
-                existingPairs.add(row.contentHash to row.examYear)
-            }
-        }
-
-        bank.questions.forEachIndexed { idx, q ->
-            val subjectId = subjectIds.getValue(q.subject)
-            val hash = hashList[idx]
-            if (hash to q.year in existingPairs) return@forEachIndexed
-            val questionId = pyqDao.insertQuestionIgnore(
-                PyqQuestionEntity(
-                    questionText = q.question,
-                    optionA = q.optionA,
-                    optionB = q.optionB,
-                    optionC = q.optionC,
-                    optionD = q.optionD,
-                    correctOption = q.answer,
-                    explanation = q.explanation,
-                    examYear = q.year,
-                    subjectId = subjectId,
-                    topicName = q.microtheme,
-                    sourcePdfName = "",
-                    sourcePageNumber = q.page,
-                    verificationStatus = if (q.needsReview) "NEEDS_REVIEW" else "VERIFIED",
-                    needsReview = q.needsReview,
-                    contentHash = computeQuestionHash(q.question, q.optionA, q.optionB),
-                    examName = bank.exam,
-                    examCategory = bank.exam,
-                    examId = examId,
-                    paper = if (bank.source.isBlank()) "${bank.exam} Prelims" else "${bank.exam} Prelims \u2022 ${bank.source}",
-                    originalText = q.question,
-                    originalLanguage = "HI",
-                    questionType = OfflinePyqParsers.detectQuestionType(
-                        stem = q.question,
-                        statements = OfflinePyqParsers.extractStatementsFromStem(q.question),
-                        options = mapOf(
-                            "A" to q.optionA, "B" to q.optionB,
-                            "C" to q.optionC, "D" to q.optionD
-                        ),
-                        detectedLanguage = ""
-                    ).code,
-                    sourceBook = QuestionSourceExtractor.extractSource(q.question, q.explanation)
-                )
-            )
-            if (questionId > 0L) {
-                pyqDao.insertQuestionMicrothemeLink(
-                    QuestionMicrothemeCrossRef(questionId, microthemeIds.getValue(q.subject to q.microtheme))
-                )
-            }
-        }
-    }
-
-    /**
      * Shared insert for a bundled, user-supplied PYQ paper (DY.SO. 2025, STI 2024, STI 2026, GPSC 2026, GPSC 2025).
      * Creates the exam if missing, resolves every subject/microtheme by alias or name —
      * adding the ones the catalog does not have yet — and inserts the questions, linking
@@ -1867,9 +1703,6 @@ class AppRepository(
      *    links cascade with the subject; decks, cards, tasks, mains answers, current affairs,
      *    library rows, time logs, OMR sheets and practice sessions keep their content but lose
      *    the reference — they simply show no subject);
-     *  * the retired bundled subject-wise UPSC bank's questions (2008–2026) are deleted, matched
-     *    by the content hash the importer stored ([RetiredUpscSubjectBank]) — never by exam name,
-     *    so the UPSC CSAT (2014–2024) bank and every other paper stay untouched;
      *  * every remaining question keeps its text, options, answer, explanation, paper and સોર્સ,
      *    and loses its subject and its microtheme (both the link and the written topic name).
      *
@@ -1884,14 +1717,6 @@ class AppRepository(
     suspend fun applySyllabusResetIfNeeded(): Boolean = seedMutex.withLock {
         if (preferencesRepository.preferencesFlow.first().syllabusResetVersion >= SYLLABUS_RESET_VERSION) {
             return@withLock false
-        }
-        // 1) The removed subject-wise UPSC bank: delete exactly the questions it inserted.
-        runCatching {
-            val raw = context.assets.open(RetiredUpscSubjectBank.ASSET_PATH)
-                .bufferedReader().use { it.readText() }
-            RetiredUpscSubjectBank.parse(raw).chunked(100).sumOf { chunk ->
-                pyqDao.deleteQuestionsByContentHashes(chunk)
-            }
         }
         // 2) Every subject (each delete cascades its microthemes and their question links,
         //    nulls the referencing rows it knows about, and tombstones a bundled seed id).
