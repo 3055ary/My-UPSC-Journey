@@ -942,6 +942,9 @@ private fun PdfPageWithInk(
     val ext = LocalUpscColors.current
     val context = LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // Page the current bitmap belongs to (guards against showing the previous
+    // page's bitmap while the new page renders in paged mode).
+    var bitmapPage by remember { mutableIntStateOf(-1) }
     var renderFailed by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
     var containerWidthPx by remember { mutableIntStateOf(0) }
@@ -953,13 +956,26 @@ private fun PdfPageWithInk(
 
     LaunchedEffect(sheet.pdfFilePath, page, containerWidthPx, renderScale, retryTick) {
         if (containerWidthPx <= 0) return@LaunchedEffect
+        // Quantize the target width so small resizes (split drags, panel
+        // show/hide changing the page width) don't re-render constantly.
+        val rawTargetPx = (containerWidthPx * renderScale.coerceIn(1f, 4f)).roundToInt()
+        val targetWidthPx = (rawTargetPx / 200 + 1) * 200
+        // Keep the existing bitmap when it is already sharp enough for the
+        // requested width — panel toggles and split drags otherwise made
+        // every visible page visibly "reload". And never blank the page while
+        // a sharper bitmap renders: the old one stays until the swap.
+        val existing = bitmap
+        if (existing != null && !renderFailed && bitmapPage == page &&
+            existing.width >= targetWidthPx * 3 / 4
+        ) {
+            return@LaunchedEffect
+        }
         renderFailed = false
-        bitmap = null
-        val targetWidthPx = (containerWidthPx * renderScale.coerceIn(1f, 4f)).roundToInt()
         val bmp = OmrPdfPractice.renderPage(context, file, page, targetWidthPx)
         if (bmp != null) {
             bitmap = bmp
-        } else {
+            bitmapPage = page
+        } else if (bitmapPage != page) {
             renderFailed = true
         }
     }
@@ -979,7 +995,7 @@ private fun PdfPageWithInk(
             .testTag("omr_pdf_page_box"),
         contentAlignment = Alignment.Center
     ) {
-        val bmp = bitmap
+        val bmp = bitmap?.takeIf { bitmapPage == page }
         if (bmp != null) {
             val safeBmp: Bitmap = bmp
             val imageBitmap = remember(safeBmp) { safeBmp.asImageBitmap() }
