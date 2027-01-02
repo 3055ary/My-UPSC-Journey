@@ -85,6 +85,7 @@ import com.example.data.db.isMainsSyllabusId
 import com.example.data.library.PdfThumbnailAndFileManager
 import com.example.data.mains.MainsPyqRecord
 import com.example.data.repository.DuplicatePdfPolicy
+import com.example.ui.components.screenLink
 import com.example.ui.components.LinkCopyButton
 import com.example.ui.components.cardLink
 import com.example.ui.components.ConfirmDeleteDialog
@@ -377,7 +378,7 @@ fun SyllabusScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            DarkCard(elevated = true) {
+            DarkCard(linkUrl = screenLink("syllabus"), elevated = true) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1004,7 +1005,7 @@ fun SubjectDetailScreen(
 
             itemsIndexed(microthemes, key = { _, micro -> micro.id }) { microIndex, micro ->
                 val stats = state.microthemeStats[micro.id]
-                DarkCard(onClick = { onOpenMicrotheme(micro.id) }) {
+                DarkCard(linkUrl = cardLink("microtheme", micro.id), onClick = { onOpenMicrotheme(micro.id) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1387,7 +1388,7 @@ fun MicrothemeListScreen(
                     val accuracy = if (attempted > 0) (correct * 100) / attempted else 0
                     val accent = DateTimeUtils.parseColorHex(subj?.colorHex ?: "#8A6BFF")
 
-                    DarkCard(
+                    DarkCard(linkUrl = cardLink("microtheme", micro.id), 
                         onClick = { onOpenMicrotheme(micro.id) },
                         modifier = Modifier.testTag("microtheme_card_${micro.id}")
                     ) {
