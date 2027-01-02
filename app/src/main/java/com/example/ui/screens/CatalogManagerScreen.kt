@@ -718,7 +718,7 @@ fun CatalogManagerScreen(
                             items(filteredMicros, key = { it.id }) { micro ->
                                 val subj = subjectMap[micro.subjectId]
                                 val linkedCount = linksByMicro[micro.id] ?: 0
-                                DarkCard(linkUrl = cardLink("microtheme", micro.id), onClick = { onOpenMicrothemeDetail(micro.id) }) {
+                                DarkCard(onClick = { onOpenMicrothemeDetail(micro.id) }) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(micro.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -1101,7 +1101,7 @@ fun CatalogManagerScreen(
                         if ("micros" !in collapsedSections) {
                             val rows = state.microthemes.filter { it.matchesSearch(searchQuery) }
                             items(rows, key = { "mic_${it.id}" }) { micro ->
-                                DarkCard(linkUrl = cardLink("microtheme", micro.id), onClick = { onOpenMicrothemeDetail(micro.id) }) {
+                                DarkCard(onClick = { onOpenMicrothemeDetail(micro.id) }) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(micro.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
