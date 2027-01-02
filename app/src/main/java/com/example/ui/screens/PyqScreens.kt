@@ -932,7 +932,18 @@ fun PyqBankScreen(
 
             }
         }
-            if (filtered.isEmpty()) {
+            if (!state.loaded) {
+                // Cold start: the question bank is still loading. Don't claim there are no PYQs.
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            androidx.compose.material3.CircularProgressIndicator()
+                            Spacer(Modifier.height(12.dp))
+                            Text("PYQ લોડ થઈ રહ્યા છે…")
+                        }
+                    }
+                }
+            } else if (filtered.isEmpty()) {
                 item { EmptyStateCard(
                     icon = Icons.Default.Quiz,
                     title = if (showDuplicatesSeparately) "આ ફિલ્ટરમાં કોઈ ડુપ્લિકેટ PYQ નથી"
